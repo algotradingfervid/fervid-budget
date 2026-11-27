@@ -158,6 +158,8 @@ func (a *App) routes(mux *http.ServeMux) {
 	write("POST /requests/{id}/hold", "payment", "hold", a.requestHold)
 	write("POST /requests/{id}/unhold", "payment", "hold", a.requestUnhold)
 	read("GET /accounts-queue", "payment", "process", a.accountsQueue)
+	read("GET /requests/{id}/pay-verbal", "payment", "pay_verbal", a.payVerbalForm)
+	write("POST /requests/{id}/pay-verbal", "payment", "pay_verbal", a.payVerbal)
 	// A partial payment goes back to the approver. Anyone who can see the
 	// request may read the review page; accepting it or raising a concern
 	// needs approval:accept_partial.

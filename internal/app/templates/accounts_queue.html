@@ -35,6 +35,7 @@
 <div class="segmented" style="margin-bottom:12px">
   {{$counts := .Linkable.Counts}}
   <a class="{{if eq .Tab "approved"}}is-active{{end}}" {{if eq .Tab "approved"}}aria-current="page"{{end}} href="/accounts-queue?tab=approved">Approved, unclaimed <span class="n">{{$counts.Approved}}</span></a>
+  {{if .Perms.Can "payment" "pay_verbal"}}<a class="{{if eq .Tab "verbal"}}is-active{{end}}" {{if eq .Tab "verbal"}}aria-current="page"{{end}} href="/accounts-queue?tab=verbal">Urgent · verbal approval <span class="n">{{$counts.Verbal}}</span></a>{{end}}
   <a class="{{if eq .Tab "processing"}}is-active{{end}}" {{if eq .Tab "processing"}}aria-current="page"{{end}} href="/accounts-queue?tab=processing">Processing <span class="n">{{$counts.Processing}}</span></a>
   <a class="{{if eq .Tab "hold"}}is-active{{end}}" {{if eq .Tab "hold"}}aria-current="page"{{end}} href="/accounts-queue?tab=hold">On hold <span class="n">{{$counts.Hold}}</span></a>
   <a class="{{if eq .Tab "partial_review"}}is-active{{end}}" {{if eq .Tab "partial_review"}}aria-current="page"{{end}} href="/accounts-queue?tab=partial_review">Partial review <span class="n">{{$counts.PartialReview}}</span></a>
@@ -68,6 +69,7 @@
 </div>
 {{end}}
 
+{{if eq .Tab "verbal"}}{{template "verbal_pay_queue" .}}{{else}}
 <div class="table-wrap">
   <table class="t-cards">
     <thead><tr><th>Request</th><th>Payee</th><th>Project / head</th><th class="num">Amount</th><th>Needed by</th><th>Status</th><th class="c">Action</th></tr></thead>
@@ -122,6 +124,7 @@
     </tbody>
   </table>
 </div>
+{{end}}
 {{template "bottom" .}}
 {{end}}
 

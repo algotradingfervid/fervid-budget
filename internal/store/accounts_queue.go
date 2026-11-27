@@ -121,7 +121,15 @@ func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason
 	if !authorized && (!processingBy.Valid || processingBy.Int64 != actor.ID) {
 		return fmt.Errorf("%w: only the assignee may release this request", ErrForbidden)
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='approved', processing_by=NULL, processing_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing'`, id); err != nil {
+	// CR-01: a reservation taken on a verbal approval that nobody has paid or
+	// recorded yet goes back to awaiting approval, without its stand-in approval.
+	back, err := releaseVerbalReservationTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if back {
+		reason = "back to awaiting approval: " + reason
+	} else if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='approved', processing_by=NULL, processing_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing'`, id); err != nil {
 		return err
 	}
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "release", "payment_request", &id, actor.Name+" released the reservation: "+reason).withChange(map[string]any{"processing_by": processingBy.Int64}, nil)); err != nil {
@@ -237,9 +245,11 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	defer tx.Rollback()
 	var status, treatment, displayPayee, invoiceNo string
 	var processingBy, headID, vendorID sql.NullInt64
-	var approvedAt sql.NullTime
+	var approvedAt, submittedAt sql.NullTime
 	var requested int64
 	var approved sql.NullInt64
+	var paidOnVerbal, urgent int // CR-01: paying on a verbal approval
+	var verbalOn string
 	// The display payee, exactly as Request() resolves it: a vendor_invoice
 	// names its payee with vendor_id and leaves the snapshot empty.
 	//
@@ -248,9 +258,10 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	// matching the payee text.
 	if err := tx.QueryRowContext(ctx, `SELECT r.status, r.processing_by, r.amount, r.approved_amount,
 		r.treatment, r.head_id, r.vendor_id, COALESCE(NULLIF(v.name,''), r.vendor_payee, ''), COALESCE(r.invoice_no,''),
-		r.approved_at
+		r.approved_at, r.paid_on_verbal, COALESCE(r.verbal_on,''), r.urgent, r.submitted_at
 		FROM payment_requests r LEFT JOIN vendors v ON v.id=r.vendor_id
-		WHERE r.id=?`, requestID).Scan(&status, &processingBy, &requested, &approved, &treatment, &headID, &vendorID, &displayPayee, &invoiceNo, &approvedAt); err != nil {
+		WHERE r.id=?`, requestID).Scan(&status, &processingBy, &requested, &approved, &treatment, &headID, &vendorID, &displayPayee, &invoiceNo, &approvedAt,
+		&paidOnVerbal, &verbalOn, &urgent, &submittedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrNotFound
 		}
@@ -281,10 +292,36 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if err := validatePaymentTx(ctx, tx, in, treatment == "recoverable"); err != nil {
 		return 0, err
 	}
+	// B4 (CR-01): an urgent request approved in the app whose money went out
+	// earlier on a verbal approval becomes paid_on_verbal here, in this
+	// transaction, with its approval already recorded.
+	verbalNote := ""
+	if in.Verbal != nil && paidOnVerbal == 0 {
+		if !in.VerbalAuthorized {
+			return 0, fmt.Errorf("%w: recording a payment made on a verbal approval needs the pay-on-verbal-approval permission", ErrForbidden)
+		}
+		if urgent != 1 {
+			return 0, fmt.Errorf("%w: only an urgent request can be paid on a verbal approval", ErrForbidden)
+		}
+		v, err := verbalApprovalForPayment(*in.Verbal, submittedAt, in.Now)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET verbal_how=?, verbal_on=?, verbal_note=?, verbal_recorded_by=?, verbal_checked_by=?,
+			paid_on_verbal=1, approval_recorded_at=approved_at WHERE id=? AND paid_on_verbal=0`, v.How, v.On, v.Note, actor.ID, actor.ID, requestID); err != nil {
+			return 0, err
+		}
+		paidOnVerbal, verbalOn, verbalNote = 1, v.On, " (paid earlier on a verbal approval "+payVerbalLabel(v)+")"
+	}
 	// approved_at is stored in UTC, but paid_on is a local calendar day (see
 	// validatePaymentTx), so the approval is converted to the server's local
-	// day before the two are compared.
-	if !approvedAt.Valid || in.PaidOn < approvedAt.Time.In(time.Local).Format("2006-01-02") {
+	// day before the two are compared. A request paid on a verbal approval is
+	// compared with the day of that verbal approval instead.
+	if paidOnVerbal == 1 && verbalOn != "" {
+		if in.PaidOn < verbalOn {
+			return 0, fmt.Errorf("%w: payment date cannot precede the verbal approval", ErrValidation)
+		}
+	} else if !approvedAt.Valid || in.PaidOn < approvedAt.Time.In(time.Local).Format("2006-01-02") {
 		return 0, fmt.Errorf("%w: payment date cannot precede approval", ErrValidation)
 	}
 	// The approved amount is a hard ceiling. Paying more is not a settlement
@@ -370,7 +407,7 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if settlement == "installment" {
 		reqAction, reqSummary = "installment", actor.Name+" recorded an installment; "+money.FormatPaise(remaining-in.Amount)+" remains approved for payment"
 	}
-	if err := recordAuditTx(ctx, tx, auditBy(actor, reqAction, "payment_request", &requestID, reqSummary).withChange(nil, map[string]any{"status": newStatus, "payment_id": id})); err != nil {
+	if err := recordAuditTx(ctx, tx, auditBy(actor, reqAction, "payment_request", &requestID, reqSummary+verbalNote).withChange(nil, map[string]any{"status": newStatus, "payment_id": id})); err != nil {
 		return 0, err
 	}
 	if attachment != nil {
@@ -553,13 +590,14 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		COALESCE(SUM(CASE WHEN r.status IN ('completed','completed_partial') THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by IS NOT NULL AND r.processing_by<>? THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? AND r.processing_at IS NOT NULL AND r.processing_at<=? THEN 1 ELSE 0 END),0)
+		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? AND r.processing_at IS NOT NULL AND r.processing_at<=? THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN r.status='pending' AND r.urgent=1 THEN 1 ELSE 0 END),0)
 		FROM payment_requests r WHERE 1=1` + scopeSQL
 	countArgs := append([]any{opts.ViewerID, opts.ViewerID, opts.ViewerID, staleCutoff}, scopeArgs...)
 	if err := s.db.QueryRowContext(ctx, countQ, countArgs...).Scan(
 		&out.Counts.Approved, &out.Counts.ApprovedAmount, &out.Counts.Processing,
 		&out.Counts.Hold, &out.Counts.PartialReview, &out.Counts.Paid,
-		&out.Counts.ReservedByMe, &out.Counts.ReservedByOthers, &out.Counts.StaleReservations); err != nil {
+		&out.Counts.ReservedByMe, &out.Counts.ReservedByOthers, &out.Counts.StaleReservations, &out.Counts.Verbal); err != nil {
 		return out, err
 	}
 
@@ -591,6 +629,10 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		q += `r.status='partial_review'`
 	case "paid":
 		q += `r.status IN ('completed','completed_partial')`
+	case "verbal":
+		// CR-01: urgent requests awaiting approval, which Accounts may pay on
+		// a verbal approval. Never "Take for processing": see below.
+		q += `r.status='pending' AND r.urgent=1`
 	default:
 		return out, fmt.Errorf("%w: unknown queue tab %q", ErrValidation, opts.Status)
 	}
@@ -622,6 +664,8 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 	// history, not work, and keeps approval order.
 	if opts.Status == "paid" {
 		q += ` ORDER BY r.approved_at, r.id`
+	} else if opts.Status == "verbal" {
+		q += ` ORDER BY r.submitted_at, r.id`
 	} else {
 		q += ` ORDER BY r.urgent DESC, r.approved_at, r.id`
 	}

@@ -85,6 +85,7 @@ func (a *App) paymentCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in, err := paymentInput(r)
+	a.paidEarlierOnVerbal(r, &in)
 	partialReason := r.FormValue("partial_reason")
 	var attachment *store.AttachmentInput
 	var attachmentPath string

@@ -150,7 +150,7 @@ type queueTab struct{ Key, Label string }
 // not on hold.
 var queueTabs = []queueTab{
 	{"approved", "Approved, unclaimed"}, {"processing", "Processing"}, {"hold", "On hold"},
-	{"partial_review", "Partial review"}, {"paid", "Paid"},
+	{"partial_review", "Partial review"}, {"paid", "Paid"}, {"verbal", "Urgent · verbal approval"},
 }
 
 // SettlementPreview is what the settlement confirmation shows: the amount still
@@ -192,6 +192,10 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 	}
 	if !slices.ContainsFunc(queueTabs, func(t queueTab) bool { return t.Key == tab }) {
 		a.respondError(w, r, http.StatusBadRequest, "That queue tab does not exist.", nil)
+		return
+	}
+	if tab == "verbal" && !a.auth.Can(u, "payment", "pay_verbal") {
+		a.respondError(w, r, http.StatusForbidden, "You do not have permission to pay on a verbal approval.", nil)
 		return
 	}
 	query := r.URL.Query().Get("q")
@@ -418,7 +422,8 @@ func newSettlementPreview(r *http.Request, req store.Request, paid int64) Settle
 // in the live form (htmx), and the no-JavaScript page asks for it again.
 func settlementFields(r *http.Request) map[string]string {
 	out := map[string]string{}
-	for _, k := range []string{"amount", "paid_on", "payment_mode", "reference_no", "invoice_no", "remarks", "vendor_payee", "head_id", "submission_key", "expected_paid"} {
+	for _, k := range []string{"amount", "paid_on", "payment_mode", "reference_no", "invoice_no", "remarks", "vendor_payee", "head_id", "submission_key", "expected_paid",
+		"verbal_paid_earlier", "verbal_how", "verbal_on", "verbal_note"} {
 		if v := r.FormValue(k); v != "" {
 			out[k] = v
 		}
