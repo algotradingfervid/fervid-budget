@@ -246,9 +246,9 @@ func TestPendingReminderCoversApprovalToRecord(t *testing.T) {
 	plain := plantVerbalPaid(t, s, p, 3, "")
 	now := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
 	// Submitted long ago but taken for payment four days ago: the wait is
-	// measured from processing_at.
-	if _, err := s.DB().ExecContext(ctx, `UPDATE payment_requests SET submitted_at=?, processing_at=?`,
-		now.AddDate(0, 0, -20), now.AddDate(0, 0, -4)); err != nil {
+	// measured from then (the stand-in approval's approved_at).
+	if _, err := s.DB().ExecContext(ctx, `UPDATE payment_requests SET submitted_at=?, processing_at=?, approved_at=?`,
+		now.AddDate(0, 0, -20), now.AddDate(0, 0, -4), now.AddDate(0, 0, -4)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.DB().ExecContext(ctx, `UPDATE payment_requests SET on_hold=1, hold_reason='x' WHERE id=?`, held); err != nil {
@@ -273,7 +273,7 @@ func TestPendingReminderCoversApprovalToRecord(t *testing.T) {
 	if got := ids(th, now); len(got) != 1 || got[0] != id {
 		t.Fatalf("due = %v, want only %d (not the held one, not the ordinary processing one)", got, id)
 	}
-	// Measured from processing_at, not submitted_at.
+	// Measured from when Accounts took it, not submitted_at.
 	if got := ids(ReminderThresholds{PendingAfterDays: 5, RepeatEveryDays: 2, StaleAfterDays: 1}, now); len(got) != 0 {
 		t.Fatalf("due with a 5-day wait = %v, want none", got)
 	}
