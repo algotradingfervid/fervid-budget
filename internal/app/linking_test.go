@@ -473,7 +473,7 @@ func TestSettlementPreviewRefusesWhenTheReservationIsGone(t *testing.T) {
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	// An authorised colleague takes it away mid-flow.
-	if err := s.st.ReleaseRequest(s.ctx, admin, reqID, "needed elsewhere", true, true); err != nil {
+	if _, err := s.st.ReleaseRequest(s.ctx, admin, reqID, "needed elsewhere", true, true); err != nil {
 		t.Fatal(err)
 	}
 	resp := s.postForm(fmt.Sprintf("/requests/%d/settlement-preview", reqID), url.Values{"amount": {"5000.00"}, "paid_on": {"2026-07-25"}})

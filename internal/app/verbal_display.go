@@ -7,15 +7,14 @@ package app
 // use; the "Paid · approval to be recorded" status pill is in statusPill.
 
 import (
-	"context"
-	"math"
 	"strconv"
 	"time"
 
 	"fervidbudget/internal/store"
 )
 
-// verbalHowTexts are the words for each way a verbal approval can be given.
+// verbalHowTexts are the words for each way a verbal approval can be given:
+// the "How" select's options and the payment detail and export's value.
 var verbalHowTexts = map[string]string{"phone": "Phone call", "in_person": "In person", "message": "Message"}
 
 // verbalHowText is how a verbal approval was given, in words; "" stays "" and
@@ -23,43 +22,34 @@ var verbalHowTexts = map[string]string{"phone": "Phone call", "in_person": "In p
 func verbalHowText(how string) string { return labelOr(verbalHowTexts, how) }
 
 // verbalApprovalText is the verbal approval on one line, "Kavita Rao · Phone
-// call · 18 Nov 2026", or "" when none was recorded. The verbal approver is
-// always the request's approver.
+// call · 18 November 2026", or "" when none was recorded. The verbal approver
+// is always the request's approver.
 func verbalApprovalText(req store.Request) string {
 	if req.VerbalHow == "" {
 		return ""
 	}
-	day := req.VerbalOn
-	if t, err := time.Parse(time.DateOnly, day); err == nil {
-		day = t.Format("2 Jan 2006")
-	}
-	return req.ManagerName + " · " + verbalHowText(req.VerbalHow) + " · " + day
+	return req.ManagerName + " · " + verbalHowText(req.VerbalHow) + " · " + formatLongDate(req.VerbalOn)
 }
 
-// approvalGapDays is the number of local calendar days from the request's
-// first payment (YYYY-MM-DD) to the day the approval was recorded. ok is false
-// when either is missing.
-func approvalGapDays(recorded *time.Time, firstPaidOn string) (days int, ok bool) {
-	if recorded == nil {
+// approvalGap is the number of local calendar days from the request's first
+// payment (YYYY-MM-DD) to the day the approval was recorded, counted by
+// store.ApprovalGapDays. ok is false when either is missing or the approval
+// was recorded before the payment.
+func approvalGap(recorded *time.Time, firstPaidOn string) (days int, ok bool) {
+	if recorded == nil || firstPaidOn == "" || recorded.Local().Format(time.DateOnly) < firstPaidOn {
 		return 0, false
 	}
-	paid, err := time.ParseInLocation(time.DateOnly, firstPaidOn, time.Local)
-	if err != nil {
-		return 0, false
-	}
-	local := recorded.Local()
-	day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.Local)
-	// Round, not truncate: a day across a daylight-saving change is 23 or 25 hours.
-	return int(math.Round(day.Sub(paid).Hours() / 24)), true
+	days, err := store.ApprovalGapDays(*recorded, firstPaidOn)
+	return days, err == nil
 }
 
 // approvalGapText says when the approval was recorded relative to the first
 // payment: "3 days later", "1 day later", "the same day", or "before payment"
 // (also when nothing has been paid yet).
 func approvalGapText(recorded *time.Time, firstPaidOn string) string {
-	days, ok := approvalGapDays(recorded, firstPaidOn)
+	days, ok := approvalGap(recorded, firstPaidOn)
 	switch {
-	case !ok || days < 0:
+	case !ok:
 		return "before payment"
 	case days == 0:
 		return "the same day"
@@ -112,7 +102,7 @@ func verbalCSVCells(req store.Request, firstPaidOn string) []string {
 	cells[5] = csvText(req.VerbalCheckedByName)
 	if req.ApprovalRecordedAt != nil {
 		cells[6] = req.ApprovalRecordedAt.Local().Format(time.DateOnly)
-		if days, ok := approvalGapDays(req.ApprovalRecordedAt, firstPaidOn); ok {
+		if days, ok := approvalGap(req.ApprovalRecordedAt, firstPaidOn); ok {
 			cells[7] = strconv.Itoa(days)
 		}
 	} else if req.PaidOnVerbal {
@@ -120,14 +110,4 @@ func verbalCSVCells(req store.Request, firstPaidOn string) []string {
 	}
 	cells[8] = csvText(req.VerbalNote)
 	return cells
-}
-
-// firstPaidOn is the request's earliest payment day that is not voided, or ""
-// when nothing has been paid. The export asks only for verbal rows.
-func (a *App) firstPaidOn(ctx context.Context, requestID int64) (string, error) {
-	payments, err := a.st.RequestPayments(ctx, requestID)
-	if err != nil || len(payments) == 0 {
-		return "", err
-	}
-	return payments[0].RequestFirstPaidOn, nil
 }

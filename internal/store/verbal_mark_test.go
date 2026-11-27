@@ -46,7 +46,7 @@ func TestMarkUrgentWithoutVerbalMakesARequestUrgent(t *testing.T) {
 	ctx := context.Background()
 	s, requester, _, id := markUrgentFixture(t, nil)
 
-	wasUrgent, err := s.MarkUrgent(ctx, requester, id, "  Generator down, site stopped ", nil)
+	wasUrgent, err := s.MarkUrgent(ctx, requester, id, "  Generator down, site stopped ", nil, true)
 	if err != nil {
 		t.Fatalf("MarkUrgent: %v", err)
 	}
@@ -78,8 +78,8 @@ func TestMarkUrgentWithVerbalRecordsTheApproval(t *testing.T) {
 	s, requester, _, id := markUrgentFixture(t, nil)
 	day := localTodayForMark()
 
-	wasUrgent, err := s.MarkUrgent(ctx, requester, id, "Generator down",
-		&VerbalApproval{How: "phone", On: day, Note: "  approved on call 10:40 "})
+	wasUrgent, err := s.MarkUrgent(ctx, requester, id, "Generator down", &VerbalApproval{How: "phone", On: day, Note: "  approved on call 10:40 "}, true)
+
 	if err != nil {
 		t.Fatalf("MarkUrgent: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestMarkUrgentOnAnUrgentRequestAddsTheVerbalApprovalLater(t *testing.T) {
 	ctx := context.Background()
 	s, requester, _, id := markUrgentFixture(t, requestRow{"urgent": 1, "urgency_reason": "Generator down"})
 
-	wasUrgent, err := s.MarkUrgent(ctx, requester, id, "Generator down", &VerbalApproval{How: "in_person", On: localTodayForMark()})
+	wasUrgent, err := s.MarkUrgent(ctx, requester, id, "Generator down", &VerbalApproval{How: "in_person", On: localTodayForMark()}, true)
 	if err != nil {
 		t.Fatalf("MarkUrgent: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestMarkUrgentOnAnUrgentRequestAddsTheVerbalApprovalLater(t *testing.T) {
 		t.Fatalf("summary = %q", a.Summary)
 	}
 	// Correcting it writes a fresh audit row.
-	if _, err := s.MarkUrgent(ctx, requester, id, "Generator down", &VerbalApproval{How: "message", On: localTodayForMark()}); err != nil {
+	if _, err := s.MarkUrgent(ctx, requester, id, "Generator down", &VerbalApproval{How: "message", On: localTodayForMark()}, true); err != nil {
 		t.Fatalf("second MarkUrgent: %v", err)
 	}
 	r, _ := s.Request(ctx, id)
@@ -138,7 +138,7 @@ func TestMarkUrgentOnAnUrgentRequestAddsTheVerbalApprovalLater(t *testing.T) {
 func TestMarkUrgentChangesTheReasonOfAnUrgentRequest(t *testing.T) {
 	ctx := context.Background()
 	s, requester, _, id := markUrgentFixture(t, requestRow{"urgent": 1, "urgency_reason": "Generator down"})
-	if _, err := s.MarkUrgent(ctx, requester, id, "Generator down, crane idle", nil); err != nil {
+	if _, err := s.MarkUrgent(ctx, requester, id, "Generator down, crane idle", nil, true); err != nil {
 		t.Fatalf("MarkUrgent: %v", err)
 	}
 	r, _ := s.Request(ctx, id)
@@ -150,10 +150,10 @@ func TestMarkUrgentChangesTheReasonOfAnUrgentRequest(t *testing.T) {
 func TestMarkUrgentKeepsAnEarlierVerbalApprovalWhenNoneIsGiven(t *testing.T) {
 	ctx := context.Background()
 	s, requester, _, id := markUrgentFixture(t, nil)
-	if _, err := s.MarkUrgent(ctx, requester, id, "Generator down", &VerbalApproval{How: "phone", On: localTodayForMark()}); err != nil {
+	if _, err := s.MarkUrgent(ctx, requester, id, "Generator down", &VerbalApproval{How: "phone", On: localTodayForMark()}, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.MarkUrgent(ctx, requester, id, "Generator down, crane idle", nil); err != nil {
+	if _, err := s.MarkUrgent(ctx, requester, id, "Generator down, crane idle", nil, true); err != nil {
 		t.Fatal(err)
 	}
 	r, _ := s.Request(ctx, id)
@@ -198,7 +198,7 @@ func TestMarkUrgentRefusals(t *testing.T) {
 				actor = manager
 			}
 			before, _ := s.Request(ctx, id)
-			_, err := s.MarkUrgent(ctx, actor, id, tc.reason, tc.v)
+			_, err := s.MarkUrgent(ctx, actor, id, tc.reason, tc.v, true)
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("err = %v, want %v", err, tc.want)
 			}
@@ -218,7 +218,7 @@ func TestMarkUrgentRefusals(t *testing.T) {
 
 func TestMarkUrgentUnknownRequestIsNotFound(t *testing.T) {
 	s, requester, _, _ := markUrgentFixture(t, nil)
-	if _, err := s.MarkUrgent(context.Background(), requester, 9999, "x", nil); !errors.Is(err, ErrNotFound) {
+	if _, err := s.MarkUrgent(context.Background(), requester, 9999, "x", nil, true); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
 }
@@ -226,7 +226,7 @@ func TestMarkUrgentUnknownRequestIsNotFound(t *testing.T) {
 func TestMarkUrgentFreePolicyAllowsNoReason(t *testing.T) {
 	s, requester, _, id := markUrgentFixture(t, nil)
 	setSetting(t, s, "urgency_mode", "free")
-	if _, err := s.MarkUrgent(context.Background(), requester, id, "", nil); err != nil {
+	if _, err := s.MarkUrgent(context.Background(), requester, id, "", nil, true); err != nil {
 		t.Fatalf("MarkUrgent with no reason under the free policy: %v", err)
 	}
 	if a := latestMarkAudit(t, s, id); a.Summary != "Rhea Requester marked PR-2026-000026 urgent (was normal)." {
@@ -254,11 +254,11 @@ func TestMarkUrgentDayBoundsAreLocalDays(t *testing.T) {
 
 	s, requester, _, id := markUrgentFixture(t, nil)
 	// UTC's today is the local yesterday: before the (local) submission day.
-	if _, err := s.MarkUrgent(context.Background(), requester, id, "x", &VerbalApproval{How: "phone", On: utcToday}); err == nil ||
+	if _, err := s.MarkUrgent(context.Background(), requester, id, "x", &VerbalApproval{How: "phone", On: utcToday}, true); err == nil ||
 		!strings.Contains(err.Error(), "before the request was submitted") {
 		t.Fatalf("UTC's day (local yesterday) was not refused as before submission: %v", err)
 	}
-	if _, err := s.MarkUrgent(context.Background(), requester, id, "x", &VerbalApproval{How: "phone", On: localToday}); err != nil {
+	if _, err := s.MarkUrgent(context.Background(), requester, id, "x", &VerbalApproval{How: "phone", On: localToday}, true); err != nil {
 		t.Fatalf("the local today (%s) was refused while UTC was on %s: %v", localToday, utcToday, err)
 	}
 }
@@ -271,7 +271,7 @@ func TestMarkUrgentAfterWithdrawIsRefused(t *testing.T) {
 	if err := s.WithdrawRequest(ctx, requester, id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.MarkUrgent(ctx, requester, id, "x", nil); !errors.Is(err, ErrValidation) {
+	if _, err := s.MarkUrgent(ctx, requester, id, "x", nil, true); !errors.Is(err, ErrValidation) {
 		t.Fatalf("err = %v, want a validation refusal", err)
 	}
 }

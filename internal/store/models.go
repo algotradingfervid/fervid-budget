@@ -531,9 +531,10 @@ type Request struct {
 }
 
 // ApprovalToRecord reports whether Accounts paid on a verbal approval that the
-// approver has not yet recorded in the app.
+// approver has not yet recorded in the app. A cancelled request has nothing
+// left to record.
 func (r Request) ApprovalToRecord() bool {
-	return r.PaidOnVerbal && r.ApprovalRecordedAt == nil
+	return r.PaidOnVerbal && r.ApprovalRecordedAt == nil && r.Status != "cancelled"
 }
 
 // VerbalApproval is a verbal approval as entered on the Mark as urgent or Pay

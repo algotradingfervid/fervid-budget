@@ -458,12 +458,18 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 			return err
 		}
 	}
+	// A verbal approval was given by this approver, for this amount, for an
+	// urgent request; changing any of those makes it stale (CR-01).
+	clear := ``
+	if in.ManagerID != before.ManagerID || in.Amount != before.Amount || (before.Urgent && !in.Urgent) {
+		clear = clearVerbalSQL
+	}
 	// Pending edits reset the reminder timer and reroute to the chosen approver.
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET
  treatment=?, type=?, recoverable_category=?, recoverable_category_id=?, project_id=?, head_id=?, vendor_id=?, vendor_payee=?,
  short_title=?, amount=?, purpose=?, needed_by=?, invoice_no=?, invoice_date=?, expense_date=?,
  advance_reason=?, counterparty=?, expected_return_date=?, repayment_notes=?, urgent=?,
- urgency_reason=?, attachment_exception_reason=?, manager_id=?, reminder_last_sent=NULL,
+ urgency_reason=?, attachment_exception_reason=?, manager_id=?, reminder_last_sent=NULL, `+clear+`
  updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status=? AND requester_id=?`,
 		in.Treatment, in.Type, in.RecoverableCategory, categoryID, nullableID(in.ProjectID), nullableID(in.HeadID),

@@ -108,6 +108,29 @@ func TestAccountsPaysOnVerbalApproval(t *testing.T) {
 	mustNotContain(t, "payment entry of a verbal payment", entry, `name="verbal_paid_earlier"`)
 }
 
+// Releasing an unpaid verbal reservation sends it back to awaiting approval,
+// so the "approved and back in the open queue" release notice would be false:
+// nothing is sent.
+func TestReleasingAVerbalReservationSendsNoReleaseNotice(t *testing.T) {
+	f := newVerbalPayFixture(t)
+	s := f.s
+	s.login(f.accountant.Email, verbalAccountantPassword)
+	resp := s.postForm(fmt.Sprintf("/requests/%d/pay-verbal", f.id), url.Values{"checked": {"on"}})
+	requireStatus(t, resp, http.StatusSeeOther)
+	resp.Body.Close()
+	resp = s.postForm(fmt.Sprintf("/requests/%d/release", f.id), url.Values{"reason": {"wrong vendor bank"}, "confirm": {"on"}})
+	requireStatus(t, resp, http.StatusSeeOther)
+	resp.Body.Close()
+	if got := requestStatusApp(t, s, f.id); got != "pending" {
+		t.Fatalf("status = %q, want pending", got)
+	}
+	for _, uid := range []int64{f.approverID, f.requester.ID} {
+		if hasEvent(notificationTitles(t, s, uid), notify.EventReservationReleased) {
+			t.Errorf("user %d was told %s about a request that went back to awaiting approval", uid, notify.EventReservationReleased)
+		}
+	}
+}
+
 func TestPayVerbalSheetAsksForTheVerbalApprovalWhenNoneWasRecorded(t *testing.T) {
 	f := newVerbalPayFixture(t)
 	s := f.s

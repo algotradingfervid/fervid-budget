@@ -1,9 +1,7 @@
 {{/* CR-01 · the approver records an approval Accounts already paid on
-     (spec rule B5). "verbal_record_banner" and "verbal_record_actions" are
-     included by request_detail; "verbal_record_card" by the approvals queue. */}}
-
-{{/* How the verbal approval was given, as "by phone" / "in person" / "by message". */}}
-{{define "verbal_record_how"}}{{if eq . "phone"}}by phone{{else if eq . "in_person"}}in person{{else if eq . "message"}}by message{{end}}{{end}}
+     (spec rule B5). "verbal_record_banner", "verbal_record_button" and
+     "verbal_record_sheet" are included by request_detail; "verbal_record_card"
+     by the approvals queue's "To approve" tab. */}}
 
 {{/* The approver's banner while their approval is still to be recorded. Only
      the request's approver sees it; everyone else reads the pills and history. */}}
@@ -13,23 +11,24 @@
   <span class="b-ico" aria-hidden="true">₹</span>
   <div>
     <b>{{if $paidOn}}Paid {{money .Request2.PaidAmount}} on {{dateLong $paidOn}} on your verbal approval{{else}}Accounts is paying this on your verbal approval{{end}}</b>
-    <p>{{if .Request2.VerbalOn}}{{with .Request2.VerbalRecordedByName}}{{.}}{{else}}Accounts{{end}} recorded that you approved {{template "verbal_record_how" .Request2.VerbalHow}} on {{dateLong .Request2.VerbalOn}}{{if .Request2.VerbalNote}}: “{{.Request2.VerbalNote}}”{{else}}.{{end}}{{end}}
+    <p>{{if .Request2.VerbalOn}}{{with .Request2.VerbalRecordedByName}}{{.}}{{else}}Accounts{{end}} recorded that you approved {{verbalHow .Request2.VerbalHow}} on {{dateLong .Request2.VerbalOn}}{{if .Request2.VerbalNote}}: “{{.Request2.VerbalNote}}”{{else}}.{{end}}{{end}}
       {{with .Request2.VerbalCheckedByName}}{{.}} checked it{{if $paidOn}} and paid{{end}}.{{end}}</p>
     <p>Record your approval to complete the request.</p>
   </div>
 </div>
 {{end}}{{end}}
 
-{{/* The approver's action bar while their approval is to be recorded: Record
-     approval is the only action, and its confirmation sheet (mock F). */}}
-{{define "verbal_record_actions"}}
+{{/* Record approval, added to the approver's usual action bar while their
+     approval is to be recorded, so the bar's other actions (a partial review,
+     a cancellation decision, the payment, reassigning) stay. */}}
+{{define "verbal_record_button"}}{{if and (eq .Request2.ManagerID .User.ID) .Request2.ApprovalToRecord (.Perms.Can "approval" "approve")}}
+    <button class="btn approve" type="button" data-open="record-approval-sheet">Record approval</button>
+{{end}}{{end}}
+
+{{/* Record approval's confirmation sheet (mock F), outside the action bar. */}}
+{{define "verbal_record_sheet"}}
 {{$paidOn := firstPaidOn .RequestPayments}}
-<div class="action-bar">
-  <span class="ab-note d-only">Only this action is offered for a request paid on your verbal approval.</span>
-  <span class="row-end"></span>
-  {{if .Perms.Can "approval" "approve"}}<button class="btn approve" type="button" data-open="record-approval-sheet">Record approval</button>{{end}}
-</div>
-{{if .Perms.Can "approval" "approve"}}
+{{if and (eq .Request2.ManagerID .User.ID) .Request2.ApprovalToRecord (.Perms.Can "approval" "approve")}}
 <div class="overlay" id="record-approval-sheet" hidden>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/record-approval">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -42,7 +41,7 @@
     </div>
     <div class="sh-body stack-12">
       <div class="compare">
-        {{if .Request2.VerbalOn}}<div class="cmp-row"><span class="l">Verbal approval{{with .Request2.VerbalRecordedByName}} (recorded by {{.}}){{end}}</span><span class="v">{{template "verbal_record_how" .Request2.VerbalHow}} · {{dateLong .Request2.VerbalOn}}</span></div>{{end}}
+        {{if .Request2.VerbalOn}}<div class="cmp-row"><span class="l">Verbal approval{{with .Request2.VerbalRecordedByName}} (recorded by {{.}}){{end}}</span><span class="v">{{verbalHow .Request2.VerbalHow}} · {{dateLong .Request2.VerbalOn}}</span></div>{{end}}
         {{if $paidOn}}<div class="cmp-row"><span class="l">Paid{{with .Request2.VerbalCheckedByName}} by {{.}}{{end}}</span><span class="v">{{money .Request2.PaidAmount}} · {{dateLong $paidOn}}</span></div>
         {{else}}<div class="cmp-row"><span class="l">Paid</span><span class="v">Not yet</span></div>{{end}}
         <div class="cmp-row match"><span class="l">You approve (requested amount)</span><span class="v">{{money (approvedOf .Request2)}}</span></div>

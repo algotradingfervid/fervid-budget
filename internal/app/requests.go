@@ -1289,6 +1289,19 @@ func (a *App) requestsExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	list := page.Requests
+	// Only a recorded verbal approval needs its first payment day, for the
+	// gap; they are read in one query.
+	var verbalIDs []int64
+	for _, req := range list {
+		if req.PaidOnVerbal && req.ApprovalRecordedAt != nil {
+			verbalIDs = append(verbalIDs, req.ID)
+		}
+	}
+	firstPaid, err := a.st.FirstPaidOn(r.Context(), verbalIDs)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export",
 		EntityType: "payment_request", Summary: "Exported request list"})
 	rows := make([][]string, 0, len(list))
@@ -1298,16 +1311,9 @@ func (a *App) requestsExport(w http.ResponseWriter, r *http.Request) {
 		if req.ApprovedAmount != nil {
 			approved = csvAmount(*req.ApprovedAmount)
 		}
-		firstPaid := "" // only a recorded verbal approval needs it, for the gap
-		if req.PaidOnVerbal && req.ApprovalRecordedAt != nil {
-			if firstPaid, err = a.firstPaidOn(r.Context(), req.ID); err != nil {
-				a.respondStoreError(w, r, err)
-				return
-			}
-		}
 		rows = append(rows, append([]string{csvText(req.Number), requestStatusText(csvText(req.Status)), typeLabel(req.Type), csvText(req.ShortTitle),
 			csvAmount(req.Amount), approved, csvText(req.Vendor), csvText(req.RequesterName), csvText(req.ManagerName),
-			req.CreatedAt.Format(time.DateOnly)}, verbalCSVCells(req, firstPaid)...))
+			req.CreatedAt.Format(time.DateOnly)}, verbalCSVCells(req, firstPaid[req.ID])...))
 	}
 	a.sendCSV(w, r, "requests.csv",
 		append([]string{"Number", "Status", "Type", "Title", "Amount", "Approved amount", "Payee", "Requester", "Approver", "Created"}, verbalCSVHeader...), rows)

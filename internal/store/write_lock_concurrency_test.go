@@ -85,7 +85,7 @@ func TestReleaseAndReassignRaceHasOneWinner(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			releaseErr = s.ReleaseRequest(ctx, holder, id, "no payment was started", true, false)
+			_, releaseErr = s.ReleaseRequest(ctx, holder, id, "no payment was started", true, false)
 		}()
 		go func() {
 			defer wg.Done()

@@ -21,7 +21,13 @@ import (
 // approver the one who approved (Accounts' stand-in named them already, but a
 // reassignment may have changed who that is). The audit row says how many local
 // days after the first payment it was recorded.
-func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note string) error {
+//
+// authorized is the handler-resolved approval:approve grant; the store fails
+// closed without it.
+func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note string, authorized bool) error {
+	if !authorized {
+		return fmt.Errorf("%w: recording an approval needs the approve permission", ErrForbidden)
+	}
 	note = strings.TrimSpace(note)
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
@@ -38,11 +44,11 @@ func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note s
 	if before.PaidOnVerbal && before.ApprovalRecordedAt != nil {
 		return fmt.Errorf("%w: your approval of this request is already recorded", ErrValidation)
 	}
-	if !before.ApprovalToRecord() {
-		return fmt.Errorf("%w: there is no verbal approval waiting to be recorded on this request", ErrValidation)
-	}
 	if before.Status == "cancelled" {
 		return fmt.Errorf("%w: %s cannot have an approval recorded", ErrValidation, statusPhrase(before.Status))
+	}
+	if !before.ApprovalToRecord() {
+		return fmt.Errorf("%w: there is no verbal approval waiting to be recorded on this request", ErrValidation)
 	}
 	var firstPaidOn sql.NullString
 	if err := tx.QueryRowContext(ctx, `SELECT MIN(paid_on) FROM payments WHERE request_id=? AND voided_at IS NULL`, id).Scan(&firstPaidOn); err != nil {
@@ -103,6 +109,13 @@ func approvalGapDays(now time.Time, loc *time.Location, firstPaidOn string) (int
 	return max(days, 0), nil
 }
 
+// ApprovalGapDays is approvalGapDays on the server's local clock: the local
+// calendar days from firstPaidOn to the day recorded falls on, 0 when the
+// payment is dated later. Screens and the export use it for the gap.
+func ApprovalGapDays(recorded time.Time, firstPaidOn string) (int, error) {
+	return approvalGapDays(recorded, time.Local, firstPaidOn)
+}
+
 // gapDaysText is the tail of "Recorded … after payment".
 func gapDaysText(days int) string {
 	switch days {
@@ -115,7 +128,7 @@ func gapDaysText(days int) string {
 }
 
 // longDay writes a YYYY-MM-DD day as "18 Nov 2026"; anything else is returned
-// as it is.
+// as it is. It is the one day format of the verbal-approval audit summaries.
 func longDay(day string) string {
 	t, err := time.Parse(time.DateOnly, day)
 	if err != nil {
@@ -158,5 +171,5 @@ func (s *Store) FirstPaidOn(ctx context.Context, ids []int64) (map[int64]string,
 // the status. Screens use it to withhold the control where the POST would
 // refuse.
 func ReassignableRequest(r Request) bool {
-	return reassignableStatuses[r.Status] || (r.ApprovalToRecord() && r.Status != "cancelled")
+	return reassignableStatuses[r.Status] || r.ApprovalToRecord()
 }

@@ -252,7 +252,7 @@ func TestReleasingAVerbalReservationGoesBackToAwaitingApproval(t *testing.T) {
 	if err := s.PayOnVerbalApproval(ctx, acc, id, true, nil, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReleaseRequest(ctx, acc, id, "wrong vendor bank", true, false); err != nil {
+	if _, err := s.ReleaseRequest(ctx, acc, id, "wrong vendor bank", true, false); err != nil {
 		t.Fatalf("ReleaseRequest: %v", err)
 	}
 	got := readVerbalRow(t, s, id)
@@ -289,7 +289,7 @@ func TestReleasingAVerbalReservationClearsTheAccountantsVerbalApproval(t *testin
 	if err := s.PayOnVerbalApproval(ctx, acc, id, true, &VerbalApproval{How: "phone", On: localDay(2)}, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReleaseRequest(ctx, acc, id, "entered by mistake", true, false); err != nil {
+	if _, err := s.ReleaseRequest(ctx, acc, id, "entered by mistake", true, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := readVerbalRow(t, s, id); got.Status != "pending" || got.VerbalHow != "" || got.VerbalOn != "" || got.VerbalRecordedBy.Valid {

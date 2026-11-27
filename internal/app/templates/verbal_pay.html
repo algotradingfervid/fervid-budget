@@ -2,15 +2,12 @@
      the queue tab's cards (verbal_pay_queue), the confirm window
      (verbal_pay), and the payment entry's warning banner
      (verbal_pay_banner) and "Paid earlier on verbal approval" block
-     (verbal_pay_earlier). verbal_pay_how and verbal_pay_said are small
-     wording partials. */}}
-
-{{/* "by phone" / "in person" / "by message", from a VerbalHow value. */}}
-{{define "verbal_pay_how"}}{{if eq . "phone"}}by phone{{else if eq . "in_person"}}in person{{else if eq . "message"}}by message{{end}}{{end}}
+     (verbal_pay_earlier). verbal_pay_said is a small wording partial; the
+     "verbalHow" template function phrases how it was given. */}}
 
 {{/* One recorded verbal approval, as a sentence fragment: "by phone,
      18 November 2026 (recorded by Arun Mehta)". The dot is a Request. */}}
-{{define "verbal_pay_said"}}{{template "verbal_pay_how" .VerbalHow}}, {{dateLong .VerbalOn}}{{if .VerbalRecordedByName}} (recorded by {{.VerbalRecordedByName}}){{end}}{{end}}
+{{define "verbal_pay_said"}}{{verbalHow .VerbalHow}}, {{dateLong .VerbalOn}}{{if .VerbalRecordedByName}} (recorded by {{.VerbalRecordedByName}}){{end}}{{end}}
 
 {{/* The "Urgent · verbal approval" tab of the payment queue: pending urgent
      requests, oldest submission first. Paying opens the confirm window (a
@@ -61,7 +58,7 @@
       <div class="banner warn" style="margin:0"><span class="b-ico" aria-hidden="true">!</span>
         <div>
           <b>{{$r.ManagerName}} hasn't approved this in the app yet</b>
-          <p>{{if $r.VerbalRecordedByName}}{{$r.VerbalRecordedByName}} recorded{{else}}Recorded:{{end}} the verbal approval {{template "verbal_pay_how" $r.VerbalHow}}, {{dateLong $r.VerbalOn}}.{{if $r.VerbalNote}} “{{$r.VerbalNote}}”{{end}}</p>
+          <p>{{if $r.VerbalRecordedByName}}{{$r.VerbalRecordedByName}} recorded{{else}}Recorded:{{end}} the verbal approval {{verbalHow $r.VerbalHow}}, {{dateLong $r.VerbalOn}}.{{if $r.VerbalNote}} “{{$r.VerbalNote}}”{{end}}</p>
         </div>
       </div>
       {{else}}

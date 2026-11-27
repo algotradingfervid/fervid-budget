@@ -24,7 +24,13 @@ import (
 // day no later than today and no earlier than the local day the request was
 // submitted. The window may be used again while the request is pending (to add
 // or correct a verbal approval); each save writes its own mark_urgent audit row.
-func (s *Store) MarkUrgent(ctx context.Context, actor User, id int64, reason string, v *VerbalApproval) (wasUrgent bool, err error) {
+//
+// authorized is the handler-resolved request:edit grant; the store fails
+// closed without it.
+func (s *Store) MarkUrgent(ctx context.Context, actor User, id int64, reason string, v *VerbalApproval, authorized bool) (wasUrgent bool, err error) {
+	if !authorized {
+		return false, fmt.Errorf("%w: marking a request urgent needs the edit-request permission", ErrForbidden)
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return false, err
@@ -103,18 +109,15 @@ func markUrgentSummary(actor User, before Request, reason string, v *VerbalAppro
 	}
 	b.WriteString(".")
 	if v != nil {
-		day := v.On
-		if t, err := time.Parse(time.DateOnly, v.On); err == nil {
-			day = t.Format("2 Jan 2006")
-		}
-		fmt.Fprintf(&b, " Verbal approval from %s %s, %s.", before.ManagerName, markUrgentHow(v.How), day)
+		fmt.Fprintf(&b, " Verbal approval from %s %s, %s.", before.ManagerName, VerbalHowPhrase(v.How), longDay(v.On))
 	}
 	return b.String()
 }
 
-// markUrgentHow is how a verbal approval was given, as it reads after the
-// approver's name: "by phone", "in person" or "by message".
-func markUrgentHow(how string) string {
+// VerbalHowPhrase is how a verbal approval was given, as it reads after the
+// approver's name: "by phone", "in person" or "by message". Audit summaries
+// and screens (the "verbalHow" template function) both use it.
+func VerbalHowPhrase(how string) string {
 	switch how {
 	case "phone":
 		return "by phone"
@@ -124,4 +127,19 @@ func markUrgentHow(how string) string {
 		return "by message"
 	}
 	return how
+}
+
+// clearVerbalSQL is the SET fragment that forgets a recorded verbal approval.
+// A return, a reassignment while pending, or an edit that changes the approver
+// or the amount or turns urgency off makes the approval stale: it was given by
+// somebody else, for a different sum, or for an urgency that no longer holds.
+// Those writes only happen while the request is pending (or returned), so the
+// paid-on-verbal columns are never touched by them.
+const clearVerbalSQL = `verbal_how='', verbal_on=NULL, verbal_note='', verbal_recorded_by=NULL, `
+
+// clearVerbal is r with its verbal approval forgotten, as clearVerbalSQL
+// leaves it, for an audit After snapshot.
+func clearVerbal(r Request) Request {
+	r.VerbalHow, r.VerbalOn, r.VerbalNote, r.VerbalRecordedBy, r.VerbalRecordedByName = "", "", "", nil, ""
+	return r
 }

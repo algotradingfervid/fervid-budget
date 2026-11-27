@@ -8,7 +8,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -36,18 +35,36 @@ func (s *Store) PayOnVerbalApproval(ctx context.Context, actor User, id int64, c
 	}
 	defer tx.Rollback()
 	// The scope check and the read under the write lock in one step.
-	req, _, err := requestVisibleTx(ctx, tx, actor.ID, id)
+	req, ps, err := requestVisibleTx(ctx, tx, actor.ID, id)
 	if err != nil {
 		return err
 	}
+	// The grant again, as it is now: a role change since the handler looked
+	// must not let the payment through.
+	if !ps.Can("payment", "pay_verbal") {
+		return fmt.Errorf("%w: paying on a verbal approval needs the pay-on-verbal-approval permission", ErrForbidden)
+	}
 	if req.RequesterID == actor.ID {
 		return fmt.Errorf("%w: you cannot pay a request you raised yourself", ErrForbidden)
+	}
+	if req.ManagerID == actor.ID {
+		return fmt.Errorf("%w: you are the approver — approve it in the app instead", ErrForbidden)
 	}
 	if req.Status != "pending" {
 		return fmt.Errorf("%w: only a request awaiting approval can be paid on a verbal approval", ErrForbidden)
 	}
 	if !req.Urgent {
 		return fmt.Errorf("%w: only an urgent request can be paid on a verbal approval", ErrForbidden)
+	}
+	// The stand-in is an approval, so it obeys ApproveRequest's month lock.
+	if len(req.NeededBy) >= 7 {
+		locked, err := isLocked(ctx, tx, req.NeededBy[:7])
+		if err != nil {
+			return err
+		}
+		if locked {
+			return ErrLockedMonth
+		}
 	}
 	how, on, note := req.VerbalHow, req.VerbalOn, req.VerbalNote
 	var recordedBy any // NULL stays NULL
@@ -109,11 +126,7 @@ func verbalApprovalForPayment(v VerbalApproval, submittedAt sql.NullTime, now ti
 // payVerbalLabel reads a validated verbal approval for an audit summary:
 // "by phone, 18 Nov 2026".
 func payVerbalLabel(v VerbalApproval) string {
-	day := v.On
-	if t, err := time.Parse("2006-01-02", v.On); err == nil {
-		day = t.Format("2 Jan 2006")
-	}
-	return "by " + strings.ReplaceAll(v.How, "_", " ") + ", " + day
+	return VerbalHowPhrase(v.How) + ", " + longDay(v.On)
 }
 
 // releaseVerbalReservationTx sends a processing request that was taken on a

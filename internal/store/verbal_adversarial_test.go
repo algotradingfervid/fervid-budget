@@ -511,7 +511,7 @@ func TestAdvRaceMarkUrgentAgainstWithdraw(t *testing.T) {
 		id := seedUrgentPending(t, s, i, p.requester.ID, p.manager.ID, p.headID, requestRow{"urgent": 0, "urgency_reason": ""})
 		errs := advRace(
 			func() error {
-				_, err := s.MarkUrgent(ctx, p.requester, id, "Generator down", &VerbalApproval{How: "phone", On: localDay(1)})
+				_, err := s.MarkUrgent(ctx, p.requester, id, "Generator down", &VerbalApproval{How: "phone", On: localDay(1)}, true)
 				return err
 			},
 			func() error { return s.WithdrawRequest(ctx, p.requester, id) },
@@ -546,8 +546,8 @@ func TestAdvRaceTwoRecordApprovals(t *testing.T) {
 	for i := 1; i <= 8; i++ {
 		id := plantVerbalPaid(t, s, p, i, localDay(1))
 		errs := advRace(
-			func() error { return s.RecordApproval(ctx, p.manager, id, "") },
-			func() error { return s.RecordApproval(ctx, p.manager, id, "") },
+			func() error { return s.RecordApproval(ctx, p.manager, id, "", true) },
+			func() error { return s.RecordApproval(ctx, p.manager, id, "", true) },
 		)
 		if (errs[0] == nil) == (errs[1] == nil) {
 			t.Fatalf("round %d: errs = %v, want exactly one success", i, errs)
@@ -576,7 +576,7 @@ func TestAdvRaceReleaseAgainstRecordPayment(t *testing.T) {
 			t.Fatal(err)
 		}
 		errs := advRace(
-			func() error { return s.ReleaseRequest(ctx, p.accountant, id, "wrong bank", true, false) },
+			func() error { _, err := s.ReleaseRequest(ctx, p.accountant, id, "wrong bank", true, false); return err },
 			func() error {
 				_, err := s.RecordPaymentForRequest(ctx, p.accountant, id, advPay(localDay(1), 500000), "settled", "", nil)
 				return err
@@ -697,7 +697,7 @@ func TestAdvEveryActionOnEveryStatus(t *testing.T) {
 		// MarkUrgent, by the requester, with a valid verbal approval.
 		id := advStatusRow(t, s, p, next(), st.status, st.onHold, false)
 		snap, audits := advRowSnapshot(t, s, id), advAuditCount(t, s, id)
-		_, err := s.MarkUrgent(ctx, p.requester, id, "Site stopped", &VerbalApproval{How: "phone", On: localDay(1)})
+		_, err := s.MarkUrgent(ctx, p.requester, id, "Site stopped", &VerbalApproval{How: "phone", On: localDay(1)}, true)
 		check("MarkUrgent on "+st.name, id, st.name == "pending", err, snap, audits)
 
 		// PayOnVerbalApproval, by Accounts holding the grant.
@@ -709,7 +709,7 @@ func TestAdvEveryActionOnEveryStatus(t *testing.T) {
 		// RecordApproval with nothing to record: refused everywhere.
 		id = advStatusRow(t, s, p, next(), st.status, st.onHold, false)
 		snap, audits = advRowSnapshot(t, s, id), advAuditCount(t, s, id)
-		err = s.RecordApproval(ctx, p.manager, id, "")
+		err = s.RecordApproval(ctx, p.manager, id, "", true)
 		check("RecordApproval (nothing to record) on "+st.name, id, false, err, snap, audits)
 	}
 	// RecordApproval with an approval to record, in every status a request
@@ -721,11 +721,11 @@ func TestAdvEveryActionOnEveryStatus(t *testing.T) {
 	} {
 		id := advStatusRow(t, s, p, next(), st.status, st.onHold, true)
 		snap, audits := advRowSnapshot(t, s, id), advAuditCount(t, s, id)
-		err := s.RecordApproval(ctx, p.manager, id, "")
+		err := s.RecordApproval(ctx, p.manager, id, "", true)
 		check("RecordApproval (to record) on "+st.name, id, st.name != "cancelled", err, snap, audits)
 		// A second attempt is refused and changes nothing.
 		snap, audits = advRowSnapshot(t, s, id), advAuditCount(t, s, id)
-		err = s.RecordApproval(ctx, p.manager, id, "")
+		err = s.RecordApproval(ctx, p.manager, id, "", true)
 		check("RecordApproval again on "+st.name, id, false, err, snap, audits)
 	}
 	// A pending urgent request is the only one MarkUrgent and Pay accept, and
@@ -735,7 +735,7 @@ func TestAdvEveryActionOnEveryStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	snap, audits := advRowSnapshot(t, s, id), advAuditCount(t, s, id)
-	_, err := s.MarkUrgent(ctx, p.requester, id, "changed my mind", &VerbalApproval{How: "message", On: localDay(0)})
+	_, err := s.MarkUrgent(ctx, p.requester, id, "changed my mind", &VerbalApproval{How: "message", On: localDay(0)}, true)
 	check("MarkUrgent after paying on verbal", id, false, err, snap, audits)
 	err = s.PayOnVerbalApproval(ctx, p.other, id, true, nil, true)
 	check("PayOnVerbalApproval twice", id, false, err, snap, audits)
@@ -813,7 +813,7 @@ func TestAdvRequesterCannotPayOrRecordTheirOwnRequest(t *testing.T) {
 		"verbal_recorded_by": p.manager.ID, "verbal_checked_by": p.accountant.ID,
 	})
 	snap := advRowSnapshot(t, s, self)
-	if err := s.RecordApproval(ctx, p.manager, self, ""); !errors.Is(err, ErrForbidden) {
+	if err := s.RecordApproval(ctx, p.manager, self, "", true); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("record own request: %v, want ErrForbidden", err)
 	}
 	if advRowSnapshot(t, s, self) != snap {
@@ -821,10 +821,10 @@ func TestAdvRequesterCannotPayOrRecordTheirOwnRequest(t *testing.T) {
 	}
 	// Somebody who is neither requester nor approver is refused too.
 	paid := plantVerbalPaid(t, s, p, 3, localDay(1))
-	if err := s.RecordApproval(ctx, p.other, paid, ""); !errors.Is(err, ErrForbidden) {
+	if err := s.RecordApproval(ctx, p.other, paid, "", true); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("record by a stranger: %v, want ErrForbidden", err)
 	}
-	if err := s.RecordApproval(ctx, p.accountant, paid, ""); !errors.Is(err, ErrForbidden) {
+	if err := s.RecordApproval(ctx, p.accountant, paid, "", true); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("record by the accountant who paid: %v, want ErrForbidden", err)
 	}
 }
@@ -862,10 +862,10 @@ func TestAdvDeactivatedApproverThenReassign(t *testing.T) {
 	if err := s.ReassignRequest(ctx, admin, id, p.other.ID, "Manav has left", true); err != nil {
 		t.Fatalf("reassign approval to record: %v", err)
 	}
-	if err := s.RecordApproval(ctx, p.manager, id, ""); !errors.Is(err, ErrForbidden) {
+	if err := s.RecordApproval(ctx, p.manager, id, "", true); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("old approver recorded after reassignment: %v", err)
 	}
-	if err := s.RecordApproval(ctx, p.other, id, ""); err != nil {
+	if err := s.RecordApproval(ctx, p.other, id, "", true); err != nil {
 		t.Fatalf("new approver records: %v", err)
 	}
 	v := readVerbalRow(t, s, id)
@@ -902,10 +902,10 @@ func TestAdvApproverChangesBetweenPayAndRecord(t *testing.T) {
 	if _, err := s.RecordPaymentForRequest(ctx, p.accountant, id, advPay(localDay(1), 500000), "settled", "", nil); err != nil {
 		t.Fatalf("payment after reassignment: %v", err)
 	}
-	if err := s.RecordApproval(ctx, p.manager, id, ""); !errors.Is(err, ErrForbidden) {
+	if err := s.RecordApproval(ctx, p.manager, id, "", true); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("previous approver: %v, want ErrForbidden", err)
 	}
-	if err := s.RecordApproval(ctx, p.other, id, ""); err != nil {
+	if err := s.RecordApproval(ctx, p.other, id, "", true); err != nil {
 		t.Fatal(err)
 	}
 	r, err := s.Request(ctx, id)
@@ -967,7 +967,7 @@ func TestAdvVerbalDayBoundsAtLocalMidnight(t *testing.T) {
 			for _, c := range cases {
 				// MarkUrgent, by the requester.
 				id := plant(c.submitted)
-				_, err := s.MarkUrgent(ctx, p.requester, id, "Site stopped", &VerbalApproval{How: "phone", On: c.on})
+				_, err := s.MarkUrgent(ctx, p.requester, id, "Site stopped", &VerbalApproval{How: "phone", On: c.on}, true)
 				if (err == nil) != c.ok {
 					t.Errorf("MarkUrgent %s: err = %v, want ok=%v", c.name, err, c.ok)
 				}
@@ -1041,7 +1041,7 @@ func TestAdvRecordApprovalGapUsesTheLocalDay(t *testing.T) {
 	s := newTestStore(t)
 	p := seedVerbalParty(t, s)
 	id := plantVerbalPaid(t, s, p, 1, time.Now().Format("2006-01-02"))
-	if err := s.RecordApproval(ctx, p.manager, id, ""); err != nil {
+	if err := s.RecordApproval(ctx, p.manager, id, "", true); err != nil {
 		t.Fatal(err)
 	}
 	if _, summary := lastAudit(t, s, id); !strings.Contains(summary, "Recorded on the day of payment") {
@@ -1110,7 +1110,7 @@ func TestAdvInstallmentThenBalanceOnAVerbalRequest(t *testing.T) {
 	if err := s.ReserveRequest(ctx, p.accountant, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReleaseRequest(ctx, p.accountant, id, "later", true, false); err != nil {
+	if _, err := s.ReleaseRequest(ctx, p.accountant, id, "later", true, false); err != nil {
 		t.Fatal(err)
 	}
 	if v := readVerbalRow(t, s, id); v.Status != "approved" || v.PaidOnVerbal != 1 || v.ApprovedAm.Int64 != 1000000 {
@@ -1156,7 +1156,7 @@ func TestAdvInstallmentThenBalanceOnAVerbalRequest(t *testing.T) {
 	if sum != 1000000 {
 		t.Fatalf("verbal ledger sum = %d, want 1000000", sum)
 	}
-	if err := s.RecordApproval(ctx, p.manager, id, ""); err != nil {
+	if err := s.RecordApproval(ctx, p.manager, id, "", true); err != nil {
 		t.Fatal(err)
 	}
 	_, summary := lastAudit(t, s, id)
@@ -1192,7 +1192,7 @@ func TestAdvPartialSettlementOnAVerbalRequest(t *testing.T) {
 	if r.Status != "completed_partial" || r.PaidAmount != 700000 || !r.ApprovalToRecord() {
 		t.Fatalf("after accept: %s paid=%d to-record=%v", r.Status, r.PaidAmount, r.ApprovalToRecord())
 	}
-	if err := s.RecordApproval(ctx, p.manager, id, ""); err != nil {
+	if err := s.RecordApproval(ctx, p.manager, id, "", true); err != nil {
 		t.Fatalf("record after completed_partial: %v", err)
 	}
 	if gridActual(t, s, localDay(2)[:7], p.headID) != 700000 {
@@ -1232,7 +1232,7 @@ func TestAdvRecoverableUrgentRequestThroughTheVerbalPath(t *testing.T) {
 	if got := gridActual(t, s, localDay(1)[:7], p.headID); got != 0 {
 		t.Fatalf("grid counted a recoverable: %d", got)
 	}
-	if err := s.RecordApproval(ctx, p.manager, id, ""); err != nil {
+	if err := s.RecordApproval(ctx, p.manager, id, "", true); err != nil {
 		t.Fatal(err)
 	}
 	advIntegrity(t, s)
@@ -1249,7 +1249,7 @@ func TestAdvAuditAndHistoryOfTheWholeFlow(t *testing.T) {
 	id := seedUrgentPending(t, s, 1, p.requester.ID, p.manager.ID, p.headID, requestRow{"urgent": 0, "urgency_reason": ""})
 
 	// Refusals along the way write nothing.
-	if _, err := s.MarkUrgent(ctx, p.other, id, "x", nil); err == nil {
+	if _, err := s.MarkUrgent(ctx, p.other, id, "x", nil, true); err == nil {
 		t.Fatal("a stranger marked the request urgent")
 	}
 	if err := s.PayOnVerbalApproval(ctx, p.accountant, id, true, nil, true); err == nil {
@@ -1259,7 +1259,7 @@ func TestAdvAuditAndHistoryOfTheWholeFlow(t *testing.T) {
 		t.Fatalf("refusals wrote %d audit rows", n)
 	}
 
-	if _, err := s.MarkUrgent(ctx, p.requester, id, "Generator down", &VerbalApproval{How: "phone", On: localDay(2)}); err != nil {
+	if _, err := s.MarkUrgent(ctx, p.requester, id, "Generator down", &VerbalApproval{How: "phone", On: localDay(2)}, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.PayOnVerbalApproval(ctx, p.accountant, id, true, nil, true); err != nil {
@@ -1268,7 +1268,7 @@ func TestAdvAuditAndHistoryOfTheWholeFlow(t *testing.T) {
 	if _, err := s.RecordPaymentForRequest(ctx, p.accountant, id, advPay(localDay(1), 18500000), "settled", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordApproval(ctx, p.manager, id, "confirmed"); err != nil {
+	if err := s.RecordApproval(ctx, p.manager, id, "confirmed", true); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"mark_urgent", "reserve_verbal", "settle", "record_approval"}
