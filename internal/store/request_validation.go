@@ -27,7 +27,7 @@ import (
 // paid to the counterparty or tender authority the requester names.
 var requestTypes = map[string]bool{
 	"vendor_invoice": true, "vendor_advance": true, "reimbursement": true,
-	"employee_advance": true, "recoverable": true,
+	"employee_advance": true, "recoverable": true, "statutory": true,
 }
 
 // budgetOnlyTypes are the types that are always a budget expense against a
@@ -36,6 +36,7 @@ var budgetOnlyTypes = map[string]string{
 	"vendor_invoice": "a vendor invoice",
 	"vendor_advance": "a vendor advance",
 	"reimbursement":  "reimbursement",
+	"statutory":      "a statutory payment",
 }
 
 // recoverableRule is what one recoverable category demands of a request.
@@ -128,8 +129,13 @@ func validateRequestInput(in RequestInput, rules map[string]recoverableRule) err
 		if in.Treatment != "budget" {
 			return fmt.Errorf("%w: %s is a budget expense", ErrValidation, noun)
 		}
-		if err := needsProjectHead(); err != nil {
-			return err
+		// A statutory payment is charged through its split lines, or not at
+		// all when its category is outside the budget; validateStatutoryTx
+		// checks which, so it is the one budget type without this rule.
+		if in.Type != "statutory" {
+			if err := needsProjectHead(); err != nil {
+				return err
+			}
 		}
 	}
 	switch in.Type {
@@ -234,6 +240,19 @@ func scrubFieldsNotOwned(in RequestInput) RequestInput {
 	// master that would put that vendor's name over the payee the requester typed.
 	if in.Type == "recoverable" {
 		in.VendorID = 0
+	}
+	// A statutory payment (CR-03/05) is paid to the authority it names and is
+	// charged only through its split lines: the row carries the first line's
+	// project and head for display, or none. Other types never keep its fields.
+	if in.Type == "statutory" {
+		in.VendorID, in.ProjectID, in.HeadID = 0, 0, 0
+		if len(in.Splits) > 0 {
+			in.ProjectID, in.HeadID = in.Splits[0].ProjectID, in.Splits[0].HeadID
+		}
+	} else {
+		in.StatutoryCategory, in.StatutoryPeriod, in.ChallanRef = "", "", ""
+		in.PenaltyAmount = 0
+		in.Splits = nil
 	}
 	return in
 }

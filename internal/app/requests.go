@@ -65,6 +65,9 @@ var requestTypeLabels = func() map[string]string {
 	for _, option := range requestTypeOptions {
 		out[option.Key] = option.Label
 	}
+	// Its card is shown only to request:create_statutory holders
+	// (statutory_request.go), so it is not in requestTypeOptions.
+	out["statutory"] = "Statutory payment"
 	return out
 }()
 
@@ -77,6 +80,10 @@ const unofferedRequestType = "That is not a request type this system raises. Pic
 // shows the chooser with an error (400).
 func (a *App) requestNew(w http.ResponseWriter, r *http.Request) {
 	kind := r.URL.Query().Get("type")
+	if kind == "statutory" {
+		a.statutoryNew(w, r)
+		return
+	}
 	label, known := requestTypeLabels[kind]
 	if !known {
 		if kind != "" {
@@ -199,6 +206,10 @@ func resolveRecoverableCategory(code string, cats []store.RecoverableCategory) s
 // is shown again with the message (or the error page for a server fault).
 func (a *App) requestCreate(w http.ResponseWriter, r *http.Request) {
 	in, err := requestInput(r)
+	if in.Type == "statutory" && !a.canRaiseStatutory(r) {
+		a.refuseStatutory(w, r)
+		return
+	}
 	var stagedPath string
 	if err == nil {
 		var attachment *store.AttachmentInput
@@ -237,6 +248,10 @@ func userError(err error) (int, bool) {
 // type has no card, it answers 400 when the store did not know the type at all,
 // and otherwise shows the chooser with the store's message.
 func (a *App) renderRejectedRequestForm(w http.ResponseWriter, r *http.Request, status int, in store.RequestInput, refusal error) {
+	if in.Type == "statutory" {
+		a.statutoryRejectedNew(w, r, status, in, refusal)
+		return
+	}
 	message := friendly(refusal)
 	label, known := requestTypeLabels[in.Type]
 	if !known {
@@ -444,6 +459,12 @@ func requestInput(r *http.Request) (store.RequestInput, error) {
 		AttachmentExceptionReason: r.FormValue("attachment_exception_reason"),
 		ManagerID:                 parseID(r.FormValue("manager_id")),
 	}
+	if in.Type == "statutory" {
+		if err := readStatutoryFields(r, &in); err != nil {
+			in.Amount, _ = money.ParsePaise(r.FormValue("amount"))
+			return in, err
+		}
+	}
 	amount, err := money.ParsePaise(r.FormValue("amount"))
 	in.Amount = amount
 	if err != nil {
@@ -585,6 +606,10 @@ func (a *App) requestDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.showsReturnedCorrection(r, req) {
+		if req.Type == "statutory" {
+			a.statutoryEditPage(w, r, req)
+			return
+		}
 		data, err := a.requestEditData(r, req)
 		if err != nil {
 			a.respondStoreError(w, r, err)
@@ -670,6 +695,10 @@ func (a *App) mayReassignApprover(u store.User, req store.Request) bool {
 func (a *App) requestEditForm(w http.ResponseWriter, r *http.Request) {
 	req, ok := a.loadEditableRequest(w, r)
 	if !ok {
+		return
+	}
+	if req.Type == "statutory" {
+		a.statutoryEditPage(w, r, req)
 		return
 	}
 	data, err := a.requestEditData(r, req)
@@ -889,6 +918,10 @@ func (a *App) requestEdit(w http.ResponseWriter, r *http.Request) {
 // message and what was typed; fields the form does not edit come from the
 // stored request.
 func (a *App) renderRejectedEdit(w http.ResponseWriter, r *http.Request, stored store.Request, in store.RequestInput, status int, refusal error) {
+	if stored.Type == "statutory" {
+		a.statutoryRejectedEdit(w, r, stored, in, status, refusal)
+		return
+	}
 	data, err := a.requestEditData(r, editedRequest(stored, in))
 	if err != nil {
 		a.respondStoreError(w, r, err)

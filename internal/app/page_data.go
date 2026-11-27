@@ -137,6 +137,9 @@ type PageData struct {
 	// MarkUrgent is the requester's "Mark as urgent" window (verbal_mark.go);
 	// nil when the reader may not use it on this request.
 	MarkUrgent *markUrgentSheet
+	// Statutory is the statutory payment form's own data (CR-03/05,
+	// statutory_request.go); nil on every other screen.
+	Statutory *statutoryForm
 
 	// Vendor master. Vendor.Bank is nil for a caller without vendor_bank:view:
 	// the store does not even read the bank columns for them.
