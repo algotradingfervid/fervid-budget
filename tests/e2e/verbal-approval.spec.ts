@@ -30,7 +30,7 @@ async function cast(adminPage: Page, runId: string): Promise<Cast> {
   return {
     employee: await createUser(adminPage, 'employee', runId, [/^Requester/]),
     approver: await createUser(adminPage, 'approver', runId, [/^Manager/]),
-    accountant: await createUser(adminPage, 'accounts', runId, [/^Accounts/])
+    accountant: await createUser(adminPage, 'accounts', runId, [/^Accounts —/])
   };
 }
 
