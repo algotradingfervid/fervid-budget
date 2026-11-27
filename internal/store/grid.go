@@ -22,20 +22,26 @@ func (s *Store) Grid(ctx context.Context, month, status, q string) (GridData, er
 	}
 	// A recoverable payment is a deposit, not an expense: it never counts as
 	// budget actuals. The COALESCE keeps payments with no linked request
-	// counting as spend.
-	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.name,h.id,h.name,h.active,p.active,COALESCE(h.due_day,''),COALESCE(b.amount,0),
-		COALESCE(SUM(CASE WHEN py.voided_at IS NULL AND COALESCE(pr.treatment,'') <> 'recoverable' THEN py.amount ELSE 0 END),0)
+	// counting as spend. A split statutory payment (CR-03/05) charges its
+	// payment_splits lines to their heads in place of its own head_id; a
+	// statutory payment outside the budget has no head and no lines, so it
+	// counts nowhere. Voided payments charge nothing but, as before, still
+	// keep a retired head's row in the month.
+	rows, err := s.db.QueryContext(ctx, `WITH spend(head_id,amount) AS (
+			SELECT py.head_id, CASE WHEN py.voided_at IS NULL THEN py.amount ELSE 0 END
+			FROM payments py LEFT JOIN payment_requests pr ON pr.id=py.request_id
+			WHERE py.head_id IS NOT NULL AND substr(py.paid_on,1,7)=? AND COALESCE(pr.treatment,'') <> 'recoverable'
+				AND NOT EXISTS(SELECT 1 FROM payment_splits sx WHERE sx.payment_id=py.id)
+			UNION ALL
+			SELECT ps.head_id, CASE WHEN py.voided_at IS NULL THEN ps.amount ELSE 0 END
+			FROM payment_splits ps JOIN payments py ON py.id=ps.payment_id LEFT JOIN payment_requests pr ON pr.id=py.request_id
+			WHERE substr(py.paid_on,1,7)=? AND COALESCE(pr.treatment,'') <> 'recoverable'),
+		head_spend AS (SELECT head_id, SUM(amount) AS actual FROM spend GROUP BY head_id)
+		SELECT p.id,p.name,h.id,h.name,h.active,p.active,COALESCE(h.due_day,''),COALESCE(b.amount,0),COALESCE(hs.actual,0)
 		FROM heads h JOIN projects p ON p.id=h.project_id
 		LEFT JOIN budgets b ON b.head_id=h.id AND b.month=?
-		LEFT JOIN payments py ON py.head_id=h.id AND substr(py.paid_on,1,7)=?
-		LEFT JOIN payment_requests pr ON pr.id=py.request_id
-		WHERE (h.active=1 AND p.active=1)
-			OR b.id IS NOT NULL
-			OR EXISTS(SELECT 1 FROM payments px
-				LEFT JOIN payment_requests pxr ON pxr.id=px.request_id
-				WHERE px.head_id=h.id AND substr(px.paid_on,1,7)=?
-					AND COALESCE(pxr.treatment,'') <> 'recoverable')
-		GROUP BY p.id,p.name,h.id,h.name,h.active,p.active,h.due_day,b.amount
+		LEFT JOIN head_spend hs ON hs.head_id=h.id
+		WHERE (h.active=1 AND p.active=1) OR b.id IS NOT NULL OR hs.head_id IS NOT NULL
 		ORDER BY p.sort_order,p.name,h.sort_order,h.name`, month, month, month)
 	if err != nil {
 		return GridData{}, err

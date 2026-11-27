@@ -126,7 +126,7 @@ func (s *Store) UpsertHead(ctx context.Context, id, projectID int64, name, dueDa
 		}
 		if oldParent != projectID {
 			var used bool
-			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM budgets WHERE head_id=? UNION ALL SELECT 1 FROM payments WHERE head_id=? UNION ALL SELECT 1 FROM payment_requests WHERE head_id=?)`, id, id, id).Scan(&used)
+			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM budgets WHERE head_id=? UNION ALL SELECT 1 FROM payments WHERE head_id=? UNION ALL SELECT 1 FROM payment_requests WHERE head_id=? UNION ALL SELECT 1 FROM request_splits WHERE head_id=? UNION ALL SELECT 1 FROM payment_splits WHERE head_id=?)`, id, id, id, id, id).Scan(&used)
 			if err != nil {
 				return 0, err
 			}
