@@ -120,7 +120,7 @@
       <div class="field span-12">
         <label for="remarks">Processing note <span class="opt" aria-hidden="true">optional</span></label>
         <textarea id="remarks" name="remarks">{{.Payment.Remarks}}</textarea>
-        <span class="hint">This system does no tax arithmetic. Record what you did so the trail explains the difference.</span>
+        <span class="hint">{{if .PayDeductions}}The deductions above are already recorded. Note anything else about this transfer.{{else}}This system does no tax arithmetic. Record what you did so the trail explains the difference.{{end}}</span>
       </div>
     </div>
   </fieldset>

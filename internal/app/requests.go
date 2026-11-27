@@ -637,7 +637,7 @@ func (a *App) showsReturnedCorrection(r *http.Request, req store.Request) bool {
 // thread, documents, edit revision, payments, the latest payment (if any) and,
 // for a reader who may reassign the approval, the list of possible approvers.
 func (a *App) requestDetailData(r *http.Request, req store.Request, title string) (PageData, error) {
-	thread, err := a.st.RequestThread(r.Context(), req.ID)
+	thread, err := a.requestThread(r.Context(), req.ID)
 	if err != nil {
 		return PageData{}, err
 	}
@@ -769,7 +769,7 @@ func (a *App) requestEditData(r *http.Request, req store.Request) (PageData, err
 	if err := a.offerRetiredRefs(r, &data, req); err != nil {
 		return PageData{}, err
 	}
-	if data.Thread, err = a.st.RequestThread(r.Context(), req.ID); err != nil {
+	if data.Thread, err = a.requestThread(r.Context(), req.ID); err != nil {
 		return PageData{}, err
 	}
 	if data.RequestAtts, err = a.st.RequestAttachments(r.Context(), req.ID); err != nil {

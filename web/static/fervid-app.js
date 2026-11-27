@@ -998,6 +998,9 @@
         more: source.getAttribute("data-diff-more") || "more than approved — not allowed",
       };
       const note = document.getElementById("diff-note");
+      const icon = banner.querySelector(".b-ico");
+      const over = source.getAttribute("data-diff-over"); // "{paid} is more than … of ₹98,000.00."
+      const rupeesOf = (paise) => indianGroup(`${(paise / 100n).toString()}.${(paise % 100n).toString().padStart(2, "0")}`);
       source.setAttribute("data-diff-bound", "1");
 
       const sync = () => {
@@ -1008,13 +1011,22 @@
         }
         banner.hidden = false;
         const diff = approved - BigInt(value.paise);
-        banner.className = `banner ${diff === 0n ? "good" : diff > 0n ? "warn" : "bad"}`;
-        if (note) note.textContent = note.getAttribute(diff === 0n ? "data-match-note" : "data-other-note");
+        const tone = diff === 0n ? "good" : diff > 0n ? "warn" : "bad";
+        banner.className = `banner ${tone}`;
+        // The icon follows the state: a refused amount never shows a tick.
+        if (icon) icon.textContent = { good: "✓", warn: "!", bad: "✕" }[tone];
+        if (note) {
+          // Over the net is refused outright, so nothing more will be asked.
+          const say = note.getAttribute(diff === 0n ? "data-match-note" : diff > 0n ? "data-less-note" : "data-over-note") || "";
+          note.textContent = say;
+          note.hidden = say === "";
+        }
         if (diff === 0n) {
           text.textContent = words.match;
+        } else if (diff < 0n && over) {
+          text.textContent = over.replace("{paid}", `₹${rupeesOf(BigInt(value.paise))}`);
         } else {
-          const absolute = diff < 0n ? -diff : diff;
-          const rupees = indianGroup(`${(absolute / 100n).toString()}.${(absolute % 100n).toString().padStart(2, "0")}`);
+          const rupees = rupeesOf(diff < 0n ? -diff : diff);
           text.textContent = diff > 0n
             ? `₹${rupees} ${words.less}`
             : `₹${rupees} ${words.more}`;
@@ -1202,7 +1214,7 @@
       let label = kindLabel[row.querySelector('[name="ded_kind"]').value] || "";
       if (section) label += " " + section;
       if (rate) label += " at " + rate + "%";
-      rows.push([label, amount]);
+      rows.push([label, amount, rate]);
       net -= amount;
     }
     if (summary) {
@@ -1218,6 +1230,27 @@
     if (netRow) {
       netRow.textContent = fmt(net);
       netRow.closest(".cmp-row").classList.toggle("is-bad", net <= 0);
+    }
+    // B2: while the net is ₹0 or less the amounts turn red, and a single
+    // line says what share of the approved amount it is.
+    for (const input of form.querySelectorAll('[name="ded_amount"]')) {
+      const amount = parse(input.value);
+      const bad = amount !== null && (amount < 0 || (net <= 0 && amount > 0));
+      input.classList.toggle("bad", bad);
+      if (bad) input.setAttribute("aria-invalid", "true");
+      else input.removeAttribute("aria-invalid");
+    }
+    const lineHint = form.querySelector("[data-line-hint]");
+    if (lineHint) {
+      let say = "";
+      if (net <= 0 && rows.length === 1 && gross > 0) {
+        const total = gross - net;
+        say = `This is ${Math.floor(total * 100 / gross)}% of the approved amount.`;
+        const rate = Number(rows[0][2]);
+        if (rate > 0) say += ` At ${rows[0][2]}% it would be ${fmt(Math.round(gross * rate / 100 / 100) * 100)}.`;
+      }
+      lineHint.textContent = say;
+      lineHint.hidden = say === "";
     }
     const chosen = form.querySelector('[name="assignee_id"]:checked');
     for (const pk of form.querySelectorAll(".pk")) pk.classList.toggle("is-on", pk.contains(chosen));
@@ -1258,7 +1291,13 @@
   });
   document.addEventListener("change", (event) => {
     const form = event.target.closest("[data-review-form]");
-    if (form) recompute(form);
+    if (!form) return;
+    // A typed amount reads back grouped, "100000" as "1,00,000".
+    if (event.target.name === "ded_amount") {
+      const paise = parse(event.target.value);
+      if (paise !== null) event.target.value = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(paise / 100);
+    }
+    recompute(form);
   });
   document.addEventListener("click", (event) => {
     const remove = event.target.closest("[data-ded-remove]");
@@ -1272,7 +1311,17 @@
     }
     recompute(form);
   });
+  // "Check before you approve" starts closed on phones (mock-up B), once per
+  // page load, so adding a deduction line never folds it away again.
+  function collapseOnPhones() {
+    if (!window.matchMedia("(max-width: 860px)").matches) return;
+    for (const details of document.querySelectorAll("details[data-collapse-phone]")) details.open = false;
+  }
+  function onLoad() {
+    collapseOnPhones();
+    initAll();
+  }
   document.addEventListener("htmx:afterSwap", initAll);
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initAll);
-  else initAll();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", onLoad);
+  else onLoad();
 })();

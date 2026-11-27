@@ -173,10 +173,13 @@
         <span class="f-ico" aria-hidden="true">{{fileKind .OriginalName}}</span><span><b>{{.OriginalName}}</b><small>{{fileSize .SizeBytes}}</small></span>
       </div>
       {{end}}
-      <div class="uploader" style="padding:10px">
-        <label for="attachment"><b>Add the challan or working</b></label>
-        <small>PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB</small>
-        <input type="file" id="attachment" name="attachment" accept=".pdf,.jpg,.jpeg,.png">
+      <div class="stack-8">
+        <div class="uploader">
+          <div class="up-ico" aria-hidden="true">⇪</div>
+          <label for="attachment"><b>Add the challan or working</b></label>
+          <small>PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB</small>
+          <input type="file" id="attachment" name="attachment" accept=".pdf,.jpg,.jpeg,.png">
+        </div>
       </div>
     </div>
     {{if eq (index .Settings "require_attachments") "1"}}

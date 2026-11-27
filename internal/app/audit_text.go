@@ -5,12 +5,16 @@ package app
 // "field: old → new" lines the audit screens show.
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
+	"fervidbudget/internal/money"
 	"fervidbudget/internal/store"
 )
 
@@ -162,4 +166,108 @@ func (a *App) recordAudit(r *http.Request, in store.AuditInput) {
 			"error", err,
 		)
 	}
+}
+
+// approvalReworded matches a manager's approval summary, "Kavita Rao approved
+// request PR-2026-000141 for ₹1,00,000.00", up to the amount.
+var approvalReworded = regexp.MustCompile(`^(.+?) approved request \S+ for `)
+
+// approvalTitle words a manager's approval as the mock-up's history line,
+// "Kavita Rao approved it for ₹1,00,000.00" (the page is already about the
+// request), and returns what followed the amount ("Now waiting for Accounts
+// review.") separately, for the line's body.
+func approvalTitle(summary string) (title, then string) {
+	title = approvalReworded.ReplaceAllString(summary, "$1 approved it for ")
+	// Cut after the amount, never inside a name such as "R. Kumar".
+	at := strings.Index(title, " approved it for ")
+	if at < 0 {
+		return title, ""
+	}
+	if amount, tail, ok := strings.Cut(title[at:], ". "); ok {
+		return title[:at] + amount, tail
+	}
+	return title, ""
+}
+
+// accountsApproveBody is the body of an Accounts Manager's approve-and-assign
+// line: "Net to transfer ₹98,000.00." and the note to the assignee in quotes,
+// one paragraph each, read from the audit row's after snapshot.
+func accountsApproveBody(e store.AuditEntry) string {
+	var after struct {
+		Amount         int64
+		ApprovedAmount *int64
+		AssignNote     string
+		Deductions     []store.Deduction
+	}
+	if json.Unmarshal([]byte(e.AfterJSON), &after) != nil || after.Amount == 0 {
+		return ""
+	}
+	gross := after.Amount
+	if after.ApprovedAmount != nil {
+		gross = *after.ApprovedAmount
+	}
+	lines := []string{"Net to transfer " + money.FormatPaise(gross-store.DeductionsTotal(after.Deductions)) + "."}
+	if note := strings.TrimSpace(after.AssignNote); note != "" {
+		lines = append(lines, "“"+note+"”")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// requestThread is store.RequestThread worded as the CR-03/05 mock-up: a
+// manager's approval reads "approved it for …" with what happens next below
+// it, and the Accounts Manager's approve-and-assign line carries the net to
+// transfer and the quoted note. An event body's lines are its paragraphs.
+func (a *App) requestThread(ctx context.Context, id int64) ([]store.ThreadEntry, error) {
+	thread, err := a.st.RequestThread(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var decisions []store.AuditEntry
+	if slices.ContainsFunc(thread, func(e store.ThreadEntry) bool { return e.Action == "accounts_approve" }) {
+		audit, err := a.st.Audit(ctx, "payment_request", id, 200)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range audit {
+			if e.Action == "accounts_approve" {
+				decisions = append(decisions, e)
+			}
+		}
+		// The store lists newest first; the thread runs oldest first.
+		slices.SortStableFunc(decisions, func(x, y store.AuditEntry) int {
+			if c := x.CreatedAt.Compare(y.CreatedAt); c != 0 {
+				return c
+			}
+			return cmp.Compare(x.ID, y.ID)
+		})
+	}
+	next := 0
+	for i := range thread {
+		e := &thread[i]
+		if e.Kind != "event" {
+			continue
+		}
+		switch e.Action {
+		case "approve":
+			title, then := approvalTitle(e.Title)
+			e.Title = title
+			if then != "" {
+				e.Body = strings.TrimSpace(then + "\n" + e.Body)
+			}
+		case "accounts_approve":
+			if next < len(decisions) {
+				e.Body = accountsApproveBody(decisions[next])
+				next++
+			}
+		}
+	}
+	return thread, nil
+}
+
+// bodyLines splits an event body into its paragraphs.
+func bodyLines(body string) []string {
+	if strings.TrimSpace(body) == "" {
+		return nil
+	}
+	return strings.Split(body, "\n")
 }

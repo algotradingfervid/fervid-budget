@@ -787,7 +787,7 @@ func TestPaymentDetailHeadTrailAndProofReadLikeTheMockup(t *testing.T) {
 		// is waiting on rather than reading them their own name.
 		`class="pill partial"`, "Partial — manager review", `class="waiting you"`, "Waiting on you",
 		// The trail's body no longer repeats the name in the head above it.
-		`<div class="tl-body">Approved request PR-2026-000001`,
+		`<div class="tl-body">Approved it for ₹5,000.00`,
 		// The mockup's second proof row: the request's own invoice.
 		"SE-26-27-1184.pdf", "Invoice from the request",
 	)

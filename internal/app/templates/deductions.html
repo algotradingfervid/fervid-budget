@@ -37,7 +37,7 @@
       <div class="field span-6">
         <label for="net">Net to transfer</label>
         <input id="net" value="{{money $d.Net}}" readonly data-approved="{{$d.Net}}"
-               data-diff-match="Matches the net to transfer" data-diff-less="less than the net to transfer" data-diff-more="more than the net to transfer — not allowed">
+               data-diff-match="Matches the net to transfer" data-diff-less="less than the net to transfer" data-diff-over="{paid} is more than the net to transfer of {{money $d.Net}}.">
         <span class="hint">Approved amount less the deductions {{if $d.SetBy}}{{$d.SetBy}}{{else}}Accounts review{{end}} set.</span>
       </div>
       <div class="field span-6 money-field">
@@ -49,7 +49,7 @@
         <div class="banner good" id="diff-banner" style="margin:0">
           <span class="b-ico" aria-hidden="true">✓</span>
           <div><b id="diff-text">Matches the net to transfer</b>
-            <p id="diff-note" data-match-note="The request will complete at {{money $d.Gross}} ({{$d.Breakdown}})." data-other-note="You will be asked whether this settles the obligation in full or leaves a balance due.">The request will complete at {{money $d.Gross}} ({{$d.Breakdown}}).</p></div>
+            <p id="diff-note" data-match-note="The request will complete at {{money $d.Gross}} ({{$d.Breakdown}})." data-less-note="You will be asked whether this settles the obligation in full or leaves a balance due.">The request will complete at {{money $d.Gross}} ({{$d.Breakdown}}).</p></div>
         </div>
       </div>
       {{if .Perms.Can "reservation" "release"}}<div class="field span-12"><p class="hint" style="margin:0">Amount must differ? <a href="/requests/{{.Request2.ID}}/reservation">Release back to Accounts review</a> with a reason, and {{if $d.SetBy}}{{$d.SetBy}}{{else}}the Accounts Manager{{end}} will change the deductions.</p></div>{{end}}

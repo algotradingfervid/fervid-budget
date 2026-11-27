@@ -258,7 +258,13 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
 		Action: "accounts_approve", EntityType: "payment_request", EntityID: &id,
 		Summary: actor.Name + " approved it for payment" + decisionPhrase(actor, d.AssigneeID, assigneeName, ds),
-		Before:  before, After: map[string]any{"request": after, "deductions": ds}}); err != nil {
+		// The request's fields stay at the top level, as on every other
+		// request audit row, so the history compares like with like and
+		// shows no field changes; the deductions ride alongside.
+		Before: before, After: struct {
+			Request
+			Deductions []Deduction
+		}{after, ds}}); err != nil {
 		return err
 	}
 	return tx.Commit()

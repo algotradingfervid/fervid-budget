@@ -87,6 +87,7 @@ func templateFuncs() template.FuncMap {
 		"inWords":      money.InWords,
 		"amountValue":  amountValue,
 		"dateLong":     formatLongDate,
+		"dayLong":      dayLong,
 		"requestTypes": func() []requestTypeOption { return requestTypeOptions },
 		// The list filters offer every type, including Statutory payment,
 		// whose chooser card only some users see.
@@ -99,6 +100,7 @@ func templateFuncs() template.FuncMap {
 		"threadGlyph":  threadGlyph,
 		"threadValue":  threadValue,
 		"threadField":  threadField,
+		"bodyLines":    bodyLines,
 		"fileKind":     fileKind,
 		// Payment linking and settlement. Display only: every rule these
 		// read from is enforced in the store.

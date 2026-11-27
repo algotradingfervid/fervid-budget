@@ -214,8 +214,14 @@ const (
 func activeNavKey(path string) string {
 	// The review panel (/requests/{id}/accounts-review) sits under the
 	// request's URL but is part of the Accounts review page.
-	if strings.HasPrefix(path, "/requests/") && strings.HasSuffix(path, "/accounts-review") {
+	// So do the review form's own posts, which re-draw it on a refusal.
+	if strings.HasPrefix(path, "/requests/") && (strings.HasSuffix(path, "/accounts-review") ||
+		strings.HasSuffix(path, "/accounts-approve") || strings.HasSuffix(path, "/accounts-send-back")) {
 		path = "/accounts-review"
+	}
+	// Recording a payment is Accounts queue work, not the ledger.
+	if path == "/payments/new" {
+		path = "/accounts-queue"
 	}
 	active := ""
 	matched := 0
