@@ -515,7 +515,11 @@ test.describe('approving', () => {
       requester.page.getByRole('link', { name: 'Edit request' }),
       'and the edit control is gone'
     ).toHaveCount(0);
-    expect(await thread(requester, req.id), 'the decision is on the shared history').toContain('approved request');
+    // CR-03/05 wording: the history line names the approver and the figure
+    // ("R. Kumar approved it for ₹1,00,000").
+    expect(await thread(requester, req.id), 'the decision is on the shared history').toContain(
+      `${mgrA.subject.name} approved it for ₹12,000.00`
+    );
   });
 
   test('TC-C-014 — an adjusted amount GREATER than requested is refused', async () => {
@@ -1244,9 +1248,15 @@ test.describe('the cancellation flow', () => {
     );
     await expect(requester.page.locator('.banner.locked'), 'and locked again').toBeVisible();
     await expect(requester.page.locator('.banner.warn'), 'with nothing frozen').toHaveCount(0);
+    // The audit log shows the action by its label; the Action filter, which
+    // matches the stored action name, proves it is its own action.
     const trail = await auditTrail(req.id);
-    expect(trail, 'the decision has its own action').toContain('cancel_decline');
+    expect(trail, 'the decision has its own action').toContain('Cancellation declined');
     expect(trail, 'carrying the reason').toContain('The deposit is non-refundable.');
+    await boss.goto(`/audit?entity=payment_request&id=${req.id}&action=cancel_decline`);
+    const declined = boss.locator('table.t-cards > tbody > tr');
+    await expect(declined, 'exactly one row is filed under cancel_decline').toHaveCount(1);
+    await expect(declined, 'and it is the decline, with its reason').toContainText('The deposit is non-refundable.');
   });
 
   test('TC-C-093 — accepting closes the request permanently, and the note is optional', async () => {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,6 +117,40 @@ func TestFxaReassignWithAssignGrantOnly(t *testing.T) {
 	resp = s.postForm(fmt.Sprintf("/requests/%d/reassign", self), form)
 	requireStatus(t, resp, http.StatusForbidden)
 	resp.Body.Close()
+}
+
+// R4 opened POST /requests/{id}/reassign to reservation:assign as well as
+// reservation:reassign, but a caller holding neither is still refused at the
+// permission gate, before the CSRF check: with no token they read the
+// permission refusal, not "form session expired", and with a token the same
+// one. A holder of either grant gets past the gate to the CSRF check.
+func TestFxaReassignRouteGateRefusesHoldersOfNeither(t *testing.T) {
+	f := newReviewAppFixture(t)
+	s := f.s
+	id := seedApprovedFor(t, s, f, 144)
+	if err := s.st.ReserveRequest(s.ctx, f.acc, id); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/requests/%d/reassign", id)
+	const gate = "You do not have permission to perform this action."
+	noToken := func() *http.Response {
+		return s.request(http.MethodPost, path, strings.NewReader("to_user_id=1"), "application/x-www-form-urlencoded")
+	}
+	s.login(f.acc.Email, accPassword) // the system Accounts role holds neither grant
+	resp := noToken()
+	requireStatus(t, resp, http.StatusForbidden)
+	mustContain(t, "no token, neither grant", responseBody(t, resp), gate)
+	resp = s.postForm(path, url.Values{"to_user_id": {"1"}})
+	requireStatus(t, resp, http.StatusForbidden)
+	mustContain(t, "token, neither grant", responseBody(t, resp), gate)
+	// Control: the Accounts Manager holds both, passes the gate and is stopped
+	// by the CSRF check instead.
+	s.login(f.am.Email, amPassword)
+	resp = noToken()
+	requireStatus(t, resp, http.StatusForbidden)
+	body := responseBody(t, resp)
+	mustContain(t, "holder, no token", body, "Your form session expired.")
+	mustNotContain(t, "holder, no token", body, gate)
 }
 
 // An installment with Accounts review on sends the balance back to the
