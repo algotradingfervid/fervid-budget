@@ -214,6 +214,9 @@ func (a *App) routes(mux *http.ServeMux) {
 	// their own permissions; deleting one is separate from editing it.
 	write("POST /configuration/recoverable-categories", "recoverable_category", "edit", a.recoverableCategorySave)
 	write("POST /configuration/recoverable-categories/{id}/delete", "recoverable_category", "delete", a.recoverableCategoryDelete)
+	// W1-E (CR-03/05): the Accounts review switch and the statutory category master.
+	write("POST /configuration/accounts-review", "config", "edit", a.accountsReviewSwitch)
+	write("POST /configuration/statutory-categories/{id}", "statutory_category", "edit", a.statutoryCategorySave)
 	read("GET /audit", "audit", "view", a.auditLog)
 	read("GET /backups", "backup", "view", a.backups)
 	write("POST /backups", "backup", "create", a.backupCreate)

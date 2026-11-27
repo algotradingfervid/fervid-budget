@@ -1,0 +1,66 @@
+{{/* Administration for Accounts review and statutory payments (CR-03/05).
+     "statutory_admin_config" is the end of the Configuration screen: the
+     "Accounts review before payment" switch and the statutory category
+     master (mock-up H1). "accounts_review_unstaffed" is the admin dashboard
+     warning shown while review items wait and nobody but an admin can review.
+
+     The switch has its own form, outside the settings form, so the general
+     Configuration save can never turn it on without the store's check.
+     Category rows edit in place like the recoverable categories: the inputs
+     join the row's form through form=. The period and budget rules are fixed,
+     so they are shown as text, not as controls. */}}
+{{define "statutory_admin_config"}}
+<fieldset id="accounts-review">
+  <legend>Accounts review</legend>
+  {{$on := eq (index .Config "accounts_review_enabled") "1"}}
+  {{if .Perms.Can "config" "edit"}}
+  <form method="post" action="/configuration/accounts-review" class="stack-8">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="checkline"><input type="checkbox" name="enabled" {{check $on}}> Accounts review before payment</label>
+    <span class="hint">When on, every request a manager approves goes to an Accounts Manager first. They record any deductions (TDS, TCS, GST) and assign it to a colleague to pay. When off, approved requests go straight to the Accounts queue, as before. Requests already in Accounts review stay there either way.</span>
+    <div class="row"><button class="btn small outline" type="submit">Save</button></div>
+  </form>
+  {{else}}
+  <p>Accounts review before payment: {{if $on}}<span class="pill good no-dot">On</span>{{else}}<span class="pill neutral no-dot">Off</span>{{end}}</p>
+  {{end}}
+  <p class="hint" style="margin:10px 0 0">It can only be turned on once someone other than an admin holds the Accounts Manager role.</p>
+</fieldset>
+
+{{if .Perms.Can "statutory_category" "view"}}
+{{$edit := .Perms.Can "statutory_category" "edit"}}
+<fieldset id="statutory-categories">
+  <legend>Statutory categories</legend>
+  <div class="table-wrap" style="margin-bottom:10px"><table class="t-cards">
+    <thead><tr><th>Category · default authority</th><th>Period · budget</th><th class="c">Active</th>{{if $edit}}<th></th>{{end}}</tr></thead>
+    <tbody>{{range .StatutoryCategories}}<tr>
+      <td class="t-lead" data-label="Category">{{if $edit}}<div class="cat-cell">
+        <input form="sc-{{.ID}}" name="name" aria-label="Name for {{.Code}}" value="{{.Name}}" required>
+        <input form="sc-{{.ID}}" name="default_authority" aria-label="Default authority for {{.Code}}" value="{{.DefaultAuthority}}">
+        <span class="t-sub">code <code>{{.Code}}</code> · never changes</span></div>
+      {{else}}{{.Name}}<span class="t-sub">{{.DefaultAuthority}} · code <code>{{.Code}}</code></span>{{end}}</td>
+      <td data-label="Period · budget">{{if eq .PeriodKind "month"}}Month{{else}}Quarter or financial year{{end}}<span class="t-sub">{{if .CountsInBudget}}Counts on project heads (split){{else}}Outside budget{{end}}</span></td>
+      <td class="c" data-label="Active">{{if $edit}}
+        <form id="sc-{{.ID}}" method="post" action="/configuration/statutory-categories/{{.ID}}">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="sort_order" value="{{.SortOrder}}">
+          <label class="checkline"><input type="checkbox" name="active" {{check .Active}}> <span class="sr-only">Active</span></label>
+        </form>
+      {{else}}{{if .Active}}<span class="pill good no-dot">On</span>{{else}}<span class="pill neutral no-dot">Off</span>{{end}}{{end}}</td>
+      {{if $edit}}<td class="actions-cell" data-label=""><button form="sc-{{.ID}}" class="btn small outline" type="submit">Save<span class="sr-only"> {{.Name}}</span></button></td>{{end}}
+    </tr>{{end}}</tbody>
+  </table></div>
+  <p class="hint" style="margin:0">Codes never change. <b>Counts on project heads (split)</b>: every request needs project lines that add up to the amount, and each line counts as spend on its head. <b>Outside budget</b>: no project lines, never counts as spend. Only TDS and TCS appear in the comparison.</p>
+</fieldset>
+{{end}}
+{{end}}
+
+{{define "accounts_review_unstaffed"}}
+{{with index .Counts "review-unstaffed"}}
+<div class="banner warn" role="status">
+  <span class="b-ico" aria-hidden="true">!</span>
+  <div><b>{{if eq . 1}}1 request is{{else}}{{.}} requests are{{end}} waiting for Accounts review, but no active user can review them.</b>
+    <p>Give someone the Accounts Manager role, or review them yourself.</p></div>
+  <div class="b-actions"><a class="btn small outline" href="/users">Open Users</a></div>
+</div>
+{{end}}
+{{end}}

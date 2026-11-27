@@ -1,0 +1,131 @@
+// statutory_admin.go is the administration side of Accounts review and
+// statutory payments (CR-03/05): the switch that turns Accounts review on, the
+// statutory category master, and the checks that warn an admin when review
+// work has nobody to do it.
+
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// accountsManagerExistsSQL is true when an active user holds
+// accounts_review:approve through a role other than the system Admin role.
+// Admins always hold it, so counting them would make the check meaningless.
+const accountsManagerExistsSQL = `EXISTS(SELECT 1 FROM users u
+	JOIN user_roles ur ON ur.user_id=u.id
+	JOIN roles ro ON ro.id=ur.role_id
+	JOIN role_permissions rp ON rp.role_id=ro.id
+	WHERE u.active=1 AND rp.resource='accounts_review' AND rp.action='approve'
+	  AND NOT (ro.is_system=1 AND lower(ro.name)='admin'))`
+
+// SetAccountsReviewEnabled turns Accounts review on or off. Turning it on is
+// refused while no active user other than an admin can review, so approvals
+// never wait on nobody; turning it off is always allowed. A request already in
+// Accounts review stays there either way.
+func (s *Store) SetAccountsReviewEnabled(ctx context.Context, actor User, on bool) error {
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if on {
+		var staffed bool
+		if err := tx.QueryRowContext(ctx, `SELECT `+accountsManagerExistsSQL).Scan(&staffed); err != nil {
+			return err
+		}
+		if !staffed {
+			return fmt.Errorf("%w: Give someone the Accounts Manager role first.", ErrValidation)
+		}
+	}
+	prev, err := appSetting(ctx, tx, SettingAccountsReview)
+	if err != nil {
+		return err
+	}
+	value, word := "0", "off"
+	if on {
+		value, word = "1", "on"
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO app_settings(key,value) VALUES(?,?)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, SettingAccountsReview, value); err != nil {
+		return classify(err)
+	}
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "settings", "app_setting", nil,
+		actor.Name+" turned Accounts review "+word).withChange(
+		map[string]any{SettingAccountsReview: prev}, map[string]any{SettingAccountsReview: value})); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// UpsertStatutoryCategory saves the editable part of a seeded statutory
+// category: its name, default authority, active flag and sort order. The code,
+// period kind and budget scope are fixed rules, so there is no way to change
+// them here and no way to add a category (id 0 is refused).
+func (s *Store) UpsertStatutoryCategory(ctx context.Context, actor User, id int64, name, defaultAuthority string, active bool, sortOrder int) (int64, error) {
+	name = strings.TrimSpace(name)
+	defaultAuthority = strings.TrimSpace(defaultAuthority)
+	if id == 0 {
+		return 0, fmt.Errorf("%w: Statutory categories are fixed. Edit an existing one.", ErrValidation)
+	}
+	if name == "" {
+		return 0, fmt.Errorf("%w: A statutory category needs a name.", ErrValidation)
+	}
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	before, err := scanStatutoryCategory(tx.QueryRowContext(ctx, statutoryCategorySelect+` WHERE id=?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE statutory_categories SET name=?, default_authority=?, active=?, sort_order=? WHERE id=?`,
+		name, defaultAuthority, boolInt(active), sortOrder, id)
+	if err != nil {
+		return 0, classify(err)
+	}
+	if err := affectedOne(res); err != nil {
+		return 0, err
+	}
+	after := before
+	after.Name, after.DefaultAuthority, after.Active, after.SortOrder = name, defaultAuthority, active, sortOrder
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "update", "statutory_category", &id,
+		actor.Name+" saved statutory category "+name).withChange(before, after)); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+// AssignedRequestsHeldBy lists the requests an Accounts Manager assigned to
+// userID that are still waiting for that user to pay them, oldest first.
+// Deactivating the user lists them so they can be reassigned.
+func (s *Store) AssignedRequestsHeldBy(ctx context.Context, userID int64) ([]Request, error) {
+	rows, err := s.db.QueryContext(ctx, requestSelect+`
+		WHERE r.status='processing' AND r.processing_by=? AND r.assigned_by IS NOT NULL
+		ORDER BY r.processing_at, r.id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	return collectRequests(rows)
+}
+
+// UnreviewedWithoutAccountsManager counts the requests waiting in Accounts
+// review when no active user other than an admin can review them, and is 0
+// whenever someone can. The admin dashboard warns on a non-zero count.
+func (s *Store) UnreviewedWithoutAccountsManager(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests
+		WHERE status='accounts_review' AND NOT `+accountsManagerExistsSQL).Scan(&n)
+	return n, err
+}

@@ -64,7 +64,8 @@ func notificationKind(event string) string {
 	case "reminder_pending", "reminder_stale_reservation":
 		return "reminder"
 	case "request_returned", "request_on_hold", "request_rejected", "payment_partial_concern", "request_cancelled",
-		"approval_to_record": // paid on the reader's verbal approval, waiting for them to record it
+		"approval_to_record", // paid on the reader's verbal approval, waiting for them to record it
+		"request_sent_back":  // the Accounts Manager's comment, like a return for correction (CR-03/05)
 		return "mention"
 	default:
 		return "activity"

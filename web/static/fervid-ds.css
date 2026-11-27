@@ -4408,3 +4408,8 @@ a[href^="mailto:"] { text-decoration: underline; }
   .ded-transfer { grid-template-columns: 1fr; }
   .ded-transfer > .dl { border-right: 0; border-bottom: 1px solid var(--line); }
 }
+/* Statutory category rows on Configuration: name, authority and the fixed
+   code note stacked in one cell. Wide only on desktop; the phone card stacks. */
+.cat-cell { display: grid; gap: 6px; }
+.cat-cell input { min-height: 34px; padding: 5px 8px; }
+@media (min-width: 861px) { .cat-cell { min-width: 260px; } }

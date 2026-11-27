@@ -295,10 +295,10 @@ func TestAccountsManagerActionsHaveCellsAndLabels(t *testing.T) {
 		cell  string
 		label string
 	}{
-		{store.Grant{Resource: "accounts_review", Action: "approve"}, "reservations:approve", "Approve requests for payment in Accounts review"},
-		{store.Grant{Resource: "accounts_review", Action: "return"}, "reservations:approve", "Send a request back to its approver from Accounts review"},
-		{store.Grant{Resource: "reservation", Action: "assign"}, "reservations:approve", "Assign a request to an Accounts colleague"},
-		{store.Grant{Resource: "request", Action: "create_statutory"}, "requests:process", "Raise statutory payment requests"},
+		{store.Grant{Resource: "accounts_review", Action: "approve"}, "reservations:approve", "Accounts review: approve and assign"},
+		{store.Grant{Resource: "accounts_review", Action: "return"}, "reservations:approve", "Accounts review: send back"},
+		{store.Grant{Resource: "reservation", Action: "assign"}, "reservations:approve", "Reservations: assign"},
+		{store.Grant{Resource: "request", Action: "create_statutory"}, "requests:process", "Requests: raise statutory payments"},
 		{store.Grant{Resource: "statutory_category", Action: "view"}, "administration:view", "Statutory Category · view"},
 		{store.Grant{Resource: "statutory_category", Action: "edit"}, "administration:edit", "Statutory Category · edit"},
 	}
