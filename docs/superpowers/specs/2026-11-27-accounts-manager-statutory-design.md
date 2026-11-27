@@ -225,3 +225,19 @@ Today Accounts pays an urgent request on verbal approval straight from `pending`
 ## 11. Size
 
 About 12–14 developer days: review stage and assignment (3), deductions on requests and payments plus the grid (2.5), statutory type, split lines and category master (3), reports and comparison (1.5), permissions, role, notifications and migration (1.5), tests, video and browser checks (2–3). Independent pieces for parallel agents are to be identified in the plan.
+
+## 12. Rulings made during review (2026-11-27)
+
+| # | Ruling |
+|---|---|
+| R1 | **Instalments:** with Accounts review on, an instalment payment returns the request to `accounts_review`. Any exit from `processing` clears `processing_by`, `assigned_by` and `assign_note`. |
+| R2 | **Send back:** refused once any non-voided payment exists. The Accounts Manager releases or reassigns instead. |
+| R3 | **Draft deductions:** send-back deletes them, so the next review starts again from the vendor suggestion. |
+| R4 | **Reassigning:** reassigning Accounts-Manager-assigned work applies the same assignee rules as assigning. It needs `reservation:assign` or `reservation:reassign`, and it updates `assigned_by`. Approve & assign also needs `reservation:assign`. |
+| R5 | **Statutory report detail:** totals stay visible to `report:view`. Individual rows, the drill-down and row-level CSV need `payment:view` and are filtered by the viewer's data scope. |
+| R6 | **Split rounding:** the remainder goes to the largest line. A share is never negative and never exceeds its line. |
+| R7 | **Locked deductions:** no suggested deduction line is shown once the deductions are locked. |
+| R8 | **Verbal pay-out:** with review on, `/requests/{id}/pay-verbal` redirects to the review page. |
+| R9 | **Roles screen:** it keeps T0's cell placement, with no new matrix rows. |
+| R10 | **Display formats:** money uses the app's standard format (₹1,00,000.00), and dates use the app's date helpers. |
+| R11 | **Amount limits:** deduction and split lines are capped at 100 crore each, and their totals are checked for overflow. |
