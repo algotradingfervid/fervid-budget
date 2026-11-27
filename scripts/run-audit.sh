@@ -91,7 +91,7 @@ wait
 # used to show only the passed count next to a failing run.
 # ANSI colour codes are stripped first, in case a caller forced colour on.
 count() {
-  sed $'s/\x1b\\[[0-9;]*m//g' "$1" 2>/dev/null |
+  sed $'s/\x1b\\[[0-9;]*[A-Za-z]//g' "$1" 2>/dev/null |
     grep -aE "^ +[0-9]+ $2( \(.*\))?\$" | tail -1 | awk '{print $1}'
 }
 
