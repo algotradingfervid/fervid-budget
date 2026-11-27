@@ -59,7 +59,9 @@ fi
 run_area() {
   local key="$1" port="$2" spec="$3"
   local log="$LOGDIR/$key.log"
-  FERVID_E2E_PORT="$port" npx playwright test \
+  # FORCE_COLOR=0: colour codes in the log would hide the counts lines from
+  # the summary below.
+  FORCE_COLOR=0 FERVID_E2E_PORT="$port" npx playwright test \
     -c playwright.audit.config.ts \
     "tests/e2e/$spec.spec.ts" \
     --project="$PROJECT" \
@@ -87,13 +89,16 @@ wait
 # "  1 flaky", "  40 passed (1.2m)" ...). Read each outcome's own line — the
 # last one in the log — rather than whichever line happens to come last, which
 # used to show only the passed count next to a failing run.
+# ANSI colour codes are stripped first, in case a caller forced colour on.
 count() {
-  grep -aE "^ +[0-9]+ $2( \(.*\))?\$" "$1" 2>/dev/null | tail -1 | awk '{print $1}'
+  sed $'s/\x1b\\[[0-9;]*m//g' "$1" 2>/dev/null |
+    grep -aE "^ +[0-9]+ $2( \(.*\))?\$" | tail -1 | awk '{print $1}'
 }
 
 fail=0
-printf '%-7s %-6s %-7s %6s %6s %6s %6s %s\n' AREA PORT RESULT PASSED FAILED FLAKY SKIPPED NOTE
-printf '%-7s %-6s %-7s %6s %6s %6s %6s %s\n' ------- ------ ------- ------ ------ ------ ------- ----
+ROW='%-7s %-6s %-7s %7s %7s %7s %7s %11s %s\n'
+printf "$ROW" AREA PORT RESULT PASSED FAILED FLAKY SKIPPED INTERRUPTED NOTE
+printf "$ROW" ------- ------ ------- ------- ------- ------- ------- ----------- ----
 for entry in "${selected[@]}"; do
   IFS=':' read -r key port spec <<<"$entry"
   log="$LOGDIR/$key.log"
@@ -102,10 +107,11 @@ for entry in "${selected[@]}"; do
   failed="$(count "$log" failed)"
   flaky="$(count "$log" flaky)"
   skipped="$(count "$log" skipped)"
+  interrupted="$(count "$log" interrupted)"
   notrun="$(count "$log" 'did not run')"
   note=''
   [ -n "$notrun" ] && note="$notrun did not run"
-  [ -z "$passed$failed$flaky$skipped$notrun" ] && note='no counts in log — see log'
+  [ -z "$passed$failed$flaky$skipped$interrupted$notrun" ] && note='no counts in log — see log'
   if [ "$status" = "0" ] && [ -z "$failed" ]; then
     result=ok
   else
@@ -113,8 +119,8 @@ for entry in "${selected[@]}"; do
     fail=1
     [ "$status" != "0" ] && note="${note:+$note; }exit $status"
   fi
-  printf '%-7s %-6s %-7s %6s %6s %6s %6s %s\n' "$key" "$port" "$result" \
-    "${passed:-0}" "${failed:-0}" "${flaky:-0}" "${skipped:-0}" "$note"
+  printf "$ROW" "$key" "$port" "$result" \
+    "${passed:-0}" "${failed:-0}" "${flaky:-0}" "${skipped:-0}" "${interrupted:-0}" "$note"
 done
 
 echo
