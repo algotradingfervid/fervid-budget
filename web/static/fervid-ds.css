@@ -4387,3 +4387,10 @@ a[href^="mailto:"] { text-decoration: underline; }
 @media (max-width: 860px) and (max-height: 500px) {
   .page .action-bar { position: static; box-shadow: none; backdrop-filter: none; }
 }
+
+/* CR-03/05 */
+/* Statutory category rows on Configuration: name, authority and the fixed
+   code note stacked in one cell. Wide only on desktop; the phone card stacks. */
+.cat-cell { display: grid; gap: 6px; }
+.cat-cell input { min-height: 34px; padding: 5px 8px; }
+@media (min-width: 861px) { .cat-cell { min-width: 260px; } }

@@ -227,6 +227,9 @@ type PageData struct {
 	Categories       []store.RecoverableCategory
 	CategoryUsage    []store.RecoverableCategoryUsage
 	CategoryID       int64
+	// StatutoryCategories is the statutory category master on Configuration
+	// (CR-03/05), empty when the reader may not view it.
+	StatutoryCategories []store.StatutoryCategory
 	// CategoryIDs maps a rollup's category label to its id, so a dashboard
 	// row can link to the list filtered by ?category={id}.
 	CategoryIDs          map[string]int64

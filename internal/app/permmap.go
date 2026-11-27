@@ -196,10 +196,10 @@ var permGroups = []permGroupDef{
 // ("<Entity> · <action>") would not say what the permission does.
 var permActionLabels = map[store.Grant]string{
 	{Resource: "payment", Action: "pay_verbal"}:       "Pay urgent requests on verbal approval",
-	{Resource: "accounts_review", Action: "approve"}:  "Approve requests for payment in Accounts review",
-	{Resource: "accounts_review", Action: "return"}:   "Send a request back to its approver from Accounts review",
-	{Resource: "reservation", Action: "assign"}:       "Assign a request to an Accounts colleague",
-	{Resource: "request", Action: "create_statutory"}: "Raise statutory payment requests",
+	{Resource: "accounts_review", Action: "approve"}:  "Accounts review: approve and assign",
+	{Resource: "accounts_review", Action: "return"}:   "Accounts review: send back",
+	{Resource: "reservation", Action: "assign"}:       "Reservations: assign",
+	{Resource: "request", Action: "create_statutory"}: "Requests: raise statutory payments",
 }
 
 // permActionLabel is the Advanced label for one canonical action.

@@ -124,6 +124,12 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 				FootText: "Open the payment queue →", FootHref: "/accounts-queue?tab=approved"})
 		}
 	}
+	unstaffed, err := a.unstaffedReviewCount(r, perms) // CR-03/05 warning
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	counts["review-unstaffed"] = unstaffed
 	if links := a.adminLinks(u); len(links) > 0 {
 		areas = append(areas, WorkArea{Key: "admin", Icon: "⚙", Title: "Administration", Links: links})
 	}

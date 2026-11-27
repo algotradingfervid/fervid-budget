@@ -83,7 +83,8 @@ func (a *App) headDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Reques
 }
 
 // userDeactivationNeedsConfirm is the same check for a user who still has
-// requests waiting for their approval.
+// requests waiting for their approval, or requests an Accounts Manager
+// assigned them to pay (CR-03/05).
 func (a *App) userDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Request, id int64) (bool, error) {
 	if id == 0 || r.FormValue("active") == "on" || r.FormValue("confirm") == "on" {
 		return false, nil
@@ -93,22 +94,37 @@ func (a *App) userDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Reques
 		return false, err
 	}
 	waiting, err := a.st.RequestsAwaitingApprover(r.Context(), id)
-	if err != nil || len(waiting) == 0 {
+	if err != nil {
+		return false, err
+	}
+	assigned, err := a.assignedRequestsForConfirm(r, id)
+	if err != nil || len(waiting)+len(assigned) == 0 {
 		return false, err
 	}
 	name := r.FormValue("name")
 	if name == "" {
 		name = target.Name
 	}
-	a.confirmDeactivation(w, r, DeactivationConfirm{
+	c := DeactivationConfirm{
 		Heading:     "Deactivate " + name + "?",
 		Lead:        fmt.Sprintf("%s waiting on %s to decide.", countRequests(len(waiting), "is", "are"), name),
 		Consequence: "Once deactivated they cannot sign in, so these requests stay stuck until someone reassigns them. Open each one and use Reassign approval.",
 		ConfirmText: "I will reassign these requests to another approver",
 		Action:      "/users",
 		Back:        "/users",
-		Requests:    waiting,
-	})
+		Requests:    append(waiting, assigned...),
+	}
+	switch {
+	case len(waiting) == 0:
+		c.Lead = assignedLead(len(assigned), name)
+		c.Consequence = "Once deactivated they cannot sign in, so nobody will pay these until an Accounts Manager reassigns them. Open each one and use Reassign."
+		c.ConfirmText = "I will have these requests reassigned to another accountant"
+	case len(assigned) > 0:
+		c.Lead += " " + assignedLead(len(assigned), name)
+		c.Consequence = "Once deactivated they cannot sign in, so these requests stay stuck until someone reassigns them. Open each one and use Reassign approval, or Reassign for the ones assigned to pay."
+		c.ConfirmText = "I will reassign these requests"
+	}
+	a.confirmDeactivation(w, r, c)
 	return true, nil
 }
 

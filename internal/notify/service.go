@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"fervidbudget/internal/money"
@@ -86,18 +87,15 @@ func (s *Service) notify(ctx context.Context, event string, req store.Request) (
 	if err != nil {
 		return nil, err
 	}
-	accountUsers, err := s.accountsUsers(ctx, cfg)
+	accountUsers, err := s.accountsUsers(ctx, event, cfg)
 	if err != nil {
 		return nil, err
 	}
-
-	var visibleAccounts []store.User
-	for _, u := range accountUsers {
-		if s.st.UserCanViewRequest(ctx, u.ID, req) {
-			visibleAccounts = append(visibleAccounts, u)
-		}
+	accountUsers = s.visibleTo(ctx, accountUsers, req)
+	copies, err := s.accountsManagerCopies(ctx, event, cfg, req)
+	if err != nil {
+		return nil, err
 	}
-	accountUsers = visibleAccounts
 	if !s.st.UserCanViewRequest(ctx, req.RequesterID, req) {
 		view.RequesterEmail = ""
 	}
@@ -109,7 +107,7 @@ func (s *Service) notify(ctx context.Context, event string, req store.Request) (
 		view.HolderEmail = ""
 	}
 	// 1. In-app, always.
-	told, err := s.writeInApp(ctx, event, cfg, req, view, accountUsers)
+	told, err := s.writeInApp(ctx, event, cfg, req, view, accountUsers, copies)
 	if err != nil {
 		return told, err
 	}
@@ -119,6 +117,9 @@ func (s *Service) notify(ctx context.Context, event string, req store.Request) (
 		return told, nil
 	}
 	to, cc := resolveRecipients(event, cfg, app, view, emails(accountUsers))
+	if len(copies) > 0 {
+		to = append(to, dedupe(slices.Concat(to, cc), emails(copies))...)
+	}
 	if len(to) == 0 && len(cc) == 0 {
 		return told, nil
 	}
@@ -133,29 +134,75 @@ func (s *Service) notify(ctx context.Context, event string, req store.Request) (
 	return told, s.mailer.Send(ctx, Message{From: formatFrom(app), To: to, Cc: cc, Subject: subject, Body: body})
 }
 
-// accountsUsers loads the Accounts group (everyone who can process payments)
-// when the rule includes Accounts, and nobody otherwise.
-func (s *Service) accountsUsers(ctx context.Context, cfg store.NotificationSetting) ([]store.User, error) {
+// accountsUsers loads the Accounts group when the rule includes Accounts, and
+// nobody otherwise. The group is everyone who can process payments, except:
+//   - accounts_review_needed: the Accounts Managers, the people who can
+//     review (accounts_review:approve);
+//   - request_assigned: nobody, so the assignee (the holder, routesToHolder)
+//     is the only Accounts recipient and an unassigned request never falls
+//     back to the whole group.
+func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.NotificationSetting) ([]store.User, error) {
 	if !cfg.IncludeAccounts {
+		return nil, nil
+	}
+	switch event {
+	case EventAccountsReviewNeeded:
+		return s.st.UsersWithPermission(ctx, "accounts_review", "approve")
+	case EventRequestAssigned:
 		return nil, nil
 	}
 	return s.st.UsersWithPermission(ctx, "payment", "process")
 }
 
+// accountsManagerCopies are the people copied, on top of the rule's audience,
+// on the stale reminder for a request an Accounts Manager assigned: the
+// Accounts Managers, who reassign it when the assignee is away. It is nobody
+// for every other event, for a self-reserved request, and when the rule leaves
+// Accounts out. Only those who may see the request are returned.
+func (s *Service) accountsManagerCopies(ctx context.Context, event string, cfg store.NotificationSetting, req store.Request) ([]store.User, error) {
+	if event != EventReminderStaleReservation || !cfg.IncludeAccounts || req.AssignedBy == nil {
+		return nil, nil
+	}
+	ams, err := s.st.UsersWithPermission(ctx, "accounts_review", "approve")
+	if err != nil {
+		return nil, err
+	}
+	return s.visibleTo(ctx, ams, req), nil
+}
+
+// visibleTo keeps the users who may see req.
+func (s *Service) visibleTo(ctx context.Context, users []store.User, req store.Request) []store.User {
+	var out []store.User
+	for _, u := range users {
+		if s.st.UserCanViewRequest(ctx, u.ID, req) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
 // writeInApp creates one notifications row per resolved recipient who may see
-// the request, and returns those recipients' names so the reminder job can
+// the request, then one per copied user (see accountsManagerCopies) not
+// already told, and returns those recipients' names so the reminder job can
 // record who it told. The title is the rendered subject when the template is
 // valid and a plain fallback when it is not — a broken email template must
 // never cost the user their in-app record.
 //
 // Kind is left empty: store.AddNotification derives it from the event, which is
 // the one definition the notification centre's filter queries.
-func (s *Service) writeInApp(ctx context.Context, event string, cfg store.NotificationSetting, req store.Request, v RequestView, accountUsers []store.User) ([]string, error) {
+func (s *Service) writeInApp(ctx context.Context, event string, cfg store.NotificationSetting, req store.Request, v RequestView, accountUsers, copies []store.User) ([]string, error) {
 	var accountIDs []int64
 	names := map[int64]string{}
 	for _, u := range accountUsers {
 		accountIDs = append(accountIDs, u.ID)
 		names[u.ID] = u.Name
+	}
+	recipients := resolveInAppUsers(event, cfg, req, accountIDs)
+	for _, u := range copies {
+		names[u.ID] = u.Name
+		if !slices.Contains(recipients, u.ID) {
+			recipients = append(recipients, u.ID)
+		}
 	}
 	if req.RequesterID != 0 && v.RequesterName != "" {
 		names[req.RequesterID] = v.RequesterName
@@ -181,7 +228,7 @@ func (s *Service) writeInApp(ctx context.Context, event string, cfg store.Notifi
 		reqID = &id
 	}
 	var told []string
-	for _, uid := range resolveInAppUsers(event, cfg, req, accountIDs) {
+	for _, uid := range recipients {
 		if !s.st.UserCanViewRequest(ctx, uid, req) {
 			continue
 		}
@@ -327,8 +374,12 @@ func routesToHolder(event string) bool {
 	// it go — reservation_released clears processing_by, and a request that
 	// reached partial_review or cancellation_requested some other way has
 	// nobody personally on the hook.
+	//
+	// request_assigned is about one assignment, so it goes to the assignee
+	// (processing_by) alone; accountsUsers leaves its group empty so that an
+	// unassigned request tells nobody rather than everyone.
 	case EventCancellationRequested, EventReminderStaleReservation,
-		EventReservationReassigned, EventPaymentPartialAccepted, EventPaymentPartialConcern,
+		EventReservationReassigned, EventRequestAssigned, EventPaymentPartialAccepted, EventPaymentPartialConcern,
 		EventCancellationAccepted, EventCancellationDeclined:
 		return true
 	}
