@@ -132,8 +132,8 @@ export default page({
     prose(
       `Under the details sits **Attachments**, with a file count on the right. Each document is one
        row: an icon for its kind, the file name, its size, and the date it was added. A **Download**
-       button on the right appears if your permissions let you open documents — all four built-in
-       roles, Requester, Manager, Accounts and Admin, can. With nothing attached
+       button on the right appears if your permissions let you open documents — all five built-in
+       roles, Requester, Manager, Accounts, Accounts Manager and Admin, can. With nothing attached
        the section reads "No documents attached", as it does in both screenshots on this page.`,
     ),
     prose(

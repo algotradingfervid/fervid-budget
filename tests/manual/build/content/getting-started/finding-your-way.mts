@@ -74,7 +74,7 @@ export default page({
     ),
     prose(
       `That is why two people at the same desk can open the same product and see menus of very
-       different lengths. Taking the four roles the product ships with:`,
+       different lengths. Taking the four system roles the product ships with:`,
     ),
     table(
       ['If your roles are', 'The sidebar lists'],

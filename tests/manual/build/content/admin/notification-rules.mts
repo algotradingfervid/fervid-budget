@@ -6,7 +6,7 @@ export default page({
   title: 'Notification rules and email',
   summary: 'Deciding who is told what, and pointing the product at a mail server.',
   blocks: [
-    prose(`The product announces 23 things that can happen to a request. Each announcement has a rule
+    prose(`The product announces 28 things that can happen to a request. Each announcement has a rule
        behind it saying who is told and what the message says, and this screen is where those rules
        live.
 
@@ -48,12 +48,12 @@ export default page({
     ]),
 
     tip(`Send the test before you enable email on any event. A test that fails costs you nothing;
-       twenty-three events quietly failing to deliver costs you a week of people saying they were
+       twenty-eight events quietly failing to deliver costs you a week of people saying they were
        never told.`),
 
     section(`The events`),
 
-    prose(`The table below the mail settings has one row per event. There are 23 of them.`),
+    prose(`The table below the mail settings has one row per event. There are 28 of them.`),
 
     table(
       [`Column`, `What it shows`],
@@ -67,7 +67,7 @@ export default page({
       ],
     ),
 
-    subsection(`What the 23 events are`),
+    subsection(`What the 28 events are`),
 
     table(
       [`Event`, `Internal name`, `Goes to`],
@@ -95,6 +95,11 @@ export default page({
         [`Cancellation declined`, `\`request_cancellation_declined\``, `Requester + assigned accountant`],
         [`Sent to a different approver`, `\`approval_reassigned\``, `The new approver`],
         [`Cancelled by the approver`, `\`request_cancelled\``, `Requester`],
+        [`Verbal approval recorded`, `\`request_verbal_approval\``, `Approver + Accounts group`],
+        [`Paid on verbal approval — approval to record`, `\`approval_to_record\``, `Approver + requester`],
+        [`Approved — Accounts review needed`, `\`accounts_review_needed\``, `Accounts Managers`],
+        [`Assigned for payment`, `\`request_assigned\``, `Assigned accountant`],
+        [`Sent back from Accounts review`, `\`request_sent_back\``, `Approver + requester`],
       ],
       `The event catalogue, in the order the screen lists it. The "Goes to" column is the seeded audience — you can change it.`,
     ),

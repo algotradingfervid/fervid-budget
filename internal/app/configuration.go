@@ -116,8 +116,14 @@ func (a *App) renderConfiguration(w http.ResponseWriter, r *http.Request, status
 		a.respondStoreError(w, r, err)
 		return
 	}
+	statutory, err := a.statutoryCategoriesFor(r)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.renderStatus(w, r, status, "configuration", PageData{
 		Title: "Configuration", Config: settings, CategoryUsage: catUsage, Error: errMsg,
+		StatutoryCategories: statutory,
 	})
 }
 

@@ -45,7 +45,7 @@ func affectedOne(res sql.Result) error {
 // and the table's CHECK constraint forbids the value. 'On hold' is not a status
 // either: it is the on_hold flag on an approved request.
 var requestStatuses = map[string]bool{
-	"pending": true, "returned": true, "approved": true, "rejected": true,
+	"pending": true, "returned": true, "approved": true, "accounts_review": true, "rejected": true,
 	"withdrawn": true, "cancellation_requested": true, "cancelled": true,
 	"processing": true, "partial_review": true,
 	"completed": true, "completed_partial": true,
@@ -58,13 +58,22 @@ var requestStatuses = map[string]bool{
 // guarded UPDATEs rather than through this table.
 var legalTransitions = map[string]map[string]bool{
 	"returned": {"pending": true},
-	"pending":  {"approved": true, "returned": true, "rejected": true, "withdrawn": true},
+	// pending -> accounts_review is a manager's approval while Accounts review
+	// is switched on (CR-03/05); pending -> approved is the same approval
+	// while it is off.
+	"pending": {"approved": true, "accounts_review": true, "returned": true, "rejected": true, "withdrawn": true},
 	// After approval the requester may ask for cancellation (freezing payment),
 	// or the approver may cancel outright.
 	"approved": {"cancellation_requested": true, "cancelled": true},
-	// cancellation_requested -> approved is used only when the approver declines
-	// the cancellation (DecideCancellation), never by ApproveRequest.
-	"cancellation_requested": {"cancelled": true, "approved": true},
+	// In Accounts review the Accounts Manager may send the request back to its
+	// approver (-> pending), the requester may ask for cancellation and the
+	// approver may cancel, as on an approved request. Approve-and-assign moves
+	// it to 'processing' with its own guarded UPDATE, like a reservation.
+	"accounts_review": {"pending": true, "cancellation_requested": true, "cancelled": true},
+	// cancellation_requested -> approved (or -> accounts_review, whichever it
+	// left) is used only when the approver declines the cancellation
+	// (DecideCancellation), never by ApproveRequest.
+	"cancellation_requested": {"cancelled": true, "approved": true, "accounts_review": true},
 	// A shortfall the approver accepts closes as completed_partial, so the
 	// record keeps "paid in full" and "balance written off" apart.
 	"partial_review": {"completed_partial": true},
@@ -83,6 +92,8 @@ func statusPhrase(status string) string {
 	switch status {
 	case "approved":
 		return "an approved request"
+	case "accounts_review":
+		return "a request in Accounts review"
 	case "cancellation_requested":
 		return "a request awaiting a cancellation decision"
 	case "processing":
@@ -293,8 +304,16 @@ func (s *Store) ApproveRequest(ctx context.Context, actor User, id, approvedAmou
 			return ErrLockedMonth
 		}
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='approved', approved_amount=?, approved_by=?, approved_at=CURRENT_TIMESTAMP, decision_reason=?, updated_at=CURRENT_TIMESTAMP
- WHERE id=? AND status='pending' AND manager_id=?`, approvedAmount, actor.ID, strings.TrimSpace(note), id, actor.ID)
+	// While Accounts review is switched on (CR-03/05), every approval goes to
+	// the Accounts Manager first instead of straight to Accounts.
+	to, then := "approved", ""
+	if on, err := appSetting(ctx, tx, SettingAccountsReview); err != nil {
+		return err
+	} else if on == "1" {
+		to, then = "accounts_review", ". Now waiting for Accounts review."
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?, approved_amount=?, approved_by=?, approved_at=CURRENT_TIMESTAMP, decision_reason=?, updated_at=CURRENT_TIMESTAMP
+ WHERE id=? AND status='pending' AND manager_id=?`, to, approvedAmount, actor.ID, strings.TrimSpace(note), id, actor.ID)
 	if err != nil {
 		return err
 	}
@@ -307,7 +326,7 @@ func (s *Store) ApproveRequest(ctx context.Context, actor User, id, approvedAmou
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
 		Action: "approve", EntityType: "payment_request", EntityID: &id,
-		Summary: actor.Name + " approved request " + before.Number + " for " + money.FormatPaise(approvedAmount),
+		Summary: actor.Name + " approved request " + before.Number + " for " + money.FormatPaise(approvedAmount) + then,
 		Before:  before, After: after}); err != nil {
 		return err
 	}
@@ -493,11 +512,18 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64
 	if src.Status != "rejected" {
 		return 0, fmt.Errorf("%w: only a rejected request can be re-raised", ErrValidation)
 	}
-	in, _, err := prepareRequestInput(ctx, tx, actor, requestInputOf(src))
+	srcIn := requestInputOf(src)
+	if srcIn.Splits, err = requestSplitsQ(ctx, tx, id); err != nil {
+		return 0, err
+	}
+	in, _, err := prepareRequestInput(ctx, tx, actor, srcIn)
 	if err != nil {
 		return 0, err
 	}
 	if err := requireApproverChoice(ctx, tx, actor.ID, in.ManagerID, 0); err != nil {
+		return 0, err
+	}
+	if err := validateStatutoryTx(ctx, tx, &in); err != nil {
 		return 0, err
 	}
 	year, err := requestNumberYear(tx, time.Now().UTC())
@@ -512,11 +538,13 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64
  (number,status,treatment,type,recoverable_category,recoverable_category_id,project_id,head_id,
   vendor_id,vendor_payee,short_title,amount,purpose,needed_by,invoice_no,invoice_date,expense_date,
   advance_reason,counterparty,expected_return_date,repayment_notes,urgent,urgency_reason,
-  attachment_exception_reason,requester_id,manager_id,submitted_at)
+  attachment_exception_reason,requester_id,manager_id,submitted_at,
+  statutory_category,statutory_period,challan_ref,penalty_amount)
  SELECT ?, 'pending', treatment, type, recoverable_category, recoverable_category_id, project_id, head_id,
   vendor_id, vendor_payee, short_title, amount, purpose, needed_by, invoice_no, invoice_date, expense_date,
   advance_reason, counterparty, expected_return_date, repayment_notes, urgent, urgency_reason,
-  attachment_exception_reason, requester_id, manager_id, CURRENT_TIMESTAMP
+  attachment_exception_reason, requester_id, manager_id, CURRENT_TIMESTAMP,
+  statutory_category, statutory_period, challan_ref, penalty_amount
  FROM payment_requests WHERE id=? AND status='rejected' AND requester_id=?`, number, id, actor.ID)
 	if err != nil {
 		return 0, classify(err)
@@ -526,6 +554,9 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64
 	}
 	newID, err := res.LastInsertId()
 	if err != nil {
+		return 0, err
+	}
+	if err := replaceRequestSplitsTx(ctx, tx, newID, in.Splits); err != nil {
 		return 0, err
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
@@ -557,6 +588,8 @@ func requestInputOf(r Request) RequestInput {
 		AdvanceReason: r.AdvanceReason, Counterparty: r.Counterparty, ExpectedReturnDate: r.ExpectedReturnDate,
 		RepaymentNotes: r.RepaymentNotes, Urgent: r.Urgent, UrgencyReason: r.UrgencyReason,
 		AttachmentExceptionReason: r.AttachmentExceptionReason, ManagerID: r.ManagerID,
+		StatutoryCategory: r.StatutoryCategory, StatutoryPeriod: r.StatutoryPeriod,
+		ChallanRef: r.ChallanRef, PenaltyAmount: r.PenaltyAmount,
 	}
 }
 
@@ -593,8 +626,10 @@ func (s *Store) RequestCancellation(ctx context.Context, actor User, id int64, r
 	// unanswered question, and DecideCancellation restores the hold from it if
 	// the cancellation is declined. Screens show a hold only when on_hold=1, so
 	// the kept reason is not displayed meanwhile.
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='cancellation_requested', cancel_reason=?, on_hold=0, updated_at=CURRENT_TIMESTAMP
- WHERE id=? AND status='approved' AND requester_id=?`, reason, id, actor.ID)
+	// pre_cancel_status remembers whether it was approved or in Accounts
+	// review (CR-03/05), so a declined cancellation returns it there.
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='cancellation_requested', pre_cancel_status=status, cancel_reason=?, on_hold=0, updated_at=CURRENT_TIMESTAMP
+ WHERE id=? AND status IN ('approved','accounts_review') AND status=? AND requester_id=?`, reason, id, before.Status, actor.ID)
 	if err != nil {
 		return err
 	}
@@ -652,6 +687,18 @@ func (s *Store) DecideCancellation(ctx context.Context, actor User, id int64, ac
 	}
 	if before.Status != "cancellation_requested" || !canTransition(before.Status, to) {
 		return fmt.Errorf("%w: there is no cancellation to decide on %s", ErrValidation, statusPhrase(before.Status))
+	}
+	// A declined cancellation returns the request to where it was asked from:
+	// approved, or Accounts review (CR-03/05). Only an approved request can
+	// have had a hold.
+	if !accept {
+		var prev string
+		if err := tx.QueryRowContext(ctx, `SELECT pre_cancel_status FROM payment_requests WHERE id=?`, id).Scan(&prev); err != nil {
+			return err
+		}
+		if prev == "accounts_review" {
+			to, holdSQL = prev, `, on_hold=0`
+		}
 	}
 	if accept {
 		if err := refuseIfPaid(before); err != nil {
@@ -772,7 +819,15 @@ func (s *Store) ContinuePartial(ctx context.Context, actor User, id int64, note 
 	if before.PaidAmount >= ceiling {
 		return fmt.Errorf("%w: there is no approved balance left to pay", ErrValidation)
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='approved',processing_by=NULL,processing_at=NULL,concern_open=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='partial_review'`, id)
+	// While Accounts review is on (CR-03/05) the balance goes back to the
+	// Accounts Manager to assign, not to an open pool.
+	to := "approved"
+	if on, err := appSetting(ctx, tx, SettingAccountsReview); err != nil {
+		return err
+	} else if on == "1" {
+		to = "accounts_review"
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?,processing_by=NULL,processing_at=NULL,assigned_by=NULL,assign_note='',concern_open=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='partial_review'`, to, id)
 	if err != nil {
 		return err
 	}

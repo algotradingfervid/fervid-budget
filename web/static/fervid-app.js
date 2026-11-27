@@ -990,6 +990,17 @@
       const banner = document.getElementById("diff-banner");
       const text = document.getElementById("diff-text");
       if (!paid || !banner || !text) continue;
+      // With deductions (CR-03/05) the source is the net to transfer and
+      // carries its own wording; the note under the banner follows the match.
+      const words = {
+        match: source.getAttribute("data-diff-match") || "Matches the approved amount exactly",
+        less: source.getAttribute("data-diff-less") || "less than approved",
+        more: source.getAttribute("data-diff-more") || "more than approved — not allowed",
+      };
+      const note = document.getElementById("diff-note");
+      const icon = banner.querySelector(".b-ico");
+      const over = source.getAttribute("data-diff-over"); // "{paid} is more than … of ₹98,000.00."
+      const rupeesOf = (paise) => indianGroup(`${(paise / 100n).toString()}.${(paise % 100n).toString().padStart(2, "0")}`);
       source.setAttribute("data-diff-bound", "1");
 
       const sync = () => {
@@ -1000,15 +1011,25 @@
         }
         banner.hidden = false;
         const diff = approved - BigInt(value.paise);
-        banner.className = `banner ${diff === 0n ? "good" : diff > 0n ? "warn" : "bad"}`;
+        const tone = diff === 0n ? "good" : diff > 0n ? "warn" : "bad";
+        banner.className = `banner ${tone}`;
+        // The icon follows the state: a refused amount never shows a tick.
+        if (icon) icon.textContent = { good: "✓", warn: "!", bad: "✕" }[tone];
+        if (note) {
+          // Over the net is refused outright, so nothing more will be asked.
+          const say = diff < 0n ? "" : note.getAttribute(diff === 0n ? "data-match-note" : "data-less-note") || "";
+          note.textContent = say;
+          note.hidden = say === "";
+        }
         if (diff === 0n) {
-          text.textContent = "Matches the approved amount exactly";
+          text.textContent = words.match;
+        } else if (diff < 0n && over) {
+          text.textContent = over.replace("{paid}", `₹${rupeesOf(BigInt(value.paise))}`);
         } else {
-          const absolute = diff < 0n ? -diff : diff;
-          const rupees = indianGroup(`${(absolute / 100n).toString()}.${(absolute % 100n).toString().padStart(2, "0")}`);
+          const rupees = rupeesOf(diff < 0n ? -diff : diff);
           text.textContent = diff > 0n
-            ? `₹${rupees} less than approved`
-            : `₹${rupees} more than approved — not allowed`;
+            ? `₹${rupees} ${words.less}`
+            : `₹${rupees} ${words.more}`;
         }
       };
 
@@ -1159,4 +1180,148 @@
   document.addEventListener("change", (event) => {
     if (event.target.hasAttribute("data-auto-submit") && event.target.form) event.target.form.requestSubmit();
   });
+})();
+
+/* ---------------------------------------------------------------- */
+/* CR-03/05 · Accounts review (W1-A): the review form's deductions,   */
+/* net to transfer and assignee picker. The server re-checks all of   */
+/* it inside the write transaction; this only keeps the screen live.  */
+/* ---------------------------------------------------------------- */
+(() => {
+  "use strict";
+  const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2 });
+  const fmt = (paise) => rupees.format(paise / 100);
+  const parse = (text) => {
+    const clean = String(text || "").replace(/[₹,\s]/g, "");
+    if (clean === "" || isNaN(Number(clean))) return null;
+    return Math.round(Number(clean) * 100);
+  };
+  const kindLabel = { tds: "TDS", tcs: "TCS", gst: "GST", other: "Other" };
+
+  function recompute(form) {
+    const gross = Number(form.dataset.gross || 0);
+    const summary = form.querySelector("[data-ded-summary]");
+    const netRow = form.querySelector("[data-net]");
+    let net = gross;
+    let negative = false;
+    const rows = [];
+    for (const row of form.querySelectorAll(".ded-row")) {
+      const amount = parse(row.querySelector('[name="ded_amount"]').value);
+      if (amount === null || amount === 0) continue;
+      if (amount < 0) negative = true;
+      const section = row.querySelector('[name="ded_section"]').value.trim();
+      const rate = row.querySelector('[name="ded_rate"]').value.trim().replace(/%$/, "");
+      let label = kindLabel[row.querySelector('[name="ded_kind"]').value] || "";
+      if (section) label += " " + section;
+      if (rate) label += " at " + rate + "%";
+      rows.push([label, amount, rate]);
+      net -= amount;
+    }
+    if (summary) {
+      summary.replaceChildren(...rows.map(([label, amount]) => {
+        const div = document.createElement("div");
+        div.className = "cmp-row ded";
+        const l = document.createElement("span"); l.className = "l"; l.textContent = label;
+        const v = document.createElement("span"); v.className = "v"; v.textContent = "− " + fmt(amount);
+        div.append(l, v);
+        return div;
+      }));
+    }
+    if (netRow) {
+      netRow.textContent = fmt(net);
+      netRow.closest(".cmp-row").classList.toggle("is-bad", net <= 0);
+    }
+    // B2: while the net is ₹0 or less the amounts turn red, and a single
+    // line says what share of the approved amount it is.
+    for (const input of form.querySelectorAll('[name="ded_amount"]')) {
+      const amount = parse(input.value);
+      const bad = amount !== null && (amount < 0 || (net <= 0 && amount > 0));
+      input.classList.toggle("bad", bad);
+      if (bad) input.setAttribute("aria-invalid", "true");
+      else input.removeAttribute("aria-invalid");
+    }
+    const lineHint = form.querySelector("[data-line-hint]");
+    if (lineHint) {
+      let say = "";
+      if (net <= 0 && rows.length === 1 && gross > 0) {
+        const total = gross - net;
+        say = `This is ${Math.floor(total * 100 / gross)}% of the approved amount.`;
+        const rate = Number(rows[0][2]);
+        if (rate > 0) say += ` At ${rows[0][2]}% it would be ${fmt(Math.round(gross * rate / 100 / 100) * 100)}.`;
+      }
+      lineHint.textContent = say;
+      lineHint.hidden = say === "";
+    }
+    const chosen = form.querySelector('[name="assignee_id"]:checked');
+    for (const pk of form.querySelectorAll(".pk")) pk.classList.toggle("is-on", pk.contains(chosen));
+    const first = chosen ? chosen.dataset.first : "";
+    const button = form.querySelector("[data-approve-btn]");
+    if (button) {
+      button.textContent = first ? "Approve & assign to " + first : "Approve & assign";
+      let why = "";
+      if (negative) why = "A deduction can't be negative.";
+      else if (net <= 0) why = "Net to transfer must be more than ₹0.";
+      else if (!chosen) why = "Choose who will pay it.";
+      button.disabled = why !== "";
+      const hint = form.querySelector("[data-approve-why]");
+      if (hint) hint.textContent = why;
+    }
+    const noteLabel = form.querySelector("[data-note-label]");
+    if (noteLabel) noteLabel.textContent = "Note to " + (first || "the assignee");
+  }
+
+  function initAll() {
+    for (const form of document.querySelectorAll("[data-review-form]")) recompute(form);
+  }
+
+  document.addEventListener("input", (event) => {
+    const form = event.target.closest("[data-review-form]");
+    if (!form) return;
+    // N3: a typed rate suggests the amount (rounded to the rupee); the amount
+    // stays editable and is what is saved.
+    if (event.target.name === "ded_rate") {
+      const rate = Number(event.target.value.replace(/%$/, ""));
+      const amount = event.target.closest(".ded-row").querySelector('[name="ded_amount"]');
+      if (rate > 0 && amount) {
+        const paise = Math.round(Number(form.dataset.gross || 0) * rate / 100 / 100) * 100;
+        amount.value = new Intl.NumberFormat("en-IN").format(paise / 100);
+      }
+    }
+    recompute(form);
+  });
+  document.addEventListener("change", (event) => {
+    const form = event.target.closest("[data-review-form]");
+    if (!form) return;
+    // A typed amount reads back grouped, "100000" as "1,00,000".
+    if (event.target.name === "ded_amount") {
+      const paise = parse(event.target.value);
+      if (paise !== null) event.target.value = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(paise / 100);
+    }
+    recompute(form);
+  });
+  document.addEventListener("click", (event) => {
+    const remove = event.target.closest("[data-ded-remove]");
+    if (!remove) return;
+    const form = remove.closest("[data-review-form]");
+    const row = remove.closest(".ded-row");
+    if (form.querySelectorAll(".ded-row").length > 1) {
+      row.remove();
+    } else {
+      for (const input of row.querySelectorAll("input")) input.value = "";
+    }
+    recompute(form);
+  });
+  // "Check before you approve" starts closed on phones (mock-up B), once per
+  // page load, so adding a deduction line never folds it away again.
+  function collapseOnPhones() {
+    if (!window.matchMedia("(max-width: 860px)").matches) return;
+    for (const details of document.querySelectorAll("details[data-collapse-phone]")) details.open = false;
+  }
+  function onLoad() {
+    collapseOnPhones();
+    initAll();
+  }
+  document.addEventListener("htmx:afterSwap", initAll);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", onLoad);
+  else onLoad();
 })();

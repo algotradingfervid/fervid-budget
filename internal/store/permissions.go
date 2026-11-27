@@ -152,10 +152,13 @@ func scopeRank(scope string) int {
 // validation, for the Admin grant set, and for the presentation map in
 // internal/app/permmap.go. Matching is exact; there are no wildcards.
 var resourceActions = map[string][]string{
-	"request":              {"view", "create", "edit", "withdraw", "reraise", "comment", "cancel"},
-	"approval":             {"approve", "reject", "return", "reassign", "accept_partial", "cancel"},
-	"payment":              {"view", "create", "edit", "void", "process", "settle", "mark_partial", "hold", "pay_verbal"},
-	"reservation":          {"reserve", "release", "reassign"},
+	"request":     {"view", "create", "edit", "withdraw", "reraise", "comment", "cancel", "create_statutory"},
+	"approval":    {"approve", "reject", "return", "reassign", "accept_partial", "cancel"},
+	"payment":     {"view", "create", "edit", "void", "process", "settle", "mark_partial", "hold", "pay_verbal"},
+	"reservation": {"reserve", "release", "reassign", "assign"},
+	// CR-03/05: the Accounts Manager approves a manager-approved request for
+	// payment (with its deductions) and assigns it, or sends it back.
+	"accounts_review":      {"approve", "return"},
 	"attachment":           {"view", "create"},
 	"vendor":               {"view", "create", "edit"},
 	"vendor_bank":          {"view", "edit"},
@@ -167,6 +170,7 @@ var resourceActions = map[string][]string{
 	"report":               {"view", "export"},
 	"recoverable_category": {"view", "create", "edit", "delete"},
 	"recoverable_report":   {"view", "export"},
+	"statutory_category":   {"view", "edit"},
 	"user":                 {"view", "create", "edit"},
 	"role":                 {"view", "create", "edit", "delete"},
 	"notification":         {"view", "edit"},
@@ -179,10 +183,10 @@ var resourceActions = map[string][]string{
 // and for generating the Admin grant set. Every key of resourceActions must
 // appear here exactly once — TestPermissionVocabularyIsCanonical enforces it.
 var resourceOrder = []string{
-	"request", "approval", "payment", "reservation", "attachment",
+	"request", "approval", "payment", "reservation", "accounts_review", "attachment",
 	"vendor", "vendor_bank",
 	"project", "head", "budget", "month",
-	"grid", "report", "recoverable_category", "recoverable_report",
+	"grid", "report", "recoverable_category", "recoverable_report", "statutory_category",
 	"user", "role", "notification", "config", "audit", "backup",
 }
 

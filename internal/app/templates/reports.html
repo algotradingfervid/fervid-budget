@@ -15,7 +15,7 @@
 </section>
 {{if .ReportBack}}<p><a class="btn outline" href="{{.ReportBack}}">← Back to source report</a></p>{{end}}
 {{if .ReportContext}}<p class="report-context"><b>Showing: {{.ReportContext}}</b> · {{.From}} to {{.To}}</p>{{end}}
-<div class="tabs"><a class="tab {{if eq .Mode "monthly"}}is-active{{end}}" href="/reports/monthly?from={{.From}}&to={{.To}}">Monthly</a><a class="tab {{if eq .Mode "projects"}}is-active{{end}}" href="/reports/projects?from={{.From}}&to={{.To}}{{if .ReportProjectID}}&project_id={{.ReportProjectID}}{{end}}">Projects</a><a class="tab {{if eq .Mode "heads"}}is-active{{end}}" href="/reports/heads?from={{.From}}&to={{.To}}{{if .ReportProjectID}}&project_id={{.ReportProjectID}}{{end}}">Heads</a></div>
+<div class="tabs"><a class="tab {{if eq .Mode "monthly"}}is-active{{end}}" href="/reports/monthly?from={{.From}}&to={{.To}}">Monthly</a><a class="tab {{if eq .Mode "projects"}}is-active{{end}}" href="/reports/projects?from={{.From}}&to={{.To}}{{if .ReportProjectID}}&project_id={{.ReportProjectID}}{{end}}">Projects</a><a class="tab {{if eq .Mode "heads"}}is-active{{end}}" href="/reports/heads?from={{.From}}&to={{.To}}{{if .ReportProjectID}}&project_id={{.ReportProjectID}}{{end}}">Heads</a><a class="tab" href="/reports/statutory">Statutory</a></div>
 <form class="toolbar" method="get">
   {{if .ReportProjectID}}<input type="hidden" name="project_id" value="{{.ReportProjectID}}">{{end}}
   {{- if .ReportHeadID}}<input type="hidden" name="head_id" value="{{.ReportHeadID}}">{{end}}
@@ -90,7 +90,7 @@
                 <td data-label="Date">{{.PaidOn}}</td>
                 <td data-label="Payee">{{.VendorPayee}}</td>
                 <td data-label="Invoice / reference">{{.InvoiceNo}} {{.ReferenceNo}}</td>
-                <td class="num" data-label="Amount">{{money .Amount}}</td>
+                <td class="num" data-label="Amount">{{money .Amount}}{{if .SplitTotal}}<span class="t-sub">share of {{money .SplitTotal}} split payment</span>{{end}}</td>
                 <td data-label="Record"><a href="/payments/{{.ID}}?report_back={{$.ReportURL}}">Open payment {{.ID}}</a></td>
               </tr>
             {{else}}

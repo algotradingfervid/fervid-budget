@@ -103,17 +103,19 @@ const SEEDED_GRANTS: Record<Exclude<CallerId, 'C-anon'>, string[]> = {
     'grid:view', 'report:view', 'report:export',
     'recoverable_report:view', 'recoverable_report:export'
   ],
-  // Admin holds adminGrants() — every one of the 67 canonical pairs.
+  // Admin holds adminGrants() — every one of the 73 canonical pairs.
   'C-adm': ['*'],
   'C-none': []
 };
 
 /** The canonical vocabulary, transcribed from `resourceActions`. */
 const VOCABULARY: Record<string, string[]> = {
-  request: ['view', 'create', 'edit', 'withdraw', 'reraise', 'comment', 'cancel'],
+  request: ['view', 'create', 'edit', 'withdraw', 'reraise', 'comment', 'cancel', 'create_statutory'],
   approval: ['approve', 'reject', 'return', 'reassign', 'accept_partial', 'cancel'],
   payment: ['view', 'create', 'edit', 'void', 'process', 'settle', 'mark_partial', 'hold', 'pay_verbal'],
-  reservation: ['reserve', 'release', 'reassign'],
+  reservation: ['reserve', 'release', 'reassign', 'assign'],
+  // CR-03/05: the Accounts Manager approves for payment and assigns, or sends back.
+  accounts_review: ['approve', 'return'],
   attachment: ['view', 'create'],
   vendor: ['view', 'create', 'edit'],
   vendor_bank: ['view', 'edit'],
@@ -125,6 +127,7 @@ const VOCABULARY: Record<string, string[]> = {
   report: ['view', 'export'],
   recoverable_category: ['view', 'create', 'edit', 'delete'],
   recoverable_report: ['view', 'export'],
+  statutory_category: ['view', 'edit'],
   user: ['view', 'create', 'edit'],
   role: ['view', 'create', 'edit', 'delete'],
   notification: ['view', 'edit'],
@@ -628,6 +631,39 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     { id: 'RT-97', method: 'POST', path: () => '/backups', gate: 'backup:create' }
   ]);
 
+  // CR-03/05: Accounts review, statutory payments and their reports. tApproved
+  // is 'approved', not in Accounts review, so the review page sends a permitted
+  // reader to the request (303); the POSTs are refused by CSRF before the store.
+  matrixTest('TC-A-M59', 'accounts_review:approve', () => [
+    { id: 'RT-100', method: 'GET', path: () => '/accounts-review', gate: 'accounts_review:approve' },
+    {
+      id: 'RT-101', method: 'GET', path: () => `/requests/${W.tApproved}/accounts-review`, gate: 'accounts_review:approve',
+      over: { 'C-adm': 303 }
+    },
+    { id: 'RT-102', method: 'GET', path: () => `/requests/${W.tApproved}/deductions/row`, gate: 'accounts_review:approve' },
+    { id: 'RT-103', method: 'POST', path: () => `/requests/${W.tApproved}/accounts-approve`, gate: 'accounts_review:approve' }
+  ]);
+  matrixTest('TC-A-M60', 'accounts_review:return', () => [
+    { id: 'RT-104', method: 'POST', path: () => `/requests/${W.tApproved}/accounts-send-back`, gate: 'accounts_review:return' }
+  ]);
+  matrixTest('TC-A-M61', 'request:create_statutory', () => [
+    { id: 'RT-105', method: 'GET', path: () => '/requests/new/statutory-fields', gate: 'request:create_statutory' }
+  ]);
+  matrixTest('TC-A-M62', 'report:view (statutory)', () => [
+    { id: 'RT-106', method: 'GET', path: () => '/reports/statutory', gate: 'report:view' },
+    { id: 'RT-107', method: 'GET', path: () => '/reports/statutory?view=comparison', gate: 'report:view' }
+  ]);
+  matrixTest('TC-A-M63', 'report:export (statutory)', () => [
+    { id: 'RT-108', method: 'GET', path: () => '/reports/statutory.csv', gate: 'report:export' },
+    { id: 'RT-109', method: 'GET', path: () => '/reports/statutory/comparison.csv', gate: 'report:export' }
+  ]);
+  matrixTest('TC-A-M64', 'config:edit (Accounts review switch)', () => [
+    { id: 'RT-110', method: 'POST', path: () => '/configuration/accounts-review', gate: 'config:edit' }
+  ]);
+  matrixTest('TC-A-M65', 'statutory_category:edit', () => [
+    { id: 'RT-111', method: 'POST', path: () => '/configuration/statutory-categories/1', gate: 'statutory_category:edit' }
+  ]);
+
   // The variance grid shows every budget, every actual and a Recent Payments
   // table, so the route needs grid:view, the same verb the sidebar link is
   // gated on: Manager, Accounts and Admin hold it and open the grid; a
@@ -645,6 +681,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     { label: 'My requests', href: '/requests', gate: 'request:view' },
     { label: 'Approvals', href: '/approvals', gate: 'approval:approve' },
     { label: 'Accounts queue', href: '/accounts-queue', gate: 'payment:process' },
+    { label: 'Accounts review', href: '/accounts-review', gate: 'accounts_review:approve' },
     { label: 'Recoverables', href: '/recoverables', gate: 'recoverable_report:view' },
     { label: 'Payments ledger', href: '/payments', gate: 'payment:view' },
     { label: 'Variance grid', href: '/grid', gate: 'grid:view' },
@@ -1361,7 +1398,8 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     });
     expect(probe.status, 'UpdateRole refuses renaming a system role').toBe(403);
     await W.adminPage.goto('/roles');
-    await expect(W.adminPage.locator('.segmented a', { hasText: 'Manager' }), 'and the name held').toHaveCount(1);
+    // Exact: the editable "Accounts Manager" role (CR-03/05) also contains the word.
+    await expect(W.adminPage.locator('.segmented').getByRole('link', { name: 'Manager', exact: true }), 'and the name held').toHaveCount(1);
   });
 
   test('TC-A-99 — a Requester cannot create a role', async () => {
@@ -1591,7 +1629,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
   // 7. Vocabulary integrity.
   // =========================================================================
 
-  test('TC-A-115 — the roles matrix offers all 21 resources and all 67 pairs', async () => {
+  test('TC-A-115 — the roles matrix offers all 23 resources and all 73 pairs', async () => {
     await W.adminPage.goto(`/roles?role=${W.systemRoleIds.Admin}`);
     await openAdvanced(W.adminPage);
     // The desktop Advanced disclosures carry one live checkbox per canonical
@@ -1603,10 +1641,10 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     const resources = new Set(values.map(v => v.split(':')[0]));
 
     const expectedPairs = Object.entries(VOCABULARY).flatMap(([r, acts]) => acts.map(a => `${r}:${a}`));
-    expect(expectedPairs.length, 'the vocabulary is 67 (resource, action) pairs').toBe(67);
-    expect(Object.keys(VOCABULARY).length, 'across 21 resources').toBe(21);
-    expect(pairs.size, 'and the matrix screen offers every one of them, exactly once').toBe(67);
-    expect(resources.size, 'covering all 21 resources').toBe(21);
+    expect(expectedPairs.length, 'the vocabulary is 73 (resource, action) pairs').toBe(73);
+    expect(Object.keys(VOCABULARY).length, 'across 23 resources').toBe(23);
+    expect(pairs.size, 'and the matrix screen offers every one of them, exactly once').toBe(73);
+    expect(resources.size, 'covering all 23 resources').toBe(23);
 
     const missing = expectedPairs.filter(p => !pairs.has(p));
     expect(missing, 'no canonical pair may be ungrantable from the screen').toEqual([]);
@@ -1619,8 +1657,8 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     await openAdvanced(W.adminPage);
     await expect(
       W.adminPage.locator('.perm-table input[name="perm"]:checked'),
-      'adminGrants() is every canonical pair, so all 67 render checked'
-    ).toHaveCount(67);
+      'adminGrants() is every canonical pair, so all 73 render checked'
+    ).toHaveCount(73);
   });
 
   test('TC-A-117 — saving the matrix round-trips exactly', async () => {
@@ -1637,7 +1675,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     // Grant every pair through the screen's own Advanced checkboxes.
     const boxes = W.adminPage.locator('.perm-table input[name="perm"]');
     const count = await boxes.count();
-    expect(count, 'the desktop matrix draws one live checkbox per canonical pair').toBe(67);
+    expect(count, 'the desktop matrix draws one live checkbox per canonical pair').toBe(73);
     for (let i = 0; i < count; i++) await boxes.nth(i).check();
     await W.adminPage.getByRole('button', { name: 'Save role' }).click();
     await expect(W.adminPage).toHaveURL(new RegExp(`/roles\\?role=${roleId}$`));
@@ -1646,7 +1684,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     await expect(
       W.adminPage.locator('.perm-table input[name="perm"]:checked'),
       'every pair ticked comes back ticked — UpdateRolePermissions replaces the whole set'
-    ).toHaveCount(67);
+    ).toHaveCount(73);
     // Every cell whose whole action set is now held renders as fully granted, so
     // the summary row and the Advanced disclosure cannot disagree.
     const cells = W.adminPage.locator('.perm-table input[name="cell"]');
@@ -1693,7 +1731,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     ).toBeChecked();
   });
 
-  test('TC-A-119 — five granted verbs are named by no route gate, two of them by nothing at all', async () => {
+  test('TC-A-119 — seven granted verbs are named by no route gate, three of them by nothing at all', async () => {
     // Transcribed from the route table's permission gates and the save handlers
     // that check a verb themselves, cross-checked against templates. A verb an
     // administrator can grant, and that nothing consumes, is a promise the
@@ -1722,10 +1760,12 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
       'approval:approve', 'approval:reject', 'approval:return', 'approval:reassign',
       'approval:accept_partial', 'approval:cancel',
       'reservation:reserve', 'reservation:release', 'reservation:reassign',
+      // CR-03/05
+      'accounts_review:approve', 'accounts_review:return', 'request:create_statutory', 'statutory_category:edit',
       'user:view', 'user:create', 'user:edit', 'role:view', 'role:edit', 'role:create', 'role:delete',
       'config:view', 'config:edit', 'audit:view', 'backup:view', 'backup:create'
     ]);
-    expect(routeGates.size, 'routes and save handlers name 62 distinct pairs').toBe(62);
+    expect(routeGates.size, 'routes and save handlers name 66 distinct pairs').toBe(66);
 
     const all = Object.entries(VOCABULARY).flatMap(([r, acts]) => acts.map(a => `${r}:${a}`));
     const unconsumed = all.filter(p => !routeGates.has(p)).sort();
@@ -1733,6 +1773,8 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
       'payment:mark_partial',
       'recoverable_category:create',
       'recoverable_category:view',
+      'reservation:assign',
+      'statutory_category:view',
       'vendor_bank:edit',
       'vendor_bank:view'
     ]);
@@ -1744,11 +1786,16 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     // when settlement=partial. The remaining two are consulted by nothing: no
     // route, no handler, no template. They are still a promise the roles screen
     // makes and the product does not keep.
-    const enforcedBelowTheRoute = ['payment:mark_partial', 'vendor_bank:view', 'vendor_bank:edit'];
+    // statutory_category:view (CR-03/05) is checked by the Configuration
+    // handler, which leaves the category master out without it.
+    const enforcedBelowTheRoute = ['payment:mark_partial', 'vendor_bank:view', 'vendor_bank:edit', 'statutory_category:view'];
     const enforcedNowhere = unconsumed.filter(p => !enforcedBelowTheRoute.includes(p));
-    expect(enforcedNowhere, 'two pairs are enforced by nothing at all').toEqual([
+    // reservation:assign (CR-03/05) is granted to the Accounts Manager role, but
+    // the approve-and-assign route and store check accounts_review:approve only.
+    expect(enforcedNowhere, 'three pairs are enforced by nothing at all').toEqual([
       'recoverable_category:create',
-      'recoverable_category:view'
+      'recoverable_category:view',
+      'reservation:assign'
     ]);
     // Every gate a route does name has to be inside the vocabulary, or an
     // administrator could never grant it and the route would be dead.
@@ -2158,7 +2205,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     await W.adminPage.setViewportSize({ width: 390, height: 844 });
     try {
       const head = W.adminPage.locator('.perm-acc .pa-head', { hasText: 'Payment requests' });
-      await expect(head.locator('.n'), 'four of the row’s fifteen actions are held — not "0 of 7"').toHaveText('4 of 15');
+      await expect(head.locator('.n'), 'four of the row’s sixteen actions are held — not "0 of 7"').toHaveText('4 of 16');
     } finally {
       if (desktop) await W.adminPage.setViewportSize(desktop);
     }
@@ -2367,7 +2414,7 @@ function localToday(): string {
 /**
  * Opens all nine "Advanced — every permission behind this row" disclosures.
  *
- * They are `<details>` and start closed, so the 67 canonical checkboxes inside
+ * They are `<details>` and start closed, so the 73 canonical checkboxes inside
  * them are present but not visible, and Playwright refuses to tick an invisible
  * control. Clicking each summary is what a person does.
  */
@@ -2539,7 +2586,8 @@ async function readSystemRoleIds(page: Page): Promise<Record<RoleName, string>> 
   await page.goto('/roles');
   const out: Record<string, string> = {};
   for (const name of ['Requester', 'Manager', 'Accounts', 'Admin']) {
-    const href = await page.locator('.segmented a', { hasText: name }).first().getAttribute('href');
+    // Exact: "Accounts Manager" (CR-03/05) contains both "Accounts" and "Manager".
+    const href = await page.locator('.segmented').getByRole('link', { name, exact: true }).getAttribute('href');
     const id = /role=(\d+)/.exec(href ?? '')?.[1];
     if (!id) throw new Error(`system role "${name}" is missing from /roles`);
     out[name] = id;

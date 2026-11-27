@@ -2504,7 +2504,11 @@ test.describe('D · the reserve→settle journey on a phone', () => {
 
     await adminPage.goto(`/accounts-queue?tab=approved&q=${encodeURIComponent(request.number)}`);
     await expect(adminPage.locator('.metric-strip .metric')).toHaveCount(4);
-    await expect(adminPage.locator('.segmented a')).toHaveCount(6); // + "Urgent · verbal approval" (CR-01, admin holds payment:pay_verbal)
+    // + "Urgent · verbal approval" (CR-01, admin holds payment:pay_verbal). The
+    // "Assigned to me" tab (CR-03/05) is left out of the count: with Accounts
+    // review off it shows only while the admin holds a reservation, which
+    // depends on what earlier tests in this area left behind.
+    await expect(adminPage.locator('.segmented a').filter({ hasNotText: 'Assigned to me' })).toHaveCount(6);
     await noOverflow('the queue');
 
     await adminPage

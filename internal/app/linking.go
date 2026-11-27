@@ -151,6 +151,7 @@ type queueTab struct{ Key, Label string }
 var queueTabs = []queueTab{
 	{"approved", "Approved, unclaimed"}, {"processing", "Processing"}, {"hold", "On hold"},
 	{"partial_review", "Partial review"}, {"paid", "Paid"}, {"verbal", "Urgent · verbal approval"},
+	{"mine", "Assigned to me"},
 }
 
 // SettlementPreview is what the settlement confirmation shows: the amount still
@@ -188,7 +189,7 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
 	tab := r.URL.Query().Get("tab")
 	if tab == "" {
-		tab = queueTabs[0].Key
+		tab = a.defaultQueueTab(r)
 	}
 	if !slices.ContainsFunc(queueTabs, func(t queueTab) bool { return t.Key == tab }) {
 		a.respondError(w, r, http.StatusBadRequest, "That queue tab does not exist.", nil)
@@ -206,7 +207,9 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	a.render(w, r, "accounts_queue", PageData{Title: "Payment queue", Linkable: set, Tab: tab, Query: query})
+	data := PageData{Title: "Payment queue", Linkable: set, Tab: tab, Query: query}
+	a.accountsQueueReview(r, &data)
+	a.render(w, r, "accounts_queue", data)
 }
 
 // pickerData builds the payment picker (GET /payments/new with no request, and
@@ -326,6 +329,12 @@ func (a *App) paymentEntry(w http.ResponseWriter, r *http.Request, linkedID int6
 			InvoiceNo:   req.InvoiceNo,
 		},
 	}
+	if data.PayDeductions, err = a.pendingDeductionsView(r, req); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	} else if data.PayDeductions != nil {
+		data.Payment.Amount = data.PayDeductions.Net
+	}
 	if r.Method == http.MethodPost {
 		data.PaymentAmount = r.FormValue("amount")
 		data.Payment.Amount, _ = money.ParsePaise(data.PaymentAmount)
@@ -439,9 +448,14 @@ func (a *App) renderSettlement(w http.ResponseWriter, r *http.Request, status in
 		name = "settlement_sheet"
 		p.Fragment = true
 	}
+	ded, err := a.settlementDeductions(r, req, &p)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.renderStatus(w, r, status, name, PageData{
 		Title: "Confirm the payment", Request2: a.withHolderName(r, req), Settlement: p, Error: errMsg,
-		ReserveMine: heldByCaller(req, auth.CurrentUser(r).ID),
+		ReserveMine: heldByCaller(req, auth.CurrentUser(r).ID), PayDeductions: ded,
 	})
 }
 
@@ -613,7 +627,7 @@ func (a *App) requestRaiseConcern(w http.ResponseWriter, r *http.Request) {
 // reservationForm shows the release/reassign screen for a reserved request. The
 // reader need not hold the reservation (the conflict page links here to ask
 // for a reassignment), but must be able to do one of the two actions: release
-// their own reservation, or reassign any (403 otherwise). The route only
+// their own reservation, or reassign it (see mayHandOn; 403 otherwise). The route only
 // requires a signed-in user, because it cannot demand "either permission".
 func (a *App) reservationForm(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
@@ -627,7 +641,7 @@ func (a *App) reservationForm(w http.ResponseWriter, r *http.Request) {
 	}
 	mine := heldByCaller(req, u.ID)
 	mayRelease := a.auth.Can(u, "reservation", "release")
-	mayReassign := a.auth.Can(u, "reservation", "reassign")
+	mayReassign := a.mayHandOn(u, req)
 	if !(mine && mayRelease) && !mayReassign {
 		a.respondError(w, r, http.StatusForbidden,
 			"Only the person holding this reservation can release it.", nil)
@@ -659,6 +673,13 @@ func (a *App) reservationForm(w http.ResponseWriter, r *http.Request) {
 		Audit:       reservationTrail(trail),
 		ReserveMine: mine,
 	})
+}
+
+// mayHandOn reports whether u may hand req's reservation to someone else:
+// reservation:reassign for any reservation, or reservation:assign for work
+// the Accounts Manager assigned (CR-03/05). The store checks it again.
+func (a *App) mayHandOn(u store.User, req store.Request) bool {
+	return a.auth.Can(u, "reservation", "reassign") || (req.AssignedBy != nil && a.auth.Can(u, "reservation", "assign"))
 }
 
 // reassignCandidates lists who a reservation may be handed to: active users,
@@ -733,6 +754,10 @@ func (a *App) requestReassign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := auth.CurrentUser(r)
+	if !a.mayHandOn(u, req) {
+		a.respondError(w, r, http.StatusForbidden, "Reassigning this reservation needs the reassign permission.", nil)
+		return
+	}
 	to := parseID(r.FormValue("to_user_id"))
 	if to == 0 {
 		a.respondError(w, r, http.StatusBadRequest, "Choose who should take this reservation.", nil)
@@ -752,7 +777,7 @@ func (a *App) requestReassign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.st.ReassignReservation(r.Context(), u, req.ID, to, r.FormValue("reason"),
-		a.auth.Can(u, "reservation", "reassign")); err != nil {
+		a.auth.Can(u, "reservation", "reassign"), a.auth.Can(u, "reservation", "assign")); err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}

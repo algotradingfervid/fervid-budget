@@ -7,6 +7,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -177,6 +178,21 @@ type Payment struct {
 	PaidOnVerbal       bool
 	ApprovalRecordedAt *time.Time
 	RequestFirstPaidOn string
+	// DeductionsTotal is the part of Amount withheld for TDS, TCS, GST or
+	// other deductions (CR-03/05). Amount stays the settled (gross) amount, so
+	// every sum over payments is unchanged; BankAmount is what left the bank.
+	DeductionsTotal int64
+	// SplitTotal is set only on a head- or project-filtered list (the report
+	// drill-down) for a split statutory payment: Amount, Head and Project are
+	// then that head's or project's share, and SplitTotal is the whole bank
+	// payment, for the "share of ₹X split payment" marker. It is 0 otherwise.
+	SplitTotal int64
+}
+
+// BankAmount is the money that actually left the bank: the settled amount
+// less the deductions withheld from it.
+func (p Payment) BankAmount() int64 {
+	return p.Amount - p.DeductionsTotal
 }
 
 // Attachment is a file stored against a ledger payment.
@@ -503,6 +519,7 @@ type Request struct {
 	ApprovedAt        *time.Time
 	DecisionReason    string
 	CancelReason      string
+	PreCancelStatus   string // where a declined cancellation returns it: 'accounts_review', or 'approved' ('' on older rows)
 	OnHold            bool
 	HoldReason        string
 	ProcessingBy      *int64
@@ -527,11 +544,29 @@ type Request struct {
 	// ApprovalRecordedAt is set the approver still has to record it in the app.
 	PaidOnVerbal       bool
 	ApprovalRecordedAt *time.Time
-	PaidAmount         int64 // sum of the request's payments that are not voided
-	ReminderLastSent   *time.Time
-	SubmittedAt        *time.Time
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	// Accounts review (CR-03/05): the Accounts Manager who approved the
+	// request for payment and when (AccountsReviewedAt is "" until then), and
+	// who assigned it to the person in ProcessingBy, with their note.
+	// AssignedBy is nil for a request an accountant reserved for themselves.
+	AccountsReviewedBy     *int64
+	AccountsReviewedByName string // joined; "" when nobody reviewed it
+	AccountsReviewedAt     string
+	AssignedBy             *int64
+	AssignedByName         string // joined; "" when nobody assigned it
+	AssignNote             string
+	// A statutory payment request (type "statutory"): the category code, the
+	// period it pays ("2026-10", "FY2026-27-Q3" or "FY2026-27"), the challan
+	// or reference, and how much of Amount is interest or penalty. All empty
+	// or zero on every other type.
+	StatutoryCategory string
+	StatutoryPeriod   string
+	ChallanRef        string
+	PenaltyAmount     int64
+	PaidAmount        int64 // sum of the request's payments that are not voided
+	ReminderLastSent  *time.Time
+	SubmittedAt       *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // ApprovalToRecord reports whether Accounts paid on a verbal approval that the
@@ -539,6 +574,17 @@ type Request struct {
 // left to record.
 func (r Request) ApprovalToRecord() bool {
 	return r.PaidOnVerbal && r.ApprovalRecordedAt == nil && r.Status != "cancelled"
+}
+
+// AwaitingPaymentStatuses are the states of a request its approver has
+// approved and no accountant holds yet: 'approved', and 'accounts_review'
+// while the Accounts Manager checks it (CR-03/05). Both are locked for the
+// requester, may be cancelled, and count as decided by the approver.
+var AwaitingPaymentStatuses = []string{"approved", "accounts_review"}
+
+// AwaitingPayment reports whether the request is in AwaitingPaymentStatuses.
+func (r Request) AwaitingPayment() bool {
+	return slices.Contains(AwaitingPaymentStatuses, r.Status)
 }
 
 // VerbalApproval is a verbal approval as entered on the Mark as urgent or Pay
@@ -590,6 +636,14 @@ type RequestInput struct {
 	// as the request itself; there are no drafts, so there is no earlier moment
 	// at which a file could be attached.
 	Attachments []AttachmentInput
+	// A statutory payment request's fields (CR-03/05); see Request. Splits
+	// are its project lines, required for a category that counts in the
+	// budget and refused for one that does not.
+	StatutoryCategory string
+	StatutoryPeriod   string
+	ChallanRef        string
+	PenaltyAmount     int64
+	Splits            []Split
 }
 
 // RequestListOptions filters request lists.

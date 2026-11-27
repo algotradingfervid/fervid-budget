@@ -198,6 +198,11 @@ var auditActionTable = []auditActionInfo{
 	{"cancel_request", "Cancellation asked", "neutral", true, "", "", "asked for the request to be cancelled"},
 	{"cancel", "Cancelled", "bad", true, "bad", "✕", "cancelled the request"},
 	{"approval_reassign", "Approval reassigned", "info", true, "brand", "✎", "reassigned the approval"},
+	// Accounts review (CR-03/05).
+	{"accounts_approve", "Approved for payment", "good", true, "ok", "✓", "approved it for payment and assigned it"},
+	{"accounts_return", "Sent back by Accounts", "warn", true, "warn", "↩", "sent it back to the approver"},
+	{"cancel_decline", "Cancellation declined", "neutral", true, "", "", "declined the cancellation"},
+	{"continue_payment", "Balance kept payable", "info", true, "brand", "₹", "kept the approved balance payable"},
 	{"process", "Reserved", "info", true, "brand", "◷", "reserved it for processing"},
 	{"reserve_verbal", "Reserved on verbal approval", "info", true, "brand", "◷", "reserved it to pay on verbal approval"},
 	{"release", "Released", "info", true, "warn", "↩", "released the reservation"},

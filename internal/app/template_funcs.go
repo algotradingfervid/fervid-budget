@@ -87,13 +87,20 @@ func templateFuncs() template.FuncMap {
 		"inWords":      money.InWords,
 		"amountValue":  amountValue,
 		"dateLong":     formatLongDate,
+		"dayLong":      dayLong,
 		"requestTypes": func() []requestTypeOption { return requestTypeOptions },
+		// The list filters offer every type, including Statutory payment,
+		// whose chooser card only some users see.
+		"requestTypeFilters": func() []requestTypeOption {
+			return append(append([]requestTypeOption(nil), requestTypeOptions...), requestTypeOption{Key: "statutory", Label: requestTypeLabels["statutory"]})
+		},
 		"requestTabs":  func() []requestTab { return requestTabs },
 		"approvalTabs": func() []approvalTab { return approvalTabs },
 		"threadDot":    threadDot,
 		"threadGlyph":  threadGlyph,
 		"threadValue":  threadValue,
 		"threadField":  threadField,
+		"bodyLines":    bodyLines,
 		"fileKind":     fileKind,
 		// Payment linking and settlement. Display only: every rule these
 		// read from is enforced in the store.
@@ -144,6 +151,8 @@ func templateFuncs() template.FuncMap {
 		// dict builds the argument for a shared partial from key/value pairs:
 		// {{template "sheet_foot" (dict "ID" "x-sheet" "Submit" "Save")}}.
 		"dict": templateDict,
+		// CR-03/05: a statutory request's list pill (statutory_request.go).
+		"statutoryPill": statutoryPill,
 	}
 }
 

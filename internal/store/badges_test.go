@@ -51,8 +51,8 @@ func TestBadgeCountsRunOnlyThePermittedSubSelects(t *testing.T) {
 		{
 			name:     "every canonical grant runs every sub-select",
 			perms:    NewPermissionSet(AllGrants(), nil),
-			wantKeys: []string{"my_payments", "open_months", "receipts_missing"},
-			want:     map[string]int{"my_payments": 2, "open_months": 1, "receipts_missing": 2},
+			wantKeys: []string{"accounts_review", "my_payments", "open_months", "receipts_missing"},
+			want:     map[string]int{"accounts_review": 0, "my_payments": 2, "open_months": 1, "receipts_missing": 2},
 		},
 		{
 			name:     "payment view only counts payments",

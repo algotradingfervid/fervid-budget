@@ -36,3 +36,6 @@ output/
 # Private operational and security-review material
 /docs/deployment/
 /security-review/
+
+# Local agent working notes (progress files, status logs)
+.work/

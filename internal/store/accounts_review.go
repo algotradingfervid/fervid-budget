@@ -1,0 +1,481 @@
+// accounts_review.go is the Accounts Manager's review of a manager-approved
+// request (CR-03/05): approving it for payment with its deductions and
+// assigning it to one Accounts colleague, or sending it back to its approver.
+// It also lists the review queue and the people a request can be assigned to.
+
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"fervidbudget/internal/money"
+)
+
+// AccountsDecision is what the Accounts Manager decides in review: who pays
+// the request, the deductions withheld from it, an optional note to the
+// assignee, and the revision of the request their screen showed.
+type AccountsDecision struct {
+	AssigneeID int64
+	Deductions []Deduction
+	Note       string
+	Revision   string
+}
+
+// AssigneeLoad is one person a request can be assigned to, with how many
+// requests they hold in processing now and how many of those are stale.
+type AssigneeLoad struct {
+	User  User
+	Open  int
+	Stale int
+}
+
+// ErrOwnReview refuses a review by the person who raised or approved the
+// request.
+var ErrOwnReview = fmt.Errorf("%w: You raised or approved this request, so another Accounts Manager or an admin must review it.", ErrForbidden)
+
+// MsgNetNotPositive is the refusal for deductions that leave nothing to
+// transfer. The handler shows it as the banner's title.
+const MsgNetNotPositive = "Net to transfer must be more than ₹0."
+
+// CleanDeductions trims the lines, lower-cases their kinds and checks them
+// against the gross amount: no negative amount, no line above the entry cap,
+// something left to transfer, and ValidateDeductions' rules. It returns the
+// cleaned lines.
+func CleanDeductions(gross int64, ds []Deduction) ([]Deduction, error) {
+	out := make([]Deduction, 0, len(ds))
+	var total int64
+	for _, d := range ds {
+		d.Kind = strings.ToLower(strings.TrimSpace(d.Kind))
+		d.Section = strings.TrimSpace(d.Section)
+		d.Rate = strings.TrimSpace(d.Rate)
+		d.Note = strings.TrimSpace(d.Note)
+		if d.Amount < 0 {
+			return nil, fmt.Errorf("%w: A deduction can't be negative.", ErrValidation)
+		}
+		var err error
+		if total, err = addLine(total, d.Amount); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	if len(out) > 0 && total >= gross {
+		return nil, fmt.Errorf("%w: %s", ErrValidation, MsgNetNotPositive)
+	}
+	if err := ValidateDeductions(gross, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// deductionPhrase reads the lines for a history entry: "TDS ₹2,000.00 (194C)
+// and GST ₹1,800.00".
+func deductionPhrase(ds []Deduction) string {
+	parts := make([]string, len(ds))
+	for i, d := range ds {
+		parts[i] = DeductionKindLabel(d.Kind) + " " + money.FormatPaise(d.Amount)
+		if d.Section != "" {
+			parts[i] += " (" + d.Section + ")"
+		}
+	}
+	switch len(parts) {
+	case 0:
+		return ""
+	case 1:
+		return parts[0]
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
+}
+
+// sameDeductions reports whether two lists hold the same lines in order.
+func sameDeductions(a, b []Deduction) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// alreadyDecided names who decided a request that has left Accounts review,
+// for the loser of two reviews at once.
+func alreadyDecided(req Request) error {
+	if req.Status == "processing" && req.AccountsReviewedByName != "" {
+		return fmt.Errorf("%w: Already decided by %s. Nothing was saved.", ErrValidation, req.AccountsReviewedByName)
+	}
+	return fmt.Errorf("%w: %s is not waiting for Accounts review. Nothing was saved.", ErrValidation, upperFirstASCII(statusPhrase(req.Status)))
+}
+
+func upperFirstASCII(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// requireReviewerTx loads the request inside tx and checks the actor may
+// review it now: they can see it, hold accounts_review:<action>, and neither
+// raised nor approved it (a statutory request the actor raised is the
+// exception: management approved it). It returns the actor's permissions as
+// read inside tx.
+func requireReviewerTx(ctx context.Context, tx *sql.Tx, actor User, id int64, action string) (Request, PermissionSet, error) {
+	req, ps, err := requestVisibleTx(ctx, tx, actor.ID, id)
+	if err != nil {
+		return req, nil, err
+	}
+	if !ps.Can("accounts_review", action) {
+		return req, nil, fmt.Errorf("%w: reviewing requests needs the Accounts review permission", ErrForbidden)
+	}
+	if req.Status != "accounts_review" {
+		return req, nil, alreadyDecided(req)
+	}
+	approver := req.ManagerID == actor.ID || (req.ApprovedBy != nil && *req.ApprovedBy == actor.ID)
+	raised := req.RequesterID == actor.ID && req.Type != "statutory"
+	if approver || raised {
+		return req, nil, ErrOwnReview
+	}
+	return req, ps, nil
+}
+
+// errNoAssignGrant refuses an approval that would assign the request without
+// reservation:assign, the grant for handing out payment work.
+var errNoAssignGrant = fmt.Errorf("%w: assigning a request for payment needs the Reservations: assign permission", ErrForbidden)
+
+// assigneeTx checks, inside tx, that the person a request is assigned to is
+// active and may record payments, and returns their name.
+func assigneeTx(ctx context.Context, tx *sql.Tx, assigneeID int64) (string, error) {
+	if assigneeID <= 0 {
+		return "", fmt.Errorf("%w: Choose who will pay it.", ErrValidation)
+	}
+	var name string
+	var active int
+	if err := tx.QueryRowContext(ctx, `SELECT name, active FROM users WHERE id=?`, assigneeID).Scan(&name, &active); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", fmt.Errorf("%w: Choose who will pay it.", ErrValidation)
+		}
+		return "", err
+	}
+	if active == 0 {
+		return "", fmt.Errorf("%w: %s is deactivated. Choose someone else to pay it.", ErrValidation, name)
+	}
+	ps, err := effectivePermissionsQ(ctx, tx, assigneeID)
+	if err != nil {
+		return "", err
+	}
+	if !ps.Can("payment", "process") {
+		return "", fmt.Errorf("%w: %s cannot record payments. Choose someone else to pay it.", ErrValidation, name)
+	}
+	return name, nil
+}
+
+// saveDeductionsTx replaces a request's deduction lines, or, once a payment
+// exists, refuses any change to them (C14). On a locked request, posting no
+// lines leaves the saved ones as they are: they already travelled on the
+// first payment, and a later review only reassigns.
+func saveDeductionsTx(ctx context.Context, tx *sql.Tx, requestID int64, ds []Deduction) error {
+	locked, err := deductionsLockedTx(ctx, tx, requestID)
+	if err != nil {
+		return err
+	}
+	if locked && len(ds) == 0 {
+		return nil
+	}
+	if locked {
+		current, err := queryDeductions(ctx, tx, `SELECT kind,section,rate,note,amount FROM request_deductions WHERE request_id=? ORDER BY sort_order,id`, requestID)
+		if err != nil {
+			return err
+		}
+		if !sameDeductions(current, ds) {
+			return fmt.Errorf("%w: Deductions are fixed once a payment is recorded.", ErrValidation)
+		}
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM request_deductions WHERE request_id=?`, requestID); err != nil {
+		return err
+	}
+	for i, d := range ds {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO request_deductions(request_id,kind,section,rate,amount,note,sort_order) VALUES(?,?,?,?,?,?,?)`,
+			requestID, d.Kind, d.Section, d.Rate, d.Amount, d.Note, i); err != nil {
+			return classify(err)
+		}
+	}
+	return nil
+}
+
+// decisionPhrase is the middle of an approval's history line: " with TDS
+// ₹2,000.00 (194C) and assigned it to Lakshmi Iyer".
+func decisionPhrase(actor User, assigneeID int64, assigneeName string, ds []Deduction) string {
+	s := ""
+	if len(ds) > 0 {
+		s = " with " + deductionPhrase(ds)
+	}
+	if assigneeID == actor.ID {
+		return s + " and assigned it to themselves"
+	}
+	return s + " and assigned it to " + assigneeName
+}
+
+// AccountsApprove is the Accounts Manager approving a request in Accounts
+// review for payment: it saves the deductions and assigns the request to one
+// person, who then records the payment. authorized is the handler-resolved
+// accounts_review:approve and reservation:assign grants together; both are
+// checked again inside the transaction.
+func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d AccountsDecision, authorized bool) error {
+	if !authorized {
+		return fmt.Errorf("%w: approving for payment needs the Accounts review and Reservations: assign permissions", ErrForbidden)
+	}
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	before, ps, err := requireReviewerTx(ctx, tx, actor, id, "approve")
+	if err != nil {
+		return err
+	}
+	if !ps.Can("reservation", "assign") {
+		return errNoAssignGrant
+	}
+	if err := requireRevision(ctx, tx, before, d.Revision, "this request changed while you were reviewing it. Nothing was saved. Look at it again before approving"); err != nil {
+		return err
+	}
+	assigneeName, err := assigneeTx(ctx, tx, d.AssigneeID)
+	if err != nil {
+		return err
+	}
+	ds, err := CleanDeductions(approvedOf(before), d.Deductions)
+	if err != nil {
+		return err
+	}
+	if err := saveDeductionsTx(ctx, tx, id, ds); err != nil {
+		return err
+	}
+	note := strings.TrimSpace(d.Note)
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='processing', processing_by=?, processing_at=CURRENT_TIMESTAMP,
+		assigned_by=?, assign_note=?, accounts_reviewed_by=?, accounts_reviewed_at=CURRENT_TIMESTAMP, on_hold=0, updated_at=CURRENT_TIMESTAMP
+		WHERE id=? AND status='accounts_review'`, d.AssigneeID, actor.ID, note, actor.ID, id)
+	if err != nil {
+		return classify(err)
+	}
+	if err := affectedOne(res); err != nil {
+		return err
+	}
+	after, err := requestInTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
+		Action: "accounts_approve", EntityType: "payment_request", EntityID: &id,
+		Summary: actor.Name + " approved it for payment" + decisionPhrase(actor, d.AssigneeID, assigneeName, ds),
+		// The request's fields stay at the top level, as on every other
+		// request audit row, so the history compares like with like and
+		// shows no field changes; the deductions ride alongside.
+		Before: before, After: struct {
+			Request
+			Deductions []Deduction
+		}{after, ds}}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// AccountsSendBack is the Accounts Manager sending a request in Accounts
+// review back to its approver with a comment of at least 10 characters. It
+// returns to 'pending' with the same approver and without its approval, and
+// its deduction lines are dropped: whatever the approver changes, the next
+// review starts again from the vendor suggestion. Once money has gone out it
+// is refused, because a request with a payment cannot go back to awaiting
+// approval; it is released or reassigned instead. authorized is the
+// handler-resolved accounts_review:return grant.
+func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comment, revision string, authorized bool) error {
+	if !authorized {
+		return fmt.Errorf("%w: sending a request back needs the Accounts review permission", ErrForbidden)
+	}
+	comment = strings.TrimSpace(comment)
+	if utf8.RuneCountInString(comment) < 10 {
+		return fmt.Errorf("%w: Write what needs fixing, in at least 10 characters.", ErrValidation)
+	}
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	before, _, err := requireReviewerTx(ctx, tx, actor, id, "return")
+	if err != nil {
+		return err
+	}
+	if err := requireRevision(ctx, tx, before, revision, "this request changed while you were reviewing it. Nothing was saved. Look at it again before sending it back"); err != nil {
+		return err
+	}
+	if paid, err := deductionsLockedTx(ctx, tx, id); err != nil {
+		return err
+	} else if paid {
+		return fmt.Errorf("%w: Money has already gone out on this request. Release or reassign it instead of sending it back.", ErrValidation)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM request_deductions WHERE request_id=?`, id); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='pending', approved_amount=NULL, approved_by=NULL, approved_at=NULL,
+		decision_reason=?, reminder_last_sent=NULL, updated_at=CURRENT_TIMESTAMP
+		WHERE id=? AND status='accounts_review' AND manager_id=?`, comment, id, before.ManagerID)
+	if err != nil {
+		return err
+	}
+	if err := affectedOne(res); err != nil {
+		return err
+	}
+	after, err := requestInTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
+		Action: "accounts_return", EntityType: "payment_request", EntityID: &id,
+		Summary: actor.Name + " sent it back to " + before.ManagerName + ": " + comment,
+		Before:  before, After: after}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// PayOnVerbalAndAssign is PayOnVerbalApproval for the Accounts Manager (C11,
+// spec §7.4): in one step they take the urgent request on its verbal
+// approval, save its deductions and assign it to d.AssigneeID.
+func (s *Store) PayOnVerbalAndAssign(ctx context.Context, actor User, id int64, checked bool, v *VerbalApproval, d AccountsDecision, authorized bool) error {
+	return s.payOnVerbal(ctx, actor, id, checked, v, &d, authorized)
+}
+
+// verbalDecisionTx applies an Accounts Manager's decision to a request just
+// taken on a verbal approval: it checks the reviewer rights and the assignee,
+// saves the deductions and moves the reservation to the assignee. It returns
+// the history line's tail.
+func verbalDecisionTx(ctx context.Context, tx *sql.Tx, actor User, req Request, ps PermissionSet, d AccountsDecision) (string, error) {
+	if !ps.Can("accounts_review", "approve") {
+		return "", fmt.Errorf("%w: paying on a verbal approval needs the Accounts review permission", ErrForbidden)
+	}
+	if !ps.Can("reservation", "assign") {
+		return "", errNoAssignGrant
+	}
+	name, err := assigneeTx(ctx, tx, d.AssigneeID)
+	if err != nil {
+		return "", err
+	}
+	if d.AssigneeID == req.RequesterID {
+		return "", fmt.Errorf("%w: a request paid on a verbal approval cannot be handed to its own requester", ErrForbidden)
+	}
+	ds, err := CleanDeductions(req.Amount, d.Deductions)
+	if err != nil {
+		return "", err
+	}
+	if err := saveDeductionsTx(ctx, tx, req.ID, ds); err != nil {
+		return "", err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET processing_by=?, assigned_by=?, assign_note=?,
+		accounts_reviewed_by=?, accounts_reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing'`,
+		d.AssigneeID, actor.ID, strings.TrimSpace(d.Note), actor.ID, req.ID)
+	if err != nil {
+		return "", classify(err)
+	}
+	if err := affectedOne(res); err != nil {
+		return "", err
+	}
+	return decisionPhrase(actor, d.AssigneeID, name, ds), nil
+}
+
+// AccountsReviewQueue lists what waits for the Accounts Manager: requests in
+// Accounts review, and pending urgent requests whose approver gave a verbal
+// approval (spec §7.4). Verbal ones come first, then urgent ones, then the
+// longest wait. q narrows by number, requester, payee, project, head or
+// approver.
+func (s *Store) AccountsReviewQueue(ctx context.Context, q string) ([]Request, error) {
+	query := requestSelect + `
+		WHERE (r.status='accounts_review' OR (r.status='pending' AND r.urgent=1 AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>''))`
+	var args []any
+	if search := strings.ToLower(strings.TrimSpace(q)); search != "" {
+		needle := "%" + escapeLike(search) + "%"
+		query += ` AND (lower(r.number) LIKE ? ESCAPE '\' OR lower(ru.name) LIKE ? ESCAPE '\' OR lower(mu.name) LIKE ? ESCAPE '\'
+			OR lower(COALESCE(NULLIF(v.name,''),r.vendor_payee,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(p.name,'')) LIKE ? ESCAPE '\'
+			OR lower(COALESCE(h.name,'')) LIKE ? ESCAPE '\' OR lower(r.short_title) LIKE ? ESCAPE '\')`
+		args = append(args, needle, needle, needle, needle, needle, needle, needle)
+	}
+	query += ` ORDER BY (r.status='pending') DESC, r.urgent DESC, COALESCE(r.approved_at, r.submitted_at), r.id`
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Request
+	for rows.Next() {
+		r, err := scanRequest(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// AssigneeCandidates lists the active people who may record payments, each
+// with the requests they hold in processing now (Open) and how many of those
+// have been held longer than StaleReservation (Stale). Fewest open first,
+// then by name.
+func (s *Store) AssigneeCandidates(ctx context.Context) ([]AssigneeLoad, error) {
+	cutoff := time.Now().UTC().Add(-StaleReservation).Format("2006-01-02 15:04:05")
+	rows, err := s.db.QueryContext(ctx, `SELECT u.id,
+		(SELECT COUNT(*) FROM payment_requests r WHERE r.status='processing' AND r.processing_by=u.id),
+		(SELECT COUNT(*) FROM payment_requests r WHERE r.status='processing' AND r.processing_by=u.id AND r.processing_at IS NOT NULL AND r.processing_at<=?)
+		FROM users u WHERE u.active=1 AND EXISTS(SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id
+			WHERE ur.user_id=u.id AND rp.resource='payment' AND rp.action='process')`, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	type load struct {
+		id          int64
+		open, stale int
+	}
+	var loads []load
+	for rows.Next() {
+		var l load
+		if err := rows.Scan(&l.id, &l.open, &l.stale); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		loads = append(loads, l)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]AssigneeLoad, 0, len(loads))
+	for _, l := range loads {
+		u, err := s.UserByID(ctx, l.id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, AssigneeLoad{User: u, Open: l.open, Stale: l.stale})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Open != out[j].Open {
+			return out[i].Open < out[j].Open
+		}
+		return out[i].User.Name < out[j].User.Name
+	})
+	return out, nil
+}
+
+// approvedOf is the amount a request may be paid: the approved amount, or
+// the amount asked for when none was recorded.
+func approvedOf(r Request) int64 {
+	if r.ApprovedAmount != nil {
+		return *r.ApprovedAmount
+	}
+	return r.Amount
+}

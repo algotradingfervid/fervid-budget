@@ -14,10 +14,10 @@
   <span class="rc-top"><span class="rc-no">{{$r.Number}}</span><span class="rc-amt">{{money $r.Amount}}</span></span>
   <span class="rc-title">{{$r.ShortTitle}}</span>
   <span class="rc-meta">
-    {{template "requester_who" (dict "Req" $r "ViewerID" .ViewerID)}}
-    {{if $r.Urgent}}<span class="pill urgent">Urgent</span> {{end}}
-    {{if eq $r.Treatment "recoverable"}}<span class="pill recoverable">Recoverable{{if $r.RecoverableCategory}} · {{recoverable $r.RecoverableCategory}}{{end}}</span> {{end}}
-    {{typeLabel $r.Type}}{{if $r.Project}} · {{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{end}}{{if $r.InvoiceNo}} · invoice {{$r.InvoiceNo}}{{end}}
+    {{template "requester_who" (dict "Req" $r "ViewerID" .ViewerID) -}}
+    {{if $r.Urgent}}<span class="pill urgent">Urgent</span> {{end -}}
+    {{if eq $r.Treatment "recoverable"}}<span class="pill recoverable">Recoverable{{if $r.RecoverableCategory}} · {{recoverable $r.RecoverableCategory}}{{end}}</span> {{end -}}
+    {{if eq $r.Type "statutory"}}{{template "statutory_card_meta" $r}}{{else}}{{typeLabel $r.Type}}{{if $r.Project}} · {{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{end}}{{if $r.InvoiceNo}} · invoice {{$r.InvoiceNo}}{{end}}{{end}}
   </span>
   <span class="rc-foot">
     {{$p := statusPill $r .ViewerID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>
@@ -38,6 +38,8 @@
 <span class="who{{if $r.RequesterInactive}} is-inactive{{end}}"><span class="who-i" aria-hidden="true">{{initials $r.RequesterName}}</span><span class="sr-only">Raised by </span><b>{{$r.RequesterName}}</b>{{if $r.RequesterInactive}} <span class="who-tag">inactive</span>{{end}}</span>
 {{- end -}}
 <span class="who-sep" aria-hidden="true">·</span>
+{{- /* No whitespace after the "·": on a request card a no-break space glues
+       it to the next word (fervid-ds.css), so it never ends a line. */ -}}
 {{end}}
 
 {{/* The mobile filter sheet. It is a plain GET form, so the filters a phone
@@ -55,7 +57,7 @@
       <input type="hidden" name="bucket" value="{{.Bucket}}">
       <div class="field"><label for="fs-ty">Type</label><select id="fs-ty" name="type">
         <option value="">Any type</option>
-        {{range requestTypes}}<option value="{{.Key}}" {{select $.TypeFilter .Key}}>{{.Label}}</option>{{end}}
+        {{range requestTypeFilters}}<option value="{{.Key}}" {{select $.TypeFilter .Key}}>{{.Label}}</option>{{end}}
       </select></div>
       <div class="field"><label for="fs-tr">Treatment</label><select id="fs-tr" name="treatment">
         <option value="">Any</option>
@@ -107,7 +109,7 @@
   <div class="field search"><label for="q">Search</label><input id="q" name="q" value="{{.Query}}" placeholder="Number, payee, requester, invoice, purpose…"></div>
   <div class="field"><label for="ty">Type</label><select id="ty" name="type">
     <option value="">Any type</option>
-    {{range requestTypes}}<option value="{{.Key}}" {{select $.TypeFilter .Key}}>{{.Label}}</option>{{end}}
+    {{range requestTypeFilters}}<option value="{{.Key}}" {{select $.TypeFilter .Key}}>{{.Label}}</option>{{end}}
   </select></div>
   <div class="field"><label for="tr">Treatment</label><select id="tr" name="treatment">
     <option value="">Any</option>

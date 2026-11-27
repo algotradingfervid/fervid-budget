@@ -126,7 +126,7 @@ func (s *Store) UpsertHead(ctx context.Context, id, projectID int64, name, dueDa
 		}
 		if oldParent != projectID {
 			var used bool
-			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM budgets WHERE head_id=? UNION ALL SELECT 1 FROM payments WHERE head_id=? UNION ALL SELECT 1 FROM payment_requests WHERE head_id=?)`, id, id, id).Scan(&used)
+			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM budgets WHERE head_id=? UNION ALL SELECT 1 FROM payments WHERE head_id=? UNION ALL SELECT 1 FROM payment_requests WHERE head_id=? UNION ALL SELECT 1 FROM request_splits WHERE head_id=? UNION ALL SELECT 1 FROM payment_splits WHERE head_id=?)`, id, id, id, id, id).Scan(&used)
 			if err != nil {
 				return 0, err
 			}
@@ -176,8 +176,8 @@ type OpenRequest struct {
 }
 
 // headOpenStatuses are the states in which a request still needs its head to be
-// active: every state that can still end in a payment.
-const headOpenStatuses = `'pending','returned','approved','cancellation_requested','processing','partial_review'`
+// active: every state that can still end in a payment (openStatuses), as SQL.
+var headOpenStatuses = "'" + strings.Join(openStatuses, "','") + "'"
 
 // approverOpenStatuses are the states in which a request waits on its approver,
 // or will again once its requester resubmits it.

@@ -498,9 +498,10 @@ func TestShellIsBuiltFromPermissionsAndSkippedForHTMXFragments(t *testing.T) {
 	// The admin's centre action is Approve, not Pay: approval:approve is the
 	// first candidate in centreActions.
 	adminShell := renderAs(t, handler, manager, admin, "/payments", nil)
-	// Six badges: the store's three badgeSpecs plus the unread bell count and
-	// the two work-queue counts (approvals and the accounts queue).
-	mustContain(t, "admin shell", adminShell, "chrome=app", "active=payments", "fab=Approve", "groups=8", "badges=6", "title=Payments", "item=Payments ledger", "item=Users", "item=Audit log", "item=Notifications")
+	// Seven badges: the store's four badgeSpecs (the fourth is Accounts
+	// review, CR-03/05) plus the unread bell count and the two work-queue
+	// counts (approvals and the accounts queue).
+	mustContain(t, "admin shell", adminShell, "chrome=app", "active=payments", "fab=Approve", "groups=8", "badges=7", "title=Payments", "item=Payments ledger", "item=Users", "item=Audit log", "item=Notifications")
 
 	entryShell := renderAs(t, handler, manager, entry, "/payments", nil)
 	mustContain(t, "data_entry shell", entryShell, "chrome=app", "active=payments", "fab=Pay", "item=Payments ledger", "item=Variance grid")
@@ -534,6 +535,11 @@ func TestShellActiveKeyTracksTheRequestPath(t *testing.T) {
 		{path: "/payments/42/edit", want: "payments"},
 		{path: "/reports/monthly", want: "reports"},
 		{path: "/backups", want: "backups"},
+		{path: "/requests/42", want: "requests-list"},
+		{path: "/accounts-review", want: "accounts-review"},
+		// The review panel lives under /requests/{id}, but it belongs to the
+		// Accounts review page.
+		{path: "/requests/42/accounts-review", want: "accounts-review"},
 		{path: "/login", want: ""},
 	} {
 		if got := activeNavKey(testCase.path); got != testCase.want {

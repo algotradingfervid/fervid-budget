@@ -74,7 +74,7 @@ func TestReassignReservationRefusesTheRequesterOfAVerbalRequest(t *testing.T) {
 	s := newTestStore(t)
 	p := seedVerbalParty(t, s)
 	id := plantVerbalPaid(t, s, p, 1, "")
-	if err := s.ReassignReservation(ctx, p.other, id, p.requester.ID, "cover", true); !errors.Is(err, ErrForbidden) {
+	if err := s.ReassignReservation(ctx, p.other, id, p.requester.ID, "cover", true, false); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("reservation handed to the requester: err = %v, want ErrForbidden", err)
 	}
 	// An ordinary reservation may still go to anyone active.
@@ -82,7 +82,7 @@ func TestReassignReservationRefusesTheRequesterOfAVerbalRequest(t *testing.T) {
 	if _, err := s.DB().Exec(`UPDATE payment_requests SET status='processing', processing_by=?, processing_at=CURRENT_TIMESTAMP WHERE id=?`, p.accountant.ID, plain); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReassignReservation(ctx, p.other, plain, p.requester.ID, "cover", true); err != nil {
+	if err := s.ReassignReservation(ctx, p.other, plain, p.requester.ID, "cover", true, false); err != nil {
 		t.Fatalf("ordinary reservation to its requester: %v", err)
 	}
 }
