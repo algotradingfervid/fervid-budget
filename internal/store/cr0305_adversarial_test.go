@@ -705,7 +705,7 @@ func TestAdvMoneyInvariantsAcrossMixedRequests(t *testing.T) {
 		if g.Total.Actual != sumRows || sumRows != budgetPaid || budgetPaid != wantSpend {
 			t.Fatalf("%s: grid total %d, rows %d, budget payments %d, expected spend %d", label, g.Total.Actual, sumRows, budgetPaid, wantSpend)
 		}
-		cmp, err := f.s.DeductionComparison(ctx, month, month)
+		cmp, err := f.s.DeductionComparison(ctx, month, month, allPayments)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -768,7 +768,7 @@ func TestAdvMoneyInvariantsAcrossMixedRequests(t *testing.T) {
 	if g.Total.Actual != budgetPaid || budgetPaid != wantSpend {
 		t.Fatalf("after voids: grid %d, budget payments %d, expected %d", g.Total.Actual, budgetPaid, wantSpend)
 	}
-	cmp, _ := f.s.DeductionComparison(ctx, month, month)
+	cmp, _ := f.s.DeductionComparison(ctx, month, month, allPayments)
 	var deducted int64
 	for _, r := range cmp {
 		if r.Kind == "tds" {
@@ -850,7 +850,7 @@ func TestAdvComparisonMonthAcrossTimezones(t *testing.T) {
 			} else {
 				pay("2026-10-30 10:00:00", "2026-11-01", time.Date(2026, 11, 2, 12, 0, 0, 0, zone))
 			}
-			rows, err := f.s.DeductionComparison(ctx, "2026-09", "2026-12")
+			rows, err := f.s.DeductionComparison(ctx, "2026-09", "2026-12", allPayments)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -861,7 +861,7 @@ func TestAdvComparisonMonthAcrossTimezones(t *testing.T) {
 			if gridActual(t, f.s, "2026-10", f.headID) != 10000000 || gridActual(t, f.s, "2026-11", f.headID) != 10000000 {
 				t.Fatalf("zone %s: grid October %d November %d", zone, gridActual(t, f.s, "2026-10", f.headID), gridActual(t, f.s, "2026-11", f.headID))
 			}
-			det, err := f.s.DeductionDetail(ctx, "2026-11", "tds")
+			det, err := f.s.DeductionDetail(ctx, "2026-11", "tds", allPayments)
 			if err != nil || len(det) != 1 || det[0].PaidOn != "2026-11-01" {
 				t.Fatalf("zone %s: November detail %+v %v", zone, det, err)
 			}
@@ -884,7 +884,7 @@ func TestAdvStatutoryPeriodsInReports(t *testing.T) {
 	q4 := p.statutory(t, "approved", "income_tax", "FY2026-27-Q4", "2027-03-15", 900000, 0, "")
 	fy := p.statutory(t, "approved", "income_tax", "FY2026-27", "2027-03-31", 100000, 0, "")
 
-	cmp, err := p.s.DeductionComparison(ctx, "2026-01", "2027-12")
+	cmp, err := p.s.DeductionComparison(ctx, "2026-01", "2027-12", allPayments)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -904,7 +904,7 @@ func TestAdvStatutoryPeriodsInReports(t *testing.T) {
 		}
 	}
 	reg := func(from, to string) []int64 {
-		rows, err := p.s.StatutoryRegister(ctx, from, to, "income_tax", 0)
+		rows, err := p.s.StatutoryRegister(ctx, from, to, "income_tax", 0, allPayments)
 		if err != nil {
 			t.Fatal(err)
 		}

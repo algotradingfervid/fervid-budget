@@ -11,7 +11,8 @@
     <p class="sub muted">{{.RangeLabel}} · statutory view</p>
   </div>
   <div class="head-actions">
-    {{if and (eq .View "register") ($.Perms.Can "report" "export")}}<a class="btn outline" href="{{.ExportURL}}">Export register CSV</a>{{end}}
+    {{/* The register CSV is all individual payments, so it also needs payment:view (R5). */}}
+    {{if and (eq .View "register") ($.Perms.Can "report" "export") ($.Perms.Can "payment" "view")}}<a class="btn outline" href="{{.ExportURL}}">Export register CSV</a>{{end}}
   </div>
 </section>
 <div class="tabs"><a class="tab" href="{{.MonthlyURL}}">Monthly</a><a class="tab" href="{{.ProjectsURL}}">Projects</a><a class="tab" href="{{.HeadsURL}}">Heads</a><a class="tab is-active" href="/reports/statutory?from={{.From}}&to={{.To}}" aria-current="page">Statutory</a></div>
@@ -48,12 +49,13 @@
         <td data-label="Status"><span class="pill {{.StatePill}}">{{.StateLabel}}</span></td>
       </tr>
       {{else}}
-      <tr><td colspan="7" class="empty" data-label="">No statutory payments in this range.</td></tr>
+      <tr><td colspan="7" class="empty" data-label="">{{with $.StatutoryReport.RowNote}}{{.}}{{else}}No statutory payments in this range.{{end}}</td></tr>
       {{end}}
     </tbody>
-    {{if .Rows}}<tfoot><tr><td data-label="" colspan="4">{{len .Rows}} shown</td><td class="num" data-label="Amount">{{money .Total}}</td><td class="num" data-label="Penalty">{{money .PenaltyTotal}}</td><td data-label=""></td></tr></tfoot>{{end}}
+    {{if or .Rows .Total}}<tfoot><tr><td data-label="" colspan="4">{{.ShownLabel}}</td><td class="num" data-label="Amount">{{money .Total}}</td><td class="num" data-label="Penalty">{{money .PenaltyTotal}}</td><td data-label=""></td></tr></tfoot>{{end}}
   </table>
 </div>
+{{if and .RowNote .Rows}}<p class="cap">{{.RowNote}}</p>{{end}}
 <p class="cap">"Paid" is the bank transfer date of the statutory request. A row is <i>due</i> until its due date, then <i>overdue</i>.</p>
 {{else}}
 <div class="row st-bar">
@@ -65,7 +67,7 @@
 {{with .Hero}}
 <div class="metric-strip cols-3">
   <div class="metric d-only"><span class="metric-label">{{.KindLabel}} deducted · {{.PeriodLabel}}</span><span class="metric-value">{{money .Deducted}}</span><span class="metric-foot">on {{.DeductionPayments}} vendor payment{{if ne .DeductionPayments 1}}s{{end}}</span></div>
-  <div class="metric d-only"><span class="metric-label">{{.KindLabel}} paid to govt · {{.PeriodLabel}}</span><span class="metric-value">{{money .Paid}}</span><span class="metric-foot">{{if .PaidBy}}{{.PaidBy}}{{else}}nothing paid yet{{end}}</span></div>
+  <div class="metric d-only"><span class="metric-label">{{.KindLabel}} paid to govt · {{.PeriodLabel}}</span><span class="metric-value">{{money .Paid}}</span><span class="metric-foot">{{if .PaidBy}}{{.PaidBy}}{{else if .Paid}}by statutory payment{{else}}nothing paid yet{{end}}</span></div>
   <div class="metric {{if .Difference}}hero{{else}}good{{end}}"><span class="metric-label"><span class="m-only">{{.KindLabel}} difference</span><span class="d-only">Difference</span> · {{.PeriodLabel}}</span><span class="metric-value">{{money .Gap}}</span><span class="metric-foot"><span class="d-only">{{if .Difference}}{{.GapWord}} than paid{{else}}deducted and paid match{{end}}</span><span class="m-only">{{money .Deducted}} deducted · {{money .Paid}} paid</span></span></div>
 </div>
 {{end}}
@@ -113,11 +115,12 @@
           <td class="num" data-label="Deducted">{{money .Amount}}</td>
         </tr>
         {{else}}
-        <tr><td colspan="5" class="empty" data-label="">Nothing was deducted this month.</td></tr>
+        <tr><td colspan="5" class="empty" data-label="">{{with $.Drill.Note}}{{.}}{{else}}Nothing was deducted this month.{{end}}</td></tr>
         {{end}}
       </tbody>
     </table>
     {{if .ByProject}}<p class="cap">By project: {{.ByProject}}. Each row opens the payments behind it.</p>{{end}}
+    {{if and .Note .Groups}}<p class="cap">{{.Note}}</p>{{end}}
   </div>
 </td></tr>
 {{end}}
