@@ -340,7 +340,13 @@ func (s *Store) decideRequest(ctx context.Context, actor User, id int64, to, act
 	if err := checkDecisionRevision(ctx, tx, before, revisions); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?, decision_reason=?, updated_at=CURRENT_TIMESTAMP
+	// A returned request goes back to the requester to correct, so a verbal
+	// approval of the old version no longer stands (CR-01).
+	clear := ``
+	if to == "returned" {
+		clear = clearVerbalSQL
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?, decision_reason=?, `+clear+`updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status=? AND manager_id=?`, to, reason, id, before.Status, actor.ID)
 	if err != nil {
 		return err
@@ -349,6 +355,9 @@ func (s *Store) decideRequest(ctx context.Context, actor User, id int64, to, act
 		return err
 	}
 	after := before
+	if to == "returned" {
+		after = clearVerbal(before)
+	}
 	after.Status, after.DecisionReason = to, reason
 	summary := map[string]string{
 		"returned": " returned request ",
@@ -428,7 +437,9 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 	// pending. On a returned request that column holds the correction the
 	// requester is reading, and on a frozen or partial one the approval note;
 	// the reason is in the audit row either way.
-	reasonSQL := `decision_reason=?, `
+	// While pending, the verbal approval was the old approver's, so it goes
+	// (CR-01). Later, the approval to record keeps its paid-on-verbal facts.
+	reasonSQL := `decision_reason=?, ` + clearVerbalSQL
 	args := []any{newManagerID, reason, id, before.Status, before.ManagerID}
 	if before.Status != "pending" {
 		reasonSQL = ``

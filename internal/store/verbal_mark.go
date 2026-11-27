@@ -125,3 +125,18 @@ func markUrgentHow(how string) string {
 	}
 	return how
 }
+
+// clearVerbalSQL is the SET fragment that forgets a recorded verbal approval.
+// A return, a reassignment while pending, or an edit that changes the approver
+// or the amount or turns urgency off makes the approval stale: it was given by
+// somebody else, for a different sum, or for an urgency that no longer holds.
+// Those writes only happen while the request is pending (or returned), so the
+// paid-on-verbal columns are never touched by them.
+const clearVerbalSQL = `verbal_how='', verbal_on=NULL, verbal_note='', verbal_recorded_by=NULL, `
+
+// clearVerbal is r with its verbal approval forgotten, as clearVerbalSQL
+// leaves it, for an audit After snapshot.
+func clearVerbal(r Request) Request {
+	r.VerbalHow, r.VerbalOn, r.VerbalNote, r.VerbalRecordedBy, r.VerbalRecordedByName = "", "", "", nil, ""
+	return r
+}
