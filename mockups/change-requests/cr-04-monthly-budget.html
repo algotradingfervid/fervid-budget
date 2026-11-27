@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monthly Project Budget</title>
+<link rel="stylesheet" href="../mockup.css">
+<style>
+  /* Explainer layout on top of the mockup design system. No app chrome. */
+  body { padding-top: 0; background: var(--paper); }
+  .ex { max-width: 1120px; margin: 0 auto; padding: 28px 16px 64px; }
+  .ex > section { margin: 0 0 40px; }
+  .ex h2 { font-size: 21px; margin: 0 0 6px; }
+  .ex h3 { margin: 18px 0 8px; }
+  .ex .lede { color: var(--ink-2); font-size: 15px; max-width: 760px; }
+  .ex .eyebrow { color: var(--brand); font-size: 11px; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
+  .sec-no { color: var(--muted-2); font-family: var(--font-mono); font-size: 12px; margin-right: 6px; }
+  .cite { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 820px) { .grid2, .grid3 { grid-template-columns: minmax(0, 1fr); } }
+  ul.tight { margin: 6px 0 0; padding-left: 18px; }
+  ul.tight li { margin: 3px 0; }
+  .ask { border-left: 3px solid var(--brand); padding: 12px 16px; background: var(--surface); border-radius: var(--r-sm); }
+  .ask p:last-child { margin: 0; }
+  .yes { color: var(--ok); font-weight: 750; }
+  .no { color: var(--bad); font-weight: 750; }
+  .part { color: var(--warn); font-weight: 750; }
+
+  /* Hierarchy diagram */
+  .tree { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+  .tree .lvl { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; position: relative; }
+  .tree .lvl b { display: block; font-size: 14px; }
+  .tree .lvl .k { font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--brand); }
+  .tree .lvl p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+  .tree .lvl.new { border-style: dashed; border-color: var(--brand); background: var(--brand-tint); }
+  .tree .lvl:not(:last-child)::after { content: "→"; position: absolute; right: -9px; top: 50%; transform: translateY(-50%); color: var(--muted-2); font-weight: 800; }
+  @media (max-width: 820px) { .tree { grid-template-columns: 1fr; } .tree .lvl:not(:last-child)::after { content: "↓"; right: 50%; top: auto; bottom: -15px; transform: none; } }
+
+  /* Lifecycle */
+  .flowline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .flowline .st { padding: 7px 11px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--surface); font-weight: 700; font-size: 13px; }
+  .flowline .st small { display: block; font-weight: 500; color: var(--muted); font-size: 11.5px; }
+  .flowline .ar { color: var(--muted-2); font-weight: 800; }
+
+  /* Option comparison */
+  .opt { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; }
+  .opt.rec { border: 2px solid var(--brand); }
+  .opt h3 { margin: 0 0 4px; }
+  .opt ol { margin: 6px 0 10px; padding-left: 18px; }
+  .opt ol li { margin: 3px 0; }
+  .opt .lbl { font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-top: 10px; display: block; }
+  .cmp-table td:first-child { color: var(--muted); font-weight: 700; width: 18%; }
+  .cmp-table td { vertical-align: top; }
+
+  /* Screen frames */
+  .frame { border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface-3); box-shadow: var(--shadow-2); overflow: hidden; }
+  .frame .bar { background: var(--sidebar); color: #cfc8bf; font-size: 11.5px; font-family: var(--font-mono); padding: 7px 12px; display: flex; gap: 10px; align-items: center; }
+  .frame .bar .dot { width: 9px; height: 9px; border-radius: 50%; background: #4a443e; }
+  .frame .scr { padding: 16px; }
+  .scr-caption { margin: 8px 2px 22px; color: var(--muted); font-size: 12.5px; }
+  .phone { width: 360px; max-width: 100%; margin: 0 auto; border: 10px solid #1d1b19; border-radius: 30px; background: var(--paper); overflow: hidden; box-shadow: var(--shadow-2); }
+  .phone .ptop { background: var(--surface); border-bottom: 1px solid var(--line); padding: 10px 14px; display: flex; align-items: center; gap: 8px; }
+  .phone .ptop b { font-size: 14px; }
+  .phone .pbody { padding: 12px; display: grid; gap: 10px; }
+  .phone .pfoot { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); padding: 10px 12px; display: flex; gap: 8px; align-items: center; }
+  .shots { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 18px; align-items: start; }
+  @media (max-width: 960px) { .shots { grid-template-columns: minmax(0, 1fr); } }
+  .frame .page-banner { flex-wrap: wrap; align-items: flex-start; }
+  .frame .scr .row-end { min-width: 0; }
+
+  /* Monthly grid */
+  .bgrid th, .bgrid td { padding: 7px 8px; }
+  .bgrid td.num input { width: 92px; text-align: right; min-height: 30px; padding: 4px 7px; font-family: var(--font-mono); font-size: 12.5px; }
+  .bgrid .frozen { color: var(--muted); background: var(--surface-2); }
+  .bgrid .cur { background: var(--brand-tint); }
+  .bgrid th.cur { color: var(--brand-2); }
+  .bgrid tfoot td { font-weight: 800; border-top: 2px solid var(--line-2); padding: 8px; }
+  .bgrid tfoot td.cur { background: var(--sidebar); color: #f0eae2; text-decoration: underline; text-decoration-color: var(--brand); text-underline-offset: 3px; }
+  .bgrid tfoot .chg-up { color: #f3a99f; }
+  .bgrid tr.proj td { background: var(--surface-2); font-weight: 800; }
+  .chg-up { color: var(--bad); font-weight: 750; }
+  .chg-dn { color: var(--ok); font-weight: 750; }
+  .toolbar-x { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 12px; }
+  .toolbar-x .field { min-width: 150px; }
+  .tl { list-style: none; margin: 0; padding: 0; }
+  .tl li { padding: 10px 0 10px 18px; border-left: 2px solid var(--line-2); position: relative; margin-left: 6px; }
+  .tl li::before { content: ""; position: absolute; left: -6px; top: 15px; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); border: 2px solid var(--muted-2); }
+  .tl li.ok::before { border-color: var(--ok); background: var(--ok-soft); }
+  .tl li.ret::before { border-color: var(--warn); background: var(--warn-soft); }
+  .tl li.sub::before { border-color: var(--info); background: var(--info-soft); }
+  .tl .when { color: var(--muted); font-size: 12px; }
+  .note-box { font-size: 12.5px; color: var(--ink-2); background: var(--surface-2); border-radius: var(--r-sm); padding: 7px 9px; margin-top: 5px; }
+  code { font-family: var(--font-mono); font-size: 12px; background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
+  .toc { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin: 14px 0 0; }
+</style>
+</head>
+<body>
+<main class="ex">
+
+<header style="margin-bottom:28px">
+  <div class="eyebrow">Change request REQ-CR-04 · design mock, not built</div>
+  <h1 style="font-size:30px;margin:6px 0 8px">Monthly project budget: format, hierarchy and who updates it</h1>
+  <p class="lede">Most of the budget structure already exists in the app. What is missing is a <b>process</b>: nobody below Admin can enter a budget today, there is no per-project ownership, and there is no "submitted / approved" step. This page sets out what exists, what is missing, the two options the client asked us to compare, and our recommendation.</p>
+  <nav class="toc" aria-label="Sections">
+    <a href="#ask">1 The ask</a><a href="#today">2 What exists</a><a href="#gap">3 The gap</a><a href="#format">4 Hierarchy &amp; monthly cycle</a><a href="#options">5 Option A vs B</a><a href="#screens">6 Mocked screens</a><a href="#model">7 Data changes</a><a href="#questions">8 Open questions</a><a href="#effort">9 Effort &amp; tests</a>
+  </nav>
+</header>
+
+<!-- 1 -->
+<section id="ask">
+  <h2><span class="sec-no">1</span>The ask</h2>
+  <div class="ask">
+    <p>Today, Accounts collects each project's budget from the people responsible for it, outside the app. The client wants <b>one defined process</b>: a fixed budget format and hierarchy used the same way for every project, updated <b>every month</b>, with a clear owner for the update.</p>
+    <p><b>Decision needed:</b> who updates the budget? <b>Option A</b> — the Project Manager updates it directly in the app. <b>Option B</b> — the Project Manager sends figures to Accounts, and Accounts updates the app.</p>
+  </div>
+  <h3>What "done" looks like</h3>
+  <ul class="tight">
+    <li>Every project's budget has the same shape: project → expense head → (optional) line items → amount per month.</li>
+    <li>Each month there is a known date by which next month's budget is updated, and you can see which projects are late.</li>
+    <li>It is always clear who entered a figure, who confirmed it, and what it was before.</li>
+  </ul>
+</section>
+
+<!-- 2 -->
+<section id="today">
+  <h2><span class="sec-no">2</span>What the app already does today</h2>
+  <p class="lede">Short version: the <b>structure</b> and the <b>monthly cadence</b> are already in place. The ownership and review steps are not.</p>
+
+  <div class="table-wrap" style="margin-top:12px">
+    <table>
+      <thead><tr><th>Area</th><th>Today</th><th>Status</th><th>Where</th></tr></thead>
+      <tbody>
+        <tr><td><b>Hierarchy</b></td><td>Project → Expense head → Budget lines (optional) for one month. A head's lines add up to its monthly budget, which is the single figure the grid and reports use.</td><td><span class="yes">Exists</span></td><td><span class="cite">internal/store/budget_planner.go:31-66</span><br><span class="cite">internal/store/schema.go:27-62</span></td></tr>
+        <tr><td><b>Monthly budget</b></td><td>One amount per head per month (<code>budgets(head_id, month)</code>, unique). A month is "opened" for planning and can be copied from an earlier month.</td><td><span class="yes">Exists</span></td><td><span class="cite">schema.go:46-62</span><br><span class="cite">store/budgets.go:124-211</span></td></tr>
+        <tr><td><b>Budget planner</b></td><td>Three-step page: choose month and start (blank or copy) → edit projects, heads, lines → review and save. Refuses a save from a stale tab.</td><td><span class="yes">Exists</span></td><td><span class="cite">web/static/budget-planner.js:1-17</span><br><span class="cite">store/budget_planner.go:159-253</span></td></tr>
+        <tr><td><b>Quick budgets form</b></td><td>One amount per head for a month, with actual spend and % used alongside.</td><td><span class="yes">Exists</span></td><td><span class="cite">app/budgets.go:115-195</span></td></tr>
+        <tr><td><b>Who can edit</b></td><td>Only users holding <code>budget:edit</code> (plus <code>month:create</code> for a new month). Out of the box <b>only Admin</b> has it — the Manager and Accounts roles cannot even view budgets. The grant is <b>global</b>: whoever has it can edit every project.</td><td><span class="part">Partly</span></td><td><span class="cite">store/permissions.go:164-165</span><br><span class="cite">store/migrations.go:536-586</span><br><span class="cite">store/budget_planner.go:175</span></td></tr>
+        <tr><td><b>Project owner</b></td><td>Projects have a name, active flag and sort order only. No project manager or owner is stored.</td><td><span class="no">Missing</span></td><td><span class="cite">schema.go:27-33</span></td></tr>
+        <tr><td><b>Month lock</b></td><td>Admin locks a month with a reason. A locked month refuses budget <i>and payment</i> changes. It is the accounting close, not a budget sign-off.</td><td><span class="yes">Exists</span></td><td><span class="cite">store/budgets.go:273-326</span><br><span class="cite">app/routes.go:118-119</span></td></tr>
+        <tr><td><b>History</b></td><td>Every save writes an audit entry with before/after (e.g. "Office rent 2026-12: ₹2,50,000 → ₹2,75,000"). There is no per-project "version 1, 2, 3" view.</td><td><span class="part">Partly</span></td><td><span class="cite">store/budgets.go:98-105</span><br><span class="cite">store/budget_planner.go:208-213</span></td></tr>
+        <tr><td><b>Submit / approve step</b></td><td>None. A save is live immediately in the grid and reports.</td><td><span class="no">Missing</span></td><td>—</td></tr>
+        <tr><td><b>Variance</b></td><td>Variance grid: budget vs actual per head per month, grouped by project, with totals; reports across a range of months.</td><td><span class="yes">Exists</span></td><td><span class="cite">store/grid.go:14-40</span><br><span class="cite">app/reports.go:17-36</span></td></tr>
+        <tr><td><b>Year view</b></td><td>Budgets are entered one month at a time. Reports can show a range, read-only. No 12-month entry grid.</td><td><span class="part">Partly</span></td><td><span class="cite">app/reports.go:177-183</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 3 -->
+<section id="gap">
+  <h2><span class="sec-no">3</span>The gap</h2>
+  <div class="grid2">
+    <div class="panel">
+      <h3 style="margin-top:0">Process gaps (what the client feels)</h3>
+      <ul class="tight">
+        <li><b>No owner per project.</b> The app cannot say "Priya owns Operations", so it cannot give her only her projects.</li>
+        <li><b>No deadline or chase list.</b> Nobody can see which projects have not updated next month's budget.</li>
+        <li><b>No confirm step.</b> A typed figure goes straight into the grid; there is no "submitted, waiting for Accounts".</li>
+        <li><b>No pre-budget view.</b> You cannot see or plan a project's year month-by-month on one screen.</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:0">Technical gaps (why it is not a settings change)</h3>
+      <ul class="tight">
+        <li><code>budget:edit</code> is all-or-nothing across projects; there is no project scope (only requests and payments take a scope, <span class="cite">permissions.go:190</span>).</li>
+        <li>The planner saves the <b>whole month for all projects</b> under one revision, so two PMs saving at once would block each other (<span class="cite">budget_planner.go:234</span>).</li>
+        <li>The only "freeze" is the month lock, which also stops payments — too blunt to use as budget approval.</li>
+        <li>History lives in the audit log, not as readable versions per project-month.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="banner info" style="margin-top:14px"><span class="b-ico">i</span><div><b>Option B works today with a settings change only.</b><p>An Admin can grant the Accounts role <code>budget:view</code>, <code>budget:edit</code> and <code>month:create</code> in Roles &amp; permissions. Accounts then keys in the figures PMs send. What is lost is the record of what the PM actually sent.</p></div></div>
+</section>
+
+<!-- 4 -->
+<section id="format">
+  <h2><span class="sec-no">4</span>Proposed hierarchy and monthly format</h2>
+  <p class="lede">Keep the hierarchy the app already uses, make it the <b>only</b> shape, and add two things: a named owner on each project and a status on each project-month.</p>
+
+  <div class="tree" style="margin-top:14px">
+    <div class="lvl new"><span class="k">Level 1 · new field</span><b>Project</b><p>Has a Project Manager (owner) and, optionally, a backup.</p></div>
+    <div class="lvl"><span class="k">Level 2</span><b>Expense head</b><p>From the Heads master (e.g. Office rent, Travel). Same list rules for every project.</p></div>
+    <div class="lvl"><span class="k">Level 3 · optional</span><b>Budget lines</b><p>Detail under a head (e.g. "Chennai office", "Pune office"). Lines add up to the head.</p></div>
+    <div class="lvl new"><span class="k">Per month · new status</span><b>Amount by month</b><p>Apr…Mar, with a financial-year total. Each project-month has a status.</p></div>
+  </div>
+
+  <h3>The pre-budget format: one sheet per project per financial year</h3>
+  <div class="table-wrap">
+    <table class="bgrid">
+      <thead><tr><th>Head / line</th><th class="num">Oct</th><th class="num">Nov</th><th class="num cur">Dec</th><th class="num">Jan</th><th class="num">Feb</th><th class="num">Mar</th><th class="num">FY 2026-27 total</th></tr></thead>
+      <tbody>
+        <tr class="proj"><td colspan="8">Operations · PM: Priya Raman</td></tr>
+        <tr><td>Office rent</td><td class="num frozen">2,50,000</td><td class="num frozen">2,50,000</td><td class="num cur">2,75,000</td><td class="num">2,75,000</td><td class="num">2,75,000</td><td class="num">2,75,000</td><td class="num">31,50,000</td></tr>
+        <tr><td style="padding-left:22px">↳ Chennai office</td><td class="num frozen">1,50,000</td><td class="num frozen">1,50,000</td><td class="num cur">1,65,000</td><td class="num">1,65,000</td><td class="num">1,65,000</td><td class="num">1,65,000</td><td class="num">18,90,000</td></tr>
+        <tr><td style="padding-left:22px">↳ Pune office</td><td class="num frozen">1,00,000</td><td class="num frozen">1,00,000</td><td class="num cur">1,10,000</td><td class="num">1,10,000</td><td class="num">1,10,000</td><td class="num">1,10,000</td><td class="num">12,60,000</td></tr>
+        <tr><td>Utilities</td><td class="num frozen">45,000</td><td class="num frozen">45,000</td><td class="num cur">48,000</td><td class="num">45,000</td><td class="num">45,000</td><td class="num">45,000</td><td class="num">5,43,000</td></tr>
+        <tr><td>Transport</td><td class="num frozen">17,500</td><td class="num frozen">17,500</td><td class="num cur">17,500</td><td class="num">17,500</td><td class="num">17,500</td><td class="num">17,500</td><td class="num">2,10,000</td></tr>
+      </tbody>
+      <tfoot><tr><td>Project total</td><td class="num">3,12,500</td><td class="num">3,12,500</td><td class="num cur">3,40,500</td><td class="num">3,37,500</td><td class="num">3,37,500</td><td class="num">3,37,500</td><td class="num">39,03,000</td></tr></tfoot>
+    </table>
+  </div>
+  <p class="hint" style="margin-top:6px">Grey = approved and in the past (read-only). Highlighted = the month being updated now. Later months are a forecast the PM can refine each cycle. Apr–Sep columns are hidden here for width.</p>
+
+  <h3>The monthly update cycle</h3>
+  <div class="flowline">
+    <span class="st">1 · Window opens<small>1st of month: next month opens for update</small></span><span class="ar">→</span>
+    <span class="st">2 · Owner updates<small>Draft, saved as often as needed</small></span><span class="ar">→</span>
+    <span class="st" style="border-color:#c5daed;background:var(--info-soft)">3 · Submitted<small>By the cut-off day (e.g. 25th)</small></span><span class="ar">→</span>
+    <span class="st" style="border-color:#bfdccc;background:var(--ok-soft)">4 · Approved<small>Becomes the live budget in grid &amp; reports</small></span><span class="ar">→</span>
+    <span class="st" style="background:var(--surface-2)">5 · Month locked<small>Existing accounting close, unchanged</small></span>
+  </div>
+  <p style="margin-top:10px">If Accounts disagrees, the submission goes back as <span class="pill returned">Returned</span> with a note, and the owner resubmits. A change after approval (but before the month lock) is a <b>revision</b>: the owner submits again with a reason, and the previous approved figure stays live until the new one is approved.</p>
+
+  <h3>Revision history</h3>
+  <p>Every submit, return and approval of a project-month is kept as a numbered version (v1, v2, …) with who, when, the reason and the full set of amounts, so anyone can compare "what Priya sent" with "what Accounts approved" and with any earlier version.</p>
+</section>
+
+<!-- 5 -->
+<section id="options">
+  <h2><span class="sec-no">5</span>Option A vs Option B</h2>
+  <div class="grid3">
+    <div class="opt">
+      <span class="pill neutral no-dot">Option A</span>
+      <h3 style="margin-top:8px">PM updates directly</h3>
+      <span class="lbl">Workflow</span>
+      <ol><li>PM opens their project's month and types figures.</li><li>Saves. Figures are live immediately.</li><li>Accounts sees changes in the grid and audit log.</li></ol>
+      <span class="lbl">Screens</span>
+      <p>PM budget grid (scoped to own projects). No review screen.</p>
+      <span class="lbl">Permissions</span>
+      <p>New project-scoped edit: PM edits only projects they own.</p>
+      <span class="lbl">Pros</span>
+      <ul class="tight"><li>Fastest; no hand-off.</li><li>Figures come from the person who knows them.</li></ul>
+      <span class="lbl">Cons</span>
+      <ul class="tight"><li>No financial check before figures go live.</li><li>Typos or inflated budgets show up in the grid unreviewed.</li></ul>
+    </div>
+    <div class="opt">
+      <span class="pill neutral no-dot">Option B</span>
+      <h3 style="margin-top:8px">PM sends, Accounts updates</h3>
+      <span class="lbl">Workflow</span>
+      <ol><li>PM emails or shares a sheet with Accounts.</li><li>Accounts keys figures into the planner.</li><li>Accounts notes the source and attaches the PM's sheet.</li></ol>
+      <span class="lbl">Screens</span>
+      <p>Existing planner, plus a "Source" panel (received from, date, attachment).</p>
+      <span class="lbl">Permissions</span>
+      <p>Grant Accounts <code>budget:edit</code> + <code>month:create</code> (settings only).</p>
+      <span class="lbl">Pros</span>
+      <ul class="tight"><li>Almost no build; works this week.</li><li>Accounts controls every figure.</li></ul>
+      <span class="lbl">Cons</span>
+      <ul class="tight"><li>Same manual chasing as today.</li><li>Double entry; re-keying errors.</li><li>PM's original only exists as an attachment.</li></ul>
+    </div>
+    <div class="opt rec">
+      <span class="pill approved no-dot">Recommended · Hybrid</span>
+      <h3 style="margin-top:8px">PM submits, Accounts approves</h3>
+      <span class="lbl">Workflow</span>
+      <ol><li>PM updates their project's month in the app (draft).</li><li>PM submits by the cut-off day.</li><li>Accounts reviews changes vs last approved; approves or returns with a note.</li><li>Approved figures go live; Admin locks the month at close as today.</li></ol>
+      <span class="lbl">Screens</span>
+      <p>PM budget grid · Accounts submissions queue &amp; review · Version history.</p>
+      <span class="lbl">Permissions</span>
+      <p>PM: <code>budget:submit</code> on own projects. Accounts: <code>budget:approve</code>. Admin: everything, incl. on-behalf entry.</p>
+      <span class="lbl">Pros</span>
+      <ul class="tight"><li>PM owns the figures, Accounts owns the check.</li><li>No re-keying; chase list built in.</li><li>Clean version history.</li></ul>
+      <span class="lbl">Cons</span>
+      <ul class="tight"><li>Largest build of the three.</li><li>PMs need a login and a short briefing.</li></ul>
+    </div>
+  </div>
+
+  <div class="table-wrap" style="margin-top:14px">
+    <table class="cmp-table">
+      <thead><tr><th></th><th>Option A</th><th>Option B</th><th>Hybrid (recommended)</th></tr></thead>
+      <tbody>
+        <tr><td>Who types figures</td><td>PM</td><td>Accounts</td><td>PM (Accounts can enter on behalf if a PM is away)</td></tr>
+        <tr><td>Who confirms</td><td>Nobody</td><td>Accounts (by typing)</td><td>Accounts (Approve / Return)</td></tr>
+        <tr><td>Live in grid when</td><td>On save</td><td>On save</td><td>On approval only</td></tr>
+        <tr><td>Audit</td><td>Audit log per head</td><td>Audit log + attached sheet</td><td>Numbered versions + audit log</td></tr>
+        <tr><td>Late-update visibility</td><td>Needs a status list</td><td>Outside the app</td><td>Built-in queue: Not started / Draft / Submitted / Approved</td></tr>
+        <tr><td>Effort (estimate)</td><td>~6–8 days</td><td>~1–2 days</td><td>~12–14 days</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="banner brand" style="margin-top:14px"><span class="b-ico">★</span><div><b>Our recommendation: the hybrid.</b><p>It answers the business need ("a clear, single process for who updates") with one owner per step: the PM is responsible for the numbers, Accounts is responsible for accepting them. If the client needs something before the hybrid is built, switch on Option B first (settings only) and move to the hybrid when ready — the data stays compatible.</p></div></div>
+</section>
+
+<!-- 6 -->
+<section id="screens">
+  <h2><span class="sec-no">6</span>Mocked screens (hybrid)</h2>
+  <p class="lede">Static mocks: numbers and names are illustrative.</p>
+
+  <h3>6a · PM: My project budgets — monthly entry grid</h3>
+  <div class="shots">
+    <div>
+      <div class="frame"><div class="bar"><span class="dot"></span><span class="dot"></span><span>/budgets/projects/operations?fy=2026-27</span></div>
+        <div class="scr">
+          <section class="page-banner">
+            <div><div class="eyebrow">Project budget · FY 2026-27</div><h1>Operations</h1><p class="sub">You are the project manager · Update December by 25 Nov</p></div>
+            <div class="pb-actions"><a class="btn outline" href="#history">Version history</a></div>
+          </section>
+          <div class="banner warn"><span class="b-ico">!</span><div><b>December is due in 3 days.</b><p>Last approved: November, v2 by Ravi (Accounts) on 24 Oct.</p></div></div>
+          <div class="toolbar-x">
+            <div class="field"><label for="p1">Project</label><select id="p1"><option>Operations</option><option>People</option></select></div>
+            <div class="field"><label for="p2">Financial year</label><select id="p2"><option>2026-27</option></select></div>
+            <span class="row-end"></span>
+            <span class="pill good">Nov approved</span><span class="pill neutral">Dec draft</span>
+          </div>
+          <div class="table-wrap">
+            <table class="bgrid">
+              <thead><tr><th>Head</th><th class="num">Nov <span class="pill good no-dot" style="font-size:10px">Approved</span></th><th class="num cur">Dec <span class="pill neutral no-dot" style="font-size:10px">Draft</span></th><th class="num">Change</th><th class="num">Jan</th><th class="num">FY total</th></tr></thead>
+              <tbody>
+                <tr><td>Office rent <a class="small" href="#">2 lines</a></td><td class="num frozen">2,50,000</td><td class="num cur"><input value="2,75,000" aria-label="Office rent December"></td><td class="num chg-up">+25,000</td><td class="num"><input value="2,75,000" aria-label="Office rent January"></td><td class="num">31,50,000</td></tr>
+                <tr><td>Utilities</td><td class="num frozen">45,000</td><td class="num cur"><input value="48,000" aria-label="Utilities December"></td><td class="num chg-up">+3,000</td><td class="num"><input value="45,000" aria-label="Utilities January"></td><td class="num">5,43,000</td></tr>
+                <tr><td>Transport</td><td class="num frozen">17,500</td><td class="num cur"><input value="17,500" aria-label="Transport December"></td><td class="num">—</td><td class="num"><input value="17,500" aria-label="Transport January"></td><td class="num">2,10,000</td></tr>
+                <tr><td>Staff welfare</td><td class="num frozen">12,000</td><td class="num cur"><input value="8,000" aria-label="Staff welfare December"></td><td class="num chg-dn">−4,000</td><td class="num"><input value="8,000" aria-label="Staff welfare January"></td><td class="num">1,08,000</td></tr>
+              </tbody>
+              <tfoot><tr><td>Total</td><td class="num">3,24,500</td><td class="num cur">3,48,500</td><td class="num chg-up">+24,000</td><td class="num">3,45,500</td><td class="num">40,11,000</td></tr></tfoot>
+            </table>
+          </div>
+          <div class="field" style="margin-top:12px"><label for="r1">Reason for change (shown to Accounts)</label><textarea id="r1" rows="2">Chennai rent revision from 1 Dec (+10%). Diwali welfare spend over.</textarea></div>
+          <div class="action-bar" style="position:static;margin-top:12px"><span class="ab-note">Draft saved 2 min ago · Accounts sees nothing until you submit.</span><span class="row-end"></span><a class="btn" href="#">Save draft</a><a class="btn primary" href="#">Submit December for approval</a></div>
+        </div></div>
+      <p class="scr-caption">Only projects the PM owns appear. Past approved months are read-only. Lines open in the existing planner's line editor.</p>
+    </div>
+    <div>
+      <div class="phone">
+        <div class="ptop"><span>‹</span><b>Operations · Dec 2026</b><span class="row-end"></span><span class="pill neutral">Draft</span></div>
+        <div class="pbody">
+          <div class="banner warn" style="margin:0"><span class="b-ico">!</span><div><b>Due 25 Nov</b><p>3 days left</p></div></div>
+          <div class="card panel-pad-sm"><div class="row"><b>Office rent</b><span class="row-end"></span><span class="chg-up small">+25,000</span></div>
+            <div class="field" style="margin-top:6px"><label for="m1">December</label><input id="m1" class="num" value="2,75,000"></div><p class="hint" style="margin:5px 0 0">Nov approved ₹2,50,000 · 2 lines</p></div>
+          <div class="card panel-pad-sm"><div class="row"><b>Utilities</b><span class="row-end"></span><span class="chg-up small">+3,000</span></div>
+            <div class="field" style="margin-top:6px"><label for="m2">December</label><input id="m2" class="num" value="48,000"></div><p class="hint" style="margin:5px 0 0">Nov approved ₹45,000</p></div>
+          <div class="card panel-pad-sm"><div class="row"><b>Staff welfare</b><span class="row-end"></span><span class="chg-dn small">−4,000</span></div>
+            <div class="field" style="margin-top:6px"><label for="m3">December</label><input id="m3" class="num" value="8,000"></div><p class="hint" style="margin:5px 0 0">Nov approved ₹12,000</p></div>
+          <div class="field"><label for="m4">Reason for change</label><textarea id="m4" rows="2">Chennai rent revision from 1 Dec.</textarea></div>
+        </div>
+        <div class="pfoot"><span class="small"><b>₹3,48,500</b><br><span class="muted">+24,000 vs Nov</span></span><span class="row-end"></span><a class="btn primary" href="#">Submit</a></div>
+      </div>
+      <p class="scr-caption" style="text-align:center">Phone: one month at a time, one card per head.</p>
+    </div>
+  </div>
+
+  <h3>6b · Accounts: Budget submissions queue and review</h3>
+  <div class="shots">
+    <div>
+      <div class="frame"><div class="bar"><span class="dot"></span><span class="dot"></span><span>/budgets/submissions?month=2026-12</span></div>
+        <div class="scr">
+          <section class="page-banner"><div><div class="eyebrow">Accounts</div><h1>Budget submissions · December 2026</h1><p class="sub">Cut-off 25 Nov · 6 projects (1 approved row hidden)</p></div></section>
+          <div class="metric-strip">
+            <div class="metric"><span class="metric-label">Awaiting you</span><span class="metric-value">2</span></div>
+            <div class="metric good"><span class="metric-label">Approved</span><span class="metric-value">2</span></div>
+            <div class="metric warn"><span class="metric-label">Returned</span><span class="metric-value">1</span></div>
+            <div class="metric bad"><span class="metric-label">Not started</span><span class="metric-value">1</span><span class="metric-foot">Send reminder</span></div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Project</th><th>PM</th><th class="c">Status</th><th class="num">Nov approved</th><th class="num">Dec submitted</th><th class="num">Change</th><th></th></tr></thead>
+              <tbody>
+                <tr><td><b>Operations</b></td><td>Priya Raman</td><td class="c"><span class="pill awaiting">Submitted</span></td><td class="num">₹3,24,500</td><td class="num">₹3,48,500</td><td class="num chg-up">+7.4%</td><td><a class="btn small primary" href="#review">Review</a></td></tr>
+                <tr><td><b>Growth</b></td><td>Arjun Mehta</td><td class="c"><span class="pill awaiting">Submitted · v2</span></td><td class="num">₹1,85,000</td><td class="num">₹2,10,000</td><td class="num chg-up">+13.5%</td><td><a class="btn small primary" href="#review">Review</a></td></tr>
+                <tr><td><b>People</b></td><td>Kavya Iyer</td><td class="c"><span class="pill completed">Approved</span></td><td class="num">₹10,60,000</td><td class="num">₹10,60,000</td><td class="num">—</td><td><a class="btn small" href="#history">History</a></td></tr>
+                <tr><td><b>Site — Coimbatore</b></td><td>Rahul Das</td><td class="c"><span class="pill returned">Returned</span></td><td class="num">₹4,20,000</td><td class="num">₹6,90,000</td><td class="num chg-up">+64.3%</td><td><a class="btn small" href="#">Open</a></td></tr>
+                <tr><td><b>IT</b></td><td>Sanjay Nair</td><td class="c"><span class="pill neutral">Not started</span></td><td class="num">₹95,000</td><td class="num">—</td><td class="num">—</td><td><a class="btn small" href="#">Remind</a></td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div id="review" class="card" style="margin-top:16px">
+            <div class="card-head"><h3>Review · Operations · December 2026 · v1</h3><span class="pill awaiting">Submitted by Priya Raman · 22 Nov</span></div>
+            <div class="card-body">
+              <div class="note-box"><b>PM's reason:</b> Chennai rent revision from 1 Dec (+10%). Diwali welfare spend over.</div>
+              <div class="table-wrap" style="margin-top:10px">
+                <table>
+                  <thead><tr><th>Head</th><th class="num">Nov approved</th><th class="num">Dec submitted</th><th class="num">Change</th><th class="num">Nov actual</th></tr></thead>
+                  <tbody>
+                    <tr style="background:var(--warn-soft)"><td>Office rent</td><td class="num">2,50,000</td><td class="num">2,75,000</td><td class="num chg-up">+25,000</td><td class="num">2,50,000</td></tr>
+                    <tr style="background:var(--warn-soft)"><td>Utilities</td><td class="num">45,000</td><td class="num">48,000</td><td class="num chg-up">+3,000</td><td class="num">41,200</td></tr>
+                    <tr><td>Transport</td><td class="num">17,500</td><td class="num">17,500</td><td class="num">—</td><td class="num">16,900</td></tr>
+                    <tr style="background:var(--warn-soft)"><td>Staff welfare</td><td class="num">12,000</td><td class="num">8,000</td><td class="num chg-dn">−4,000</td><td class="num">14,600</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="field" style="margin-top:12px"><label for="n1">Note to PM (required to return)</label><textarea id="n1" rows="2" placeholder="Optional when approving"></textarea></div>
+              <div class="row" style="margin-top:12px;gap:8px;display:flex;flex-wrap:wrap"><span class="row-end"></span><a class="btn" href="#">Return to PM</a><a class="btn approve" href="#">Approve December budget</a></div>
+            </div>
+          </div>
+        </div></div>
+      <p class="scr-caption">Changed heads are highlighted. Last month's actual spend sits alongside to sanity-check the request. Approving writes the figures into the live budget (grid and reports).</p>
+    </div>
+    <div>
+      <div class="phone">
+        <div class="ptop"><span>‹</span><b>Review · Operations</b><span class="row-end"></span><span class="pill awaiting">Submitted</span></div>
+        <div class="pbody">
+          <div class="compare">
+            <div class="cmp-row"><span class="l">Nov approved</span><span class="v">₹3,24,500</span></div>
+            <div class="cmp-row diff"><span class="l">Dec submitted</span><span class="v">₹3,48,500</span></div>
+            <div class="cmp-row"><span class="l">Change</span><span class="v chg-up">+₹24,000 (7.4%)</span></div>
+          </div>
+          <div class="note-box"><b>Priya:</b> Chennai rent revision from 1 Dec (+10%).</div>
+          <div class="card panel-pad-sm"><div class="row"><b>Office rent</b><span class="row-end"></span><span class="chg-up small">+25,000</span></div><p class="hint" style="margin:4px 0 0">2,50,000 → 2,75,000</p></div>
+          <div class="card panel-pad-sm"><div class="row"><b>Utilities</b><span class="row-end"></span><span class="chg-up small">+3,000</span></div><p class="hint" style="margin:4px 0 0">45,000 → 48,000</p></div>
+          <div class="card panel-pad-sm"><div class="row"><b>Staff welfare</b><span class="row-end"></span><span class="chg-dn small">−4,000</span></div><p class="hint" style="margin:4px 0 0">12,000 → 8,000</p></div>
+          <p class="hint" style="margin:0">1 unchanged head hidden · <a href="#">show all</a></p>
+        </div>
+        <div class="pfoot"><a class="btn" href="#">Return</a><span class="row-end"></span><a class="btn approve" href="#">Approve</a></div>
+      </div>
+      <p class="scr-caption" style="text-align:center">Phone: totals first, then only changed heads.</p>
+    </div>
+  </div>
+
+  <h3 id="history">6c · Version history for a project-month</h3>
+  <div class="grid2">
+    <div class="card"><div class="card-head"><h3>Operations · December 2026</h3><span class="pill completed">Approved · v2</span></div>
+      <div class="card-body">
+        <ul class="tl">
+          <li class="ok"><b>v2 approved</b> by Ravi Kumar (Accounts) · total ₹3,44,500 <div class="when">24 Nov 2026, 11:02</div></li>
+          <li class="sub"><b>v2 submitted</b> by Priya Raman · Utilities 48,000 → 44,000 <div class="when">23 Nov 2026, 17:40</div><div class="note-box">Agreed with Ravi: utilities stays near Nov actual.</div></li>
+          <li class="ret"><b>v1 returned</b> by Ravi Kumar <div class="when">23 Nov 2026, 10:15</div><div class="note-box">Utilities is above every month this year — please recheck.</div></li>
+          <li class="sub"><b>v1 submitted</b> by Priya Raman · total ₹3,48,500 (+24,000 vs Nov) <div class="when">22 Nov 2026, 16:05</div></li>
+        </ul>
+        <a class="btn small outline" href="#">Compare any two versions</a>
+      </div></div>
+    <div class="panel">
+      <h3 style="margin-top:0">What each version keeps</h3>
+      <ul class="tight"><li>Every head and line amount as submitted.</li><li>Who submitted / returned / approved, and when.</li><li>The PM's reason and Accounts' note.</li><li>The audit log still gets its usual per-head "old → new" row on approval, so the existing audit trail screen keeps working.</li></ul>
+      <div class="banner locked" style="margin:12px 0 0"><span class="b-ico">🔒</span><div><b>After the month is locked</b><p>No new versions. Unlocking still needs Admin and a reason, as today.</p></div></div>
+    </div>
+  </div>
+
+  <h3>6d · Option B key screen: Accounts enters on the PM's behalf</h3>
+  <div class="frame"><div class="bar"><span class="dot"></span><span class="dot"></span><span>/budgets/plan?month=2026-12 · existing planner, step 3 Review</span></div>
+    <div class="scr">
+      <div class="grid2">
+        <div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Project · Head</th><th class="num">Dec budget</th></tr></thead>
+            <tbody><tr><td>Operations · Office rent</td><td class="num">2,75,000</td></tr><tr><td>Operations · Utilities</td><td class="num">48,000</td></tr><tr><td>Operations · Transport</td><td class="num">17,500</td></tr></tbody>
+          </table></div>
+        </div>
+        <div class="card"><div class="card-head"><h3>Source of these figures <span class="pill info no-dot">New</span></h3></div>
+          <div class="card-body stack-12">
+            <div class="field"><label for="s1">Received from</label><select id="s1"><option>Priya Raman (PM, Operations)</option></select></div>
+            <div class="field"><label for="s2">Received on</label><input id="s2" type="date" value="2026-11-22"></div>
+            <div class="field"><label for="s3">PM's sheet</label><input id="s3" type="file"></div>
+            <a class="btn primary block" href="#">Save December budget</a>
+          </div></div>
+      </div>
+    </div></div>
+  <p class="scr-caption">Under Option B the only new UI is this "Source" panel, so the record shows whose numbers Accounts typed in. Everything else is the existing planner.</p>
+</section>
+
+<!-- 7 -->
+<section id="model">
+  <h2><span class="sec-no">7</span>Data and model changes (hybrid)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Change</th><th>Detail</th><th>Touches</th></tr></thead>
+      <tbody>
+        <tr><td><b>Project owner</b></td><td>New <code>project_owners(project_id, user_id, role)</code> (PM / backup). Edited on the Projects master.</td><td><span class="cite">store/catalog.go</span>, <span class="cite">app/masters.go</span>, masters template</td></tr>
+        <tr><td><b>Submissions</b></td><td>New <code>budget_submissions(id, project_id, month, version, status, submitted_by, submitted_at, reviewed_by, reviewed_at, reason, review_note)</code>; status ∈ draft · submitted · returned · approved · superseded.</td><td>new <span class="cite">store/budget_submissions.go</span>, migration</td></tr>
+        <tr><td><b>Submitted amounts</b></td><td>New <code>budget_submission_lines(submission_id, head_id, description, amount, sort_order)</code>. Drafts live here, not in <code>budgets</code>.</td><td>same</td></tr>
+        <tr><td><b>Approval writes live figures</b></td><td>On approve, one write transaction copies the version into <code>budgets</code> / <code>budget_lines</code> for that project's heads only, and writes the usual audit rows. Payments, grid and reports keep reading <code>budgets.amount</code> unchanged.</td><td>reuse <span class="cite">planWriter.writeHeadBudget</span> (<span class="cite">budget_planner.go:432</span>)</td></tr>
+        <tr><td><b>Per-project save</b></td><td>Saving or approving one project must not need the whole month's revision, so PMs do not block each other. Revision check per (project, month).</td><td><span class="cite">budget_planner.go:222-253</span></td></tr>
+        <tr><td><b>Permissions</b></td><td>Add <code>budget:submit</code> and <code>budget:approve</code> to the vocabulary; <code>budget:submit</code> is limited to owned projects in the store. Seed: new "Project Manager" role (or extend Manager) with submit; Accounts gets view + approve.</td><td><span class="cite">store/permissions.go:164</span>, <span class="cite">migrations.go:536</span>, permissions matrix page</td></tr>
+        <tr><td><b>Settings</b></td><td>Cut-off day (default 25) and reminder on/off.</td><td><span class="cite">store/settings.go</span>, configuration screen</td></tr>
+        <tr><td><b>Notifications</b></td><td>"Submitted" → Accounts; "Returned" / "Approved" → PM; reminder to owners not started 3 days before cut-off.</td><td><span class="cite">app/notification_rules.go</span></td></tr>
+        <tr><td><b>Month lock</b></td><td>Unchanged. A locked month refuses submit and approve with the existing locked-month error.</td><td><span class="cite">store/budgets.go:331</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="hint" style="margin-top:8px">Option B needs none of the above except, optionally, a <code>source</code> note and attachment on <code>budget_months</code> (or per project-month). Option A needs only project owners, the project-scoped edit check and per-project save.</p>
+</section>
+
+<!-- 8 -->
+<section id="questions">
+  <h2><span class="sec-no">8</span>Open questions for the client</h2>
+  <ol>
+    <li><b>Option A, B, or the hybrid?</b> We recommend the hybrid (PM submits, Accounts approves). If you need it sooner, we can switch on Option B now and move to the hybrid later.</li>
+    <li><b>Who is the Project Manager for each project, and is there exactly one?</b> Please send the project → PM list (and a backup per project, if any). Should Accounts also be able to enter on a PM's behalf?</li>
+    <li><b>How far ahead is the pre-budget?</b> Our assumption: a full financial-year plan (April–March) set once, then next month re-confirmed by the 25th of each month. Or is only the next month needed each cycle?</li>
+  </ol>
+</section>
+
+<!-- 9 -->
+<section id="effort">
+  <h2><span class="sec-no">9</span>Effort and test plan outline</h2>
+  <div class="grid2">
+    <div class="panel">
+      <h3 style="margin-top:0">Effort (hybrid, developer-days)</h3>
+      <div class="table-wrap"><table>
+        <tbody>
+          <tr><td>Project owners + Projects master field</td><td class="num">1</td></tr>
+          <tr><td>Submissions schema, store, state rules, approve-writes-live</td><td class="num">3</td></tr>
+          <tr><td>Permissions, seed role, permissions matrix update</td><td class="num">1</td></tr>
+          <tr><td>PM grid screen (desktop + phone)</td><td class="num">2–3</td></tr>
+          <tr><td>Accounts queue + review (desktop + phone)</td><td class="num">2</td></tr>
+          <tr><td>Version history + compare</td><td class="num">1</td></tr>
+          <tr><td>Reminders/notifications, cut-off setting</td><td class="num">1</td></tr>
+          <tr><td>Manual pages, e2e, browser walk-through</td><td class="num">1–2</td></tr>
+        </tbody>
+        <tfoot><tr><td><b>Total</b></td><td class="num"><b>~12–14</b></td></tr></tfoot>
+      </table></div>
+      <p class="hint" style="margin-top:8px">Option B: ~1–2 days (role grants, optional Source panel, manual update). Option A: ~6–8 days.</p>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:0">Test plan</h3>
+      <span class="lbl" style="font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">Store (Go)</span>
+      <ul class="tight">
+        <li>PM cannot save or submit a project they do not own (403), even with a crafted request.</li>
+        <li>Draft and submitted figures never appear in grid, reports or payments; approved ones do.</li>
+        <li>Allowed transitions only: draft → submitted → approved/returned; returned → submitted; approved → new version.</li>
+        <li>Return requires a note; approve on a locked month is refused (409).</li>
+        <li>Two PMs saving different projects of the same month at the same time both succeed.</li>
+        <li>Approve writes one audit row per changed head with old → new.</li>
+      </ul>
+      <span class="lbl" style="font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">End to end (Playwright, in the browser)</span>
+      <ul class="tight">
+        <li>PM drafts → submits → Accounts returns with note → PM resubmits → Accounts approves → variance grid shows the new budget.</li>
+        <li>Same flow at phone width (375 px).</li>
+        <li>Queue counts (Submitted / Approved / Returned / Not started) match the data.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer class="hint">Design mock for REQ-CR-04 · prepared 26 Nov 2026 · nothing on this page is built yet. Code references are to the repository at commit efe284d.</footer>
+</main>
+</body>
+</html>

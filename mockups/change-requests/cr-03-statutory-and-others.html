@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR-03 Statutory and Others · Fervid Budget</title>
+<link rel="stylesheet" href="../mockup.css">
+<style>
+  /* Page-local helpers only. Product components come from ../mockup.css. */
+  html, body { background: var(--paper); }
+  body { padding-top: 0; }
+  .doc h3 { margin: 18px 0 6px; font-size: 16px; }
+  .doc ul, .doc ol { margin: 0 0 10px; padding-left: 20px; max-width: 80ch; }
+  .doc li { margin-bottom: 4px; }
+  code, .cite { font-family: var(--font-mono); font-size: 11.5px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+  .cite { color: var(--brand-2); }
+  .decide { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: var(--r-pill); background: var(--brand); color: #fff; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 860px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  /* Screen frames */
+  .screens { display: flex; gap: 22px; align-items: flex-start; flex-wrap: wrap; margin: 12px 0 6px; }
+  .frame { flex: 1 1 560px; min-width: 0; border: 1px solid var(--line-2); border-radius: 12px; background: var(--paper); box-shadow: var(--shadow-2); overflow: hidden; }
+  .frame-bar { display: flex; align-items: center; gap: 6px; padding: 7px 12px; background: var(--surface-3); border-bottom: 1px solid var(--line-2); font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+  .frame-bar i { width: 9px; height: 9px; border-radius: 50%; background: var(--line-2); display: inline-block; }
+  .frame-bar span { margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .frame-body { padding: 18px; }
+  .phone { flex: 0 0 360px; max-width: 100%; border: 9px solid #1d1b19; border-radius: 30px; background: var(--paper); box-shadow: var(--shadow-2); overflow: hidden; }
+  .phone .p-top { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .phone .p-top b { font-size: 14px; } .phone .p-top small { display: block; color: var(--muted); font-size: 11px; }
+  .phone .p-body { padding: 12px; }
+  .frame.wide { flex-basis: 100%; }
+  .cap { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+
+  /* Mobile layout rules re-scoped to .phone (mockup.css keys them to html[data-device]) */
+  .phone .type-grid { grid-template-columns: 1fr; gap: 8px; }
+  .phone .type-card { display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; padding: 12px; }
+  .phone .type-card .tc-ico { grid-row: 1 / span 3; width: 36px; height: 36px; margin-bottom: 0; font-size: 16px; }
+  .phone .type-card .tc-tag { justify-self: start; margin-top: 6px; }
+  .phone .form-grid > .field { grid-column: 1 / -1; }
+  .phone .form-grid > .field.m-half { grid-column: span 6; }
+  .phone fieldset { padding: 12px; }
+
+  .type-card.is-new { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); position: relative; }
+  .type-card.is-new::after { content: "New"; position: absolute; top: 10px; right: 10px; padding: 1px 7px; border-radius: var(--r-pill); background: var(--brand); color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+  .type-card .tc-tag { white-space: normal; max-width: 100%; }
+  .pill.statutory { background: #e6eef0; color: #24555f; border-color: #c3d8dc; }
+  .lockline { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 8px 10px; border: 1px dashed var(--line-2); border-radius: var(--r-sm); background: var(--surface-2); color: var(--ink-2); font-weight: 650; }
+  .mini-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 12px; }
+  .mini-toolbar .field { flex: 1 1 150px; }
+  .tbl-doc td, .tbl-doc th { vertical-align: top; }
+  .tbl-doc td:first-child { font-weight: 700; white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<header class="cover">
+  <div class="c-mark"><span class="sq">F</span><span><b>Fervid Budget</b><small>Change request mock-up</small></span></div>
+  <div class="eyebrow">REQ-CR-03 · New feature · design proposal, not built</div>
+  <h1>Two new request types: Statutory and Other expense</h1>
+  <p>Statutory dues (TDS, GST, EPF, ESI, income tax, professional tax) get their own card, their own
+    categories and their own register, so they can be raised, tracked and reconciled in one place. Small
+    company running costs (food, office basics, sundries) get a second card so they stop being squeezed
+    into Reimbursement or Vendor invoice.</p>
+  <div class="c-meta">
+    <span>7 cards on the picker</span><span>TDS charged project-wise</span><span>Other dues charged to the company</span>
+    <span>Admin-managed categories</span><span>One migration, no table rebuild</span><span>≈ 7 developer-days</span>
+  </div>
+</header>
+
+<div class="doc">
+
+<!-- 1 ─────────────────────────────────────────────────────────────── -->
+<section id="ask">
+  <h2>1 · The ask</h2>
+  <p class="lead">The client wants to raise statutory payments from the normal New Request flow and see
+    them separately afterwards. On the step-1 screenshot they drew two empty boxes in the free grid
+    slots: one for <b>Statutory</b>, one for <b>Others</b>.</p>
+  <div class="grid-2">
+    <div class="banner brand" style="margin:0">
+      <span class="b-ico">§</span>
+      <div><b>Statutory</b>
+        <p>A type you pick when raising a request. You then choose the category: <b>TDS</b> (always
+          tied to a project), <b>GST</b>, <b>EPF</b>, <b>ESI</b>, <b>Income Tax</b>, <b>Professional Tax</b>.
+          It should be standard, categorised, and easy to track, report and reconcile.</p></div>
+    </div>
+    <div class="banner info" style="margin:0">
+      <span class="b-ico">◇</span>
+      <div><b>Others</b>
+        <p>Miscellaneous company spending such as <b>food</b> and <b>office basics</b>.</p></div>
+    </div>
+  </div>
+  <h3>What "done" looks like</h3>
+  <ul>
+    <li>The picker shows 7 cards. Statutory and Other expense each open a short form that asks only for what that kind of payment needs.</li>
+    <li>A TDS request cannot be submitted without a project. GST, EPF, ESI, income tax and professional tax go to the company automatically.</li>
+    <li>Both types go through the same approval, Accounts and payment steps as every other request, with nothing new to learn.</li>
+    <li>The request list, the "Any type" filter and the CSV export can single them out by type and category. A new <b>Statutory register</b> lists every due by category and period, with the challan reference and whether it was paid on time.</li>
+  </ul>
+</section>
+
+<!-- 2 ─────────────────────────────────────────────────────────────── -->
+<section id="today">
+  <h2>2 · How request types work today</h2>
+  <p class="lead">A request type is a plain text key. Nothing in the database limits which keys are
+    allowed, so adding a type is a code change plus new columns, not a table rebuild. The rules for each type
+    are in three places, and the store checks all of them again when a request is saved.</p>
+  <div class="table-wrap">
+    <table class="tbl-doc">
+      <thead><tr><th>Concern</th><th>Where it lives today</th><th>What a new type needs</th></tr></thead>
+      <tbody>
+        <tr><td>Column</td><td><code>type TEXT NOT NULL</code>, no CHECK <span class="cite">internal/store/migrations.go:168</span>. Last migration is v20 <span class="cite">migrations.go:380</span>.</td><td>Nothing for the key. New columns for category, period, challan and penalty go in migration v21.</td></tr>
+        <tr><td>Accepted types</td><td><code>requestTypes</code> map <span class="cite">internal/store/request_validation.go:26</span></td><td>Add <code>statutory</code>, <code>other_expense</code>.</td></tr>
+        <tr><td>Treatment</td><td><code>budgetOnlyTypes</code> forces budget + project + head <span class="cite">request_validation.go:33</span>, <span class="cite">:125-131</span></td><td>Add both: always an expense, never recoverable.</td></tr>
+        <tr><td>Per-type fields</td><td><code>switch in.Type</code> in <code>validateRequestInput</code> <span class="cite">request_validation.go:133-185</span>; fields the type doesn't use are cleared by <code>scrubFieldsNotOwned</code> <span class="cite">:209-237</span></td><td>New cases plus scrub rules for the new columns.</td></tr>
+        <tr><td>Inline field errors</td><td><span class="cite">internal/app/request_validation.go:49-58</span></td><td>Category, period and payee messages.</td></tr>
+        <tr><td>Picker cards</td><td><code>requestTypeOptions</code> <span class="cite">internal/app/requests.go:41-58</span>, rendered by <span class="cite">internal/app/templates/request_form.html:13-45</span>; an unknown <code>?type=</code> gives a 400 <span class="cite">requests.go:76-90</span></td><td>Two entries. The labels map, <code>typeLabel</code> <span class="cite">view_helpers.go:167</span> and the "Any type" filters pick them up automatically.</td></tr>
+        <tr><td>Form sections</td><td>Type-specific fieldsets <span class="cite">request_form.html:265, 326, 343</span>; "Charge it to" (project → head) <span class="cite">:133-166</span>; free-text payee <span class="cite">:446-460</span>. The same sections are repeated on the edit screen <span class="cite">:520-700</span>.</td><td>A "Statutory details" fieldset and an "Expense details" fieldset, on both new and edit.</td></tr>
+        <tr><td>Payee</td><td>Requester-paid types <span class="cite">requests.go:404</span>, <span class="cite">store/request_validation.go:196</span>. Accounts shows the vendor name, or <code>vendor_payee</code> when there is no vendor <span class="cite">store/accounts_queue.go:243-252</span></td><td>Both new types use free-text <code>vendor_payee</code> (the authority, or the shop). The queue needs no change.</td></tr>
+        <tr><td>Approval routing</td><td>The requester picks the approver, and the store checks that person can approve <span class="cite">request_validation.go:244</span>, <span class="cite">:371</span>. Routing does not depend on type.</td><td>No change.</td></tr>
+        <tr><td>Payments / Accounts</td><td>A payment takes the request's head <span class="cite">store/payments.go:48</span>. A payment with no head is recoverable-only <span class="cite">accounts_queue.go:207</span>. Deductions such as TDS are "handled outside this system" <span class="cite">templates/payment_entry.html:204</span></td><td>No change. Both types always carry a head.</td></tr>
+        <tr><td>Budgets / variance / reports</td><td>The grid is one row per project head and counts every non-recoverable payment <span class="cite">store/grid.go:18-40</span>. Reports are built from the grid, by head, project or month <span class="cite">grid.go:107</span>, <span class="cite">app/reports.go:23</span>. Heads always belong to a project <span class="cite">store/models.go:66-85</span>.</td><td>These requests show up as spend with no code change, as long as they hit a real head. That is why both types require a head.</td></tr>
+        <tr><td>List / filter</td><td>Card meta line <span class="cite">templates/requests_list.html:18</span>; "Any type" filters <span class="cite">:41</span>, <span class="cite">:93</span>; store filter <span class="cite">store/request_list.go:74</span></td><td>Category on the card. An extra Category filter appears when the type is Statutory or Other expense.</td></tr>
+        <tr><td>CSV export</td><td>10 fixed columns. No project, head or category <span class="cite">app/requests.go:1270-1293</span></td><td>Add Project, Head, Category, Period, Challan / ref, Interest &amp; penalty at the end, so existing column positions stay the same.</td></tr>
+        <tr><td>Category precedent</td><td>Recoverable categories: a seeded, admin-editable table whose codes never change <span class="cite">store/models.go:93</span>, <span class="cite">store/recoverables.go:25</span>, admin routes <span class="cite">app/routes.go:210</span></td><td>Same pattern for the new category master.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 3 ─────────────────────────────────────────────────────────────── -->
+<section id="proposal">
+  <h2>3 · Proposed behaviour</h2>
+
+  <h3>The two new cards</h3>
+  <div class="grid-2">
+    <div class="type-card is-new" style="cursor:default">
+      <span class="tc-ico">§</span><b>Statutory payment</b>
+      <p>Tax or contribution owed to the government: TDS, GST, EPF, ESI, income tax or professional tax.</p>
+      <span class="tc-tag pill statutory no-dot">Paid to the authority · needs category and period</span>
+    </div>
+    <div class="type-card is-new" style="cursor:default">
+      <span class="tc-ico">◇</span><b>Other expense</b>
+      <p>Small company running costs paid straight to a shop or supplier: team food, office basics, sundries.</p>
+      <span class="tc-tag pill neutral no-dot">Paid to the shop · needs a category and bill date</span>
+    </div>
+  </div>
+  <p class="cap">The client wrote "Others". The card says <b>Other expense</b> because a list line reading
+    "Others · Food" is unclear, and "expense" tells people it is spend, not a deposit.</p>
+
+  <h3>Decisions</h3>
+  <ul>
+    <li><span class="decide">Decided</span><b>Both are always expenses.</b> They join <code>budgetOnlyTypes</code>. Neither can be marked recoverable. An income-tax refund or GST refund is income, which this system does not track.</li>
+    <li><span class="decide">Decided</span><b>Where each category is charged.</b> Every request needs a project and a head so that it counts in the variance grid and budget reports without changing them.
+      <ul>
+        <li><b>TDS is charged to a project.</b> The requester picks the project, then one of that project's heads (the head named "Statutory dues" is pre-selected). Reason: vendor invoices are paid net of TDS, so paying the TDS to the government is what brings the project's cost up to the gross invoice value.</li>
+        <li><b>GST, EPF, ESI, income tax and professional tax are charged to the company.</b> They go to a single <b>company-level project</b> (for example "Company — head office") that an admin creates in Masters and selects once in Configuration. The form shows that project locked and pre-selects the head mapped to the category (GST payable, EPF, ESI…).</li>
+      </ul></li>
+    <li><span class="decide">Decided</span><b>Other expense works like Statutory without the tax fields.</b> It uses the same category master and the same company default. It is still its own card and type so that the Statutory register and statutory filters only ever show statutory money. The project defaults to the company project, and the requester can change it (for example, food at a site).</li>
+    <li><span class="decide">Decided</span><b>Categories are an admin-managed master with fixed codes</b>, built like recoverable categories. The nine categories are seeded. An admin can rename them, reorder them, retire them, set the default payee and default head, and add new <em>Other expense</em> categories. The codes stay fixed, and so does each category's rule (project-wise or company), because validation and the register depend on them. A fixed list in code would mean a code release every time the client wants "Stationery" split out of "Office basics".</li>
+    <li><span class="decide">Decided</span><b>The due date reuses "Needed by".</b> On a statutory request that field is labelled <em>Statutory due date</em> and is required. The existing reminders and urgency already work off it, so no second date column is needed.</li>
+    <li><span class="decide">Decided</span><b>The challan reference is optional on the request.</b> Most challans (CIN / TRRN / ECR) are generated when the payment is made. Accounts records the reference as the payment reference, which already exists. The register shows whichever reference is present.</li>
+  </ul>
+
+  <h3>Statutory form: fields</h3>
+  <div class="table-wrap">
+    <table class="tbl-doc">
+      <thead><tr><th>Field</th><th>Rule</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td>Category</td><td>Required. One of the active statutory categories.</td><td>Changing it reloads the middle of the form through htmx (the same mechanism the recoverable category uses).</td></tr>
+        <tr><td>Period</td><td>Required. Its shape depends on the category: <b>month</b> (TDS, GST, EPF, ESI, PT), <b>quarter of a financial year</b> (advance income tax), or <b>financial year</b> (self-assessment tax).</td><td>Stored as <code>2026-10</code>, <code>FY2026-27-Q3</code> or <code>FY2026-27</code>, so the register can sort and group it.</td></tr>
+        <tr><td>Project</td><td>Required for TDS. For every other statutory category it is locked to the company project.</td><td>The server enforces this. A posted project on a GST request is replaced with the company project.</td></tr>
+        <tr><td>Head</td><td>Required. Narrowed to the heads of the chosen project.</td><td>Pre-selected from the category's default head name.</td></tr>
+        <tr><td>Paid to (authority)</td><td>Required, free text.</td><td>Pre-filled from the category (for example "EPFO", "ESIC", "Income Tax Department"), and editable.</td></tr>
+        <tr><td>Statutory due date</td><td>Required.</td><td>This is the existing <code>needed_by</code> field.</td></tr>
+        <tr><td>Amount</td><td>Required, as today.</td><td>The total going out.</td></tr>
+        <tr><td>Of which interest / late fee</td><td>Optional. 0 or more, and never more than the amount.</td><td>Lets the register report penalties on their own.</td></tr>
+        <tr><td>Challan / reference</td><td>Optional.</td><td>See the decision above.</td></tr>
+        <tr><td>Short title, purpose, attachment, approver</td><td>As today.</td><td>Attach the computation or the challan draft. The <code>require_attachments</code> policy applies as usual.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Other expense form: fields</h3>
+  <p>Category (Food &amp; refreshments, Office basics, Miscellaneous). <b>Paid to</b> (shop or supplier,
+    free text). <b>Bill date</b> (reuses <code>expense_date</code>). Project and head (pre-set to the
+    company project). Amount, short title, purpose, bill attachment and approver as today. If the money
+    came out of the requester's own pocket, the hint sends them to <em>Reimbursement</em>. If the supplier
+    is in the vendor master and sent a tax invoice, it sends them to <em>Vendor invoice</em>.</p>
+
+  <h3>Everywhere else</h3>
+  <ul>
+    <li><b>Lists:</b> the card meta line reads <em>Statutory · TDS · Oct 2026 · Ridge Metro / Statutory dues</em>, with a teal "Statutory" pill. An overdue statutory request that is not yet paid shows the existing urgent styling.</li>
+    <li><b>Filters:</b> both types appear in "Any type" with no extra work. Choosing either one shows a <b>Category</b> select beside it.</li>
+    <li><b>Statutory register</b> (Reports → Statutory): category × period rows, with project (for TDS), authority, due date, paid date, challan / payment reference, amount, interest &amp; penalty, and status (Paid on time / Paid late / Due / Overdue). Filters: category, period range, project. It exports to CSV.</li>
+    <li><b>Variance and budget reports:</b> no change. TDS appears under each project's statutory head, and the company dues appear under the company project. Admins set monthly budgets for those heads like any other head.</li>
+    <li><b>CSV export:</b> new trailing columns as listed in section 2.</li>
+  </ul>
+</section>
+
+<!-- 4 ─────────────────────────────────────────────────────────────── -->
+<section id="screens">
+  <h2>4 · Mocked screens</h2>
+  <p class="lead">These reuse the production components (type cards, fieldsets, pills, request cards and
+    tables). Desktop is on the left and phone on the right.</p>
+
+  <!-- 4a Picker -->
+  <div class="grp">A · Picker <span>7 cards: the two new ones fill the slots the client drew</span></div>
+  <div class="screens">
+    <div class="frame">
+      <div class="frame-bar"><i></i><i></i><i></i><span>/requests/new</span></div>
+      <div class="frame-body">
+        <section class="page-banner">
+          <div><div class="eyebrow">New request · step 1 of 2</div><h1>What are you asking to be paid?</h1>
+            <p class="sub">Pick a type. The form only asks for what that type needs. Nothing is saved until you submit.</p></div>
+          <div class="pb-actions"><a class="btn outline" href="#screens">Cancel</a></div>
+        </section>
+        <div class="type-grid">
+          <a class="type-card" href="#screens"><span class="tc-ico">▤</span><b>Vendor invoice payment</b><p>You have an invoice from a vendor and it needs paying.</p><span class="tc-tag pill neutral no-dot">Needs invoice number and date</span></a>
+          <a class="type-card" href="#screens"><span class="tc-ico">◷</span><b>Vendor advance</b><p>Money to a vendor before any invoice exists — a deposit against an order.</p><span class="tc-tag pill neutral no-dot">Needs a reason for the advance</span></a>
+          <a class="type-card" href="#screens"><span class="tc-ico">↺</span><b>Reimbursement</b><p>You already spent your own money for the company and want it back.</p><span class="tc-tag pill neutral no-dot">Paid to you · needs the expense date</span></a>
+          <a class="type-card" href="#screens"><span class="tc-ico">₹</span><b>Employee advance</b><p>Money to you up front for organisation spending you are about to make.</p><span class="tc-tag pill recoverable">Paid to you · usually recoverable</span></a>
+          <a class="type-card" href="#screens"><span class="tc-ico">⇄</span><b>Deposit or guarantee</b><p>EMD, PBG, ICD or a security deposit — money paid to another company or authority that comes back.</p><span class="tc-tag pill recoverable">Paid to the counterparty · always recoverable</span></a>
+          <a class="type-card is-new" href="#tds"><span class="tc-ico">§</span><b>Statutory payment</b><p>Tax or contribution owed to the government: TDS, GST, EPF, ESI, income tax or professional tax.</p><span class="tc-tag pill statutory no-dot">Paid to the authority · needs category and period</span></a>
+          <a class="type-card is-new" href="#others"><span class="tc-ico">◇</span><b>Other expense</b><p>Small company running costs paid straight to a shop or supplier: team food, office basics, sundries.</p><span class="tc-tag pill neutral no-dot">Paid to the shop · needs a category and bill date</span></a>
+        </div>
+        <div class="banner info" style="margin:16px 0 0">
+          <span class="b-ico">?</span>
+          <div><b>Not sure which one?</b>
+            <p>Money that leaves and never comes back is an expense. Tax or a contribution paid to the government is a
+              <b>statutory payment</b>. A small bill the company pays a shop directly is an <b>other expense</b>. If you
+              paid it yourself, it is a reimbursement. A deposit or guarantee is money the company expects back.</p></div>
+        </div>
+      </div>
+    </div>
+    <div class="phone">
+      <div class="p-top"><span>‹</span><div><b>New request</b><small>Step 1 of 2 · pick a type</small></div></div>
+      <div class="p-body">
+        <div class="type-grid">
+          <a class="type-card" href="#screens"><span class="tc-ico">▤</span><b>Vendor invoice payment</b><p>You have an invoice from a vendor.</p></a>
+          <a class="type-card" href="#screens"><span class="tc-ico">◷</span><b>Vendor advance</b><p>Money to a vendor before any invoice.</p></a>
+          <a class="type-card" href="#screens"><span class="tc-ico">↺</span><b>Reimbursement</b><p>You spent your own money.</p></a>
+          <a class="type-card" href="#screens"><span class="tc-ico">₹</span><b>Employee advance</b><p>Money to you up front.</p></a>
+          <a class="type-card" href="#screens"><span class="tc-ico">⇄</span><b>Deposit or guarantee</b><p>EMD, PBG, ICD, security deposit.</p></a>
+          <a class="type-card is-new" href="#tds"><span class="tc-ico">§</span><b>Statutory payment</b><p>TDS, GST, EPF, ESI, income tax, professional tax.</p><span class="tc-tag pill statutory no-dot">Needs category and period</span></a>
+          <a class="type-card is-new" href="#others"><span class="tc-ico">◇</span><b>Other expense</b><p>Food, office basics, sundries.</p><span class="tc-tag pill neutral no-dot">Needs category and bill date</span></a>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="proto-note">On desktop the 2-column grid leaves the seventh card alone on the last row.
+    That is acceptable. Moving to 3 columns would make each card too narrow at about 1100 px.</div>
+
+  <!-- 4b TDS -->
+  <div class="grp" id="tds">B · Statutory: TDS <span>project-wise, project required</span></div>
+  <div class="screens">
+    <div class="frame">
+      <div class="frame-bar"><i></i><i></i><i></i><span>/requests/new?type=statutory</span></div>
+      <div class="frame-body">
+        <section class="page-banner">
+          <div><div class="eyebrow">New request · step 2 of 2</div><h1>Statutory payment</h1>
+            <p class="sub">Taxes and contributions owed to the government. Always a budget expense.</p></div>
+          <div class="pb-actions"><a class="btn outline" href="#screens">← Change type</a></div>
+        </section>
+        <form onsubmit="return false">
+          <fieldset><legend>Statutory details</legend>
+            <div class="form-grid">
+              <div class="field span-6"><label>Category <span class="req">*</span></label>
+                <select><option selected>TDS — tax deducted at source</option><option>GST</option><option>EPF — provident fund</option><option>ESI</option><option>Income tax</option><option>Professional tax</option></select>
+                <span class="hint">Categories are maintained by your administrator.</span></div>
+              <div class="field span-6"><label>Period <span class="req">*</span></label>
+                <input type="month" value="2026-10"><span class="hint">The month the tax was deducted in.</span></div>
+              <div class="field span-6"><label>Paid to <span class="req">*</span></label>
+                <input value="Income Tax Department (TDS)"><span class="hint">Filled in from the category. Change it if needed.</span></div>
+              <div class="field span-6"><label>Statutory due date <span class="req">*</span></label>
+                <input type="date" value="2026-11-07"><span class="hint">The government deadline. Reminders work from this date.</span></div>
+              <div class="field span-6"><label>Challan / reference <span class="opt">optional</span></label>
+                <input placeholder="CIN or acknowledgement, if already generated"></div>
+            </div>
+          </fieldset>
+          <fieldset><legend>Charge it to</legend>
+            <div class="form-grid">
+              <div class="field span-6 m-half"><label>Project <span class="req">*</span></label>
+                <select><option>Choose a project</option><option selected>Ridge Metro Phase II</option><option>Coastal Substation</option></select>
+                <span class="hint">TDS is always charged to the project it was deducted on.</span></div>
+              <div class="field span-6 m-half"><label>Head <span class="req">*</span></label>
+                <select><option selected>Ridge Metro Phase II / Statutory dues</option><option>Ridge Metro Phase II / Contractor fees</option></select></div>
+            </div>
+          </fieldset>
+          <fieldset><legend>Amount</legend>
+            <div class="form-grid">
+              <div class="field span-6 money-field"><label>Amount <span class="req">*</span></label>
+                <div class="money-wrap"><span class="cur">₹</span><input value="48,200"></div>
+                <span class="in-words">Forty-eight thousand two hundred rupees</span></div>
+              <div class="field span-6"><label>Of which interest / late fee <span class="opt">optional</span></label>
+                <input value="0"><span class="hint">Leave at 0 when paying on time.</span></div>
+            </div>
+          </fieldset>
+          <p class="cap">… Purpose and documents, and Who approves it, are the same as today.</p>
+        </form>
+      </div>
+    </div>
+    <div class="phone">
+      <div class="p-top"><span>‹</span><div><b>Statutory payment</b><small>Step 2 of 2</small></div></div>
+      <div class="p-body">
+        <fieldset><legend>Statutory details</legend>
+          <div class="form-grid">
+            <div class="field"><label>Category <span class="req">*</span></label><select><option>TDS — tax deducted at source</option></select></div>
+            <div class="field m-half"><label>Period <span class="req">*</span></label><input value="Oct 2026"></div>
+            <div class="field m-half"><label>Due date <span class="req">*</span></label><input value="07 Nov 2026"></div>
+            <div class="field"><label>Paid to <span class="req">*</span></label><input value="Income Tax Department (TDS)"></div>
+          </div>
+        </fieldset>
+        <fieldset><legend>Charge it to</legend>
+          <div class="form-grid">
+            <div class="field"><label>Project <span class="req">*</span></label><select><option>Ridge Metro Phase II</option></select></div>
+            <div class="field"><label>Head <span class="req">*</span></label><select><option>Statutory dues</option></select></div>
+          </div>
+        </fieldset>
+        <fieldset><legend>Amount</legend>
+          <div class="form-grid"><div class="field money-field"><label>Amount <span class="req">*</span></label><div class="money-wrap"><span class="cur">₹</span><input value="48,200"></div></div></div>
+        </fieldset>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4c GST -->
+  <div class="grp">C · Statutory: GST <span>company-level, project locked</span></div>
+  <div class="screens">
+    <div class="frame">
+      <div class="frame-bar"><i></i><i></i><i></i><span>/requests/new?type=statutory · category GST</span></div>
+      <div class="frame-body">
+        <fieldset><legend>Statutory details</legend>
+          <div class="form-grid">
+            <div class="field span-6"><label>Category <span class="req">*</span></label><select><option selected>GST</option></select></div>
+            <div class="field span-6"><label>Period <span class="req">*</span></label><input type="month" value="2026-10"><span class="hint">The return period (GSTR-3B month).</span></div>
+            <div class="field span-6"><label>Paid to <span class="req">*</span></label><input value="GST — Government of India (GSTN)"></div>
+            <div class="field span-6"><label>Statutory due date <span class="req">*</span></label><input type="date" value="2026-11-20"></div>
+          </div>
+        </fieldset>
+        <fieldset><legend>Charge it to</legend>
+          <div class="form-grid">
+            <div class="field span-6 m-half"><span class="flabel">Project</span><div class="lockline">🔒 Company — head office</div>
+              <span class="hint">GST is a company-level due, so it is never charged to a project.</span></div>
+            <div class="field span-6 m-half"><label>Head <span class="req">*</span></label><select><option selected>Company — head office / GST payable</option><option>Company — head office / Statutory — other</option></select></div>
+          </div>
+        </fieldset>
+        <div class="banner warn" style="margin:12px 0 0"><span class="b-ico">!</span>
+          <div><b>Paying after the due date?</b><p>Enter the interest or late fee in "Of which interest / late fee" so the register can report it separately.</p></div></div>
+      </div>
+    </div>
+    <div class="phone">
+      <div class="p-top"><span>‹</span><div><b>Statutory payment</b><small>GST · company-level</small></div></div>
+      <div class="p-body">
+        <fieldset><legend>Charge it to</legend>
+          <div class="form-grid">
+            <div class="field"><span class="flabel">Project</span><div class="lockline">🔒 Company — head office</div></div>
+            <div class="field"><label>Head <span class="req">*</span></label><select><option>GST payable</option></select></div>
+          </div>
+        </fieldset>
+        <p class="cap">EPF, ESI, income tax and professional tax look the same. Only the period shape changes: income tax asks for a quarter or a financial year.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4d Others -->
+  <div class="grp" id="others">D · Other expense <span>company by default, project can be changed</span></div>
+  <div class="screens">
+    <div class="frame">
+      <div class="frame-bar"><i></i><i></i><i></i><span>/requests/new?type=other_expense</span></div>
+      <div class="frame-body">
+        <section class="page-banner">
+          <div><div class="eyebrow">New request · step 2 of 2</div><h1>Other expense</h1>
+            <p class="sub">A small running cost the company pays a shop or supplier directly.</p></div>
+        </section>
+        <fieldset><legend>Expense details</legend>
+          <div class="form-grid">
+            <div class="field span-6"><label>Category <span class="req">*</span></label>
+              <select><option selected>Food &amp; refreshments</option><option>Office basics</option><option>Miscellaneous</option></select></div>
+            <div class="field span-6"><label>Bill date <span class="req">*</span></label><input type="date" value="2026-11-24"></div>
+            <div class="field span-12"><label>Paid to <span class="req">*</span></label><input value="Annapoorna Caterers">
+              <span class="hint">Did you pay it yourself? Raise a Reimbursement instead. Is this a vendor with a tax invoice? Use Vendor invoice.</span></div>
+          </div>
+        </fieldset>
+        <fieldset><legend>Charge it to</legend>
+          <div class="form-grid">
+            <div class="field span-6 m-half"><label>Project <span class="req">*</span></label>
+              <select><option selected>Company — head office</option><option>Ridge Metro Phase II</option></select>
+              <span class="hint">Starts on the company. Change it if the cost belongs to a site.</span></div>
+            <div class="field span-6 m-half"><label>Head <span class="req">*</span></label><select><option selected>Company — head office / Staff welfare</option></select></div>
+          </div>
+        </fieldset>
+      </div>
+    </div>
+    <div class="phone">
+      <div class="p-top"><span>‹</span><div><b>Other expense</b><small>Step 2 of 2</small></div></div>
+      <div class="p-body">
+        <fieldset><legend>Expense details</legend>
+          <div class="form-grid">
+            <div class="field"><label>Category <span class="req">*</span></label><select><option>Food &amp; refreshments</option></select></div>
+            <div class="field m-half"><label>Bill date <span class="req">*</span></label><input value="24 Nov"></div>
+            <div class="field m-half money-field"><label>Amount <span class="req">*</span></label><input value="₹3,850" style="min-height:38px;font-size:15px;padding-left:10px"></div>
+            <div class="field"><label>Paid to <span class="req">*</span></label><input value="Annapoorna Caterers"></div>
+          </div>
+        </fieldset>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4e List + filter -->
+  <div class="grp">E · Request list and filter <span>type filter adds a Category select</span></div>
+  <div class="screens">
+    <div class="frame wide">
+      <div class="frame-bar"><i></i><i></i><i></i><span>/requests?type=statutory&amp;category=tds</span></div>
+      <div class="frame-body">
+        <div class="mini-toolbar">
+          <div class="field search"><label>Search</label><input placeholder="Number, payee, challan, purpose…"></div>
+          <div class="field"><label>Type</label><select><option>Statutory payment</option></select></div>
+          <div class="field"><label>Category</label><select><option>TDS</option><option>Any category</option></select></div>
+          <div class="field"><label>Project</label><select><option>All projects</option></select></div>
+          <button class="btn">Apply</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Request</th><th>Category · period</th><th>Charged to</th><th>Due</th><th class="num">Amount</th><th>Status</th></tr></thead>
+            <tbody>
+              <tr><td>PR-2026-000212<span class="t-sub">TDS Oct — Ridge Metro</span></td><td><span class="pill statutory no-dot">TDS</span> Oct 2026</td><td>Ridge Metro Phase II / Statutory dues</td><td>07 Nov</td><td class="num">₹48,200</td><td><span class="pill completed">Completed</span></td></tr>
+              <tr><td>PR-2026-000213<span class="t-sub">TDS Oct — Coastal</span></td><td><span class="pill statutory no-dot">TDS</span> Oct 2026</td><td>Coastal Substation / Statutory dues</td><td>07 Nov</td><td class="num">₹21,750</td><td><span class="pill approved">Approved — awaiting payment</span></td></tr>
+              <tr><td>PR-2026-000231<span class="t-sub">TDS Nov — Ridge Metro</span></td><td><span class="pill statutory no-dot">TDS</span> Nov 2026</td><td>Ridge Metro Phase II / Statutory dues</td><td>07 Dec</td><td class="num">₹52,900</td><td><span class="pill awaiting">Awaiting approval</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="phone">
+      <div class="p-top"><span>☰</span><div><b>My requests</b><small>Statutory · TDS</small></div></div>
+      <div class="p-body">
+        <div class="req-list">
+          <a class="req-card is-urgent" href="#screens">
+            <span class="rc-top"><span class="rc-no">PR-2026-000214</span><span class="rc-amt">₹1,86,400</span></span>
+            <span class="rc-title">GST Oct 2026 — GSTR-3B</span>
+            <span class="rc-meta"><span class="pill statutory no-dot">Statutory · GST</span> Oct 2026 · Company · due 20 Nov</span>
+            <span class="rc-foot"><span class="pill approved">Approved — awaiting payment</span><span class="waiting">Overdue · Waiting on Accounts</span></span>
+          </a>
+          <a class="req-card" href="#screens">
+            <span class="rc-top"><span class="rc-no">PR-2026-000213</span><span class="rc-amt">₹21,750</span></span>
+            <span class="rc-title">TDS Oct — Coastal</span>
+            <span class="rc-meta"><span class="pill statutory no-dot">Statutory · TDS</span> Oct 2026 · Coastal Substation</span>
+            <span class="rc-foot"><span class="pill approved">Approved — awaiting payment</span><span class="waiting">Waiting on Accounts</span></span>
+          </a>
+          <a class="req-card is-mine" href="#screens">
+            <span class="rc-top"><span class="rc-no">PR-2026-000240</span><span class="rc-amt">₹3,850</span></span>
+            <span class="rc-title">Team lunch — month-end close</span>
+            <span class="rc-meta">Other expense · Food &amp; refreshments · Company / Staff welfare</span>
+            <span class="rc-foot"><span class="pill awaiting">Awaiting approval</span><span class="waiting">Waiting on Kavita Rao</span></span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4f Register -->
+  <div class="grp">F · Statutory register <span>Reports → Statutory: the "track, report, reconcile" view</span></div>
+  <div class="screens">
+    <div class="frame wide">
+      <div class="frame-bar"><i></i><i></i><i></i><span>/reports/statutory?from=2026-04&amp;to=2026-10</span></div>
+      <div class="frame-body">
+        <div class="metric-strip">
+          <div class="metric"><span class="metric-label">Paid this FY</span><span class="metric-value">₹28,41,600</span><span class="metric-foot">Apr–Oct 2026</span></div>
+          <div class="metric good"><span class="metric-label">On time</span><span class="metric-value">39 of 42</span><span class="metric-foot">by statutory due date</span></div>
+          <div class="metric warn"><span class="metric-label">Interest &amp; late fees</span><span class="metric-value">₹4,180</span><span class="metric-foot">3 payments</span></div>
+          <div class="metric bad"><span class="metric-label">Overdue now</span><span class="metric-value">1</span><span class="metric-foot">GST Oct · ₹1,86,400</span></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Category</th><th>Period</th><th>Project</th><th>Due</th><th>Paid</th><th>Challan / ref</th><th class="num">Amount</th><th class="num">Interest</th><th>Status</th></tr></thead>
+            <tbody>
+              <tr><td>TDS</td><td>Oct 2026</td><td>Ridge Metro Phase II</td><td>07 Nov</td><td>06 Nov</td><td class="num">CIN 0510308…112</td><td class="num">₹48,200</td><td class="num">—</td><td><span class="pill good">Paid on time</span></td></tr>
+              <tr><td>TDS</td><td>Oct 2026</td><td>Coastal Substation</td><td>07 Nov</td><td>—</td><td>—</td><td class="num">₹21,750</td><td class="num">—</td><td><span class="pill bad">Overdue</span></td></tr>
+              <tr><td>EPF</td><td>Oct 2026</td><td>Company</td><td>15 Nov</td><td>14 Nov</td><td class="num">TRRN 3101…884</td><td class="num">₹2,12,300</td><td class="num">—</td><td><span class="pill good">Paid on time</span></td></tr>
+              <tr><td>ESI</td><td>Sep 2026</td><td>Company</td><td>15 Oct</td><td>18 Oct</td><td class="num">CH 26-10-0091</td><td class="num">₹38,940</td><td class="num">₹1,140</td><td><span class="pill partial">Paid late</span></td></tr>
+              <tr><td>Income tax</td><td>FY26-27 Q3</td><td>Company</td><td>15 Dec</td><td>—</td><td>—</td><td class="num">₹6,00,000</td><td class="num">—</td><td><span class="pill awaiting">Due</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="cap">"Paid" is the date of the payment that settles the request. "Challan / ref" is the request's challan field, or the payment's reference number if that is empty.</p>
+      </div>
+    </div>
+    <div class="phone">
+      <div class="p-top"><span>☰</span><div><b>Statutory register</b><small>Apr–Oct 2026</small></div></div>
+      <div class="p-body">
+        <div class="req-list">
+          <div class="req-card"><span class="rc-top"><span class="rc-no">TDS · Oct 2026</span><span class="rc-amt">₹21,750</span></span>
+            <span class="rc-meta">Coastal Substation · due 07 Nov</span>
+            <span class="rc-foot"><span class="pill bad">Overdue</span><span class="waiting">PR-2026-000213</span></span></div>
+          <div class="req-card"><span class="rc-top"><span class="rc-no">ESI · Sep 2026</span><span class="rc-amt">₹38,940</span></span>
+            <span class="rc-meta">Company · paid 18 Oct · interest ₹1,140</span>
+            <span class="rc-foot"><span class="pill partial">Paid late</span><span class="waiting">CH 26-10-0091</span></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4g Admin master -->
+  <div class="grp">G · Configuration → Expense categories <span>admin-managed master</span></div>
+  <div class="frame" style="max-width:860px">
+    <div class="frame-bar"><i></i><i></i><i></i><span>/configuration#expense-categories</span></div>
+    <div class="frame-body">
+      <div class="field" style="max-width:380px;margin-bottom:12px"><label>Company-level project</label><select><option>Company — head office</option></select>
+        <span class="hint">Company-wide statutory dues and other expenses are charged here.</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Type</th><th>Name</th><th>Code</th><th>Charged to</th><th>Period</th><th>Default payee</th><th>Default head</th><th>Active</th></tr></thead>
+          <tbody>
+            <tr><td>Statutory</td><td>TDS — tax deducted at source</td><td class="num">tds</td><td>Project</td><td>Month</td><td>Income Tax Department (TDS)</td><td>Statutory dues</td><td>✓</td></tr>
+            <tr><td>Statutory</td><td>GST</td><td class="num">gst</td><td>Company</td><td>Month</td><td>GST — Government of India</td><td>GST payable</td><td>✓</td></tr>
+            <tr><td>Statutory</td><td>EPF — provident fund</td><td class="num">epf</td><td>Company</td><td>Month</td><td>EPFO</td><td>EPF</td><td>✓</td></tr>
+            <tr><td>Statutory</td><td>Income tax</td><td class="num">income_tax</td><td>Company</td><td>Quarter / FY</td><td>Income Tax Department</td><td>Income tax</td><td>✓</td></tr>
+            <tr><td>Other</td><td>Food &amp; refreshments</td><td class="num">food</td><td>Company (changeable)</td><td>—</td><td>—</td><td>Staff welfare</td><td>✓</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="cap">The code, the "Charged to" rule and the period shape are fixed for the seeded rows. An admin can add new <em>Other</em> categories, but not new statutory ones, because a new statutory rule needs a code change and review.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 5 ─────────────────────────────────────────────────────────────── -->
+<section id="model">
+  <h2>5 · Data and model changes</h2>
+  <p class="lead">One additive migration (v21). There is no CHECK constraint on <code>type</code>, so the
+    table is not rebuilt and existing rows stay as they are.</p>
+  <div class="table-wrap">
+    <table class="tbl-doc">
+      <thead><tr><th>Change</th><th>Detail</th></tr></thead>
+      <tbody>
+        <tr><td>New table</td><td><code>expense_categories(id, code UNIQUE, request_type 'statutory'|'other_expense', name, charge_scope 'project'|'company'|'company_default', period_kind 'month'|'quarter_or_fy'|'none', default_payee, default_head_name, active, sort_order)</code>. Seeds 6 statutory and 3 other categories with <code>ON CONFLICT DO NOTHING</code>.</td></tr>
+        <tr><td>New columns on <code>payment_requests</code></td><td><code>expense_category TEXT NOT NULL DEFAULT ''</code>, <code>statutory_period TEXT NOT NULL DEFAULT ''</code>, <code>challan_ref TEXT NOT NULL DEFAULT ''</code>, <code>penalty_amount INTEGER NOT NULL DEFAULT 0</code>, added with <code>addColumnIfMissing</code>. Add an index on <code>(type, expense_category, statutory_period)</code> for the register.</td></tr>
+        <tr><td>Reused columns</td><td><code>vendor_payee</code> = authority or shop. <code>needed_by</code> = statutory due date. <code>expense_date</code> = bill date for Other expense. <code>project_id</code> / <code>head_id</code> as for any budget type.</td></tr>
+        <tr><td>Setting</td><td><code>app_settings.company_project_id</code>. Until it is set, the Statutory card shows "Ask your administrator to set the company project" for company-level categories, and TDS still works.</td></tr>
+        <tr><td>Permissions</td><td>New resource <code>expense_category</code> (edit, delete) granted to Administrator, by adding rows only. This mirrors <code>recoverable_category</code> <span class="cite">app/routes.go:210</span>.</td></tr>
+        <tr><td>Store</td><td><code>RequestInput</code> <span class="cite">store/models.go:504</span> gets 4 fields. <code>requestTypes</code>, <code>budgetOnlyTypes</code> and the new <code>switch</code> cases: category active and belonging to this type, period matches its shape, payee not blank, due date for statutory, bill date for other, <code>0 ≤ penalty ≤ amount</code>, TDS needs a project that is not the company project, and company-scoped categories have their project forced to <code>company_project_id</code> inside the transaction. <code>scrubFieldsNotOwned</code> clears the 4 new fields on every other type. <code>ListRequests</code> gets a category filter.</td></tr>
+        <tr><td>App / templates</td><td>Two <code>requestTypeOptions</code> entries. Two fieldsets on new and edit. A <code>/requests/new/fields</code> htmx swap when the category changes. A Category filter. Card meta. 6 trailing CSV columns. A <code>/reports/statutory</code> page and CSV. A Configuration section for the master. The "Not sure which one?" text.</td></tr>
+        <tr><td>Master data (admin, not code)</td><td>Create the "Company — head office" project and its heads (GST payable, EPF, ESI, Income tax, Professional tax, Staff welfare, Office basics, Sundries). Add a "Statutory dues" head to each project that pays TDS. Set monthly budgets.</td></tr>
+        <tr><td>Backfill</td><td>None. Old statutory payments raised as vendor invoices stay as they are. An optional one-off script could re-tag them, but only on request.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 6 ─────────────────────────────────────────────────────────────── -->
+<section id="edges">
+  <h2>6 · Edge cases</h2>
+  <div class="table-wrap">
+    <table class="tbl-doc">
+      <thead><tr><th>Case</th><th>Proposed handling</th></tr></thead>
+      <tbody>
+        <tr><td>One TDS challan covers several projects</td><td>Raise one request per project, all with the same period and challan reference. The register groups them under one challan, and the challan total should match what was paid to the government. The challan reference does not have to be unique. A later "split across projects" helper is possible but is not part of this change.</td></tr>
+        <tr><td>TDS deducted on company-level costs (e.g. office rent)</td><td>Pick the company project. It is allowed for TDS, but a hint asks the requester to confirm the deduction is not linked to a site.</td></tr>
+        <tr><td>Interest or penalty on late payment</td><td>Included in the amount and also entered in "Of which interest / late fee", so the head's actual spend is the true cash out and the register can report penalties separately. If the due date is past and the penalty is 0, the form shows a warning but still allows submission.</td></tr>
+        <tr><td>Duplicate due (same category + period + project raised twice)</td><td>Reuse the duplicate-warning pattern (<span class="cite">store/request_validation.go:455</span>): submission needs an override reason of at least 10 characters. A legitimate second payment, such as an arrears top-up, can still be raised.</td></tr>
+        <tr><td>Paid amount differs from the request (part payment)</td><td>Use the existing partial-settlement flow. The register shows <em>Paid late</em> or <em>Due</em> until the request is fully settled.</td></tr>
+        <tr><td>Category retired after requests exist</td><td>Same as recoverable categories: the code stays on old requests and the edit form still shows it as "(retired)". New requests cannot pick it.</td></tr>
+        <tr><td>Company project not configured</td><td>Company-level categories are refused with a clear message. TDS and Other expense on a real project still work.</td></tr>
+        <tr><td>Requester edits a returned request and switches TDS to GST</td><td>The project is reset to the company project on save. The detail page's revision history shows the change, as for any edited field.</td></tr>
+        <tr><td>Refunds or adjustments from the government</td><td>Out of scope. This system tracks money going out only.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 7 ─────────────────────────────────────────────────────────────── -->
+<section id="questions">
+  <h2>7 · Open questions</h2>
+  <ol>
+    <li><b>Who may raise a Statutory payment?</b> The default is anyone who can create requests, like the other types. The alternative is to show the card only to Accounts and Admin (a new <code>request:statutory</code> permission). Most companies keep statutory dues with Accounts.</li>
+    <li><b>Should company-level dues be budgeted?</b> The default is yes, with monthly budgets on the company project heads so variance stays meaningful. The alternative is to keep statutory spend out of the variance grid, as recoverables are, and report it only in the register.</li>
+    <li><b>TDS across several projects:</b> is one request per project (the default) acceptable, or does Accounts need one request split across projects from the start?</li>
+  </ol>
+</section>
+
+<!-- 8 ─────────────────────────────────────────────────────────────── -->
+<section id="effort">
+  <h2>8 · Effort and test plan</h2>
+  <div class="grid-2">
+    <div>
+      <h3>Effort (one developer)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Piece</th><th class="num">Days</th></tr></thead>
+          <tbody>
+            <tr><td>Migration v21, master table, store validation and scrub rules</td><td class="num">1.5</td></tr>
+            <tr><td>Picker, two fieldsets (new + edit), htmx category swap</td><td class="num">1.5</td></tr>
+            <tr><td>List card, category filter, CSV columns</td><td class="num">0.5</td></tr>
+            <tr><td>Statutory register page + CSV</td><td class="num">1.0</td></tr>
+            <tr><td>Configuration: master + company project setting</td><td class="num">1.0</td></tr>
+            <tr><td>Tests, end-to-end run in the browser, manual update</td><td class="num">1.5</td></tr>
+          </tbody>
+          <tfoot><tr><td>Total</td><td class="num">≈ 7</td></tr></tfoot>
+        </table>
+      </div>
+    </div>
+    <div>
+      <h3>Test plan outline</h3>
+      <ul>
+        <li><b>Store unit tests</b> (table-driven <code>validateRequestInput</code>): TDS without a project is refused. GST with any posted project is forced to the company project. A category from the wrong type is refused. Period shapes are checked. Penalty is refused if negative or above the amount. Recoverable treatment is refused for both types.</li>
+        <li><b>Scrub test</b>: the four new fields are cleared on every other type, and a vendor invoice cannot carry a category.</li>
+        <li><b>Migration test</b>: v21 is idempotent, the seed matches the code-side rules (like <code>TestSeededCategoriesMatchPhase2Rules</code>), and existing rows are untouched.</li>
+        <li><b>App tests</b>: the picker renders 7 cards. Each form variant shows the right fields. The category filter works. CSV headers are correct and existing column positions do not change.</li>
+        <li><b>End to end (Playwright, its own database)</b>: raise TDS on a project, GST and Other expense, then approve, pay and confirm each one appears in the variance grid under the right head and in the register with the right status. Finally, drive each workflow by hand in the browser on desktop and phone widths.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QA feedback, 24 Nov 2026 · Change requests · Fervid Budget</title>
+<link rel="stylesheet" href="../mockup.css">
+</head>
+<body data-chrome="none">
+
+<header class="cover">
+  <div class="c-mark"><span class="sq">F</span><span><b>Fervid Budget</b><small>Smart Solutions</small></span></div>
+  <div class="eyebrow">QA feedback &amp; requirements · 24 November 2026</div>
+  <h1>One defect fixed, five change requests designed</h1>
+  <p>Each page explains the ask in plain words, what the app does today, the proposed behaviour,
+    mocked screens (before and after, desktop and phone), the data changes, open questions for you,
+    and a rough effort. Nothing on these pages has been built yet.</p>
+</header>
+
+<div class="doc">
+
+<section>
+  <h2>REQ-ATT-01 · PDF upload refused (fixed)</h2>
+  <p class="lead">Every real PDF was refused, not just the one QA used. The PDF check was set up
+    without its normal settings, so any document with page content counted as "too large", and any
+    PDF version 1.5 or later was refused outright. JPG and PNG were not affected.</p>
+  <p>The check now starts from the PDF library's normal settings and uses its standard ("relaxed")
+    mode. The strict mode also refused harmless quirks common in bank and government PDFs, such as
+    their date format. Tested against QA's file plus 80 real PDFs: 79 of 81 accepted. The two refused
+    are a password-protected PDF (still refused on purpose) and one file with embedded "content
+    credentials". QA's exact steps now give "1 file · sample.pdf · Download" and an "Attachment
+    added" history entry.</p>
+</section>
+
+<section>
+  <h2>Change requests</h2>
+  <div class="idx-grid">
+    <a class="idx-card" href="cr-01-urgent-early-payment.html">
+      <span class="ic-no">CR-01</span><b>Paid on verbal approval</b>
+      <p>When the approver is away, the requester marks the request urgent and records the
+        approver's phone or verbal approval. Accounts pays it straight away. The approver later
+        records the approval from their own login with one "Record approval" button. Effort M.</p>
+    </a>
+    <a class="idx-card" href="cr-02-requester-name.html">
+      <span class="ic-no">CR-02</span><b>Requester name on request cards</b>
+      <p>The name is already loaded but not shown. Add it to every request card, for every status.
+        Effort S.</p>
+    </a>
+    <a class="idx-card" href="cr-03-statutory-and-others.html">
+      <span class="ic-no">CR-03</span><b>Statutory and Other expense types</b>
+      <p>Two new cards: Statutory (TDS charged to a project; GST, EPF, ESI, Income Tax and PT charged
+        at company level) and Other expense. Categories managed by Admin. Effort M–L.</p>
+    </a>
+    <a class="idx-card" href="cr-04-monthly-budget.html">
+      <span class="ic-no">CR-04</span><b>Monthly project budget</b>
+      <p>What already exists, the gap, Option A vs B, and our recommended hybrid: the PM submits
+        and Accounts reviews. Option B can be switched on today with role settings alone. Effort L.</p>
+    </a>
+    <a class="idx-card" href="cr-05-accounts-manager.html">
+      <span class="ic-no">CR-05</span><b>Accounts Manager review &amp; assignment</b>
+      <p>A new "Accounts review" step: approve and assign to a named person (or to the open queue),
+        send back, or reject. Built on the existing reassign feature. Effort L.</p>
+    </a>
+  </div>
+</section>
+
+</div>
+</body>
+</html>
