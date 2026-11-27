@@ -119,7 +119,8 @@ func TestFxeRecoverableCopyForAccountsReview(t *testing.T) {
 }
 
 // After an installment the receipt says the balance is still payable, whether
-// it went back to 'approved' (switch off) or to Accounts review (switch on).
+// it went back to 'approved' (switch off) or to Accounts review (switch on);
+// under review it says the balance goes back to the Accounts Manager.
 func TestFxeInstallmentReceiptWithAccountsReview(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		f := newReviewAppFixture(t)
@@ -151,7 +152,12 @@ func TestFxeInstallmentReceiptWithAccountsReview(t *testing.T) {
 		requireStatus(t, resp, http.StatusSeeOther)
 		resp.Body.Close()
 		body := s.get(resp.Header.Get("Location"))
-		mustContain(t, fmt.Sprintf("receipt (switch on=%v)", on), body,
-			"Payment saved. The request is still payable for the remaining balance.", "The remaining balance stays on the same approval.")
+		what := fmt.Sprintf("receipt (switch on=%v)", on)
+		want, unwanted := "The remaining balance stays on the same approval.", "The remaining balance goes back to the Accounts Manager for review."
+		if on {
+			want, unwanted = unwanted, want
+		}
+		mustContain(t, what, body, "Payment saved. The request is still payable for the remaining balance.", want)
+		mustNotContain(t, what, body, unwanted)
 	}
 }
