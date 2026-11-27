@@ -97,6 +97,8 @@ const requestSelect = `SELECT r.id,r.number,r.status,r.treatment,r.type,r.recove
  r.requester_id,COALESCE(ru.name,''),r.manager_id,COALESCE(mu.name,''),
  r.approved_amount,r.approved_by,COALESCE(au.name,''),r.approved_at,
  r.decision_reason,r.cancel_reason,r.on_hold,r.hold_reason,r.processing_by,COALESCE(pu.name,''),r.processing_at,r.concern_open,
+ r.verbal_how,COALESCE(r.verbal_on,''),r.verbal_note,r.verbal_recorded_by,COALESCE(vru.name,''),
+ r.verbal_checked_by,COALESCE(vcu.name,''),r.paid_on_verbal,r.approval_recorded_at,
  r.reminder_last_sent,r.submitted_at,r.created_at,r.updated_at,
  (SELECT COALESCE(SUM(py.amount),0) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL)
 FROM payment_requests r
@@ -106,15 +108,17 @@ LEFT JOIN vendors v ON v.id=r.vendor_id
 JOIN users ru ON ru.id=r.requester_id
 JOIN users mu ON mu.id=r.manager_id
 LEFT JOIN users au ON au.id=r.approved_by
-LEFT JOIN users pu ON pu.id=r.processing_by`
+LEFT JOIN users pu ON pu.id=r.processing_by
+LEFT JOIN users vru ON vru.id=r.verbal_recorded_by
+LEFT JOIN users vcu ON vcu.id=r.verbal_checked_by`
 
 // scanRequest reads one requestSelect row into a Request. Nullable columns
 // become nil pointers, and a missing row becomes ErrNotFound.
 func scanRequest(sc rowScanner) (Request, error) {
 	var r Request
-	var catID, projID, headID, vendorID, approvedAmt, approvedBy, processingBy sql.NullInt64
-	var approvedAt, reminder, submitted, processingAt sql.NullTime
-	var urgent, onHold, concernOpen int
+	var catID, projID, headID, vendorID, approvedAmt, approvedBy, processingBy, verbalRecordedBy, verbalCheckedBy sql.NullInt64
+	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt sql.NullTime
+	var urgent, onHold, concernOpen, paidOnVerbal int
 	err := sc.Scan(&r.ID, &r.Number, &r.Status, &r.Treatment, &r.Type, &r.RecoverableCategory, &catID,
 		&projID, &r.Project, &headID, &r.Head,
 		&vendorID, &r.Vendor, &r.VendorGSTIN, &r.VendorPayee, &r.ShortTitle,
@@ -125,6 +129,8 @@ func scanRequest(sc rowScanner) (Request, error) {
 		&r.RequesterID, &r.RequesterName, &r.ManagerID, &r.ManagerName,
 		&approvedAmt, &approvedBy, &r.ApprovedByName, &approvedAt,
 		&r.DecisionReason, &r.CancelReason, &onHold, &r.HoldReason, &processingBy, &r.ProcessingByName, &processingAt, &concernOpen,
+		&r.VerbalHow, &r.VerbalOn, &r.VerbalNote, &verbalRecordedBy, &r.VerbalRecordedByName,
+		&verbalCheckedBy, &r.VerbalCheckedByName, &paidOnVerbal, &approvalRecordedAt,
 		&reminder, &submitted, &r.CreatedAt, &r.UpdatedAt, &r.PaidAmount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
@@ -135,12 +141,13 @@ func scanRequest(sc rowScanner) (Request, error) {
 	r.Urgent = urgent == 1
 	r.OnHold = onHold == 1
 	r.ConcernOpen = concernOpen == 1
+	r.PaidOnVerbal = paidOnVerbal == 1
 	for _, p := range []struct {
 		src sql.NullInt64
 		dst **int64
 	}{{catID, &r.RecoverableCategoryID}, {projID, &r.ProjectID}, {headID, &r.HeadID},
 		{vendorID, &r.VendorID}, {approvedAmt, &r.ApprovedAmount}, {approvedBy, &r.ApprovedBy},
-		{processingBy, &r.ProcessingBy}} {
+		{processingBy, &r.ProcessingBy}, {verbalRecordedBy, &r.VerbalRecordedBy}, {verbalCheckedBy, &r.VerbalCheckedBy}} {
 		if p.src.Valid {
 			v := p.src.Int64
 			*p.dst = &v
@@ -150,7 +157,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 		src sql.NullTime
 		dst **time.Time
 	}{{approvedAt, &r.ApprovedAt}, {processingAt, &r.ProcessingAt},
-		{reminder, &r.ReminderLastSent}, {submitted, &r.SubmittedAt}} {
+		{reminder, &r.ReminderLastSent}, {submitted, &r.SubmittedAt}, {approvalRecordedAt, &r.ApprovalRecordedAt}} {
 		if p.src.Valid {
 			v := p.src.Time
 			*p.dst = &v

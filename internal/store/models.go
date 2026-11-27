@@ -492,13 +492,48 @@ type Request struct {
 	// holds the request answers in the conversation. It is a flag, not a status
 	// (the request stays 'partial_review'), exactly as on_hold is a flag on
 	// 'approved': the display reads "Partial — under discussion" from it.
-	ConcernOpen      bool
-	PaidAmount       int64 // sum of the request's payments that are not voided
-	ReminderLastSent *time.Time
-	SubmittedAt      *time.Time
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ConcernOpen bool
+	// The verbal approval (CR-01): the approver was unavailable and approved
+	// by phone, in person or by message. VerbalHow is "" when none was
+	// recorded; VerbalOn is the local YYYY-MM-DD day it was given.
+	VerbalHow            string
+	VerbalOn             string
+	VerbalNote           string
+	VerbalRecordedBy     *int64
+	VerbalRecordedByName string // joined; "" when nobody recorded one
+	VerbalCheckedBy      *int64
+	VerbalCheckedByName  string // joined; the accountant who checked it before paying
+	// PaidOnVerbal is set when Accounts paid on the verbal approval. Until
+	// ApprovalRecordedAt is set the approver still has to record it in the app.
+	PaidOnVerbal       bool
+	ApprovalRecordedAt *time.Time
+	PaidAmount         int64 // sum of the request's payments that are not voided
+	ReminderLastSent   *time.Time
+	SubmittedAt        *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
+
+// ApprovalToRecord reports whether Accounts paid on a verbal approval that the
+// approver has not yet recorded in the app.
+func (r Request) ApprovalToRecord() bool {
+	return r.PaidOnVerbal && r.ApprovalRecordedAt == nil
+}
+
+// VerbalApproval is a verbal approval as entered on the Mark as urgent or Pay
+// on verbal approval window: how it was given (one of VerbalHows), the local
+// YYYY-MM-DD day, and an optional note. validateVerbalApproval checks it.
+type VerbalApproval struct {
+	How  string
+	On   string
+	Note string
+}
+
+// VerbalHows are the ways a verbal approval can be given, in form order.
+var VerbalHows = []string{"phone", "in_person", "message"}
+
+// MaxVerbalNoteRunes caps VerbalApproval.Note.
+const MaxVerbalNoteRunes = 500
 
 // RequestInput is a request as submitted by the new-request or edit form.
 type RequestInput struct {

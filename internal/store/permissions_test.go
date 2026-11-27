@@ -83,6 +83,8 @@ func TestPermissionVocabularyIsCanonical(t *testing.T) {
 	// the vocabulary has to carry them before those routes can be registered.
 	for _, g := range []Grant{
 		{"request", "cancel"}, {"approval", "cancel"},
+		// CR-01: paying an urgent request on a verbal approval.
+		{"payment", "pay_verbal"},
 	} {
 		if !ValidGrant(g.Resource, g.Action) {
 			t.Fatalf("canonical grant %s:%s is missing from the vocabulary", g.Resource, g.Action)
@@ -104,7 +106,7 @@ func TestPermissionVocabularyIsCanonical(t *testing.T) {
 			t.Fatalf("resource %q must not be data-scoped", res)
 		}
 	}
-	if want := 66; countGrants() != want {
+	if want := 67; countGrants() != want {
 		t.Fatalf("vocabulary holds %d (resource, action) pairs, want %d", countGrants(), want)
 	}
 }

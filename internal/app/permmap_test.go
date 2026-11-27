@@ -9,7 +9,7 @@ import (
 // canonicalResourceCount and canonicalGrantCount mirror the shape of the
 // canonical vocabulary in internal/store/permissions.go, which
 // store.TestPermissionVocabularyIsCanonical pins from the inside (21 resources,
-// 66 (resource, action) pairs).
+// 67 (resource, action) pairs).
 //
 // They are literals here because store keeps resourceOrder/resourceActions
 // unexported and offers no enumerator — only store.ValidGrant and
@@ -22,7 +22,7 @@ import (
 // matching literal at the same moment this one does.
 const (
 	canonicalResourceCount = 21
-	canonicalGrantCount    = 66
+	canonicalGrantCount    = 67
 )
 
 // This is the contract between the drawn matrix and the enforced vocabulary.
@@ -241,6 +241,43 @@ func TestBuildPermMatrixMarksGrantedPartialAndUnavailableCells(t *testing.T) {
 	for _, row := range buildPermMatrix(nil, nil) {
 		if row.Key == "administration" && row.Scoped {
 			t.Fatal("Administration must not be data-scoped")
+		}
+	}
+}
+
+// payment:pay_verbal (CR-01) sits in the Payments row's Approve cell: paying on
+// a verbal approval stands in for the approval, and keeping it out of Process
+// means ticking Process does not quietly grant it. Its Advanced entry reads as
+// a sentence, not the derived "Payment · pay verbal".
+func TestPayVerbalHasItsOwnCellAndLabel(t *testing.T) {
+	var payments permRow
+	for _, row := range buildPermMatrix([]store.Grant{{Resource: "payment", Action: "pay_verbal"}}, nil) {
+		if row.Key == "payments" {
+			payments = row
+		}
+	}
+	var found bool
+	for _, entry := range payments.Advanced {
+		if entry.Resource != "payment" || entry.Action != "pay_verbal" {
+			continue
+		}
+		found = true
+		if entry.Cell != "payments:approve" {
+			t.Fatalf("payment:pay_verbal cell = %q, want payments:approve", entry.Cell)
+		}
+		if entry.Label != "Pay urgent requests on verbal approval" {
+			t.Fatalf("payment:pay_verbal label = %q", entry.Label)
+		}
+		if !entry.Granted {
+			t.Fatal("payment:pay_verbal should read as granted")
+		}
+	}
+	if !found {
+		t.Fatal("payment:pay_verbal is missing from the Payments row's Advanced list")
+	}
+	for _, cell := range payments.Cells {
+		if cell.Column == "approve" && (!cell.Available || !cell.Granted) {
+			t.Fatalf("payments approve cell = %+v, want available and granted", cell)
 		}
 	}
 }

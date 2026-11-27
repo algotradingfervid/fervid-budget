@@ -85,6 +85,9 @@ var permGroups = []permGroupDef{
 			"view":   {{Resource: "payment", Action: "view"}},
 			"create": {{Resource: "payment", Action: "create"}},
 			"edit":   {{Resource: "payment", Action: "edit"}},
+			// Paying an urgent request on the approver's verbal approval stands
+			// in for the approval (CR-01), so it is not part of Process.
+			"approve": {{Resource: "payment", Action: "pay_verbal"}},
 			"process": {
 				{Resource: "payment", Action: "process"}, {Resource: "payment", Action: "settle"},
 				{Resource: "payment", Action: "mark_partial"}, {Resource: "payment", Action: "hold"},
@@ -176,6 +179,20 @@ var permGroups = []permGroupDef{
 			"cancel": {{Resource: "role", Action: "delete"}},
 		},
 	},
+}
+
+// permActionLabels names the Advanced entries whose derived label
+// ("<Entity> · <action>") would not say what the permission does.
+var permActionLabels = map[store.Grant]string{
+	{Resource: "payment", Action: "pay_verbal"}: "Pay urgent requests on verbal approval",
+}
+
+// permActionLabel is the Advanced label for one canonical action.
+func permActionLabel(resource, action string) string {
+	if label, ok := permActionLabels[store.Grant{Resource: resource, Action: action}]; ok {
+		return label
+	}
+	return entityText(resource) + " · " + strings.ReplaceAll(action, "_", " ")
 }
 
 // permAdvanced is one canonical action inside a row's Advanced disclosure.
@@ -349,7 +366,7 @@ func buildPermMatrix(grants []store.Grant, scopes []store.ScopeGrant) []permRow 
 				row.Advanced = append(row.Advanced, permAdvanced{
 					Resource: resource,
 					Action:   action,
-					Label:    entityText(resource) + " · " + strings.ReplaceAll(action, "_", " "),
+					Label:    permActionLabel(resource, action),
 					Cell:     cell,
 					Granted:  held[grant],
 				})

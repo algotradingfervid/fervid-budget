@@ -13,7 +13,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"fervidbudget/internal/money"
 )
@@ -465,4 +467,32 @@ func requireDuplicateReasonTx(ctx context.Context, tx *sql.Tx, in RequestInput, 
 		return fmt.Errorf("%w: this vendor invoice already exists; review the matching request and give an override reason of at least 10 characters", ErrValidation)
 	}
 	return nil
+}
+
+// validateVerbalApproval checks a verbal approval and returns it trimmed. The
+// day must be a real YYYY-MM-DD no later than todayLocal and no earlier than
+// submittedLocalDay (both server-local days, the way validatePaymentTx reads
+// "today"; an empty submittedLocalDay skips the lower bound). Every failure is
+// an ErrValidation with a plain message.
+func validateVerbalApproval(v VerbalApproval, submittedLocalDay, todayLocal string) (VerbalApproval, error) {
+	v.How = strings.TrimSpace(v.How)
+	v.On = strings.TrimSpace(v.On)
+	v.Note = strings.TrimSpace(v.Note)
+	if !slices.Contains(VerbalHows, v.How) {
+		return v, fmt.Errorf("%w: choose how the verbal approval was given: by phone, in person or by message", ErrValidation)
+	}
+	if !validDate(v.On) {
+		return v, fmt.Errorf("%w: enter the date of the verbal approval", ErrValidation)
+	}
+	// YYYY-MM-DD strings compare as dates.
+	if v.On > todayLocal {
+		return v, fmt.Errorf("%w: the verbal approval date cannot be in the future", ErrValidation)
+	}
+	if submittedLocalDay != "" && v.On < submittedLocalDay {
+		return v, fmt.Errorf("%w: the verbal approval date cannot be before the request was submitted", ErrValidation)
+	}
+	if utf8.RuneCountInString(v.Note) > MaxVerbalNoteRunes {
+		return v, fmt.Errorf("%w: keep the verbal approval note to %d characters", ErrValidation, MaxVerbalNoteRunes)
+	}
+	return v, nil
 }

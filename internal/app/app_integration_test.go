@@ -1822,7 +1822,7 @@ func TestRoleDeleteChecksHoldersAndExplainsItself(t *testing.T) {
 	_ = responseBody(t, resp)
 
 	// A system role says so, rather than claiming the administrator lacks a
-	// permission they hold all 66 of.
+	// permission they hold all 67 of.
 	var requesterRole int64
 	all, err := s.st.AllRoles(s.ctx)
 	if err != nil {

@@ -134,7 +134,7 @@ func upPaidAmountTemplates(tx *sql.Tx) error {
 // the error when an event has no seeded default.
 func replaceDefaultTemplates(tx *sql.Tx, label string, old map[string]templateText) error {
 	current := map[string]NotificationSetting{}
-	for _, list := range [][]NotificationSetting{defaultNotificationSettings, auditNotificationSettings, reassignmentNotificationSettings} {
+	for _, list := range [][]NotificationSetting{defaultNotificationSettings, auditNotificationSettings, reassignmentNotificationSettings, verbalApprovalNotificationSettings} {
 		for _, n := range list {
 			current[n.Event] = n
 		}
@@ -194,6 +194,29 @@ func upReassignedNotificationWording(tx *sql.Tx) error {
 func upReassignmentNotificationEvents(tx *sql.Tx) error {
 	return seedNotificationSettings(tx, reassignmentNotificationSettings,
 		len(defaultNotificationSettings)+len(auditNotificationSettings))
+}
+
+// verbalApprovalNotificationSettings are the two rules added by v21 (CR-01,
+// paid on verbal approval). Email is off by default, as for v9's rules.
+//
+// request_verbal_approval goes to Accounts even while the request is pending:
+// audienceFor's pending/approved split applies only to request_urgent.
+var verbalApprovalNotificationSettings = []NotificationSetting{
+	{Event: "request_verbal_approval", Label: "Verbal approval recorded", Audience: "Approver + Accounts group",
+		IncludeManager: true, IncludeAccounts: true,
+		SubjectTemplate: "URGENT: {{number}} can be paid on a verbal approval — {{amount}} to {{payee}}",
+		BodyTemplate:    "{{requester}} marked {{number}} ({{amount}} to {{payee}}) urgent and recorded a verbal approval from {{approver}}. Accounts may pay it now, from the Urgent · verbal approval tab. {{approver}} records the approval in the app when they are back.\n\n{{purpose}}\nNeeded by: {{needed_by}}\n\nOpen it: {{link}}"},
+	{Event: "approval_to_record", Label: "Paid on verbal approval — approval to record", Audience: "Approver + requester",
+		IncludeRequester: true, IncludeManager: true,
+		SubjectTemplate: "{{number}} is being paid on your verbal approval — record your approval",
+		BodyTemplate:    "Accounts is paying {{number}} ({{amount}} to {{payee}}) on the verbal approval {{approver}} gave. {{approver}}: record your approval in the app when you are back.\n\nOpen it: {{link}}"},
+}
+
+// upVerbalApprovalNotificationEvents is v21's notification step. It only adds
+// rows, and its sort order continues where v11 stopped.
+func upVerbalApprovalNotificationEvents(tx *sql.Tx) error {
+	return seedNotificationSettings(tx, verbalApprovalNotificationSettings,
+		len(defaultNotificationSettings)+len(auditNotificationSettings)+len(reassignmentNotificationSettings))
 }
 
 // seedNotificationSettings inserts event rules without ever overwriting one.
