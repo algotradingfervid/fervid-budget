@@ -169,6 +169,9 @@ type PageData struct {
 	TypeFilter string
 	Treatment  string
 	Counts     map[string]int
+	// VerbalPaidOn is the first payment day of each listed request paid on a
+	// verbal approval the approver has still to record (the approvals cards).
+	VerbalPaidOn map[int64]string
 	// Page describes the part of the requests list on screen (total, offset,
 	// whether more rows exist), so the list can say what it is not showing and
 	// offer the next page.

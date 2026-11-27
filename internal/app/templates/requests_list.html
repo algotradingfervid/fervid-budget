@@ -177,7 +177,7 @@
 </div>
 
 <div class="req-list">
-  {{range .Requests}}{{template "request_card" (card . $.User.ID)}}{{else}}<p class="empty">Nothing is waiting on you here.</p>{{end}}
+  {{range .Requests}}{{if .ApprovalToRecord}}{{template "verbal_record_card" (dict "Req" . "ViewerID" $.User.ID "PaidOn" (index $.VerbalPaidOn .ID))}}{{else}}{{template "request_card" (card . $.User.ID)}}{{end}}{{else}}<p class="empty">Nothing is waiting on you here.</p>{{end}}
 </div>
 
 <p class="hint">Every approval is a decision made after opening the request. There is no bulk

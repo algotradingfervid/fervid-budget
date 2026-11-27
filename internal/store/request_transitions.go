@@ -382,10 +382,6 @@ var reassignableStatuses = map[string]bool{
 	"pending": true, "returned": true, "cancellation_requested": true, "partial_review": true,
 }
 
-// Reassignable reports whether ReassignRequest would move a request in this
-// status, so a screen can withhold the control where the POST would refuse.
-func Reassignable(status string) bool { return reassignableStatuses[status] }
-
 // ReassignRequest hands a request to a different approver, with a reason.
 //
 // Whether the actor may do so is decided by the caller and passed as
@@ -419,7 +415,7 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 	if err != nil {
 		return err
 	}
-	if !reassignableStatuses[before.Status] {
+	if !ReassignableRequest(before) {
 		return fmt.Errorf("%w: %s cannot be reassigned", ErrValidation, statusPhrase(before.Status))
 	}
 	if !asAdministrator && before.ManagerID != actor.ID {

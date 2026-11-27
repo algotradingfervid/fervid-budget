@@ -181,7 +181,7 @@ func (a *App) workQueueBadges(r *http.Request, user store.User, perms store.Perm
 			statuses = append(statuses, "partial_review")
 		}
 		n, err := a.st.CountRequests(r.Context(), store.RequestListOptions{
-			Scope: perms.Scope("request"), ViewerID: user.ID, RoutedToViewer: true, Statuses: statuses})
+			Scope: perms.Scope("request"), ViewerID: user.ID, RoutedToViewer: true, Statuses: statuses, OrApprovalToRecord: true})
 		if err != nil {
 			a.log.WarnContext(r.Context(), "approvals badge unavailable",
 				"request_id", requestID(r), "error", err)

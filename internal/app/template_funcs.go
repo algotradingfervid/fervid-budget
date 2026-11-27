@@ -104,6 +104,7 @@ func templateFuncs() template.FuncMap {
 		"activeHold":         activeHold,
 		"sub":                subPaise,
 		"approvedOf":         approvedOf,
+		"firstPaidOn":        firstPaidOn,
 		"trailAction":        trailAction,
 		"auditTone":          auditTone,
 		"auditGlyph":         auditGlyph,

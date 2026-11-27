@@ -44,6 +44,11 @@ func requestWhere(opts RequestListOptions) (string, []any) {
 		return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 	}
 	switch {
+	case len(opts.Statuses) > 0 && opts.OrApprovalToRecord:
+		where = append(where, `(r.status IN (`+placeholders(len(opts.Statuses))+`) OR (r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'))`)
+		for _, st := range opts.Statuses {
+			args = append(args, st)
+		}
 	case len(opts.Statuses) > 0:
 		where = append(where, `r.status IN (`+placeholders(len(opts.Statuses))+`)`)
 		for _, st := range opts.Statuses {
@@ -56,8 +61,9 @@ func requestWhere(opts RequestListOptions) (string, []any) {
 		// concern is waiting for their answer.
 		where = append(where, `((r.requester_id=? AND r.status='returned')
  OR (r.manager_id=? AND r.status IN ('pending','cancellation_requested','partial_review'))
- OR (r.processing_by=? AND r.status='partial_review' AND r.concern_open=1))`)
-		args = append(args, opts.ViewerID, opts.ViewerID, opts.ViewerID)
+ OR (r.processing_by=? AND r.status='partial_review' AND r.concern_open=1)
+ OR (r.manager_id=? AND r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'))`)
+		args = append(args, opts.ViewerID, opts.ViewerID, opts.ViewerID, opts.ViewerID)
 	case opts.Bucket != "" && opts.Bucket != "all":
 		statuses := requestBuckets[opts.Bucket]
 		if len(statuses) == 0 {
