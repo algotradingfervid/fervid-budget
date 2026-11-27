@@ -576,7 +576,7 @@ func TestAdvRaceReleaseAgainstRecordPayment(t *testing.T) {
 			t.Fatal(err)
 		}
 		errs := advRace(
-			func() error { return s.ReleaseRequest(ctx, p.accountant, id, "wrong bank", true, false) },
+			func() error { _, err := s.ReleaseRequest(ctx, p.accountant, id, "wrong bank", true, false); return err },
 			func() error {
 				_, err := s.RecordPaymentForRequest(ctx, p.accountant, id, advPay(localDay(1), 500000), "settled", "", nil)
 				return err
@@ -1110,7 +1110,7 @@ func TestAdvInstallmentThenBalanceOnAVerbalRequest(t *testing.T) {
 	if err := s.ReserveRequest(ctx, p.accountant, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReleaseRequest(ctx, p.accountant, id, "later", true, false); err != nil {
+	if _, err := s.ReleaseRequest(ctx, p.accountant, id, "later", true, false); err != nil {
 		t.Fatal(err)
 	}
 	if v := readVerbalRow(t, s, id); v.Status != "approved" || v.PaidOnVerbal != 1 || v.ApprovedAm.Int64 != 1000000 {

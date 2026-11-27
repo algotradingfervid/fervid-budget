@@ -701,11 +701,26 @@ func reservationTrail(entries []store.AuditEntry) []store.AuditEntry {
 // requestRelease puts a reserved request back in the open queue and notifies
 // the requester and approver. The store requires a reason and the
 // confirmation. Releasing someone else's reservation needs reservation:reassign.
+//
+// A verbal reservation goes back to awaiting approval instead (CR-01). The
+// release notice says "approved and back in the open queue", which would be
+// false, so nothing is sent for it.
 func (a *App) requestRelease(w http.ResponseWriter, r *http.Request) {
-	a.changeRequest(w, r, notify.EventReservationReleased, "/accounts-queue", func(ctx context.Context, u store.User, id int64) error {
-		return a.st.ReleaseRequest(ctx, u, id, r.FormValue("reason"),
-			r.FormValue("confirm") == "on", a.auth.Can(u, "reservation", "reassign"))
-	})
+	req, ok := a.loadViewableRequest(w, r)
+	if !ok {
+		return
+	}
+	u := auth.CurrentUser(r)
+	backToPending, err := a.st.ReleaseRequest(r.Context(), u, req.ID, r.FormValue("reason"),
+		r.FormValue("confirm") == "on", a.auth.Can(u, "reservation", "reassign"))
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if !backToPending {
+		a.fire(r, notify.EventReservationReleased, req.ID)
+	}
+	http.Redirect(w, r, "/accounts-queue", http.StatusSeeOther)
 }
 
 // requestReassign hands the reservation to another person who can work the

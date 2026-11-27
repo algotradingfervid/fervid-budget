@@ -94,48 +94,52 @@ func (s *Store) ReserveRequest(ctx context.Context, actor User, id int64) error 
 // handler has authorized to release other people's reservations, may release.
 // Nothing releases a reservation automatically; this is the only path back to
 // approved.
-func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason string, confirmed, authorized bool) error {
+//
+// backToPending reports that the request was a verbal reservation that went
+// back to awaiting approval instead (CR-01), so the caller does not announce
+// it as approved and back in the open queue.
+func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason string, confirmed, authorized bool) (backToPending bool, err error) {
 	if !confirmed {
-		return fmt.Errorf("%w: confirm that no payment was initiated before releasing", ErrValidation)
+		return false, fmt.Errorf("%w: confirm that no payment was initiated before releasing", ErrValidation)
 	}
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
-		return fmt.Errorf("%w: a reason is required so the requester and approver know why", ErrValidation)
+		return false, fmt.Errorf("%w: a reason is required so the requester and approver know why", ErrValidation)
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 	var status string
 	var processingBy sql.NullInt64
 	if err := tx.QueryRowContext(ctx, `SELECT status, processing_by FROM payment_requests WHERE id=?`, id).Scan(&status, &processingBy); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
+			return false, ErrNotFound
 		}
-		return err
+		return false, err
 	}
 	if status != "processing" {
-		return fmt.Errorf("%w: only a processing request can be released", ErrForbidden)
+		return false, fmt.Errorf("%w: only a processing request can be released", ErrForbidden)
 	}
 	if !authorized && (!processingBy.Valid || processingBy.Int64 != actor.ID) {
-		return fmt.Errorf("%w: only the assignee may release this request", ErrForbidden)
+		return false, fmt.Errorf("%w: only the assignee may release this request", ErrForbidden)
 	}
 	// CR-01: a reservation taken on a verbal approval that nobody has paid or
 	// recorded yet goes back to awaiting approval, without its stand-in approval.
 	back, err := releaseVerbalReservationTx(ctx, tx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if back {
 		reason = "back to awaiting approval: " + reason
 	} else if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='approved', processing_by=NULL, processing_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing'`, id); err != nil {
-		return err
+		return false, err
 	}
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "release", "payment_request", &id, actor.Name+" released the reservation: "+reason).withChange(map[string]any{"processing_by": processingBy.Int64}, nil)); err != nil {
-		return err
+		return false, err
 	}
-	return tx.Commit()
+	return back, tx.Commit()
 }
 
 // ReassignReservation hands a reservation to another user without ever returning

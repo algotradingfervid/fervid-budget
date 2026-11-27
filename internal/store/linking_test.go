@@ -221,22 +221,22 @@ func TestReleaseRequestRequiresConfirmReasonAndAuthority(t *testing.T) {
 	}
 	const reason = "Vendor bank details need confirming before I can transfer."
 	// No confirm → validation, still processing.
-	if err := s.ReleaseRequest(ctx, acc, reqID, reason, false, false); !errors.Is(err, ErrValidation) {
+	if _, err := s.ReleaseRequest(ctx, acc, reqID, reason, false, false); !errors.Is(err, ErrValidation) {
 		t.Fatalf("release without confirm = %v, want ErrValidation", err)
 	}
 	// A release needs a reason: none → validation, still processing, nothing recorded.
-	if err := s.ReleaseRequest(ctx, acc, reqID, "   ", true, false); !errors.Is(err, ErrValidation) {
+	if _, err := s.ReleaseRequest(ctx, acc, reqID, "   ", true, false); !errors.Is(err, ErrValidation) {
 		t.Fatalf("release without reason = %v, want ErrValidation", err)
 	}
 	if got := requestStatus(t, s, reqID); got != "processing" {
 		t.Fatalf("status after refused release = %q, want processing", got)
 	}
 	// Non-assignee, non-authorized → forbidden.
-	if err := s.ReleaseRequest(ctx, other, reqID, reason, true, false); !errors.Is(err, ErrForbidden) {
+	if _, err := s.ReleaseRequest(ctx, other, reqID, reason, true, false); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("non-assignee release = %v, want ErrForbidden", err)
 	}
 	// Assignee with confirm + reason → back to approved, unclaimed.
-	if err := s.ReleaseRequest(ctx, acc, reqID, reason, true, false); err != nil {
+	if _, err := s.ReleaseRequest(ctx, acc, reqID, reason, true, false); err != nil {
 		t.Fatalf("assignee release: %v", err)
 	}
 	if got := requestStatus(t, s, reqID); got != "approved" {
@@ -257,7 +257,7 @@ func TestReleaseRequestRequiresConfirmReasonAndAuthority(t *testing.T) {
 	if err := s.ReserveRequest(ctx, acc, reqID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReleaseRequest(ctx, other, reqID, "Reserved over a day, freeing it for the queue.", true, true); err != nil {
+	if _, err := s.ReleaseRequest(ctx, other, reqID, "Reserved over a day, freeing it for the queue.", true, true); err != nil {
 		t.Fatalf("authorized release: %v", err)
 	}
 	if got := requestStatus(t, s, reqID); got != "approved" {
