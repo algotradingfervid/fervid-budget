@@ -736,7 +736,7 @@ func (a *App) loadEditableRequest(w http.ResponseWriter, r *http.Request) (store
 // be edited or cancelled, and what to do instead.
 func reqStatusExplain(status string) string {
 	switch status {
-	case "approved":
+	case "approved", "accounts_review":
 		return "It is approved and locked; ask for it to be cancelled instead."
 	case "cancellation_requested":
 		return "A cancellation is already pending on it."
@@ -1189,7 +1189,7 @@ func (a *App) requestCancelForm(w http.ResponseWriter, r *http.Request) {
 			"Only the person who raised a request may ask for it to be cancelled.", nil)
 		return
 	}
-	if req.Status != "approved" && req.Status != "accounts_review" {
+	if !req.AwaitingPayment() {
 		a.respondError(w, r, http.StatusBadRequest,
 			"Only an approved request is cancelled this way. "+reqStatusExplain(req.Status), nil)
 		return
@@ -1267,7 +1267,7 @@ var approvalTabs = []approvalTab{
 	{"cancellations", "Cancellations", []string{"cancellation_requested"}},
 	// A partial payment waits on the same approver to accept the shortfall.
 	{"partial-review", "Partial review", []string{"partial_review"}},
-	{"decided", "Decided", []string{"approved", "rejected", "cancelled"}},
+	{"decided", "Decided", append([]string{"rejected", "cancelled"}, store.AwaitingPaymentStatuses...)},
 }
 
 // approvals is the approver's queue: requests sent to the reader as approver,

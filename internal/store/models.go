@@ -7,6 +7,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -572,6 +573,17 @@ type Request struct {
 // left to record.
 func (r Request) ApprovalToRecord() bool {
 	return r.PaidOnVerbal && r.ApprovalRecordedAt == nil && r.Status != "cancelled"
+}
+
+// AwaitingPaymentStatuses are the states of a request its approver has
+// approved and no accountant holds yet: 'approved', and 'accounts_review'
+// while the Accounts Manager checks it (CR-03/05). Both are locked for the
+// requester, may be cancelled, and count as decided by the approver.
+var AwaitingPaymentStatuses = []string{"approved", "accounts_review"}
+
+// AwaitingPayment reports whether the request is in AwaitingPaymentStatuses.
+func (r Request) AwaitingPayment() bool {
+	return slices.Contains(AwaitingPaymentStatuses, r.Status)
 }
 
 // VerbalApproval is a verbal approval as entered on the Mark as urgent or Pay

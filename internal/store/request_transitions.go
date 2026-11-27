@@ -92,6 +92,8 @@ func statusPhrase(status string) string {
 	switch status {
 	case "approved":
 		return "an approved request"
+	case "accounts_review":
+		return "a request in Accounts review"
 	case "cancellation_requested":
 		return "a request awaiting a cancellation decision"
 	case "processing":
