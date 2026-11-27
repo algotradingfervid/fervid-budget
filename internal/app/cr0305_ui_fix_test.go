@@ -157,10 +157,59 @@ func TestFXCCheckBeforeYouApprove(t *testing.T) {
 	mustContain(t, "review page", page, "data-line-hint", "data-collapse-phone",
 		"No other request with this vendor and invoice number.",
 		"TDS 194C at 2% on file",
-		"₹3,00,000.00 left in "+time.Now().Format("January"),
 		"4 checks, no duplicate",
 		"raised by Sneha Pillai on "+time.Now().Format("2 January 2006"))
 	mustNotContain(t, "review page", page, "on "+time.Now().Format("2006-01-02"))
+}
+
+// Review follow-up 1: what is left of the head's budget shows only to a
+// reader who may see the variance grid.
+func TestFXCBudgetLeftNeedsGridView(t *testing.T) {
+	f := newReviewAppFixture(t)
+	if err := f.s.st.SetBudget(f.s.ctx, f.s.admin(), f.headID, currentMonthForTest(), 30000000); err != nil {
+		t.Fatal(err)
+	}
+	left := "₹3,00,000.00 left in " + time.Now().Format("January")
+	// The seeded Accounts Manager role may open the grid; take that away.
+	var roleID int64
+	if err := f.s.st.DB().QueryRow(`SELECT id FROM roles WHERE name='Accounts Manager'`).Scan(&roleID); err != nil {
+		t.Fatal(err)
+	}
+	grants, scopes, err := f.s.st.RolePermissions(f.s.ctx, roleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []store.Grant
+	for _, g := range grants {
+		if g != (store.Grant{Resource: "grid", Action: "view"}) {
+			kept = append(kept, g)
+		}
+	}
+	if len(kept) != len(grants)-1 {
+		t.Fatalf("the Accounts Manager role should hold grid:view to start with: %v", grants)
+	}
+	if err := f.s.st.UpdateRolePermissions(f.s.ctx, f.s.admin(), roleID, kept, scopes); err != nil {
+		t.Fatal(err)
+	}
+	f.s.login(f.am.Email, amPassword)
+	mustNotContain(t, "review page without grid:view", f.s.get(f.path("accounts-review")), left, "left in ", "No budget set")
+	f.s.grantAlso(f.am.ID, "Grid readers", []store.Grant{{Resource: "grid", Action: "view"}}, nil)
+	f.s.login(f.am.Email, amPassword)
+	mustContain(t, "review page with grid:view", f.s.get(f.path("accounts-review")), left)
+}
+
+// Review follow-up 3: a payment with deductions says on its trail what went
+// to the bank and what it settled.
+func TestFXCPaymentTrailNamesBankAndSettled(t *testing.T) {
+	s, reqID := deductionsAppFixture(t)
+	requireStatus(t, s.postPayment(deductionsPaymentForm(reqID, "98,000.00")), http.StatusSeeOther)
+	var payID int64
+	if err := s.st.DB().QueryRow(`SELECT id FROM payments WHERE request_id=?`, reqID).Scan(&payID); err != nil {
+		t.Fatal(err)
+	}
+	trail := between(t, s.get(fmt.Sprintf("/payments/%d", payID)), "Full trail, request to payment", "action-bar")
+	mustContain(t, "payment trail", trail, "Recorded payment ₹98,000.00 to the bank (settles ₹1,00,000.00)")
+	mustNotContain(t, "payment trail", trail, "Recorded payment ₹1,00,000.00")
 }
 
 // Item 11: "＋ Add project" adds a line even while one is still empty, and

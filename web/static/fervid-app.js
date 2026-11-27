@@ -1017,7 +1017,7 @@
         if (icon) icon.textContent = { good: "✓", warn: "!", bad: "✕" }[tone];
         if (note) {
           // Over the net is refused outright, so nothing more will be asked.
-          const say = note.getAttribute(diff === 0n ? "data-match-note" : diff > 0n ? "data-less-note" : "data-over-note") || "";
+          const say = diff < 0n ? "" : note.getAttribute(diff === 0n ? "data-match-note" : "data-less-note") || "";
           note.textContent = say;
           note.hidden = say === "";
         }

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -446,6 +447,14 @@ func trailAction(e store.AuditEntry) string {
 // note on the entry is appended.
 func trailBody(e store.AuditEntry) string {
 	body := e.Summary
+	// A payment that carried deductions (CR-03/05) records its settled gross;
+	// the trail says what went to the bank and what that settled.
+	if e.EntityType == "payment" && e.Action == "create" {
+		var after struct{ Amount, DeductionsTotal int64 }
+		if json.Unmarshal([]byte(e.AfterJSON), &after) == nil && after.DeductionsTotal > 0 {
+			return "Recorded payment " + money.FormatPaise(after.Amount-after.DeductionsTotal) + " to the bank (settles " + money.FormatPaise(after.Amount) + ")"
+		}
+	}
 	if e.Action == "approve" {
 		if title, then := approvalTitle(body); then != "" {
 			body = title + ". " + then

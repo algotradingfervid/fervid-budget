@@ -331,24 +331,21 @@ func (a *App) reviewChecks(r *http.Request, u store.User, req store.Request, v *
 		}
 		v.PayeeNote = strings.Join(notes, " · ")
 	}
-	if req.HeadID != nil && req.Treatment != "recoverable" {
-		grid, err := a.st.Grid(ctx, currentMonth(), "", "")
+	// The head's budget figures are the variance grid's, so only a reader who
+	// may open the grid sees them.
+	if req.HeadID != nil && req.Treatment != "recoverable" && a.auth.Can(u, "grid", "view") {
+		budget, actual, err := a.st.HeadMonthFigures(ctx, *req.HeadID, currentMonth())
 		if err != nil {
 			return err
 		}
 		month := time.Now().Format("January")
-		for _, row := range grid.Rows {
-			if row.HeadID != *req.HeadID {
-				continue
-			}
-			switch left := row.Budget - row.Actual; {
-			case row.Budget == 0:
-				v.BudgetLeft = "No budget set for " + month
-			case left < 0:
-				v.BudgetLeft = money.FormatPaise(-left) + " over the budget in " + month
-			default:
-				v.BudgetLeft = money.FormatPaise(left) + " left in " + month
-			}
+		switch left := budget - actual; {
+		case budget == 0:
+			v.BudgetLeft = "No budget set for " + month
+		case left < 0:
+			v.BudgetLeft = money.FormatPaise(-left) + " over the budget in " + month
+		default:
+			v.BudgetLeft = money.FormatPaise(left) + " left in " + month
 		}
 	}
 	if req.Type == "vendor_invoice" && req.VendorID != nil && req.InvoiceNo != "" {
