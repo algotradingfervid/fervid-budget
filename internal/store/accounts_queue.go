@@ -112,8 +112,8 @@ func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason
 	}
 	defer tx.Rollback()
 	var status string
-	var processingBy sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT status, processing_by FROM payment_requests WHERE id=?`, id).Scan(&status, &processingBy); err != nil {
+	var processingBy, assignedBy sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT status, processing_by, assigned_by FROM payment_requests WHERE id=?`, id).Scan(&status, &processingBy, &assignedBy); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, ErrNotFound
 		}
@@ -131,12 +131,26 @@ func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason
 	if err != nil {
 		return false, err
 	}
-	if back {
+	summary := actor.Name + " released the reservation: "
+	switch {
+	case back:
 		reason = "back to awaiting approval: " + reason
-	} else if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='approved', processing_by=NULL, processing_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing'`, id); err != nil {
-		return false, err
+		if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET assigned_by=NULL WHERE id=?`, id); err != nil {
+			return false, err
+		}
+	case assignedBy.Valid:
+		// Assigned by the Accounts Manager (CR-03/05): it goes back to them in
+		// Accounts review, with its deductions, never to an open pool.
+		if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='accounts_review', processing_by=NULL, processing_at=NULL, assigned_by=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing'`, id); err != nil {
+			return false, err
+		}
+		summary = actor.Name + " released it back to Accounts review: "
+	default:
+		if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='approved', processing_by=NULL, processing_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing'`, id); err != nil {
+			return false, err
+		}
 	}
-	if err := recordAuditTx(ctx, tx, auditBy(actor, "release", "payment_request", &id, actor.Name+" released the reservation: "+reason).withChange(map[string]any{"processing_by": processingBy.Int64}, nil)); err != nil {
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "release", "payment_request", &id, summary+reason).withChange(map[string]any{"processing_by": processingBy.Int64}, nil)); err != nil {
 		return false, err
 	}
 	return back, tx.Commit()
@@ -644,6 +658,10 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		q += `r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0`
 	case "processing":
 		q += `r.status='processing'`
+	case "mine":
+		// "Assigned to me" (CR-03/05): what the reader holds and must pay.
+		q += `r.status='processing' AND r.processing_by=?`
+		args = append(args, opts.ViewerID)
 	case "hold":
 		// A hold pauses an approved request and every writer that moves a
 		// request off 'approved' clears it, so the status test is belt and

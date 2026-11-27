@@ -151,6 +151,7 @@ type queueTab struct{ Key, Label string }
 var queueTabs = []queueTab{
 	{"approved", "Approved, unclaimed"}, {"processing", "Processing"}, {"hold", "On hold"},
 	{"partial_review", "Partial review"}, {"paid", "Paid"}, {"verbal", "Urgent · verbal approval"},
+	{"mine", "Assigned to me"},
 }
 
 // SettlementPreview is what the settlement confirmation shows: the amount still
@@ -188,7 +189,7 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
 	tab := r.URL.Query().Get("tab")
 	if tab == "" {
-		tab = queueTabs[0].Key
+		tab = a.defaultQueueTab(r)
 	}
 	if !slices.ContainsFunc(queueTabs, func(t queueTab) bool { return t.Key == tab }) {
 		a.respondError(w, r, http.StatusBadRequest, "That queue tab does not exist.", nil)
@@ -206,7 +207,9 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	a.render(w, r, "accounts_queue", PageData{Title: "Payment queue", Linkable: set, Tab: tab, Query: query})
+	data := PageData{Title: "Payment queue", Linkable: set, Tab: tab, Query: query}
+	a.accountsQueueReview(r, &data)
+	a.render(w, r, "accounts_queue", data)
 }
 
 // pickerData builds the payment picker (GET /payments/new with no request, and

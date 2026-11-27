@@ -1,0 +1,188 @@
+{{/* Accounts review (CR-03/05, mock-up screens A, B, B2 and C): the review
+     list (accounts_review), the review page with the send-back window
+     (accounts_review_page), one deduction row (deduction_row, also the htmx
+     fragment for "＋ Add a deduction"), the request page's Review button
+     (accounts_review_action), and the payment queue's "Assigned to me" tab
+     (accounts_assigned_tab, accounts_assigned_sub, accounts_assigned_queue). */}}
+
+{{/* A · The Accounts Manager's list. Urgent and verbal-approval requests come
+     first, then the longest wait; waits over a day turn amber. */}}
+{{define "accounts_review"}}
+{{template "top" .}}
+{{$v := .AccountsReview}}
+<section class="page-banner">
+  <div>
+    <div class="eyebrow">Accounts Manager</div>
+    <h1>Accounts review</h1>
+    <p class="sub">Approved by management, waiting for your check, deductions and assignment.</p>
+  </div>
+</section>
+{{if not $v.Enabled}}<div class="banner info"><span class="b-ico" aria-hidden="true">i</span><div><b>Accounts review is switched off</b><p>New approvals go straight to Accounts. Requests already waiting here can still be reviewed.</p></div></div>{{end}}
+
+<div class="metric-strip">
+  <div class="metric"><span class="metric-label">Waiting review</span><span class="metric-value">{{len $v.Rows}}</span><span class="metric-foot">{{money $v.Total}}</span></div>
+  <div class="metric{{if $v.VerbalCount}} bad{{end}}"><span class="metric-label">Urgent · verbal</span><span class="metric-value">{{$v.VerbalCount}}</span><span class="metric-foot">shown first</span></div>
+  <div class="metric{{if $v.OldestNumber}} warn{{end}}"><span class="metric-label">Oldest</span><span class="metric-value">{{if $v.OldestWait}}{{$v.OldestWait}}{{else}}—{{end}}</span><span class="metric-foot">{{if $v.OldestNumber}}{{$v.OldestNumber}}{{else}}Nothing waiting{{end}}</span></div>
+  <div class="metric"><span class="metric-label">Assigned, not paid</span><span class="metric-value">{{$v.AssignedOpen}}</span><span class="metric-foot">{{if $v.AssignedStale}}{{$v.AssignedStale}} open over a day{{else}}All recent{{end}}</span></div>
+</div>
+
+<form class="toolbar" method="get" action="/accounts-review">
+  <div class="field search"><label for="review-q">Search</label><input id="review-q" name="q" value="{{.Query}}" placeholder="Number, payee, requester, approver, project or head…"></div>
+  <span class="row-end"></span>
+  <button class="btn">Search</button>
+</form>
+
+<div class="table-wrap">
+  <table class="t-cards">
+    <thead><tr><th>Request</th><th>Payee · charge to</th><th class="num">Amount</th><th>Approver · waited</th><th class="c">Action</th></tr></thead>
+    <tbody>
+      {{range $v.Rows}}{{$r := .Req}}
+      <tr>
+        <td class="t-lead" data-label="Request"><a href="/requests/{{$r.ID}}/accounts-review">{{$r.Number}}</a>{{if $r.Urgent}} <span class="pill urgent">Urgent</span>{{end}}{{if .Verbal}} <span class="pill verbal no-dot">Verbal approval</span>{{end}}{{with .Statutory}} <span class="pill statutory no-dot">{{.}}</span>{{end}}<span class="t-sub">{{template "requester_who" (dict "Req" $r "ViewerID" $.User.ID)}} {{$r.ShortTitle}}</span></td>
+        <td data-label="Payee">{{$r.Vendor}}<span class="t-sub">{{if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else if eq $r.Type "statutory"}}Outside the budget{{else}}—{{end}}</span></td>
+        <td class="num" data-label="Amount">{{money (approvedOf $r)}}</td>
+        <td data-label="Approver">{{$r.ManagerName}}<span class="t-sub">{{if .Verbal}}{{verbalHow $r.VerbalHow}}, {{dateLong $r.VerbalOn}}{{else if $r.ApprovedAt}}{{datep $r.ApprovedAt}}{{end}} · waited {{if .LongWait}}<b class="wait-long">{{.Waited}}</b>{{else}}{{.Waited}}{{end}}</span></td>
+        <td class="c" data-label=""><a class="btn small{{if .Verbal}} primary{{end}}" href="/requests/{{$r.ID}}/accounts-review">Review</a></td>
+      </tr>
+      {{else}}
+      <tr><td colspan="5" class="empty">Nothing is waiting for Accounts review.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{template "bottom" .}}
+{{end}}
+
+{{/* B · The review page: check, deductions, net and assignee. B2 is the same
+     page re-drawn with the store's refusal: the banner, the bad amount and
+     the net in red. Send back opens a window (N7). */}}
+{{define "accounts_review_page"}}
+{{template "top" .}}
+{{$v := .AccountsReview}}{{$r := .Request2}}
+{{if $v.Error}}<div class="banner bad" role="alert"><span class="b-ico" aria-hidden="true">✕</span><div><b>{{$v.Error}}</b>{{with $v.ErrorBody}}<p>{{.}}</p>{{end}}</div></div>{{end}}
+<div class="req-head">
+  <div class="rh-top"><span class="rh-no">{{$r.Number}}</span><span class="rh-amt">{{money $v.Gross}}</span></div>
+  <h1>{{$r.ShortTitle}}</h1>
+  <p class="rh-meta">{{typeLabel $r.Type}}{{if $r.Project}} · {{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{end}} · raised by {{$r.RequesterName}} on {{date $r.CreatedAt}}</p>
+  <div class="rh-status">
+    {{if $r.Urgent}}<span class="pill urgent">Urgent</span>{{end}}
+    {{if $v.Verbal}}<span class="pill verbal no-dot">Verbal approval</span>{{else}}<span class="pill review no-dot">Accounts review</span>{{end}}
+    <span class="waiting you">Waiting on you · {{if $v.Verbal}}approved by {{$r.ManagerName}} {{verbalHow $r.VerbalHow}}{{else}}approved by {{$r.ManagerName}} {{$v.Waited}} ago{{end}}</span>
+  </div>
+</div>
+
+<form method="post" action="/requests/{{$r.ID}}/accounts-approve" data-review-form data-gross="{{$v.Gross}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="revision" value="{{.RequestRevision}}">
+  <div class="review-grid">
+    <div class="stack-12">
+      <details class="card review-check" open>
+        <summary class="card-head"><h2>Check before you approve</h2></summary>
+        <dl class="dl">
+          <div><dt>Approved</dt><dd>{{money $v.Gross}}{{if $r.ApprovedAt}} by {{$r.ManagerName}} · {{datep $r.ApprovedAt}}{{end}}<br><span class="muted small">Requested {{money $r.Amount}}</span></dd></div>
+          <div><dt>Payee</dt><dd>{{$r.Vendor}}{{with $v.Suggestion}}<br><span class="muted small">TDS on file</span>{{end}}</dd></div>
+          {{if $r.InvoiceNo}}<div><dt>Invoice</dt><dd>{{$r.InvoiceNo}}{{if $r.InvoiceDate}} · {{dateLong $r.InvoiceDate}}{{end}}<br><span class="muted small">{{len .RequestAtts}} {{plural (len .RequestAtts) "file" "files"}} attached</span></dd></div>{{end}}
+          <div><dt>Charge to</dt><dd>{{if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else}}Outside the budget{{end}}</dd></div>
+          {{if $v.Verbal}}<div><dt>Verbal approval</dt><dd>{{verbalApproval $r}}</dd></div>{{end}}
+        </dl>
+      </details>
+
+      <fieldset>
+        <legend>Deductions</legend>
+        <div class="ded-head" aria-hidden="true"><span>Kind</span><span>Section</span><span>Rate %</span><span class="r">Amount</span><span></span></div>
+        <div id="ded-rows">{{template "deduction_row" .}}</div>
+        {{with $v.Suggestion}}<div class="ded-hint"><span aria-hidden="true">i</span>{{.}}</div>{{end}}
+        {{with $v.LineError}}<p class="field-error-message" role="alert">{{.}}</p>{{end}}
+        <div class="row ded-add"><button class="btn small outline" type="button" hx-get="/requests/{{$r.ID}}/deductions/row" hx-target="#ded-rows" hx-swap="beforeend">＋ Add a deduction</button><span class="hint">TDS, TCS, GST or other. Amounts can't be negative.</span></div>
+      </fieldset>
+    </div>
+
+    <div class="stack-12">
+      <div class="compare" data-net-block>
+        <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">{{money $v.Gross}}</span></div>
+        <div data-ded-summary>{{range $v.Summary}}<div class="cmp-row ded"><span class="l">{{.Label}}</span><span class="v">− {{money .Amount}}</span></div>{{end}}</div>
+        <div class="cmp-row net{{if le $v.Net 0}} is-bad{{end}}"><span class="l">Net to transfer</span><span class="v" data-net>{{money $v.Net}}</span></div>
+      </div>
+      <p class="hint" style="margin:0">The request completes at {{money $v.Gross}}. The budget counts {{money $v.Gross}}.</p>
+
+      <div role="radiogroup" aria-labelledby="assign-label">
+        <span class="flabel" id="assign-label">Assign to <span class="req" aria-hidden="true">*</span> <span class="opt">open = requests they hold now</span></span>
+        <div class="picker">
+          {{range $v.Candidates}}
+          <label class="pk{{if eq .ID $v.AssigneeID}} is-on{{end}}"><input type="radio" name="assignee_id" value="{{.ID}}" data-first="{{.First}}" {{if eq .ID $v.AssigneeID}}checked{{end}}><span><b>{{if .You}}You{{else}}{{.Name}}{{end}}</b><small{{if .Stale}} class="stale"{{end}}>{{.Sub}}</small></span><span class="load"><span class="bar"><span{{if .Hi}} class="hi"{{end}} style="width:{{.Pct}}%"></span></span>{{.Open}} open</span></label>
+          {{else}}
+          <p class="empty">Nobody active can record payments.</p>
+          {{end}}
+        </div>
+        <p class="hint" style="margin:6px 0 0">Only active people who can record payments are listed.</p>
+      </div>
+      <div class="field"><label for="assign-note"><span data-note-label>Note to {{if $v.FirstName}}{{$v.FirstName}}{{else}}the assignee{{end}}</span> <span class="opt">optional</span></label><textarea id="assign-note" name="note" style="min-height:58px">{{$v.Note}}</textarea></div>
+      {{if $v.Verbal}}<label class="checkline" style="padding:10px 11px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-sm)"><input type="checkbox" name="checked" required {{if $v.Checked}}checked{{end}}><span><b>I've checked this verbal approval</b> <span class="req" aria-hidden="true">*</span><br><small class="muted">{{$r.ManagerName}} will be asked to record the approval from their own login.</small></span></label>{{end}}
+      <div class="action-bar review-actions">
+        <button class="btn approve" type="submit" data-approve-btn>Approve &amp; assign{{if $v.FirstName}} to {{$v.FirstName}}{{end}}</button>
+        {{if and (not $v.Verbal) (.Perms.Can "accounts_review" "return")}}<button class="btn outline" type="button" data-open="send-back-sheet">Send back</button>{{end}}
+        <span class="ab-note" data-approve-why aria-live="polite"></span>
+      </div>
+    </div>
+  </div>
+</form>
+
+{{if and (not $v.Verbal) (.Perms.Can "accounts_review" "return")}}
+<div class="overlay" id="send-back-sheet" {{if $v.SendBack}}data-open-on-load{{else}}hidden{{end}}>
+  <form class="sheet" method="post" action="/requests/{{$r.ID}}/accounts-send-back">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="revision" value="{{.RequestRevision}}">
+    <div class="sh-head">
+      <div><h2>Send back to {{$r.ManagerName}}?</h2><p class="sh-sub">{{$r.Number}} · {{$r.Vendor}} · {{money $v.Gross}}</p></div>
+      <button class="sh-close" type="button" data-close="send-back-sheet" aria-label="Close">✕</button>
+    </div>
+    <div class="sh-body stack-12">
+      <div class="field"><label for="sb-comment">What needs fixing <span class="req" aria-hidden="true">*</span></label><textarea id="sb-comment" name="comment" required minlength="10"{{if $v.SendBackErr}} aria-invalid="true" aria-describedby="sb-error" data-dialog-initial-focus{{end}}>{{$v.Comment}}</textarea>{{with $v.SendBackErr}}<span class="field-error-message" id="sb-error" role="alert">{{.}}</span>{{end}}</div>
+      <p class="hint" style="margin:0">It goes back to <b>Awaiting approval</b> with {{$r.ManagerName}}, and {{$r.RequesterName}} is told. The deductions you entered are kept as a draft for the next review.</p>
+    </div>
+    {{template "sheet_foot" (dict "ID" "send-back-sheet" "Back" "Go back" "Tone" "primary" "Submit" "Send back")}}
+  </form>
+</div>
+{{end}}
+{{template "bottom" .}}
+{{end}}
+
+{{/* One deduction line per AccountsReview.Lines entry. Each cell carries its
+     own small label for the phone layout, where the row becomes a card. */}}
+{{define "deduction_row"}}{{range .AccountsReview.Lines}}
+<div class="ded-row">
+  <div class="c-kind"><span class="ml" aria-hidden="true">Kind</span><select name="ded_kind" aria-label="Kind"><option value="tds" {{select .Kind "tds"}}>TDS</option><option value="tcs" {{select .Kind "tcs"}}>TCS</option><option value="gst" {{select .Kind "gst"}}>GST</option><option value="other" {{select .Kind "other"}}>Other</option></select></div>
+  <div class="c-sec"><span class="ml" aria-hidden="true">Section</span><input name="ded_section" aria-label="Section" value="{{.Section}}"></div>
+  <div class="c-rate"><span class="ml" aria-hidden="true">Rate %</span><input name="ded_rate" aria-label="Rate" value="{{.Rate}}" inputmode="decimal"></div>
+  <div class="c-amt"><span class="ml" aria-hidden="true">Amount</span><span class="amt-in"><input name="ded_amount" aria-label="Amount" value="{{.Amount}}" inputmode="decimal"{{if .Bad}} class="bad" aria-invalid="true"{{end}}></span></div>
+  <div class="c-note"><span class="ml" aria-hidden="true">Note</span><input name="ded_note" aria-label="Note" value="{{.Note}}" placeholder="Note (optional)"></div>
+  <div class="c-x"><button class="x" type="button" data-ded-remove aria-label="Remove this deduction">✕</button></div>
+</div>{{end}}{{end}}
+
+{{/* The request page's way into the review, for the Accounts Manager. */}}
+{{define "accounts_review_action"}}{{if and (.Perms.Can "accounts_review" "approve") (or (eq .Request2.Status "accounts_review") (and (eq .Request2.Status "pending") .Request2.Urgent .Request2.VerbalOn (not .Request2.PaidOnVerbal)))}}<a class="btn primary" href="/requests/{{.Request2.ID}}/accounts-review">Review and assign</a>{{end}}{{end}}
+
+{{/* C · The payment queue's "Assigned to me" tab link, banner line and rows. */}}
+{{define "accounts_assigned_tab"}}{{if or .AccountsReview.Enabled .Linkable.Counts.ReservedByMe}}<a class="{{if eq .Tab "mine"}}is-active{{end}}" {{if eq .Tab "mine"}}aria-current="page"{{end}} href="/accounts-queue?tab=mine">Assigned to me <span class="n">{{.Linkable.Counts.ReservedByMe}}</span></a>{{end}}{{end}}
+
+{{define "accounts_assigned_sub"}}{{.Linkable.Counts.ReservedByMe}} assigned to you · {{money .AccountsReview.AssignedTotal}} to transfer{{end}}
+
+{{define "accounts_assigned_queue"}}
+<div class="table-wrap">
+  <table class="t-cards">
+    <thead><tr><th>Request</th><th>Payee</th><th>Assigned by</th><th class="num">Net to transfer</th></tr></thead>
+    <tbody>
+      {{range .AccountsReview.Assigned}}{{$r := .Req}}
+      <tr>
+        <td class="t-lead" data-label="Request"><a href="/requests/{{$r.ID}}">{{$r.Number}}</a>{{if $r.Urgent}} <span class="pill urgent">Urgent</span>{{end}}<span class="t-sub">{{template "requester_who" (dict "Req" $r "ViewerID" $.User.ID)}} {{$r.ShortTitle}}</span></td>
+        <td data-label="Payee">{{$r.Vendor}}<span class="t-sub">{{if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else}}Outside the budget{{end}}</span></td>
+        <td data-label="Assigned by">{{if $r.AssignedByName}}{{$r.AssignedByName}}{{else}}Taken by you{{end}}{{if $r.ProcessingAt}} · {{datep $r.ProcessingAt}}{{end}}{{with $r.AssignNote}}<span class="t-sub">“{{.}}”</span>{{end}}</td>
+        <td class="num" data-label="Net to transfer"><b class="net-big">{{money .Net}}</b><span class="t-sub">{{if .Deductions}}of {{money (sub (approvedOf $r) $r.PaidAmount)}} · {{.Deductions}}{{else}}no deductions{{end}}</span><a class="btn small primary" href="{{if stale $r.ProcessingAt}}/requests/{{$r.ID}}/reservation/stale{{else}}/payments/new?request={{$r.ID}}{{end}}">Record payment</a></td>
+      </tr>
+      {{else}}
+      <tr><td colspan="4" class="empty">Nothing is assigned to you right now.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

@@ -51,7 +51,7 @@ func waitingOn(req store.Request, viewerID int64) Waiting {
 	case "approved":
 		return Waiting{Text: "Waiting on Accounts"}
 	case "accounts_review":
-		return Waiting{Text: "Waiting on Accounts review"}
+		return Waiting{Text: "Waiting on the Accounts Manager"}
 	case "rejected":
 		return Waiting{Text: "Closed. Raise a new request if needed", Class: "closed"}
 	case "withdrawn":
@@ -95,7 +95,7 @@ func waitingOn(req store.Request, viewerID int64) Waiting {
 // Every other status is its own class name.
 var pillClasses = map[string]string{
 	"pending":                "awaiting",
-	"accounts_review":        "processing",
+	"accounts_review":        "review",
 	"cancellation_requested": "cancelreq",
 	"withdrawn":              "cancelled",
 	"partial_review":         "partial",
@@ -160,6 +160,10 @@ func statusPill(req store.Request, viewerID int64) Pill {
 			by := req.AssignedByName
 			if *req.AssignedBy == viewerID {
 				by = "you"
+			}
+			// The assignee reads it as theirs (mock-up wording).
+			if holder == "you" && by != "you" {
+				return Pill{Class: "processing", Text: "Assigned to you by " + by}
 			}
 			return Pill{Class: "processing", Text: requestStatusText(req.Status) + " — assigned to " + holder + " by " + by}
 		}

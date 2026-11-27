@@ -331,7 +331,7 @@
   {{if and $mine (eq .Request2.Status "pending") (.Perms.Can "request" "withdraw")}}
     <form method="post" action="/requests/{{.Request2.ID}}/withdraw"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn outline" type="submit">Withdraw</button></form>
   {{end}}
-  {{if and $mine (eq .Request2.Status "approved") (eq .Request2.PaidAmount 0) (.Perms.Can "request" "cancel")}}
+  {{if and $mine (or (eq .Request2.Status "approved") (eq .Request2.Status "accounts_review")) (eq .Request2.PaidAmount 0) (.Perms.Can "request" "cancel")}}
     <a class="btn outline" href="/requests/{{.Request2.ID}}/cancel">Request cancellation</a>
   {{end}}
   {{if and $mine (eq .Request2.Status "rejected") (.Perms.Can "request" "reraise")}}
@@ -379,6 +379,7 @@
     <button class="btn outline" type="button" data-open="reassign-approver-sheet">Reassign approval</button>
   {{end}}
   {{template "verbal_record_button" .}}
+  {{template "accounts_review_action" .}}
 </div>
 {{template "verbal_record_sheet" .}}
 

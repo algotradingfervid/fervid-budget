@@ -167,6 +167,14 @@ func (a *App) routes(mux *http.ServeMux) {
 	write("POST /requests/{id}/accept-partial", "approval", "accept_partial", a.requestAcceptPartial)
 	write("POST /requests/{id}/raise-concern", "approval", "accept_partial", a.requestRaiseConcern)
 
+	// Accounts review (CR-03/05): the Accounts Manager approves a request for
+	// payment with its deductions and assigns it, or sends it back.
+	read("GET /accounts-review", "accounts_review", "approve", a.accountsReviewList)
+	read("GET /requests/{id}/accounts-review", "accounts_review", "approve", a.accountsReviewPage)
+	read("GET /requests/{id}/deductions/row", "accounts_review", "approve", a.deductionRow)
+	write("POST /requests/{id}/accounts-approve", "accounts_review", "approve", a.accountsApprove)
+	write("POST /requests/{id}/accounts-send-back", "accounts_review", "return", a.accountsSendBack)
+
 	// The request detail page is the same for everyone; each decision posts
 	// to its own route with the permission that decision needs.
 	read("GET /requests/{id}", "request", "view", a.requestDetail)

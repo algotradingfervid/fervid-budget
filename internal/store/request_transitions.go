@@ -302,8 +302,16 @@ func (s *Store) ApproveRequest(ctx context.Context, actor User, id, approvedAmou
 			return ErrLockedMonth
 		}
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='approved', approved_amount=?, approved_by=?, approved_at=CURRENT_TIMESTAMP, decision_reason=?, updated_at=CURRENT_TIMESTAMP
- WHERE id=? AND status='pending' AND manager_id=?`, approvedAmount, actor.ID, strings.TrimSpace(note), id, actor.ID)
+	// While Accounts review is switched on (CR-03/05), every approval goes to
+	// the Accounts Manager first instead of straight to Accounts.
+	to, then := "approved", ""
+	if on, err := appSetting(ctx, tx, SettingAccountsReview); err != nil {
+		return err
+	} else if on == "1" {
+		to, then = "accounts_review", ". Now waiting for Accounts review."
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?, approved_amount=?, approved_by=?, approved_at=CURRENT_TIMESTAMP, decision_reason=?, updated_at=CURRENT_TIMESTAMP
+ WHERE id=? AND status='pending' AND manager_id=?`, to, approvedAmount, actor.ID, strings.TrimSpace(note), id, actor.ID)
 	if err != nil {
 		return err
 	}
@@ -316,7 +324,7 @@ func (s *Store) ApproveRequest(ctx context.Context, actor User, id, approvedAmou
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
 		Action: "approve", EntityType: "payment_request", EntityID: &id,
-		Summary: actor.Name + " approved request " + before.Number + " for " + money.FormatPaise(approvedAmount),
+		Summary: actor.Name + " approved request " + before.Number + " for " + money.FormatPaise(approvedAmount) + then,
 		Before:  before, After: after}); err != nil {
 		return err
 	}
@@ -602,8 +610,10 @@ func (s *Store) RequestCancellation(ctx context.Context, actor User, id int64, r
 	// unanswered question, and DecideCancellation restores the hold from it if
 	// the cancellation is declined. Screens show a hold only when on_hold=1, so
 	// the kept reason is not displayed meanwhile.
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='cancellation_requested', cancel_reason=?, on_hold=0, updated_at=CURRENT_TIMESTAMP
- WHERE id=? AND status='approved' AND requester_id=?`, reason, id, actor.ID)
+	// pre_cancel_status remembers whether it was approved or in Accounts
+	// review (CR-03/05), so a declined cancellation returns it there.
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='cancellation_requested', pre_cancel_status=status, cancel_reason=?, on_hold=0, updated_at=CURRENT_TIMESTAMP
+ WHERE id=? AND status IN ('approved','accounts_review') AND status=? AND requester_id=?`, reason, id, before.Status, actor.ID)
 	if err != nil {
 		return err
 	}
@@ -661,6 +671,18 @@ func (s *Store) DecideCancellation(ctx context.Context, actor User, id int64, ac
 	}
 	if before.Status != "cancellation_requested" || !canTransition(before.Status, to) {
 		return fmt.Errorf("%w: there is no cancellation to decide on %s", ErrValidation, statusPhrase(before.Status))
+	}
+	// A declined cancellation returns the request to where it was asked from:
+	// approved, or Accounts review (CR-03/05). Only an approved request can
+	// have had a hold.
+	if !accept {
+		var prev string
+		if err := tx.QueryRowContext(ctx, `SELECT pre_cancel_status FROM payment_requests WHERE id=?`, id).Scan(&prev); err != nil {
+			return err
+		}
+		if prev == "accounts_review" {
+			to, holdSQL = prev, `, on_hold=0`
+		}
 	}
 	if accept {
 		if err := refuseIfPaid(before); err != nil {
@@ -781,7 +803,15 @@ func (s *Store) ContinuePartial(ctx context.Context, actor User, id int64, note 
 	if before.PaidAmount >= ceiling {
 		return fmt.Errorf("%w: there is no approved balance left to pay", ErrValidation)
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='approved',processing_by=NULL,processing_at=NULL,concern_open=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='partial_review'`, id)
+	// While Accounts review is on (CR-03/05) the balance goes back to the
+	// Accounts Manager to assign, not to an open pool.
+	to := "approved"
+	if on, err := appSetting(ctx, tx, SettingAccountsReview); err != nil {
+		return err
+	} else if on == "1" {
+		to = "accounts_review"
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?,processing_by=NULL,processing_at=NULL,assigned_by=NULL,concern_open=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='partial_review'`, to, id)
 	if err != nil {
 		return err
 	}

@@ -41,6 +41,12 @@ var badgeSpecs = []badgeSpec{
 		         AND NOT EXISTS (SELECT 1 FROM payment_attachments a WHERE a.payment_id = p.id)`,
 	},
 	{
+		// CR-03/05: what waits for the Accounts Manager (AccountsReviewQueue).
+		Key: "accounts_review", Resource: "accounts_review", Action: "approve",
+		Expr: `SELECT COUNT(*) FROM payment_requests WHERE status='accounts_review'
+		         OR (status='pending' AND urgent=1 AND paid_on_verbal=0 AND COALESCE(verbal_on,'')<>'')`,
+	},
+	{
 		Key: "open_months", Resource: "month", Action: "view",
 		Expr: `SELECT COUNT(*) FROM budget_months WHERE status = 'open'`,
 	},
