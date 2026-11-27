@@ -25,6 +25,10 @@ import (
 	"fervidbudget/internal/store"
 )
 
+// Keep pdfcpu from creating a config directory (and user font folder) under
+// the server account's home on first use; the built-in defaults are enough.
+func init() { api.DisableConfigDir() }
+
 // maxAttachmentMB is the largest attachment size limit an admin may set.
 const maxAttachmentMB int64 = 20
 
@@ -53,7 +57,7 @@ func (a *App) attachmentLimitMB(r *http.Request) (int64, error) {
 // MIME type. The browser's file filter and Content-Type are only hints, so the
 // extension must be .pdf, .jpg, .jpeg or .png, the file's first bytes must
 // match that type, an image must decode (at most 16 megapixels) and a PDF
-// must pass strict validation. Any failure is a validation error asking for a
+// must pass pdfcpu validation. Any failure is a validation error asking for a
 // matching file. The file is rewound before returning.
 func validatedAttachmentType(file io.ReadSeeker, filename string) (string, error) {
 	expected := map[string]string{".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}[strings.ToLower(filepath.Ext(filename))]
@@ -91,7 +95,13 @@ func validatedAttachmentType(file io.ReadSeeker, filename string) (string, error
 		if err != nil || len(data) > 20<<20 || !bytes.HasSuffix(bytes.TrimSpace(data), []byte("%%EOF")) {
 			return invalid()
 		}
-		conf := &model.Configuration{ValidationMode: model.ValidationStrict, Offline: true}
+		// Start from pdfcpu's defaults: a bare Configuration has zero resource
+		// limits and no PDF 1.5+ reader, so it refuses every real document.
+		// Relaxed, not strict: strict refuses harmless deviations common in
+		// bank and government PDFs (date formats, optional font entries).
+		conf := model.NewDefaultConfiguration()
+		conf.ValidationMode = model.ValidationRelaxed
+		conf.Offline = true
 		if err = api.Validate(bytes.NewReader(data), conf); err != nil {
 			return invalid()
 		}
