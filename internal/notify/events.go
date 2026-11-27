@@ -51,6 +51,19 @@ const (
 	// requester.
 	EventApprovalToRecord = "approval_to_record"
 
+	// Accounts review and assignment (CR-03/05).
+
+	// EventAccountsReviewNeeded: a manager approved a request while Accounts
+	// review is switched on. Told to the Accounts Managers (holders of
+	// accounts_review:approve) in place of the whole Accounts group.
+	EventAccountsReviewNeeded = "accounts_review_needed"
+	// EventRequestAssigned: the Accounts Manager approved a request for
+	// payment and assigned it. Told to the assignee personally.
+	EventRequestAssigned = "request_assigned"
+	// EventRequestSentBack: the Accounts Manager sent a request back to its
+	// approver from Accounts review. Told to the approver and the requester.
+	EventRequestSentBack = "request_sent_back"
+
 	// Cancellation asked for by the requester.
 
 	EventCancellationRequested = "request_cancellation_requested" // the approver and the accountant holding the payment
@@ -103,6 +116,7 @@ var AllEvents = []string{
 	EventCancellationAccepted, EventCancellationDeclined,
 	EventApproverReassigned, EventRequestCancelled,
 	EventRequestVerbalApproval, EventApprovalToRecord,
+	EventAccountsReviewNeeded, EventRequestAssigned, EventRequestSentBack,
 }
 
 // reminderLabel names which reminder went out, for the history row

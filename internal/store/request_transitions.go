@@ -45,7 +45,7 @@ func affectedOne(res sql.Result) error {
 // and the table's CHECK constraint forbids the value. 'On hold' is not a status
 // either: it is the on_hold flag on an approved request.
 var requestStatuses = map[string]bool{
-	"pending": true, "returned": true, "approved": true, "rejected": true,
+	"pending": true, "returned": true, "approved": true, "accounts_review": true, "rejected": true,
 	"withdrawn": true, "cancellation_requested": true, "cancelled": true,
 	"processing": true, "partial_review": true,
 	"completed": true, "completed_partial": true,
@@ -58,13 +58,22 @@ var requestStatuses = map[string]bool{
 // guarded UPDATEs rather than through this table.
 var legalTransitions = map[string]map[string]bool{
 	"returned": {"pending": true},
-	"pending":  {"approved": true, "returned": true, "rejected": true, "withdrawn": true},
+	// pending -> accounts_review is a manager's approval while Accounts review
+	// is switched on (CR-03/05); pending -> approved is the same approval
+	// while it is off.
+	"pending": {"approved": true, "accounts_review": true, "returned": true, "rejected": true, "withdrawn": true},
 	// After approval the requester may ask for cancellation (freezing payment),
 	// or the approver may cancel outright.
 	"approved": {"cancellation_requested": true, "cancelled": true},
-	// cancellation_requested -> approved is used only when the approver declines
-	// the cancellation (DecideCancellation), never by ApproveRequest.
-	"cancellation_requested": {"cancelled": true, "approved": true},
+	// In Accounts review the Accounts Manager may send the request back to its
+	// approver (-> pending), the requester may ask for cancellation and the
+	// approver may cancel, as on an approved request. Approve-and-assign moves
+	// it to 'processing' with its own guarded UPDATE, like a reservation.
+	"accounts_review": {"pending": true, "cancellation_requested": true, "cancelled": true},
+	// cancellation_requested -> approved (or -> accounts_review, whichever it
+	// left) is used only when the approver declines the cancellation
+	// (DecideCancellation), never by ApproveRequest.
+	"cancellation_requested": {"cancelled": true, "approved": true, "accounts_review": true},
 	// A shortfall the approver accepts closes as completed_partial, so the
 	// record keeps "paid in full" and "balance written off" apart.
 	"partial_review": {"completed_partial": true},
