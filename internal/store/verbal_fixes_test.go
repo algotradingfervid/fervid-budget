@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -34,6 +35,72 @@ func assertNoVerbal(t *testing.T, s *Store, id int64) {
 	a := latestMarkAudit(t, s, id)
 	if !strings.Contains(a.BeforeJSON, `"VerbalHow":"phone"`) || !strings.Contains(a.AfterJSON, `"VerbalHow":""`) {
 		t.Fatalf("audit %s does not record the cleared verbal approval:\nbefore %s\nafter %s", a.Action, a.BeforeJSON, a.AfterJSON)
+	}
+}
+
+// plantOwnVerbalReservation is a request raised by holder, taken on a verbal
+// approval and reserved by that same holder: a row no screen should be able to
+// reach, which the store must still refuse to pay.
+func plantOwnVerbalReservation(t *testing.T, s *Store, seq int, holder User, managerID, headID int64) int64 {
+	t.Helper()
+	return seedUrgentPending(t, s, seq, holder.ID, managerID, headID, requestRow{
+		"status": "processing", "processing_by": holder.ID, "processing_at": sqlNow,
+		"approved_amount": int64(18500000), "approved_by": managerID, "approved_at": sqlNow,
+		"verbal_how": "phone", "verbal_on": localDay(3), "verbal_recorded_by": holder.ID, "paid_on_verbal": 1,
+	})
+}
+
+func TestRecordPaymentRefusesTheRequesterOfAVerbalRequest(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	acc, _, mgrID, headID := seedRequestParty(t, s)
+	id := plantOwnVerbalReservation(t, s, 1, acc, mgrID, headID)
+	if _, err := s.RecordPaymentForRequest(ctx, acc, id, verbalPayment(localDay(0)), "settled", "", nil); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("requester pays their own verbal request: err = %v, want ErrForbidden", err)
+	}
+	// An ordinary request keeps today's rule: the holder may pay it.
+	plain := seedApprovedRequest(t, s, 2, acc.ID, mgrID, headID, 500000, 500000)
+	if _, err := s.DB().Exec(`UPDATE payment_requests SET status='processing', processing_by=?, processing_at=CURRENT_TIMESTAMP WHERE id=?`, acc.ID, plain); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecordPaymentForRequest(ctx, acc, plain, PaymentInput{PaidOn: localDay(0), Amount: 500000, PaymentMode: "neft", ReferenceNo: "UTR-1"}, "settled", "", nil); err != nil {
+		t.Fatalf("ordinary request paid by its requester: %v", err)
+	}
+}
+
+func TestReassignReservationRefusesTheRequesterOfAVerbalRequest(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	p := seedVerbalParty(t, s)
+	id := plantVerbalPaid(t, s, p, 1, "")
+	if err := s.ReassignReservation(ctx, p.other, id, p.requester.ID, "cover", true); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("reservation handed to the requester: err = %v, want ErrForbidden", err)
+	}
+	// An ordinary reservation may still go to anyone active.
+	plain := seedApprovedRequest(t, s, 2, p.requester.ID, p.manager.ID, p.headID, 500000, 500000)
+	if _, err := s.DB().Exec(`UPDATE payment_requests SET status='processing', processing_by=?, processing_at=CURRENT_TIMESTAMP WHERE id=?`, p.accountant.ID, plain); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReassignReservation(ctx, p.other, plain, p.requester.ID, "cover", true); err != nil {
+		t.Fatalf("ordinary reservation to its requester: %v", err)
+	}
+}
+
+func TestPayOnVerbalApprovalRefusesTheApprover(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	_, requester, mgrID, headID := seedRequestParty(t, s)
+	id := seedUrgentPending(t, s, 1, requester.ID, mgrID, headID, requesterVerbal(requester.ID))
+	manager, err := s.UserByID(ctx, mgrID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.PayOnVerbalApproval(ctx, manager, id, true, nil, true)
+	if !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "you are the approver") {
+		t.Fatalf("approver pays on their own verbal approval: err = %v, want the approver refusal", err)
+	}
+	if got := requestStatus(t, s, id); got != "pending" {
+		t.Fatalf("status = %q after the refusal", got)
 	}
 }
 

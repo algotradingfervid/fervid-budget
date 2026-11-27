@@ -158,7 +158,9 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 	defer tx.Rollback()
 	var status string
 	var processingBy sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT status, processing_by FROM payment_requests WHERE id=?`, id).Scan(&status, &processingBy); err != nil {
+	var requesterID int64
+	var paidOnVerbal int
+	if err := tx.QueryRowContext(ctx, `SELECT status, processing_by, requester_id, paid_on_verbal FROM payment_requests WHERE id=?`, id).Scan(&status, &processingBy, &requesterID, &paidOnVerbal); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -166,6 +168,9 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 	}
 	if status != "processing" || !processingBy.Valid {
 		return fmt.Errorf("%w: only a reserved request can be reassigned", ErrForbidden)
+	}
+	if paidOnVerbal == 1 && toUserID == requesterID {
+		return fmt.Errorf("%w: a request paid on a verbal approval cannot be handed to its own requester", ErrForbidden)
 	}
 	if processingBy.Int64 == toUserID {
 		return fmt.Errorf("%w: that person already holds this reservation", ErrValidation)
@@ -250,6 +255,7 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	var approved sql.NullInt64
 	var paidOnVerbal, urgent int // CR-01: paying on a verbal approval
 	var verbalOn string
+	var requesterID int64
 	// The display payee, exactly as Request() resolves it: a vendor_invoice
 	// names its payee with vendor_id and leaves the snapshot empty.
 	//
@@ -258,10 +264,10 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	// matching the payee text.
 	if err := tx.QueryRowContext(ctx, `SELECT r.status, r.processing_by, r.amount, r.approved_amount,
 		r.treatment, r.head_id, r.vendor_id, COALESCE(NULLIF(v.name,''), r.vendor_payee, ''), COALESCE(r.invoice_no,''),
-		r.approved_at, r.paid_on_verbal, COALESCE(r.verbal_on,''), r.urgent, r.submitted_at
+		r.approved_at, r.paid_on_verbal, COALESCE(r.verbal_on,''), r.urgent, r.submitted_at, r.requester_id
 		FROM payment_requests r LEFT JOIN vendors v ON v.id=r.vendor_id
 		WHERE r.id=?`, requestID).Scan(&status, &processingBy, &requested, &approved, &treatment, &headID, &vendorID, &displayPayee, &invoiceNo, &approvedAt,
-		&paidOnVerbal, &verbalOn, &urgent, &submittedAt); err != nil {
+		&paidOnVerbal, &verbalOn, &urgent, &submittedAt, &requesterID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrNotFound
 		}
@@ -312,6 +318,11 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 			return 0, err
 		}
 		paidOnVerbal, verbalOn, verbalNote = 1, v.On, " (paid earlier on a verbal approval "+payVerbalLabel(v)+")"
+	}
+	// Money paid on a verbal approval has no in-app approval to stop the
+	// requester paying themselves, so the requester never may.
+	if paidOnVerbal == 1 && requesterID == actor.ID {
+		return 0, fmt.Errorf("%w: you cannot pay a request you raised yourself", ErrForbidden)
 	}
 	// approved_at is stored in UTC, but paid_on is a local calendar day (see
 	// validatePaymentTx), so the approval is converted to the server's local

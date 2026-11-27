@@ -43,6 +43,9 @@ func (s *Store) PayOnVerbalApproval(ctx context.Context, actor User, id int64, c
 	if req.RequesterID == actor.ID {
 		return fmt.Errorf("%w: you cannot pay a request you raised yourself", ErrForbidden)
 	}
+	if req.ManagerID == actor.ID {
+		return fmt.Errorf("%w: you are the approver — approve it in the app instead", ErrForbidden)
+	}
 	if req.Status != "pending" {
 		return fmt.Errorf("%w: only a request awaiting approval can be paid on a verbal approval", ErrForbidden)
 	}
