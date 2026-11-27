@@ -170,6 +170,8 @@ func (a *App) routes(mux *http.ServeMux) {
 	read("GET /requests/{id}", "request", "view", a.requestDetail)
 	read("GET /requests/{id}/edit", "request", "edit", a.requestEditForm)
 	write("POST /requests/{id}/edit", "request", "edit", a.requestEdit)
+	read("GET /requests/{id}/mark-urgent", "request", "edit", a.requestMarkUrgentForm)
+	write("POST /requests/{id}/mark-urgent", "request", "edit", a.requestMarkUrgent)
 	write("POST /requests/{id}/comment", "request", "comment", a.requestComment)
 	// Adding a document works without edit rights, so a requester can still
 	// send the document Accounts asked for while the request is on hold.

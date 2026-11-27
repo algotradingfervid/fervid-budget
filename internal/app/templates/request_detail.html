@@ -325,6 +325,7 @@
   {{if and $mine (or (eq .Request2.Status "pending") (eq .Request2.Status "returned")) (.Perms.Can "request" "edit")}}
     <a class="btn outline" href="/requests/{{.Request2.ID}}/edit">Edit request</a>
   {{end}}
+  {{template "mark_urgent_button" .}}
   {{if and $mine (eq .Request2.Status "pending") (.Perms.Can "request" "withdraw")}}
     <form method="post" action="/requests/{{.Request2.ID}}/withdraw"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn outline" type="submit">Withdraw</button></form>
   {{end}}
@@ -435,6 +436,7 @@
 </div>
 {{end}}
 
+{{template "mark_urgent_sheet" .}}
 {{if and $mineToDecide (eq .Request2.Status "pending")}}{{template "request_sheets" .}}{{end}}
 {{template "bottom" .}}
 {{end}}

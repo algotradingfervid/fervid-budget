@@ -638,6 +638,9 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 		}
 		data.Approvers = approvers
 	}
+	if data.MarkUrgent, err = a.markUrgentSheetFor(r, req); err != nil {
+		return PageData{}, err
+	}
 	// Most requests have no payment yet; that is not an error.
 	pay, perr := a.st.PaymentForRequest(r.Context(), req.ID)
 	switch {
@@ -874,6 +877,10 @@ func (a *App) requestEdit(w http.ResponseWriter, r *http.Request) {
 	// for "Save corrections" on a returned request, which stays returned.
 	if resubmitting || req.Status == "pending" {
 		a.fire(r, notify.EventRequestEdited, req.ID)
+	}
+	// Ticking "Marked urgent" on a pending request is urgent news for the approver.
+	if req.Status == "pending" && !req.Urgent && in.Urgent {
+		a.fire(r, notify.EventRequestUrgent, req.ID)
 	}
 	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
 }
