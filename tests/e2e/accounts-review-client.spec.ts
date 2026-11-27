@@ -12,9 +12,9 @@ import { test, expect, admin, approveOnSheet, capturePageErrors, createUser, log
  *   Wording table's words and hides the "You will be asked…" note.
  *
  * Accounts review is one app-wide switch that every other spec expects off,
- * so afterAll turns it off again. The file sorts after accounts-manager.spec,
- * whose first test needs a database where nobody holds the Accounts Manager
- * role yet.
+ * so afterAll turns it off again, and it deactivates the Accounts Manager it
+ * made: accounts-manager.spec's first test needs a database where no active
+ * user but an admin holds that role, so the two run in either order.
  */
 
 type Person = { email: string; name: string; password: string };
@@ -40,12 +40,30 @@ test.describe.serial('CR-03/05 · Accounts review client-side wording', () => {
     test.skip(testInfo.project.name !== 'chromium', 'One app-wide switch.');
   });
 
+  let am: Person | undefined;
+
   test.afterAll(async ({ browser }) => {
     const context = await browser.newContext();
     try {
       const page = await context.newPage();
       await login(page, admin.email, admin.password);
       await setReviewSwitch(page, false);
+      await expect(page.locator('form[action="/configuration/accounts-review"]').getByRole('checkbox')).not.toBeChecked();
+      if (am) {
+        await page.goto(`/users?q=${encodeURIComponent(am.email)}`);
+        await page.locator('tr', { hasText: am.email }).getByRole('button', { name: 'Edit' }).click();
+        const sheet = page.locator('.overlay:not([hidden])');
+        await sheet.getByRole('checkbox', { name: 'Active' }).uncheck();
+        await sheet.getByRole('button', { name: 'Save user' }).click();
+        // A deactivation that strands work asks to be confirmed first.
+        const confirm = page.locator('form input[name="confirm"]');
+        if (await confirm.count()) {
+          await confirm.check();
+          await page.getByRole('button', { name: 'Deactivate anyway' }).click();
+        }
+        await page.goto(`/users?q=${encodeURIComponent(am.email)}`);
+        await expect(page.locator('tr', { hasText: am.email }).locator('[data-label="Status"]')).toHaveText('Inactive');
+      }
     } finally {
       await context.close();
     }
@@ -56,7 +74,7 @@ test.describe.serial('CR-03/05 · Accounts review client-side wording', () => {
     const manager = await createUser(adminPage, 'CliMgr', runId, [/^Manager/]);
     const colleague = await createUser(adminPage, 'CliAcc', runId, [/^Accounts —/]);
     const requester = await createUser(adminPage, 'CliReq', runId, [/^Requester/]);
-    const am = await createUser(adminPage, 'CliAm', runId, [/^Accounts Manager/]);
+    am = await createUser(adminPage, 'CliAm', runId, [/^Accounts Manager/]);
     await setReviewSwitch(adminPage, true);
     await expect(adminPage.locator('form[action="/configuration/accounts-review"]').getByRole('checkbox')).toBeChecked();
 
@@ -96,7 +114,7 @@ test.describe.serial('CR-03/05 · Accounts review client-side wording', () => {
     await approveOnSheet(await signIn(browser, manager), id, '100000');
 
     // B2 · the review page: the deduction equals the gross.
-    const amPage = await signIn(browser, am);
+    const amPage = await signIn(browser, am!);
     const amErrors = capturePageErrors(amPage);
     await amPage.goto(`/requests/${id}/accounts-review`);
     const amount = amPage.locator('#ded-rows input[name="ded_amount"]');

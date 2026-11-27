@@ -4550,9 +4550,14 @@ td .net-big ~ .btn { margin-top: 6px; font-family: var(--font-ui); }
 .review-check .check-dup { margin: 0; border-radius: 0; border-width: 1px 0 0 3px; }
 .review-check > summary { justify-content: flex-start; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
 .review-check > summary .m-only { font-weight: 600; }
-/* On a request card the meta line is a wrapping flex row, so the "·" after
-   the requester would hang at a line end whenever the next item wraps. The
-   initials chip and the flex gap already set the name apart; tables keep it. */
-.req-card .rc-meta .who-sep { display: none; }
+/* A request card's meta line flows as text, not as a wrapping flex row: in a
+   flex row the "·" after the requester was an item of its own and was left
+   alone at a line end whenever the next item wrapped. As text, a no-break
+   space glues it to the next word (requester_who emits no space after it),
+   so the line can break before the "·" but never just after it. */
+.req-card .rc-meta { display: block; }
+.req-card .rc-meta .who, .req-card .rc-meta .pill { vertical-align: middle; }
+.req-card .rc-meta .who-sep { margin-left: 5px; }
+.req-card .rc-meta .who-sep::after { content: "\00a0"; }
 /* A queue card's note from the Accounts Manager. */
 .req-card .rc-note { color: var(--ink-2); }
