@@ -18,11 +18,11 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"html"
 	"io"
+	"math"
 	mrand "math/rand/v2"
 	"net/http"
 	"net/http/cookiejar"
@@ -108,6 +108,10 @@ type config struct {
 	creds    credentials
 	// managerIDs are the signed-in managers; new requests are routed to them.
 	managerIDs []int64
+	// runEnd is when the load phase stops starting requests; requests still
+	// in flight then may run until runEnd+grace and are counted.
+	runEnd time.Time
+	grace  time.Duration
 }
 
 func main() {
@@ -117,6 +121,7 @@ func main() {
 	credsPath := flag.String("creds", "", "credentials JSON written by tools/loadtest/seed")
 	think := flag.Duration("think", 500*time.Millisecond, "mean think time between steps (each wait is 0.5x-1.5x this)")
 	writeGap := flag.Duration("write-gap", 4*time.Second, "minimum time between two writes by one virtual user")
+	flag.DurationVar(&graceFlag, "grace", 30*time.Second, "how long requests still in flight at the end may take to finish (they are counted; past this they count as errors)")
 	out := flag.String("out", "", "directory for summary.json, summary.md and errors.log")
 	compareMode := flag.Bool("compare", false, "print one table from the summary.json in each directory given as an argument, then exit")
 	flag.Parse()
@@ -133,6 +138,8 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+var graceFlag = 30 * time.Second
 
 func run(base string, users int, duration time.Duration, credsPath string, think, writeGap time.Duration, out string) error {
 	u, err := url.Parse(base)
@@ -162,7 +169,8 @@ func run(base string, users int, duration time.Duration, credsPath string, think
 		return err
 	}
 	defer errLog.Close()
-	cfg := &config{base: u, users: users, duration: duration, think: think, writeGap: writeGap, out: out, creds: creds}
+	cfg := &config{base: u, users: users, duration: duration, think: think, writeGap: writeGap, out: out, creds: creds,
+		runEnd: time.Now().Add(24 * time.Hour), grace: graceFlag} // runEnd is reset when the load phase starts
 	rec := &recorder{errLog: errLog}
 
 	byRole := map[string][]int{}
@@ -214,9 +222,10 @@ func run(base string, users int, duration time.Duration, credsPath string, think
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), duration)
-	defer cancel()
 	started := time.Now()
+	cfg.runEnd = started.Add(duration)
+	ctx, cancel := context.WithDeadline(context.Background(), cfg.runEnd)
+	defer cancel()
 	var wg sync.WaitGroup
 	for _, v := range vus {
 		wg.Add(1)
@@ -285,7 +294,15 @@ func (v *vu) call(ctx context.Context, class, endpoint, method, path string, for
 	if form != nil {
 		body = strings.NewReader(form.Encode())
 	}
-	req, err := http.NewRequestWithContext(ctx, method, v.cfg.base.String()+path, body)
+	// No new request starts once the run is over, but one already in flight
+	// is allowed to finish (up to -grace past the end) and is counted, so the
+	// slowest requests are never silently dropped from the summary.
+	if ctx.Err() != nil {
+		return resp{}, false
+	}
+	reqCtx, cancel := context.WithDeadline(context.WithoutCancel(ctx), v.cfg.runEnd.Add(v.cfg.grace))
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, method, v.cfg.base.String()+path, body)
 	if err != nil {
 		return resp{}, false
 	}
@@ -303,9 +320,6 @@ func (v *vu) call(ctx context.Context, class, endpoint, method, path string, for
 		err = rerr
 	}
 	ms := float64(time.Since(start).Microseconds()) / 1000
-	if ctx.Err() != nil && (err != nil || errors.Is(err, context.DeadlineExceeded)) {
-		return r, false // cut off by the end of the run: not a sample
-	}
 	s := sample{class: class, endpoint: endpoint, ms: ms}
 	detail := ""
 	switch {
@@ -765,7 +779,9 @@ func percentile(sorted []float64, p float64) float64 {
 	if len(sorted) == 0 {
 		return 0
 	}
-	i := int(p*float64(len(sorted))+0.5) - 1
+	// Nearest-rank: the smallest value with at least p of the samples at or
+	// below it.
+	i := int(math.Ceil(p*float64(len(sorted)))) - 1
 	if i < 0 {
 		i = 0
 	}

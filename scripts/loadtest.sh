@@ -31,7 +31,16 @@ BIN="$ROOT/.work/loadtest/bin"
 case "$PORT" in
   8080|8081|18555|18931) echo "loadtest: port $PORT is reserved for other servers; pick another" >&2; exit 1 ;;
 esac
-if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+# The port must be free. lsof is preferred; without it, a bash /dev/tcp
+# connect probe is used (a successful connect means something is listening).
+port_in_use() {
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1
+  else
+    (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null
+  fi
+}
+if port_in_use; then
   echo "loadtest: port $PORT is already in use; set LOADTEST_PORT" >&2
   exit 1
 fi
@@ -102,7 +111,8 @@ for n in $USERS_LIST; do
   echo "== run: $n users for $DURATION"
   "$BIN/loadtest-run" -base "http://127.0.0.1:$PORT" -users "$n" -duration "$DURATION" -think "$THINK" \
     -creds "$CREDS" -out "$OUT/u$n" >"$OUT/u$n.console.log" 2>&1 || { cat "$OUT/u$n.console.log"; exit 1; }
-  head -12 "$OUT/u$n/summary.md"
+  # Class table and the whole Targets pass/fail section (stop before the endpoint tables).
+  sed -n '/^## Slowest/q;p' "$OUT/u$n/summary.md"
   RUN_DIRS+=("$OUT/u$n")
 done
 

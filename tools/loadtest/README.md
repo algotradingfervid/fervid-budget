@@ -6,7 +6,7 @@ writes `data/`, or uses ports 8080, 8081, 18555 or 18931.
 
 | piece | what it does |
 |---|---|
-| `tools/loadtest/seed` | creates a **new** SQLite file through `internal/store` (so every migration, default role and setting is the app's own), then bulk-inserts ~150,000 requests over 24 months across 40 projects / 300 heads, ~128,000 payments (some in installments), ~1,900 active vendors, 200 users, budgets for every head and month, ~690,000 audit rows, ~110,000 notifications and ~7,500 comments. Statuses, approved amounts, reservations (`processing_by`), payments and request numbers are kept consistent with what the app's own transitions produce. Refuses an existing path and any path under a `data/` directory. |
+| `tools/loadtest/seed` | creates a **new** SQLite file through `internal/store` (so every migration, default role and setting is the app's own), then bulk-inserts ~150,000 requests over 24 months across 40 projects / 300 heads, ~130,000 payments (some in installments), ~1,900 active vendors, 200 users, budgets for every head and month, ~700,000 audit rows, ~80,000 notifications (the last 120 days) and ~7,500 comments. Statuses, approved amounts, reservations (`processing_by`), payments and request numbers are kept consistent with what the app's own transitions produce. Refuses an existing path and any path under a `data/` directory. |
 | `tools/loadtest/run` | load generator (standard library only). Signs in N virtual users, then runs a role-specific mix for a duration and writes `summary.json`, `summary.md` and `errors.log`. |
 | `scripts/loadtest.sh` | seed (if missing) → build and start a private server → 10/25/40-user runs → stop that server by its PID → one pass/fail table. |
 
@@ -114,6 +114,11 @@ exports and 12-month report pages). A 409 is counted as a *conflict* (a race
 the app refused cleanly, e.g. two accountants reserving the same request), not
 an error; any other unexpected status is an error and is logged with the page
 title and message in `errors.log`.
+
+When the duration ends no new request starts, but requests already in flight
+finish and are counted (up to `-grace`, default 30 s, after the end; one
+still running then counts as an error), so the slowest requests are never
+dropped. Percentiles use the nearest-rank definition.
 
 ## Results
 
