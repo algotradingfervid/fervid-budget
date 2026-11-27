@@ -16,11 +16,11 @@ func TestAccountsReviewStatusLabelAndPill(t *testing.T) {
 		req  store.Request
 		want Pill
 	}{
-		{"in review", store.Request{Status: "accounts_review"}, Pill{Class: "processing", Text: "Accounts review"}},
+		{"in review", store.Request{Status: "accounts_review"}, Pill{Class: "review", Text: "Accounts review"}},
 		{"assigned", store.Request{Status: "processing", ProcessingBy: id(5), ProcessingByName: "Lakshmi Iyer", AssignedBy: id(7), AssignedByName: "Priya Nair"},
 			Pill{Class: "processing", Text: "With Accounts — assigned to Lakshmi Iyer by Priya Nair"}},
 		{"assigned to the viewer", store.Request{Status: "processing", ProcessingBy: id(1), ProcessingByName: "Lakshmi Iyer", AssignedBy: id(7), AssignedByName: "Priya Nair"},
-			Pill{Class: "processing", Text: "With Accounts — assigned to you by Priya Nair"}},
+			Pill{Class: "processing", Text: "Assigned to you by Priya Nair"}},
 		{"self-assigned by the viewer", store.Request{Status: "processing", ProcessingBy: id(1), ProcessingByName: "Priya Nair", AssignedBy: id(1), AssignedByName: "Priya Nair"},
 			Pill{Class: "processing", Text: "With Accounts — assigned to you by you"}},
 		{"taken", store.Request{Status: "processing", ProcessingBy: id(5), ProcessingByName: "Lakshmi Iyer"},
@@ -34,7 +34,7 @@ func TestAccountsReviewStatusLabelAndPill(t *testing.T) {
 	if got := requestStatusText("accounts_review"); got != "Accounts review" {
 		t.Fatalf("requestStatusText(accounts_review) = %q", got)
 	}
-	if got := waitingOn(store.Request{Status: "accounts_review"}, 1); got.Text != "Waiting on Accounts review" {
+	if got := waitingOn(store.Request{Status: "accounts_review"}, 1); got.Text != "Waiting on the Accounts Manager" {
 		t.Fatalf("waitingOn(accounts_review) = %+v", got)
 	}
 }

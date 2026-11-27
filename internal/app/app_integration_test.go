@@ -498,9 +498,10 @@ func TestShellIsBuiltFromPermissionsAndSkippedForHTMXFragments(t *testing.T) {
 	// The admin's centre action is Approve, not Pay: approval:approve is the
 	// first candidate in centreActions.
 	adminShell := renderAs(t, handler, manager, admin, "/payments", nil)
-	// Six badges: the store's three badgeSpecs plus the unread bell count and
-	// the two work-queue counts (approvals and the accounts queue).
-	mustContain(t, "admin shell", adminShell, "chrome=app", "active=payments", "fab=Approve", "groups=8", "badges=6", "title=Payments", "item=Payments ledger", "item=Users", "item=Audit log", "item=Notifications")
+	// Seven badges: the store's four badgeSpecs (the fourth is Accounts
+	// review, CR-03/05) plus the unread bell count and the two work-queue
+	// counts (approvals and the accounts queue).
+	mustContain(t, "admin shell", adminShell, "chrome=app", "active=payments", "fab=Approve", "groups=8", "badges=7", "title=Payments", "item=Payments ledger", "item=Users", "item=Audit log", "item=Notifications")
 
 	entryShell := renderAs(t, handler, manager, entry, "/payments", nil)
 	mustContain(t, "data_entry shell", entryShell, "chrome=app", "active=payments", "fab=Pay", "item=Payments ledger", "item=Variance grid")

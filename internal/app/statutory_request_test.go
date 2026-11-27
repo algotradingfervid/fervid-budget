@@ -10,7 +10,7 @@ import (
 	"fervidbudget/internal/store"
 )
 
-const amPassword = "AccountsMgr12345"
+const statAMPassword = "AccountsMgr12345"
 
 // statutoryFixture signs in an Accounts Manager and seeds an approver and two
 // projects with one head each.
@@ -29,7 +29,7 @@ func newStatutoryFixture(t *testing.T) statutoryFixture {
 	// The seeded Accounts Manager role copies the Accounts role, which cannot
 	// raise requests (request:create); the senior accountant also holds
 	// Requester, as every person who raises requests does.
-	f.am = s.seedRoleUser("priya@example.test", "Priya Nair", amPassword, "Accounts Manager")
+	f.am = s.seedRoleUser("priya@example.test", "Priya Nair", statAMPassword, "Accounts Manager")
 	if err := s.st.SetUserRoles(s.ctx, s.admin(), f.am.ID, []int64{s.roleID(t, "Accounts Manager"), s.roleID(t, "Requester")}); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func newStatutoryFixture(t *testing.T) statutoryFixture {
 	f.hqProject = projectOf(t, s, f.hqHead)
 	_, f.metHead = s.seedHead("Metro")
 	f.metProject = projectOf(t, s, f.metHead)
-	s.login("priya@example.test", amPassword)
+	s.login("priya@example.test", statAMPassword)
 	return f
 }
 

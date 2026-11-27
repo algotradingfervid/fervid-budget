@@ -69,6 +69,7 @@ var navSpec = []NavGroup{
 	{Title: "Requests", Items: []NavItem{
 		{Key: "requests-list", Label: "My requests", Href: "/requests", Icon: "▤", Resource: "request", Action: "view"},
 		{Key: "approvals", Label: "Approvals", Href: "/approvals", Icon: "✓", Resource: "approval", Action: "approve", Badge: "approvals"},
+		{Key: "accounts-review", Label: "Accounts review", Href: "/accounts-review", Icon: "⚖", Resource: "accounts_review", Action: "approve", Badge: "accounts_review"},
 		{Key: "accounts-queue", Label: "Accounts queue", Href: "/accounts-queue", Icon: "₹", Resource: "payment", Action: "process", Badge: "accounts_queue"},
 		{Key: "recoverables", Label: "Recoverables", Href: "/recoverables", Icon: "↩", Resource: "recoverable_report", Action: "view"},
 	}},

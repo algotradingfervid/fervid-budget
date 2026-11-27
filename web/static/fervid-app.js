@@ -1169,3 +1169,110 @@
     if (event.target.hasAttribute("data-auto-submit") && event.target.form) event.target.form.requestSubmit();
   });
 })();
+
+/* ---------------------------------------------------------------- */
+/* CR-03/05 · Accounts review (W1-A): the review form's deductions,   */
+/* net to transfer and assignee picker. The server re-checks all of   */
+/* it inside the write transaction; this only keeps the screen live.  */
+/* ---------------------------------------------------------------- */
+(() => {
+  "use strict";
+  const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2 });
+  const fmt = (paise) => rupees.format(paise / 100);
+  const parse = (text) => {
+    const clean = String(text || "").replace(/[₹,\s]/g, "");
+    if (clean === "" || isNaN(Number(clean))) return null;
+    return Math.round(Number(clean) * 100);
+  };
+  const kindLabel = { tds: "TDS", tcs: "TCS", gst: "GST", other: "Other" };
+
+  function recompute(form) {
+    const gross = Number(form.dataset.gross || 0);
+    const summary = form.querySelector("[data-ded-summary]");
+    const netRow = form.querySelector("[data-net]");
+    let net = gross;
+    let negative = false;
+    const rows = [];
+    for (const row of form.querySelectorAll(".ded-row")) {
+      const amount = parse(row.querySelector('[name="ded_amount"]').value);
+      if (amount === null || amount === 0) continue;
+      if (amount < 0) negative = true;
+      const section = row.querySelector('[name="ded_section"]').value.trim();
+      const rate = row.querySelector('[name="ded_rate"]').value.trim().replace(/%$/, "");
+      let label = kindLabel[row.querySelector('[name="ded_kind"]').value] || "";
+      if (section) label += " " + section;
+      if (rate) label += " at " + rate + "%";
+      rows.push([label, amount]);
+      net -= amount;
+    }
+    if (summary) {
+      summary.replaceChildren(...rows.map(([label, amount]) => {
+        const div = document.createElement("div");
+        div.className = "cmp-row ded";
+        const l = document.createElement("span"); l.className = "l"; l.textContent = label;
+        const v = document.createElement("span"); v.className = "v"; v.textContent = "− " + fmt(amount);
+        div.append(l, v);
+        return div;
+      }));
+    }
+    if (netRow) {
+      netRow.textContent = fmt(net);
+      netRow.closest(".cmp-row").classList.toggle("is-bad", net <= 0);
+    }
+    const chosen = form.querySelector('[name="assignee_id"]:checked');
+    for (const pk of form.querySelectorAll(".pk")) pk.classList.toggle("is-on", pk.contains(chosen));
+    const first = chosen ? chosen.dataset.first : "";
+    const button = form.querySelector("[data-approve-btn]");
+    if (button) {
+      button.textContent = first ? "Approve & assign to " + first : "Approve & assign";
+      let why = "";
+      if (negative) why = "A deduction can't be negative.";
+      else if (net <= 0) why = "Net to transfer must be more than ₹0.";
+      else if (!chosen) why = "Choose who will pay it.";
+      button.disabled = why !== "";
+      const hint = form.querySelector("[data-approve-why]");
+      if (hint) hint.textContent = why;
+    }
+    const noteLabel = form.querySelector("[data-note-label]");
+    if (noteLabel) noteLabel.textContent = "Note to " + (first || "the assignee");
+  }
+
+  function initAll() {
+    for (const form of document.querySelectorAll("[data-review-form]")) recompute(form);
+  }
+
+  document.addEventListener("input", (event) => {
+    const form = event.target.closest("[data-review-form]");
+    if (!form) return;
+    // N3: a typed rate suggests the amount (rounded to the rupee); the amount
+    // stays editable and is what is saved.
+    if (event.target.name === "ded_rate") {
+      const rate = Number(event.target.value.replace(/%$/, ""));
+      const amount = event.target.closest(".ded-row").querySelector('[name="ded_amount"]');
+      if (rate > 0 && amount) {
+        const paise = Math.round(Number(form.dataset.gross || 0) * rate / 100 / 100) * 100;
+        amount.value = new Intl.NumberFormat("en-IN").format(paise / 100);
+      }
+    }
+    recompute(form);
+  });
+  document.addEventListener("change", (event) => {
+    const form = event.target.closest("[data-review-form]");
+    if (form) recompute(form);
+  });
+  document.addEventListener("click", (event) => {
+    const remove = event.target.closest("[data-ded-remove]");
+    if (!remove) return;
+    const form = remove.closest("[data-review-form]");
+    const row = remove.closest(".ded-row");
+    if (form.querySelectorAll(".ded-row").length > 1) {
+      row.remove();
+    } else {
+      for (const input of row.querySelectorAll("input")) input.value = "";
+    }
+    recompute(form);
+  });
+  document.addEventListener("htmx:afterSwap", initAll);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initAll);
+  else initAll();
+})();

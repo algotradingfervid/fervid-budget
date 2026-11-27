@@ -1,0 +1,601 @@
+package app
+
+// Accounts review (CR-03/05, mock-up screens A, B, B2 and C): the Accounts
+// Manager's list of approved requests waiting for review, the review page with
+// its deductions and assignee picker, the send-back window, and the
+// colleague's "Assigned to me" queue tab.
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"fervidbudget/internal/auth"
+	"fervidbudget/internal/money"
+	"fervidbudget/internal/notify"
+	"fervidbudget/internal/store"
+)
+
+// AccountsReviewView is everything the Accounts review screens show beyond the
+// request itself. PageData carries it as AccountsReview.
+type AccountsReviewView struct {
+	Enabled bool // the accounts_review_enabled switch
+
+	// The review list (screen A).
+	Rows                        []AccountsReviewRow
+	Total                       int64
+	VerbalCount                 int
+	OldestWait, OldestNumber    string
+	AssignedOpen, AssignedStale int
+
+	// The review page (screens B and B2).
+	Verbal      bool // a pending urgent request on a verbal approval
+	Lines       []ReviewDeductionLine
+	Suggestion  string
+	Gross       int64
+	Summary     []DeductionSummaryLine
+	Net         int64
+	Candidates  []AssigneeOption
+	AssigneeID  int64
+	FirstName   string // the chosen assignee's first name, for the button and the note label
+	Note        string
+	Checked     bool // the verbal approval tick
+	Waited      string
+	Error       string // the banner's title
+	ErrorBody   string
+	LineError   string
+	SendBack    bool // reopen the send-back window
+	SendBackErr string
+	Comment     string
+
+	// The "Assigned to me" queue tab (screen C).
+	Assigned      []AssignedRow
+	AssignedTotal int64
+}
+
+// AccountsReviewRow is one row of the review list.
+type AccountsReviewRow struct {
+	Req       store.Request
+	Verbal    bool
+	Statutory string // "Statutory · TDS" for a statutory payment request
+	Waited    string
+	LongWait  bool // waited more than a day: shown amber
+}
+
+// ReviewDeductionLine is one deduction row of the review form, as typed.
+type ReviewDeductionLine struct {
+	Kind, Section, Rate, Amount, Note string
+	Bad                               bool
+}
+
+// DeductionSummaryLine is one "TDS 194C at 2%  − ₹2,000" row of the net block.
+type DeductionSummaryLine struct {
+	Label  string
+	Amount int64
+}
+
+// AssigneeOption is one person in the assignee picker.
+type AssigneeOption struct {
+	ID          int64
+	Name, First string
+	Sub         string
+	Open, Stale int
+	You, Hi     bool
+	Pct         int
+}
+
+// AssignedRow is one row of "Assigned to me".
+type AssignedRow struct {
+	Req        store.Request
+	Net        int64
+	Deductions string // "TDS ₹2,000.00", or "" for none
+}
+
+// reviewEnabled reads the switch; an unreadable setting counts as off.
+func (a *App) reviewEnabled(r *http.Request) bool {
+	on, err := a.st.AccountsReviewEnabled(r.Context())
+	return err == nil && on
+}
+
+// verbalReviewable reports whether req is a pending urgent request on a
+// verbal approval, which the Accounts Manager reviews in place of the
+// approver (spec §7.4).
+func verbalReviewable(req store.Request) bool {
+	return req.Status == "pending" && req.Urgent && !req.PaidOnVerbal && req.VerbalOn != ""
+}
+
+// reviewable reports whether the review page applies to req.
+func reviewable(req store.Request) bool {
+	return req.Status == "accounts_review" || verbalReviewable(req)
+}
+
+// waitedText is how long a request has waited: "25 min", "18 h", "2 d".
+func waitedText(t *time.Time) (string, bool) {
+	if t == nil {
+		return "", false
+	}
+	d := time.Since(*t)
+	switch {
+	case d < time.Hour:
+		return fmt.Sprintf("%d min", int(d.Minutes())), false
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%d h", int(d.Hours())), false
+	}
+	return fmt.Sprintf("%d d", int(d.Hours()/24)), true
+}
+
+// waitedSince is when a review row started waiting: the approval, or the
+// submission of a verbal one.
+func waitedSince(req store.Request) *time.Time {
+	if req.ApprovedAt != nil {
+		return req.ApprovedAt
+	}
+	return req.SubmittedAt
+}
+
+// accountsReviewList is the review list (GET /accounts-review).
+func (a *App) accountsReviewList(w http.ResponseWriter, r *http.Request) {
+	u := auth.CurrentUser(r)
+	q := r.URL.Query().Get("q")
+	reqs, err := a.st.AccountsReviewQueue(r.Context(), q)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	view := AccountsReviewView{Enabled: a.reviewEnabled(r)}
+	scope := a.auth.Scope(u, "request")
+	var oldest *time.Time
+	for _, req := range reqs {
+		if !store.RequestInScope(scope, u.ID, req) {
+			continue
+		}
+		row := AccountsReviewRow{Req: req, Verbal: verbalReviewable(req)}
+		if req.Type == "statutory" {
+			row.Statutory = strings.TrimSuffix("Statutory · "+strings.ToUpper(req.StatutoryCategory), " · ")
+		}
+		row.Waited, row.LongWait = waitedText(waitedSince(req))
+		view.Rows = append(view.Rows, row)
+		view.Total += approvedOf(req)
+		if row.Verbal {
+			view.VerbalCount++
+		}
+		if t := waitedSince(req); t != nil && (oldest == nil || t.Before(*oldest)) {
+			oldest, view.OldestNumber = t, req.Number
+		}
+	}
+	view.OldestWait, _ = waitedText(oldest)
+	cands, err := a.st.AssigneeCandidates(r.Context())
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	for _, c := range cands {
+		view.AssignedOpen += c.Open
+		view.AssignedStale += c.Stale
+	}
+	notice := ""
+	if id := parseID(r.URL.Query().Get("assigned")); id > 0 {
+		if req, err := a.st.Request(r.Context(), id); err == nil && a.canSeeRequest(r, req) {
+			notice = req.Number + " is approved for payment and assigned to " + req.ProcessingByName + "."
+		}
+	}
+	if id := parseID(r.URL.Query().Get("sent_back")); id > 0 {
+		if req, err := a.st.Request(r.Context(), id); err == nil && a.canSeeRequest(r, req) {
+			notice = req.Number + " went back to " + req.ManagerName + " for approval."
+		}
+	}
+	a.render(w, r, "accounts_review", PageData{Title: "Accounts review", Query: q, Notice: notice, AccountsReview: view})
+}
+
+// accountsReviewPage is the review page for one request (GET
+// /requests/{id}/accounts-review). A request that is no longer waiting for
+// review sends the reader to its own page.
+func (a *App) accountsReviewPage(w http.ResponseWriter, r *http.Request) {
+	req, ok := a.loadViewableRequest(w, r)
+	if !ok {
+		return
+	}
+	if !reviewable(req) {
+		http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
+		return
+	}
+	lines, err := a.savedOrSuggestedLines(r, req)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	a.renderReview(w, r, http.StatusOK, req, func(v *AccountsReviewView) {
+		v.Lines = lines
+		if len(lines) == 1 && v.Suggestion == "" {
+			v.Suggestion = a.vendorSuggestion(r, req)
+		}
+	})
+}
+
+// renderReview draws the review page for req with status, after edit has
+// filled in what differs from a fresh page (typed values, errors).
+func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, req store.Request, edit func(*AccountsReviewView)) {
+	data, err := a.requestDetailData(r, req, "Accounts review · "+req.Number)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	u := auth.CurrentUser(r)
+	view := AccountsReviewView{Enabled: a.reviewEnabled(r), Verbal: verbalReviewable(req), Gross: approvedOf(req)}
+	view.Waited, _ = waitedText(waitedSince(req))
+	cands, err := a.st.AssigneeCandidates(r.Context())
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	view.Candidates = a.assigneeOptions(r, u, req, cands)
+	if edit != nil {
+		edit(&view)
+	}
+	if view.Note == "" && req.AssignNote != "" && view.AssigneeID == 0 {
+		view.Note = req.AssignNote
+	}
+	for _, c := range view.Candidates {
+		if c.ID == view.AssigneeID {
+			view.FirstName = c.First
+		}
+	}
+	view.Summary, view.Net = deductionSummary(view.Gross, view.Lines)
+	data.AccountsReview = view
+	if status != http.StatusOK {
+		data.RequestRevision = r.FormValue("revision") // a stale form stays stale
+	}
+	a.renderStatus(w, r, status, "accounts_review_page", data)
+}
+
+// assigneeOptions orders the picker: colleagues by fewest open requests (the
+// store's order), the reader last as "You" (N5). The requester of a request
+// paid on a verbal approval is left out: they may not pay it.
+func (a *App) assigneeOptions(r *http.Request, u store.User, req store.Request, cands []store.AssigneeLoad) []AssigneeOption {
+	var out []AssigneeOption
+	var you *AssigneeOption
+	for _, c := range cands {
+		if verbalReviewable(req) && c.User.ID == req.RequesterID {
+			continue
+		}
+		o := AssigneeOption{ID: c.User.ID, Name: c.User.Name, First: firstName(c.User.Name), Open: c.Open, Stale: c.Stale,
+			Pct: min(100, c.Open*100/8+4), Hi: c.Open >= 5 || c.Stale > 0}
+		roles := ""
+		if rs, err := a.st.UserRoles(r.Context(), c.User.ID); err == nil {
+			names := make([]string, 0, len(rs))
+			for _, role := range rs {
+				names = append(names, role.Name)
+			}
+			roles = strings.Join(names, " · ")
+		}
+		o.Sub = roles
+		if c.Stale > 0 {
+			o.Sub = fmt.Sprintf("! %d open over a day", c.Stale)
+		}
+		if c.User.ID == u.ID {
+			o.You, o.First = true, "yourself"
+			o.Sub = c.User.Name
+			if roles != "" {
+				o.Sub += " · " + roles
+			}
+			you = &o
+			continue
+		}
+		out = append(out, o)
+	}
+	if you != nil {
+		out = append(out, *you)
+	}
+	return out
+}
+
+// typedAmount is an amount as the form shows it: "2,000", or "2,000.50".
+func typedAmount(paise int64) string {
+	return strings.TrimSuffix(amountValue(paise), ".00")
+}
+
+func firstName(name string) string {
+	if f := strings.Fields(name); len(f) > 0 {
+		return f[0]
+	}
+	return name
+}
+
+// savedOrSuggestedLines is what the deductions editor starts with: the lines
+// saved on the request (a draft kept from an earlier review), else one TDS
+// line suggested from the vendor master, else one empty line.
+func (a *App) savedOrSuggestedLines(r *http.Request, req store.Request) ([]ReviewDeductionLine, error) {
+	saved, err := a.st.RequestDeductions(r.Context(), req.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(saved) > 0 {
+		lines := make([]ReviewDeductionLine, len(saved))
+		for i, d := range saved {
+			lines[i] = ReviewDeductionLine{Kind: d.Kind, Section: d.Section, Rate: d.Rate, Amount: typedAmount(d.Amount), Note: d.Note}
+		}
+		return lines, nil
+	}
+	if section, rate, ok := a.vendorTDS(r, req); ok {
+		return []ReviewDeductionLine{{Kind: "tds", Section: section, Rate: rate, Amount: typedAmount(rateAmount(approvedOf(req), rate))}}, nil
+	}
+	return []ReviewDeductionLine{{Kind: "tds"}}, nil
+}
+
+// vendorTDS is the TDS section and rate on the request's vendor, when both are
+// on file and the rate is a positive number.
+func (a *App) vendorTDS(r *http.Request, req store.Request) (section, rate string, ok bool) {
+	if req.VendorID == nil {
+		return "", "", false
+	}
+	v, err := a.st.Vendor(r.Context(), *req.VendorID, a.auth.Permissions(auth.CurrentUser(r)))
+	if err != nil || strings.TrimSpace(v.TDSSection) == "" {
+		return "", "", false
+	}
+	rate = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(v.TDSRate), "%"))
+	if f, err := strconv.ParseFloat(rate, 64); err != nil || f <= 0 {
+		return "", "", false
+	}
+	return strings.TrimSpace(v.TDSSection), rate, true
+}
+
+// vendorSuggestion is the hint under a line pre-filled from the vendor master.
+func (a *App) vendorSuggestion(r *http.Request, req store.Request) string {
+	section, rate, ok := a.vendorTDS(r, req)
+	if !ok {
+		return ""
+	}
+	return "Suggested from the vendor master: " + section + " at " + rate + "% of " + money.FormatPaise(approvedOf(req)) + ". Change it if this invoice is different."
+}
+
+// rateAmount is gross × rate %, rounded to the rupee (N3).
+func rateAmount(gross int64, rate string) int64 {
+	f, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(rate), "%"), 64)
+	if err != nil || f <= 0 {
+		return 0
+	}
+	return int64(math.Round(float64(gross)*f/100/100)) * 100
+}
+
+// parseSigned reads a typed amount, allowing a leading minus so a negative
+// deduction can be refused with its own message.
+func parseSigned(s string) (int64, error) {
+	s = strings.TrimSpace(s)
+	if rest, ok := strings.CutPrefix(s, "-"); ok {
+		p, err := money.ParsePaise(rest)
+		return -p, err
+	}
+	return money.ParsePaise(s)
+}
+
+// postedLines reads the deduction rows of the review form. A row left wholly
+// blank is dropped.
+func postedLines(r *http.Request) []ReviewDeductionLine {
+	kinds, sections, rates, amounts, notes := r.Form["ded_kind"], r.Form["ded_section"], r.Form["ded_rate"], r.Form["ded_amount"], r.Form["ded_note"]
+	at := func(xs []string, i int) string {
+		if i < len(xs) {
+			return strings.TrimSpace(xs[i])
+		}
+		return ""
+	}
+	var out []ReviewDeductionLine
+	for i := range kinds {
+		l := ReviewDeductionLine{Kind: at(kinds, i), Section: at(sections, i), Rate: at(rates, i), Amount: at(amounts, i), Note: at(notes, i)}
+		if l.Section == "" && l.Rate == "" && l.Amount == "" && l.Note == "" {
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// lineDeductions converts typed lines; a line whose amount is not a number
+// is marked and reported.
+func lineDeductions(lines []ReviewDeductionLine) ([]store.Deduction, error) {
+	out := make([]store.Deduction, 0, len(lines))
+	var bad error
+	for i := range lines {
+		amount, err := parseSigned(lines[i].Amount)
+		if err != nil {
+			lines[i].Bad = true
+			bad = fmt.Errorf("%w: Enter each deduction's amount in rupees, for example 2,000.", store.ErrValidation)
+			continue
+		}
+		out = append(out, store.Deduction{Kind: lines[i].Kind, Section: lines[i].Section, Rate: lines[i].Rate, Note: lines[i].Note, Amount: amount})
+	}
+	return out, bad
+}
+
+// deductionLabel is how one line reads in the net block: "TDS 194C at 2%",
+// "GST", "TDS at 1%".
+func deductionLabel(kind, section, rate string) string {
+	label := store.DeductionKindLabel(kind)
+	if section != "" {
+		label += " " + section
+	}
+	if rate != "" {
+		label += " at " + strings.TrimSuffix(rate, "%") + "%"
+	}
+	return label
+}
+
+// deductionSummary is the net block: one row per typed line with an amount,
+// and the net to transfer.
+func deductionSummary(gross int64, lines []ReviewDeductionLine) ([]DeductionSummaryLine, int64) {
+	var out []DeductionSummaryLine
+	net := gross
+	for _, l := range lines {
+		amount, err := parseSigned(l.Amount)
+		if err != nil || amount == 0 {
+			continue
+		}
+		out = append(out, DeductionSummaryLine{Label: deductionLabel(l.Kind, l.Section, l.Rate), Amount: amount})
+		net -= amount
+	}
+	return out, net
+}
+
+// accountsApprove approves a request for payment and assigns it (POST
+// /requests/{id}/accounts-approve). A verbal-approval request is taken on its
+// verbal approval in the same step (spec §7.4).
+func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
+	req, ok := a.loadViewableRequest(w, r)
+	if !ok {
+		return
+	}
+	u := auth.CurrentUser(r)
+	lines := postedLines(r)
+	ds, err := lineDeductions(lines)
+	d := store.AccountsDecision{AssigneeID: parseID(r.FormValue("assignee_id")), Deductions: ds, Note: r.FormValue("note"), Revision: r.FormValue("revision")}
+	verbal := verbalReviewable(req)
+	if err == nil {
+		if verbal {
+			err = a.st.PayOnVerbalAndAssign(r.Context(), u, req.ID, r.FormValue("checked") == "on", nil, d,
+				a.auth.Can(u, "payment", "pay_verbal") && a.auth.Can(u, "accounts_review", "approve"))
+		} else {
+			err = a.st.AccountsApprove(r.Context(), u, req.ID, d, a.auth.Can(u, "accounts_review", "approve"))
+		}
+	}
+	if err != nil {
+		status, ok := userError(err)
+		if !ok {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		fresh, ferr := a.st.Request(r.Context(), req.ID)
+		if ferr != nil {
+			a.respondStoreError(w, r, ferr)
+			return
+		}
+		if !reviewable(fresh) {
+			// Someone else decided it meanwhile: say so on the request page.
+			a.respondError(w, r, http.StatusConflict, friendly(err), nil)
+			return
+		}
+		a.renderReview(w, r, status, fresh, func(v *AccountsReviewView) {
+			v.Lines, v.AssigneeID, v.Note, v.Checked = lines, d.AssigneeID, r.FormValue("note"), r.FormValue("checked") == "on"
+			if len(v.Lines) == 0 {
+				v.Lines = []ReviewDeductionLine{{Kind: "tds"}}
+			}
+			v.Error = friendly(err)
+			if strings.HasPrefix(v.Error, strings.TrimSuffix(store.MsgNetNotPositive, ".")) {
+				markAmounts(v.Lines, func(int64) bool { return true })
+				_, net := deductionSummary(v.Gross, v.Lines)
+				total := v.Gross - net
+				v.Error = strings.TrimSuffix(store.MsgNetNotPositive, ".")
+				v.ErrorBody = "The deductions add up to " + money.FormatPaise(total) + ", the whole approved amount. Correct the amount to approve."
+				if total > v.Gross {
+					v.ErrorBody = "The deductions add up to " + money.FormatPaise(total) + ", more than the approved amount. Correct the amount to approve."
+				}
+				if len(v.Lines) == 1 && v.Gross > 0 {
+					v.LineError = fmt.Sprintf("This is %d%% of the approved amount.", total*100/v.Gross)
+					if v.Lines[0].Rate != "" {
+						v.LineError += " At " + strings.TrimSuffix(v.Lines[0].Rate, "%") + "% it would be " + money.FormatPaise(rateAmount(v.Gross, v.Lines[0].Rate)) + "."
+					}
+				}
+			}
+			if strings.Contains(v.Error, "can't be negative") {
+				markAmounts(v.Lines, func(p int64) bool { return p < 0 })
+			}
+		})
+		return
+	}
+	if verbal {
+		a.fire(r, notify.EventApprovalToRecord, req.ID)
+	}
+	a.fire(r, notify.EventRequestAssigned, req.ID)
+	http.Redirect(w, r, fmt.Sprintf("/accounts-review?assigned=%d", req.ID), http.StatusSeeOther)
+}
+
+// markAmounts flags the lines whose parsed amount matches.
+func markAmounts(lines []ReviewDeductionLine, bad func(int64) bool) {
+	for i := range lines {
+		if p, err := parseSigned(lines[i].Amount); err == nil && bad(p) {
+			lines[i].Bad = true
+		}
+	}
+}
+
+// accountsSendBack sends a request in review back to its approver (POST
+// /requests/{id}/accounts-send-back).
+func (a *App) accountsSendBack(w http.ResponseWriter, r *http.Request) {
+	req, ok := a.loadViewableRequest(w, r)
+	if !ok {
+		return
+	}
+	u := auth.CurrentUser(r)
+	comment := r.FormValue("comment")
+	err := a.st.AccountsSendBack(r.Context(), u, req.ID, comment, r.FormValue("revision"), a.auth.Can(u, "accounts_review", "return"))
+	if err != nil {
+		status, ok := userError(err)
+		if !ok || !reviewable(req) || errors.Is(err, store.ErrForbidden) {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		a.renderReview(w, r, status, req, func(v *AccountsReviewView) {
+			lines, _ := a.savedOrSuggestedLines(r, req)
+			v.Lines, v.SendBack, v.Comment = lines, true, comment
+			v.SendBackErr = friendly(err)
+			if strings.HasPrefix(v.SendBackErr, "Write what needs fixing") {
+				v.SendBackErr = "Write what needs fixing. " + req.ManagerName + " and " + req.RequesterName + " will read it."
+			}
+		})
+		return
+	}
+	a.fire(r, notify.EventRequestSentBack, req.ID)
+	http.Redirect(w, r, fmt.Sprintf("/accounts-review?sent_back=%d", req.ID), http.StatusSeeOther)
+}
+
+// deductionRow is one empty deduction row for the "＋ Add a deduction"
+// button (GET /requests/{id}/deductions/row, htmx).
+func (a *App) deductionRow(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.loadViewableRequest(w, r); !ok {
+		return
+	}
+	a.renderPartial(w, r, "deduction_row", PageData{AccountsReview: AccountsReviewView{Lines: []ReviewDeductionLine{{Kind: "tds"}}}})
+}
+
+// fireAccountsReviewNeeded tells the Accounts Managers about a request a
+// manager just approved into Accounts review.
+func (a *App) fireAccountsReviewNeeded(r *http.Request, id int64) {
+	if req, err := a.st.Request(r.Context(), id); err == nil && req.Status == "accounts_review" {
+		a.fire(r, notify.EventAccountsReviewNeeded, id)
+	}
+}
+
+// defaultQueueTab is the payment queue's tab when none is asked for:
+// "Assigned to me" while Accounts review is on (N8), else the first tab.
+func (a *App) defaultQueueTab(r *http.Request) string {
+	if a.reviewEnabled(r) {
+		return "mine"
+	}
+	return queueTabs[0].Key
+}
+
+// accountsQueueReview fills the queue's Accounts review parts: the switch,
+// and the "Assigned to me" rows with their net amounts.
+func (a *App) accountsQueueReview(r *http.Request, data *PageData) {
+	data.AccountsReview.Enabled = a.reviewEnabled(r)
+	if data.Tab != "mine" {
+		return
+	}
+	for _, req := range append(append([]store.Request{}, data.Linkable.Available...), data.Linkable.Unavailable...) {
+		row := AssignedRow{Req: req, Net: approvedOf(req) - req.PaidAmount}
+		if req.PaidAmount == 0 {
+			if ds, err := a.st.RequestDeductions(r.Context(), req.ID); err == nil {
+				var parts []string
+				for _, d := range ds {
+					parts = append(parts, store.DeductionKindLabel(d.Kind)+" "+money.FormatPaise(d.Amount))
+					row.Net -= d.Amount
+				}
+				row.Deductions = strings.Join(parts, " + ")
+			}
+		}
+		data.AccountsReview.Assigned = append(data.AccountsReview.Assigned, row)
+		data.AccountsReview.AssignedTotal += row.Net
+	}
+}

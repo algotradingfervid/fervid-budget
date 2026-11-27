@@ -23,6 +23,13 @@ import (
 // with actor as its recorder, only when the requester recorded none, and
 // ignored otherwise.
 func (s *Store) PayOnVerbalApproval(ctx context.Context, actor User, id int64, checked bool, v *VerbalApproval, authorized bool) error {
+	return s.payOnVerbal(ctx, actor, id, checked, v, nil, authorized)
+}
+
+// payOnVerbal is PayOnVerbalApproval, and with d set PayOnVerbalAndAssign.
+// While Accounts review is switched on (CR-03/05, C11) only an Accounts
+// Manager (accounts_review:approve) may pay on a verbal approval.
+func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked bool, v *VerbalApproval, d *AccountsDecision, authorized bool) error {
 	if !authorized {
 		return fmt.Errorf("%w: paying on a verbal approval needs the pay-on-verbal-approval permission", ErrForbidden)
 	}
@@ -43,6 +50,11 @@ func (s *Store) PayOnVerbalApproval(ctx context.Context, actor User, id int64, c
 	// must not let the payment through.
 	if !ps.Can("payment", "pay_verbal") {
 		return fmt.Errorf("%w: paying on a verbal approval needs the pay-on-verbal-approval permission", ErrForbidden)
+	}
+	if on, err := appSetting(ctx, tx, SettingAccountsReview); err != nil {
+		return err
+	} else if on == "1" && !ps.Can("accounts_review", "approve") {
+		return fmt.Errorf("%w: while Accounts review is on, only an Accounts Manager may pay on a verbal approval", ErrForbidden)
 	}
 	if req.RequesterID == actor.ID {
 		return fmt.Errorf("%w: you cannot pay a request you raised yourself", ErrForbidden)
@@ -100,9 +112,17 @@ func (s *Store) PayOnVerbalApproval(ctx context.Context, actor User, id int64, c
 		return err
 	}
 	summary := actor.Name + " took the request to pay on " + req.ManagerName + "'s verbal approval"
+	holder := actor.ID
+	if d != nil {
+		tail, err := verbalDecisionTx(ctx, tx, actor, req, ps, *d)
+		if err != nil {
+			return err
+		}
+		summary, holder = actor.Name+" approved the verbal pay-out"+tail, d.AssigneeID
+	}
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "reserve_verbal", "payment_request", &id, summary).withChange(
 		map[string]any{"status": "pending"},
-		map[string]any{"status": "processing", "processing_by": actor.ID, "approved_amount": req.Amount, "approved_by": req.ManagerID,
+		map[string]any{"status": "processing", "processing_by": holder, "approved_amount": req.Amount, "approved_by": req.ManagerID,
 			"paid_on_verbal": 1, "verbal_checked_by": actor.ID, "verbal_how": how, "verbal_on": on, "verbal_recorded_by": recordedBy})); err != nil {
 		return err
 	}

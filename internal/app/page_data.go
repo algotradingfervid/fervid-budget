@@ -23,6 +23,7 @@ type Warning struct {
 // renderPartial) then adds what every page shares: the signed-in User, Perms,
 // the CSRF token, the request id and the navigation Shell.
 type PageData struct {
+	AccountsReview     AccountsReviewView // CR-03/05 Accounts review screens
 	AttachmentMaxMB    int64
 	PaymentModeChoices []PaymentModeChoice
 	ContextBackHref    string

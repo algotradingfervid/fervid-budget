@@ -1002,6 +1002,7 @@ func (a *App) requestApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.fire(r, notify.EventRequestApproved, req.ID)
+	a.fireAccountsReviewNeeded(r, req.ID)
 	http.Redirect(w, r, "/approvals", http.StatusSeeOther)
 }
 
@@ -1188,7 +1189,7 @@ func (a *App) requestCancelForm(w http.ResponseWriter, r *http.Request) {
 			"Only the person who raised a request may ask for it to be cancelled.", nil)
 		return
 	}
-	if req.Status != "approved" {
+	if req.Status != "approved" && req.Status != "accounts_review" {
 		a.respondError(w, r, http.StatusBadRequest,
 			"Only an approved request is cancelled this way. "+reqStatusExplain(req.Status), nil)
 		return
