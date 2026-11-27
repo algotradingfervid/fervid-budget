@@ -306,6 +306,8 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	// earlier on a verbal approval becomes paid_on_verbal here, in this
 	// transaction, with its approval already recorded.
 	verbalNote := ""
+	var auditBefore any
+	auditAfter := map[string]any{}
 	if in.Verbal != nil && paidOnVerbal == 0 {
 		if !in.VerbalAuthorized {
 			return 0, fmt.Errorf("%w: recording a payment made on a verbal approval needs the pay-on-verbal-approval permission", ErrForbidden)
@@ -317,11 +319,18 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 		if err != nil {
 			return 0, err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET verbal_how=?, verbal_on=?, verbal_note=?, verbal_recorded_by=?, verbal_checked_by=?,
-			paid_on_verbal=1, approval_recorded_at=approved_at WHERE id=? AND paid_on_verbal=0`, v.How, v.On, v.Note, actor.ID, actor.ID, requestID); err != nil {
+		res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET verbal_how=?, verbal_on=?, verbal_note=?, verbal_recorded_by=?, verbal_checked_by=?,
+			paid_on_verbal=1, approval_recorded_at=approved_at WHERE id=? AND paid_on_verbal=0`, v.How, v.On, v.Note, actor.ID, actor.ID, requestID)
+		if err != nil {
+			return 0, err
+		}
+		if err := affectedOne(res); err != nil {
 			return 0, err
 		}
 		paidOnVerbal, verbalOn, verbalNote = 1, v.On, " (paid earlier on a verbal approval "+payVerbalLabel(v)+")"
+		auditBefore = map[string]any{"paid_on_verbal": 0}
+		auditAfter = map[string]any{"paid_on_verbal": 1, "verbal_how": v.How, "verbal_on": v.On, "verbal_note": v.Note,
+			"verbal_recorded_by": actor.ID, "verbal_checked_by": actor.ID, "approval_recorded_at": approvedAt.Time}
 	}
 	// Money paid on a verbal approval has no in-app approval to stop the
 	// requester paying themselves, so the requester never may.
@@ -422,7 +431,8 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if settlement == "installment" {
 		reqAction, reqSummary = "installment", actor.Name+" recorded an installment; "+money.FormatPaise(remaining-in.Amount)+" remains approved for payment"
 	}
-	if err := recordAuditTx(ctx, tx, auditBy(actor, reqAction, "payment_request", &requestID, reqSummary+verbalNote).withChange(nil, map[string]any{"status": newStatus, "payment_id": id})); err != nil {
+	auditAfter["status"], auditAfter["payment_id"] = newStatus, id
+	if err := recordAuditTx(ctx, tx, auditBy(actor, reqAction, "payment_request", &requestID, reqSummary+verbalNote).withChange(auditBefore, auditAfter)); err != nil {
 		return 0, err
 	}
 	if attachment != nil {

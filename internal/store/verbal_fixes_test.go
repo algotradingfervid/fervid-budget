@@ -172,6 +172,40 @@ func TestPayOnVerbalApprovalChecksTheGrantInTheStore(t *testing.T) {
 	}
 }
 
+// B4 marks the request paid on a verbal approval inside the payment; the
+// request's audit row for that payment carries the verbal columns it wrote.
+func TestPaidEarlierOnVerbalApprovalAuditsTheVerbalColumns(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	acc, requester, mgrID, headID := seedRequestParty(t, s)
+	id := seedApprovedRequest(t, s, 1, requester.ID, mgrID, headID, 500000, 500000)
+	if _, err := s.DB().Exec(`UPDATE payment_requests SET urgent=1, submitted_at=datetime('now','-5 days') WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReserveRequest(ctx, acc, id); err != nil {
+		t.Fatal(err)
+	}
+	in := PaymentInput{PaidOn: localDay(3), Amount: 500000, PaymentMode: "neft", ReferenceNo: "UTR-B4",
+		Verbal: &VerbalApproval{How: "phone", On: localDay(3), Note: "on call"}, VerbalAuthorized: true}
+	if _, err := s.RecordPaymentForRequest(ctx, acc, id, in, "settled", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	var before, after string
+	if err := s.DB().QueryRow(`SELECT COALESCE(before_json,''), COALESCE(after_json,'') FROM audit_log
+		WHERE entity_type='payment_request' AND entity_id=? AND after_json LIKE '%payment_id%' ORDER BY id DESC LIMIT 1`, id).Scan(&before, &after); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"paid_on_verbal":1`, `"verbal_how":"phone"`, `"verbal_on":"` + localDay(3) + `"`, `"verbal_note":"on call"`,
+		`"verbal_recorded_by":`, `"verbal_checked_by":`, `"approval_recorded_at":`} {
+		if !strings.Contains(after, want) {
+			t.Errorf("audit after %s lacks %s", after, want)
+		}
+	}
+	if !strings.Contains(before, `"paid_on_verbal":0`) {
+		t.Errorf("audit before %s lacks paid_on_verbal 0", before)
+	}
+}
+
 func TestApprovalToRecordIsFalseWhenCancelled(t *testing.T) {
 	r := Request{PaidOnVerbal: true, Status: "processing"}
 	if !r.ApprovalToRecord() {
