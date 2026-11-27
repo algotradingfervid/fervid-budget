@@ -36,9 +36,14 @@ func (s *Store) PayOnVerbalApproval(ctx context.Context, actor User, id int64, c
 	}
 	defer tx.Rollback()
 	// The scope check and the read under the write lock in one step.
-	req, _, err := requestVisibleTx(ctx, tx, actor.ID, id)
+	req, ps, err := requestVisibleTx(ctx, tx, actor.ID, id)
 	if err != nil {
 		return err
+	}
+	// The grant again, as it is now: a role change since the handler looked
+	// must not let the payment through.
+	if !ps.Can("payment", "pay_verbal") {
+		return fmt.Errorf("%w: paying on a verbal approval needs the pay-on-verbal-approval permission", ErrForbidden)
 	}
 	if req.RequesterID == actor.ID {
 		return fmt.Errorf("%w: you cannot pay a request you raised yourself", ErrForbidden)

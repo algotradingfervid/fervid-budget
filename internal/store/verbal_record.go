@@ -21,7 +21,13 @@ import (
 // approver the one who approved (Accounts' stand-in named them already, but a
 // reassignment may have changed who that is). The audit row says how many local
 // days after the first payment it was recorded.
-func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note string) error {
+//
+// authorized is the handler-resolved approval:approve grant; the store fails
+// closed without it.
+func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note string, authorized bool) error {
+	if !authorized {
+		return fmt.Errorf("%w: recording an approval needs the approve permission", ErrForbidden)
+	}
 	note = strings.TrimSpace(note)
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {

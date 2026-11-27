@@ -122,6 +122,56 @@ func TestPayOnVerbalApprovalRefusesALockedMonth(t *testing.T) {
 	}
 }
 
+func TestMarkUrgentAndRecordApprovalFailClosedWithoutTheGrant(t *testing.T) {
+	ctx := context.Background()
+	s, requester, _, id := markUrgentFixture(t, nil)
+	if _, err := s.MarkUrgent(ctx, requester, id, "Generator down", nil, false); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("MarkUrgent unauthorized: err = %v, want ErrForbidden", err)
+	}
+	if r, _ := s.Request(ctx, id); r.Urgent {
+		t.Fatal("MarkUrgent wrote without the grant")
+	}
+
+	s2 := newTestStore(t)
+	p := seedVerbalParty(t, s2)
+	paid := plantVerbalPaid(t, s2, p, 1, "2026-11-18")
+	if err := s2.RecordApproval(ctx, p.manager, paid, "", false); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("RecordApproval unauthorized: err = %v, want ErrForbidden", err)
+	}
+	if r, _ := s2.Request(ctx, paid); !r.ApprovalToRecord() {
+		t.Fatal("RecordApproval wrote without the grant")
+	}
+}
+
+// The handler's grant is not trusted alone: the store reads the actor's
+// permissions in the write transaction and refuses without payment:pay_verbal.
+func TestPayOnVerbalApprovalChecksTheGrantInTheStore(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	acc, requester, mgrID, headID := seedRequestParty(t, s)
+	id := seedUrgentPending(t, s, 1, requester.ID, mgrID, headID, requesterVerbal(requester.ID))
+	viewer := seedUser(t, s, "viewer@example.com", "Vera Viewer", "data_entry")
+	roleID, err := s.CreateRole(ctx, acc, "Sees every request", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateRolePermissions(ctx, acc, roleID, []Grant{{"request", "view"}}, []ScopeGrant{{"request", ScopeAll}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`DELETE FROM user_roles WHERE user_id=?`, viewer.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`INSERT INTO user_roles(user_id,role_id) VALUES(?,?)`, viewer.ID, roleID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PayOnVerbalApproval(ctx, viewer, id, true, nil, true); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("pay without the grant in the store: err = %v, want ErrForbidden", err)
+	}
+	if got := requestStatus(t, s, id); got != "pending" {
+		t.Fatalf("status = %q after the refusal", got)
+	}
+}
+
 func TestApprovalToRecordIsFalseWhenCancelled(t *testing.T) {
 	r := Request{PaidOnVerbal: true, Status: "processing"}
 	if !r.ApprovalToRecord() {

@@ -21,7 +21,7 @@ func (a *App) requestRecordApproval(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := a.st.RecordApproval(r.Context(), auth.CurrentUser(r), req.ID, r.FormValue("note")); err != nil {
+	if err := a.st.RecordApproval(r.Context(), auth.CurrentUser(r), req.ID, r.FormValue("note"), a.auth.Can(auth.CurrentUser(r), "approval", "approve")); err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}

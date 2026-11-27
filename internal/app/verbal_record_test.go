@@ -134,7 +134,7 @@ func TestApprovalsPageListsAnApprovalToRecord(t *testing.T) {
 		"Paid on 18 November 2026 on your verbal approval. Record your approval.",
 		fmt.Sprintf(`href="/requests/%d"`, id), ">Record approval<")
 
-	if err := s.st.RecordApproval(s.ctx, mustUser(t, s, mustUserByEmail(t, s, "kavita@example.test")), id, ""); err != nil {
+	if err := s.st.RecordApproval(s.ctx, mustUser(t, s, mustUserByEmail(t, s, "kavita@example.test")), id, "", true); err != nil {
 		t.Fatal(err)
 	}
 	mustNotContain(t, "approvals page after recording", s.get("/approvals"), requestNumber(29))

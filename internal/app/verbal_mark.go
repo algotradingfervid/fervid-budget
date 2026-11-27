@@ -100,7 +100,7 @@ func (a *App) requestMarkUrgent(w http.ResponseWriter, r *http.Request) {
 	if r.FormValue("verbal") == "on" {
 		v = &store.VerbalApproval{How: r.FormValue("verbal_how"), On: r.FormValue("verbal_on"), Note: r.FormValue("verbal_note")}
 	}
-	wasUrgent, err := a.st.MarkUrgent(r.Context(), auth.CurrentUser(r), req.ID, reason, v)
+	wasUrgent, err := a.st.MarkUrgent(r.Context(), auth.CurrentUser(r), req.ID, reason, v, a.auth.Can(auth.CurrentUser(r), "request", "edit"))
 	if err != nil {
 		if !errors.Is(err, store.ErrValidation) {
 			a.respondStoreError(w, r, err)

@@ -24,7 +24,13 @@ import (
 // day no later than today and no earlier than the local day the request was
 // submitted. The window may be used again while the request is pending (to add
 // or correct a verbal approval); each save writes its own mark_urgent audit row.
-func (s *Store) MarkUrgent(ctx context.Context, actor User, id int64, reason string, v *VerbalApproval) (wasUrgent bool, err error) {
+//
+// authorized is the handler-resolved request:edit grant; the store fails
+// closed without it.
+func (s *Store) MarkUrgent(ctx context.Context, actor User, id int64, reason string, v *VerbalApproval, authorized bool) (wasUrgent bool, err error) {
+	if !authorized {
+		return false, fmt.Errorf("%w: marking a request urgent needs the edit-request permission", ErrForbidden)
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return false, err
