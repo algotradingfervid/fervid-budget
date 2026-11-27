@@ -1,0 +1,124 @@
+{{/* Reports → Statutory (CR-03/05, mock-up screens G1 and G2): the register
+     of statutory payment requests and the TDS/TCS comparison, for reporting
+     only. */}}
+{{define "statutory_report"}}
+{{template "top" .}}
+{{with .Statutory}}
+<section class="page-banner">
+  <div>
+    <div class="eyebrow">Analysis</div>
+    <h1>Reports</h1>
+    <p class="sub muted">{{.RangeLabel}} · statutory view</p>
+  </div>
+  <div class="head-actions">
+    {{if and (eq .View "register") ($.Perms.Can "report" "export")}}<a class="btn outline" href="{{.ExportURL}}">Export register CSV</a>{{end}}
+  </div>
+</section>
+<div class="tabs"><a class="tab" href="{{.MonthlyURL}}">Monthly</a><a class="tab" href="{{.ProjectsURL}}">Projects</a><a class="tab" href="{{.HeadsURL}}">Heads</a><a class="tab is-active" href="/reports/statutory?from={{.From}}&to={{.To}}" aria-current="page">Statutory</a></div>
+<form class="toolbar" method="get" action="/reports/statutory">
+  <input type="hidden" name="view" value="{{.View}}">
+  <label>From<input type="month" name="from" value="{{.From}}"></label>
+  <label>To<input type="month" name="to" value="{{.To}}"></label>
+  {{if eq .View "register"}}
+    <label>Category<select name="category"><option value="">All categories</option>{{range .Categories}}<option value="{{.Code}}" {{select .Code $.Statutory.Category}}>{{.Name}}</option>{{end}}</select></label>
+    <label>Status<select name="status"><option value="">All statuses</option><option value="overdue" {{select "overdue" .Status}}>Overdue</option><option value="due" {{select "due" .Status}}>Due</option><option value="paid_late" {{select "paid_late" .Status}}>Paid late</option><option value="paid_on_time" {{select "paid_on_time" .Status}}>Paid on time</option></select></label>
+  {{end}}
+  <button>Run</button>
+</form>
+{{if eq .View "register"}}
+<div class="segmented st-switch"><a class="is-active" href="{{.RegisterURL}}" aria-current="page">Register</a><a href="{{.ComparisonURL}}">TDS/TCS comparison</a></div>
+<div class="metric-strip">
+  <div class="metric"><span class="metric-label">{{.DueMonthLabel}}</span><span class="metric-value">{{.DueCount}}</span><span class="metric-foot">{{money .DueAmount}}</span></div>
+  <div class="metric{{if .OverdueCount}} bad{{end}}"><span class="metric-label">Overdue</span><span class="metric-value">{{.OverdueCount}}</span><span class="metric-foot">{{if .OverdueFoot}}{{.OverdueFoot}}{{else}}none{{end}}</span></div>
+  <div class="metric{{if .LateCount}} warn{{end}}"><span class="metric-label">Paid late this year</span><span class="metric-value">{{.LateCount}}</span><span class="metric-foot">{{if .LateFoot}}{{.LateFoot}}{{else}}none{{end}}</span></div>
+  <div class="metric"><span class="metric-label">Interest and penalties</span><span class="metric-value">{{money .Penalties}}</span><span class="metric-foot">since April</span></div>
+</div>
+<div class="table-wrap">
+  <table class="t-cards st-register">
+    <thead><tr><th>Category · period</th><th>Projects</th><th>Due · paid</th><th>Reference</th><th class="num">Amount</th><th class="num">Penalty</th><th>Status</th></tr></thead>
+    <tbody>
+      {{range .Rows}}
+      <tr class="st-{{.State}}">
+        <td class="t-lead" data-label="Category"><b>{{.Label}}</b> · {{.PeriodLabel}}<span class="t-sub"><a href="/requests/{{.RequestID}}">{{.Number}}</a></span></td>
+        <td data-label="Projects">{{if .Projects}}{{.Projects}}{{else}}<span class="muted">Outside budget</span>{{end}}</td>
+        <td data-label="Due">{{.DueLabel}}<span class="t-sub">{{.PaidLabel}}</span></td>
+        {{if .Reference}}<td class="num" data-label="Reference">{{.Reference}}</td>{{else}}<td data-label="Reference">—</td>{{end}}
+        <td class="num" data-label="Amount">{{money .Amount}}</td>
+        <td class="num" data-label="Penalty">{{if .Penalty}}{{money .Penalty}}{{else}}—{{end}}</td>
+        <td data-label="Status"><span class="pill {{.StatePill}}">{{.StateLabel}}</span></td>
+      </tr>
+      {{else}}
+      <tr><td colspan="7" class="empty" data-label="">No statutory payments in this range.</td></tr>
+      {{end}}
+    </tbody>
+    {{if .Rows}}<tfoot><tr><td data-label="" colspan="4">{{len .Rows}} shown</td><td class="num" data-label="Amount">{{money .Total}}</td><td class="num" data-label="Penalty">{{money .PenaltyTotal}}</td><td data-label=""></td></tr></tfoot>{{end}}
+  </table>
+</div>
+<p class="cap">"Paid" is the bank transfer date of the statutory request. A row is <i>due</i> until its due date, then <i>overdue</i>.</p>
+{{else}}
+<div class="row st-bar">
+  <div class="segmented"><a href="{{.RegisterURL}}">Register</a><a class="is-active" href="{{.ComparisonURL}}" aria-current="page">TDS/TCS comparison</a></div>
+  {{if $.Perms.Can "report" "export"}}<a class="btn outline" href="{{.ExportURL}}">Export comparison CSV</a>{{end}}
+</div>
+<div class="banner info d-only"><span class="b-ico" aria-hidden="true">i</span><div><b>For reporting only</b><p>"Deducted" counts in the month of the vendor's bank transfer. "Paid to government" counts in the statutory request's period, so October's TDS paid on 5 Nov sits beside October's deductions. Interest and penalty are left out and shown on their own.</p></div></div>
+<p class="hint m-only st-hint">For reporting only. Penalty is left out.</p>
+{{with .Hero}}
+<div class="metric-strip cols-3">
+  <div class="metric d-only"><span class="metric-label">{{.KindLabel}} deducted · {{.PeriodLabel}}</span><span class="metric-value">{{money .Deducted}}</span><span class="metric-foot">on {{.DeductionPayments}} vendor payment{{if ne .DeductionPayments 1}}s{{end}}</span></div>
+  <div class="metric d-only"><span class="metric-label">{{.KindLabel}} paid to govt · {{.PeriodLabel}}</span><span class="metric-value">{{money .Paid}}</span><span class="metric-foot">{{if .PaidBy}}{{.PaidBy}}{{else}}nothing paid yet{{end}}</span></div>
+  <div class="metric {{if .Difference}}hero{{else}}good{{end}}"><span class="metric-label"><span class="m-only">{{.KindLabel}} difference</span><span class="d-only">Difference</span> · {{.PeriodLabel}}</span><span class="metric-value">{{money .Gap}}</span><span class="metric-foot"><span class="d-only">{{if .Difference}}{{.GapWord}} than paid{{else}}deducted and paid match{{end}}</span><span class="m-only">{{money .Deducted}} deducted · {{money .Paid}} paid</span></span></div>
+</div>
+{{end}}
+<div class="table-wrap">
+  <table class="t-cards st-cmp">
+    <thead><tr><th>Period · kind</th><th class="num">Deducted on payments</th><th class="num">Paid to govt<br>(excl. penalty)</th><th class="num">Difference</th><th class="num">Interest /<br>penalty</th></tr></thead>
+    <tbody>
+      {{range .Comparison}}{{template "statutory_comparison_row" .}}{{else}}
+      <tr><td colspan="5" class="empty" data-label="">No TDS or TCS was deducted or paid in this range.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}
+{{end}}
+{{template "bottom" .}}
+{{end}}
+
+{{/* The htmx drill-down answer: the opened comparison row and its drill-down
+     row, replacing the closed row. */}}
+{{define "statutory_comparison_rows"}}{{range .Statutory.Comparison}}{{template "statutory_comparison_row" .}}{{end}}{{end}}
+
+{{/* One comparison row (a statComparisonLine), and its drill-down when open. */}}
+{{define "statutory_comparison_row"}}
+<tr {{if .Open}}class="is-open" {{end}}id="cmp-{{.Key}}">
+  <td class="t-lead" data-label="Period">{{if .Open}}<b>{{.PeriodLabel}}</b> · <b>{{.KindLabel}}</b><span class="t-sub"><a href="{{.HideURL}}">Hide ▴</a></span>{{else}}{{.PeriodLabel}} · {{.KindLabel}}<span class="t-sub"><a href="{{.OpenURL}}" hx-get="{{.DrillURL}}" hx-target="closest tr" hx-swap="outerHTML">By vendor and project ▾</a></span>{{end}}</td>
+  <td class="num" data-label="Deducted">{{money .Deducted}}</td>
+  <td class="num" data-label="Paid">{{if .Paid}}{{money .Paid}}{{else}}—{{if .NotDueYet}} <span class="t-sub">due {{.DueLabel}}</span>{{end}}{{end}}</td>
+  <td class="num" data-label="Difference">{{if .NotDueYet}}<span class="muted">Not due yet</span>{{else if .Difference}}<span class="gap">{{money .Gap}}<small>{{.GapWord}}</small></span>{{else}}<span class="gap zero">{{money 0}}</span>{{end}}</td>
+  <td class="num" data-label="Penalty">{{if .Paid}}{{money .Penalty}}{{else}}—{{end}}</td>
+</tr>
+{{with .Drill}}
+<tr class="drill"><td colspan="5" data-label="">
+  <div class="drill-box">
+    <h4>{{.Title}}</h4>
+    <table class="t-cards">
+      <thead><tr><th>Vendor</th><th>Section</th><th>Project</th><th class="num">Payments</th><th class="num">Deducted</th></tr></thead>
+      <tbody>
+        {{range .Groups}}
+        <tr>
+          <td class="t-lead" data-label="Vendor">{{if .Vendor}}{{.Vendor}}{{else}}<span class="muted">No vendor</span>{{end}}</td>
+          <td data-label="Section">{{if .Section}}{{.Section}}{{else}}—{{end}}</td>
+          <td data-label="Project">{{if .Project}}{{.Project}}{{else}}<span class="muted">No project</span>{{end}}</td>
+          <td class="num" data-label="Payments"><details class="st-pays"><summary>{{.Payments}}</summary><ul>{{range .Lines}}<li>{{if .RequestID}}<a href="/requests/{{.RequestID}}">{{.Number}}</a>{{else}}Payment {{.PaymentID}}{{end}} · {{.PaidOn}} · {{money .Amount}}</li>{{end}}</ul></details></td>
+          <td class="num" data-label="Deducted">{{money .Amount}}</td>
+        </tr>
+        {{else}}
+        <tr><td colspan="5" class="empty" data-label="">Nothing was deducted this month.</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+    {{if .ByProject}}<p class="cap">By project: {{.ByProject}}. Each row opens the payments behind it.</p>{{end}}
+  </div>
+</td></tr>
+{{end}}
+{{end}}
