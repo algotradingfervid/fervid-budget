@@ -144,6 +144,8 @@ func templateFuncs() template.FuncMap {
 		// dict builds the argument for a shared partial from key/value pairs:
 		// {{template "sheet_foot" (dict "ID" "x-sheet" "Submit" "Save")}}.
 		"dict": templateDict,
+		// CR-03/05: a statutory request's list pill (statutory_request.go).
+		"statutoryPill": statutoryPill,
 	}
 }
 

@@ -17,7 +17,7 @@
     {{template "requester_who" (dict "Req" $r "ViewerID" .ViewerID)}}
     {{if $r.Urgent}}<span class="pill urgent">Urgent</span> {{end}}
     {{if eq $r.Treatment "recoverable"}}<span class="pill recoverable">Recoverable{{if $r.RecoverableCategory}} · {{recoverable $r.RecoverableCategory}}{{end}}</span> {{end}}
-    {{typeLabel $r.Type}}{{if $r.Project}} · {{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{end}}{{if $r.InvoiceNo}} · invoice {{$r.InvoiceNo}}{{end}}
+    {{if eq $r.Type "statutory"}}{{template "statutory_card_meta" $r}}{{else}}{{typeLabel $r.Type}}{{if $r.Project}} · {{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{end}}{{if $r.InvoiceNo}} · invoice {{$r.InvoiceNo}}{{end}}{{end}}
   </span>
   <span class="rc-foot">
     {{$p := statusPill $r .ViewerID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>

@@ -30,6 +30,7 @@
     <span class="tc-tag pill {{.TagClass}}">{{.Tag}}</span>
   </a>
   {{end}}
+  {{if .Perms.Can "request" "create_statutory"}}{{template "statutory_type_card" .}}{{end}}
 </div>
 
 <div class="banner info" style="margin-top:16px">

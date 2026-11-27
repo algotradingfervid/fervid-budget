@@ -253,6 +253,9 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 	if err := requireDuplicateReasonTx(ctx, tx, in, 0); err != nil {
 		return 0, err
 	}
+	if err := checkStatutoryTx(ctx, tx, &in, 0); err != nil {
+		return 0, err
+	}
 	year, err := requestNumberYear(tx, time.Now().UTC())
 	if err != nil {
 		return 0, err
@@ -265,8 +268,9 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
  (number,status,treatment,type,recoverable_category,recoverable_category_id,project_id,head_id,
   vendor_id,vendor_payee,short_title,amount,purpose,needed_by,invoice_no,invoice_date,expense_date,
   advance_reason,counterparty,expected_return_date,repayment_notes,urgent,urgency_reason,
-  attachment_exception_reason,requester_id,manager_id,submitted_at)
- VALUES(?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`,
+  attachment_exception_reason,requester_id,manager_id,submitted_at,
+  statutory_category,statutory_period,challan_ref,penalty_amount)
+ VALUES(?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?,?,?,?)`,
 		number, in.Treatment, in.Type, in.RecoverableCategory, categoryID,
 		nullableID(in.ProjectID), nullableID(in.HeadID),
 		nullableID(in.VendorID), in.VendorPayee, strings.TrimSpace(in.ShortTitle),
@@ -274,12 +278,16 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 		nullableText(in.InvoiceDate), nullableText(in.ExpenseDate), in.AdvanceReason,
 		in.Counterparty, nullableText(in.ExpectedReturnDate), in.RepaymentNotes,
 		boolInt(in.Urgent), in.UrgencyReason, in.AttachmentExceptionReason,
-		actor.ID, in.ManagerID)
+		actor.ID, in.ManagerID,
+		in.StatutoryCategory, in.StatutoryPeriod, strings.TrimSpace(in.ChallanRef), in.PenaltyAmount)
 	if err != nil {
 		return 0, classify(err)
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
+		return 0, err
+	}
+	if err := replaceRequestSplitsTx(ctx, tx, id, in.Splits); err != nil {
 		return 0, err
 	}
 	for _, att := range in.Attachments {
@@ -466,6 +474,9 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 			return err
 		}
 	}
+	if err := checkStatutoryTx(ctx, tx, &in, id); err != nil {
+		return err
+	}
 	// A verbal approval was given by this approver, for this amount, for an
 	// urgent request; changing any of those makes it stale (CR-01).
 	clear := ``
@@ -478,6 +489,7 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
  short_title=?, amount=?, purpose=?, needed_by=?, invoice_no=?, invoice_date=?, expense_date=?,
  advance_reason=?, counterparty=?, expected_return_date=?, repayment_notes=?, urgent=?,
  urgency_reason=?, attachment_exception_reason=?, manager_id=?, reminder_last_sent=NULL, `+clear+`
+ statutory_category=?, statutory_period=?, challan_ref=?, penalty_amount=?,
  updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status=? AND requester_id=?`,
 		in.Treatment, in.Type, in.RecoverableCategory, categoryID, nullableID(in.ProjectID), nullableID(in.HeadID),
@@ -486,11 +498,15 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 		nullableText(in.InvoiceDate), nullableText(in.ExpenseDate), in.AdvanceReason,
 		in.Counterparty, nullableText(in.ExpectedReturnDate), in.RepaymentNotes,
 		boolInt(in.Urgent), in.UrgencyReason, in.AttachmentExceptionReason, in.ManagerID,
+		in.StatutoryCategory, in.StatutoryPeriod, strings.TrimSpace(in.ChallanRef), in.PenaltyAmount,
 		id, before.Status, actor.ID)
 	if err != nil {
 		return classify(err)
 	}
 	if err := affectedOne(res); err != nil {
+		return err
+	}
+	if err := replaceRequestSplitsTx(ctx, tx, id, in.Splits); err != nil {
 		return err
 	}
 	after, err := requestInTx(ctx, tx, id)

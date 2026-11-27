@@ -502,11 +502,18 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64
 	if src.Status != "rejected" {
 		return 0, fmt.Errorf("%w: only a rejected request can be re-raised", ErrValidation)
 	}
-	in, _, err := prepareRequestInput(ctx, tx, actor, requestInputOf(src))
+	srcIn := requestInputOf(src)
+	if srcIn.Splits, err = requestSplitsQ(ctx, tx, id); err != nil {
+		return 0, err
+	}
+	in, _, err := prepareRequestInput(ctx, tx, actor, srcIn)
 	if err != nil {
 		return 0, err
 	}
 	if err := requireApproverChoice(ctx, tx, actor.ID, in.ManagerID, 0); err != nil {
+		return 0, err
+	}
+	if err := validateStatutoryTx(ctx, tx, &in); err != nil {
 		return 0, err
 	}
 	year, err := requestNumberYear(tx, time.Now().UTC())
@@ -521,11 +528,13 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64
  (number,status,treatment,type,recoverable_category,recoverable_category_id,project_id,head_id,
   vendor_id,vendor_payee,short_title,amount,purpose,needed_by,invoice_no,invoice_date,expense_date,
   advance_reason,counterparty,expected_return_date,repayment_notes,urgent,urgency_reason,
-  attachment_exception_reason,requester_id,manager_id,submitted_at)
+  attachment_exception_reason,requester_id,manager_id,submitted_at,
+  statutory_category,statutory_period,challan_ref,penalty_amount)
  SELECT ?, 'pending', treatment, type, recoverable_category, recoverable_category_id, project_id, head_id,
   vendor_id, vendor_payee, short_title, amount, purpose, needed_by, invoice_no, invoice_date, expense_date,
   advance_reason, counterparty, expected_return_date, repayment_notes, urgent, urgency_reason,
-  attachment_exception_reason, requester_id, manager_id, CURRENT_TIMESTAMP
+  attachment_exception_reason, requester_id, manager_id, CURRENT_TIMESTAMP,
+  statutory_category, statutory_period, challan_ref, penalty_amount
  FROM payment_requests WHERE id=? AND status='rejected' AND requester_id=?`, number, id, actor.ID)
 	if err != nil {
 		return 0, classify(err)
@@ -535,6 +544,9 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64
 	}
 	newID, err := res.LastInsertId()
 	if err != nil {
+		return 0, err
+	}
+	if err := replaceRequestSplitsTx(ctx, tx, newID, in.Splits); err != nil {
 		return 0, err
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
@@ -566,6 +578,8 @@ func requestInputOf(r Request) RequestInput {
 		AdvanceReason: r.AdvanceReason, Counterparty: r.Counterparty, ExpectedReturnDate: r.ExpectedReturnDate,
 		RepaymentNotes: r.RepaymentNotes, Urgent: r.Urgent, UrgencyReason: r.UrgencyReason,
 		AttachmentExceptionReason: r.AttachmentExceptionReason, ManagerID: r.ManagerID,
+		StatutoryCategory: r.StatutoryCategory, StatutoryPeriod: r.StatutoryPeriod,
+		ChallanRef: r.ChallanRef, PenaltyAmount: r.PenaltyAmount,
 	}
 }
 
