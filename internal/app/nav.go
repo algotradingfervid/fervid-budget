@@ -69,6 +69,7 @@ var navSpec = []NavGroup{
 	{Title: "Requests", Items: []NavItem{
 		{Key: "requests-list", Label: "My requests", Href: "/requests", Icon: "▤", Resource: "request", Action: "view"},
 		{Key: "approvals", Label: "Approvals", Href: "/approvals", Icon: "✓", Resource: "approval", Action: "approve", Badge: "approvals"},
+		{Key: "accounts-review", Label: "Accounts review", Href: "/accounts-review", Icon: "⚖", Resource: "accounts_review", Action: "approve", Badge: "accounts_review"},
 		{Key: "accounts-queue", Label: "Accounts queue", Href: "/accounts-queue", Icon: "₹", Resource: "payment", Action: "process", Badge: "accounts_queue"},
 		{Key: "recoverables", Label: "Recoverables", Href: "/recoverables", Icon: "↩", Resource: "recoverable_report", Action: "view"},
 	}},
@@ -211,6 +212,17 @@ const (
 // activeNavKey marks the nav item that owns the current path. The longest
 // matching href wins, so /payments/42/edit still highlights the ledger.
 func activeNavKey(path string) string {
+	// The review panel (/requests/{id}/accounts-review) sits under the
+	// request's URL but is part of the Accounts review page.
+	// So do the review form's own posts, which re-draw it on a refusal.
+	if strings.HasPrefix(path, "/requests/") && (strings.HasSuffix(path, "/accounts-review") ||
+		strings.HasSuffix(path, "/accounts-approve") || strings.HasSuffix(path, "/accounts-send-back")) {
+		path = "/accounts-review"
+	}
+	// Recording a payment is Accounts queue work, not the ledger.
+	if path == "/payments/new" {
+		path = "/accounts-queue"
+	}
 	active := ""
 	matched := 0
 	for _, group := range navSpec {

@@ -86,6 +86,11 @@ func (a *App) routes(mux *http.ServeMux) {
 	read("GET /reports/projects", "report", "view", a.report)
 	read("GET /reports/heads", "report", "view", a.report)
 	read("GET /reports/ytd.csv", "report", "export", a.exportYTD)
+	// Reports → Statutory (CR-03/05): the register, the TDS/TCS comparison and its drill-down, and their CSVs.
+	read("GET /reports/statutory", "report", "view", a.statutoryReport)
+	read("GET /reports/statutory/deductions", "report", "view", a.statutoryDeductions)
+	read("GET /reports/statutory.csv", "report", "export", a.exportStatutoryRegister)
+	read("GET /reports/statutory/comparison.csv", "report", "export", a.exportStatutoryComparison)
 
 	// Recoverables. Recording money coming back also needs payment:create.
 	read("GET /recoverables", "recoverable_report", "view", a.recoverablesDashboard)
@@ -137,6 +142,8 @@ func (a *App) routes(mux *http.ServeMux) {
 	read("GET /requests/export.csv", "request", "view", a.requestsExport)
 	read("GET /requests/new", "request", "create", a.requestNew)
 	read("GET /requests/new/fields", "request", "create", a.requestFormFields)
+	// CR-03/05 W1-C1: the statutory form's category-dependent middle.
+	read("GET /requests/new/statutory-fields", "request", "create_statutory", a.statutoryFields)
 	write("POST /requests/duplicate-check", "request", "create", a.requestDuplicateCheck)
 	write("POST /requests", "request", "create", a.requestCreate)
 	read("GET /requests/{id}/submitted", "request", "view", a.requestSubmitted)
@@ -148,10 +155,14 @@ func (a *App) routes(mux *http.ServeMux) {
 	// The reservation page serves both the holder releasing it and an admin
 	// taking it over, which are different permissions, so the page needs only a
 	// session and reservationForm checks the one that fits the caller. Each POST
-	// has its own gate.
+	// has its own gate. Reassigning takes reservation:reassign, or
+	// reservation:assign for work the Accounts Manager assigned: the route
+	// gate (outside withCSRF, like every write) refuses a caller holding
+	// neither, and requestReassign checks which one fits this request.
 	signedIn("GET /requests/{id}/reservation", a.reservationForm)
 	write("POST /requests/{id}/release", "reservation", "release", a.requestRelease)
-	write("POST /requests/{id}/reassign", "reservation", "reassign", a.requestReassign)
+	mux.Handle("POST /requests/{id}/reassign", a.requireAnyOf("reservation", []string{"reassign", "assign"},
+		http.HandlerFunc(a.withCSRF(a.requestReassign))))
 	// The "reserved a long time ago" prompt; each choice on it is gated again.
 	read("GET /requests/{id}/reservation/stale", "payment", "process", a.requestStale)
 	// One permission, payment:hold, both puts a request on hold and takes it off.
@@ -166,6 +177,14 @@ func (a *App) routes(mux *http.ServeMux) {
 	read("GET /requests/{id}/partial-review", "request", "view", a.requestPartialReview)
 	write("POST /requests/{id}/accept-partial", "approval", "accept_partial", a.requestAcceptPartial)
 	write("POST /requests/{id}/raise-concern", "approval", "accept_partial", a.requestRaiseConcern)
+
+	// Accounts review (CR-03/05): the Accounts Manager approves a request for
+	// payment with its deductions and assigns it, or sends it back.
+	read("GET /accounts-review", "accounts_review", "approve", a.accountsReviewList)
+	read("GET /requests/{id}/accounts-review", "accounts_review", "approve", a.accountsReviewPage)
+	read("GET /requests/{id}/deductions/row", "accounts_review", "approve", a.deductionRow)
+	write("POST /requests/{id}/accounts-approve", "accounts_review", "approve", a.accountsApprove)
+	write("POST /requests/{id}/accounts-send-back", "accounts_review", "return", a.accountsSendBack)
 
 	// The request detail page is the same for everyone; each decision posts
 	// to its own route with the permission that decision needs.
@@ -214,6 +233,9 @@ func (a *App) routes(mux *http.ServeMux) {
 	// their own permissions; deleting one is separate from editing it.
 	write("POST /configuration/recoverable-categories", "recoverable_category", "edit", a.recoverableCategorySave)
 	write("POST /configuration/recoverable-categories/{id}/delete", "recoverable_category", "delete", a.recoverableCategoryDelete)
+	// W1-E (CR-03/05): the Accounts review switch and the statutory category master.
+	write("POST /configuration/accounts-review", "config", "edit", a.accountsReviewSwitch)
+	write("POST /configuration/statutory-categories/{id}", "statutory_category", "edit", a.statutoryCategorySave)
 	read("GET /audit", "audit", "view", a.auditLog)
 	read("GET /backups", "backup", "view", a.backups)
 	write("POST /backups", "backup", "create", a.backupCreate)

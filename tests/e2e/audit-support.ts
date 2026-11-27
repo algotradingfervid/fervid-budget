@@ -21,7 +21,7 @@ export { fixturePassword, login };
 export const SystemRole = {
   Requester: /^Requester/,
   Manager: /^Manager/,
-  Accounts: /^Accounts/,
+  Accounts: /^Accounts —/,
   Admin: /^Admin/
 } as const;
 

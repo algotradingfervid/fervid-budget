@@ -37,5 +37,5 @@ output/
 /docs/deployment/
 /security-review/
 
-# Local load-test and scratch output (tools/loadtest, scripts/loadtest.sh)
+# Local agent working notes (progress files, status logs)
 .work/

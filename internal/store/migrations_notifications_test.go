@@ -63,10 +63,12 @@ func TestMigrationV9SeedsTheNineMissingEvents(t *testing.T) {
 
 	// The catalogue is counted, not assumed, and the literal is updated only when
 	// a migration deliberately adds to it — v21 added the last two, so a change
-	// here has to be argued for rather than absorbed.
-	want := len(defaultNotificationSettings) + len(auditNotificationSettings) + len(reassignmentNotificationSettings) + len(verbalApprovalNotificationSettings)
-	if want != 25 {
-		t.Fatalf("event catalogue = %d, want 25 (v7's twelve, v9's nine, v11's two, v21's two)", want)
+	// here has to be argued for rather than absorbed. v22 (CR-03/05) added
+	// three for Accounts review.
+	want := len(defaultNotificationSettings) + len(auditNotificationSettings) + len(reassignmentNotificationSettings) + len(verbalApprovalNotificationSettings) +
+		len(accountsManagerNotificationSettings)
+	if want != 28 {
+		t.Fatalf("event catalogue = %d, want 28 (v7's twelve, v9's nine, v11's two, v21's two, v22's three)", want)
 	}
 	var count int
 	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM notification_settings`).Scan(&count); err != nil {
@@ -199,7 +201,8 @@ func TestMigrationV9IsIdempotentAndKeepsAdministratorEdits(t *testing.T) {
 	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM notification_settings`).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
-	if want := len(defaultNotificationSettings) + len(auditNotificationSettings) + len(reassignmentNotificationSettings) + len(verbalApprovalNotificationSettings); count != want {
+	if want := len(defaultNotificationSettings) + len(auditNotificationSettings) + len(reassignmentNotificationSettings) + len(verbalApprovalNotificationSettings) +
+		len(accountsManagerNotificationSettings); count != want {
 		t.Fatalf("events after three applications = %d, want %d", count, want)
 	}
 	for _, in := range edits {

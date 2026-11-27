@@ -8,8 +8,8 @@ import (
 
 // canonicalResourceCount and canonicalGrantCount mirror the shape of the
 // canonical vocabulary in internal/store/permissions.go, which
-// store.TestPermissionVocabularyIsCanonical pins from the inside (21 resources,
-// 67 (resource, action) pairs).
+// store.TestPermissionVocabularyIsCanonical pins from the inside (23 resources,
+// 73 (resource, action) pairs).
 //
 // They are literals here because store keeps resourceOrder/resourceActions
 // unexported and offers no enumerator — only store.ValidGrant and
@@ -21,8 +21,8 @@ import (
 // be orphaned. If the vocabulary ever grows, store's own test fails on its
 // matching literal at the same moment this one does.
 const (
-	canonicalResourceCount = 21
-	canonicalGrantCount    = 67
+	canonicalResourceCount = 23
+	canonicalGrantCount    = 73
 )
 
 // This is the contract between the drawn matrix and the enforced vocabulary.
@@ -155,7 +155,7 @@ func TestExpandCellsGrantsEveryCanonicalActionBehindTheCell(t *testing.T) {
 	if got := expandCells([]string{"vendors:view", "vendors:view"}); len(got) != 1 {
 		t.Fatalf("expandCells deduplication = %v, want one grant", got)
 	}
-	if got := expandCells([]string{"requests:process", "reservations:approve", "nonsense", "nope:view"}); len(got) != 0 {
+	if got := expandCells([]string{"requests:export", "reservations:view", "nonsense", "nope:view"}); len(got) != 0 {
 		t.Fatalf("expandCells on empty/unknown cells = %v, want none", got)
 	}
 	// Both cancellation verbs live behind the Payment requests Cancel cell, next
@@ -203,22 +203,23 @@ func TestBuildPermMatrixMarksGrantedPartialAndUnavailableCells(t *testing.T) {
 	if cells["approve"].Granted || !cells["approve"].Partial {
 		t.Fatalf("approve cell = %+v, want partial (1 of the 5 approval actions)", cells["approve"])
 	}
-	if cells["process"].Available {
-		t.Fatalf("process cell = %+v, want unavailable so the template renders an em dash", cells["process"])
+	if cells["export"].Available {
+		t.Fatalf("export cell = %+v, want unavailable so the template renders an em dash", cells["export"])
 	}
 	if cells["create"].Granted || cells["create"].Partial {
 		t.Fatalf("create cell = %+v, want untouched", cells["create"])
 	}
 	// The badge counts grants, not fully granted cells: three of the row's
-	// fifteen canonical actions are held.
-	if requests.Held != 3 || requests.Total != 15 {
-		t.Fatalf("row badge = %d of %d, want 3 of 15", requests.Held, requests.Total)
+	// sixteen canonical actions are held (request:create_statutory, CR-03/05,
+	// is the sixteenth).
+	if requests.Held != 3 || requests.Total != 16 {
+		t.Fatalf("row badge = %d of %d, want 3 of 16", requests.Held, requests.Total)
 	}
 	if !requests.Scoped || requests.ScopeResource != "request" || requests.Scope != "all" {
 		t.Fatalf("row scope = %q on %q (scoped=%v), want all on request", requests.Scope, requests.ScopeResource, requests.Scoped)
 	}
-	if got := len(requests.Advanced); got != 15 {
-		t.Fatalf("Advanced list = %d entries, want 15 (request 7 + approval 6 + attachment 2)", got)
+	if got := len(requests.Advanced); got != 16 {
+		t.Fatalf("Advanced list = %d entries, want 16 (request 8 + approval 6 + attachment 2)", got)
 	}
 	// Advanced entries carry the cell that also covers them, so the template can
 	// keep the two in sync and the reader can see why a cell is partial.
@@ -278,6 +279,42 @@ func TestPayVerbalHasItsOwnCellAndLabel(t *testing.T) {
 	for _, cell := range payments.Cells {
 		if cell.Column == "approve" && (!cell.Available || !cell.Granted) {
 			t.Fatalf("payments approve cell = %+v, want available and granted", cell)
+		}
+	}
+}
+
+// CR-03/05: the new actions each have one cell and read as sentences. Review
+// and assignment sit together in the Reservations row's Approve cell, so
+// ticking Create (self-reserve) never grants them; raising a statutory payment
+// is the Payment requests row's Process cell, so ticking Create for a
+// requester role never grants it (C7); the category master sits with the
+// other configuration under Administration.
+func TestAccountsManagerActionsHaveCellsAndLabels(t *testing.T) {
+	want := []struct {
+		grant store.Grant
+		cell  string
+		label string
+	}{
+		{store.Grant{Resource: "accounts_review", Action: "approve"}, "reservations:approve", "Accounts review: approve and assign"},
+		{store.Grant{Resource: "accounts_review", Action: "return"}, "reservations:approve", "Accounts review: send back"},
+		{store.Grant{Resource: "reservation", Action: "assign"}, "reservations:approve", "Reservations: assign"},
+		{store.Grant{Resource: "request", Action: "create_statutory"}, "requests:process", "Requests: raise statutory payments"},
+		{store.Grant{Resource: "statutory_category", Action: "view"}, "administration:view", "Statutory Category · view"},
+		{store.Grant{Resource: "statutory_category", Action: "edit"}, "administration:edit", "Statutory Category · edit"},
+	}
+	found := map[store.Grant]permAdvanced{}
+	for _, row := range buildPermMatrix(nil, nil) {
+		for _, entry := range row.Advanced {
+			found[store.Grant{Resource: entry.Resource, Action: entry.Action}] = entry
+		}
+	}
+	for _, w := range want {
+		entry, ok := found[w.grant]
+		if !ok {
+			t.Fatalf("%s:%s is in no Advanced list", w.grant.Resource, w.grant.Action)
+		}
+		if entry.Cell != w.cell || entry.Label != w.label {
+			t.Fatalf("%s:%s = cell %q label %q, want %q %q", w.grant.Resource, w.grant.Action, entry.Cell, entry.Label, w.cell, w.label)
 		}
 	}
 }

@@ -4836,8 +4836,10 @@ test.describe('G · referential integrity', () => {
     // And the same form with a real role id does apply, both halves together —
     // which is what makes the rollback above a transaction and not a broken route.
     await adminPage.goto('/roles');
+    // Exact: the editable "Accounts Manager" role (CR-03/05) also contains the word.
     const managerHref = await adminPage
-      .locator('.segmented a', { hasText: 'Manager' })
+      .locator('.segmented')
+      .getByRole('link', { name: 'Manager', exact: true })
       .getAttribute('href');
     const managerID = managerHref!.split('=')[1];
     const saved = await probePost(adminPage, '/users', {

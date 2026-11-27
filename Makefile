@@ -30,8 +30,10 @@ vet:
 test:
 	$(GO) test $(GO_PACKAGES)
 
+# internal/app runs ~450 sequential HTTP tests; under -race that is ~17 minutes,
+# past go test's default 10m timeout. Slowness, not a hang.
 test-race:
-	$(GO) test -race $(GO_PACKAGES)
+	$(GO) test -race -timeout 30m $(GO_PACKAGES)
 
 test-cover:
 	$(GO) test $(GO_PACKAGES) -coverprofile=output/coverage.out

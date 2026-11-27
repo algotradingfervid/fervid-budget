@@ -112,8 +112,8 @@ func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason
 	}
 	defer tx.Rollback()
 	var status string
-	var processingBy sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT status, processing_by FROM payment_requests WHERE id=?`, id).Scan(&status, &processingBy); err != nil {
+	var processingBy, assignedBy sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT status, processing_by, assigned_by FROM payment_requests WHERE id=?`, id).Scan(&status, &processingBy, &assignedBy); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, ErrNotFound
 		}
@@ -131,12 +131,29 @@ func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason
 	if err != nil {
 		return false, err
 	}
-	if back {
+	// Every path below leaves the request with nobody holding it, so the
+	// Accounts Manager's assignment and note to the holder go too: the next
+	// assignment writes its own.
+	summary := actor.Name + " released the reservation: "
+	switch {
+	case back:
 		reason = "back to awaiting approval: " + reason
-	} else if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='approved', processing_by=NULL, processing_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing'`, id); err != nil {
-		return false, err
+		if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET assigned_by=NULL, assign_note='' WHERE id=?`, id); err != nil {
+			return false, err
+		}
+	case assignedBy.Valid:
+		// Assigned by the Accounts Manager (CR-03/05): it goes back to them in
+		// Accounts review, with its deductions, never to an open pool.
+		if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='accounts_review', processing_by=NULL, processing_at=NULL, assigned_by=NULL, assign_note='', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing'`, id); err != nil {
+			return false, err
+		}
+		summary = actor.Name + " released it back to Accounts review: "
+	default:
+		if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='approved', processing_by=NULL, processing_at=NULL, assigned_by=NULL, assign_note='', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing'`, id); err != nil {
+			return false, err
+		}
 	}
-	if err := recordAuditTx(ctx, tx, auditBy(actor, "release", "payment_request", &id, actor.Name+" released the reservation: "+reason).withChange(map[string]any{"processing_by": processingBy.Int64}, nil)); err != nil {
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "release", "payment_request", &id, summary+reason).withChange(map[string]any{"processing_by": processingBy.Int64}, nil)); err != nil {
 		return false, err
 	}
 	return back, tx.Commit()
@@ -144,11 +161,18 @@ func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason
 
 // ReassignReservation hands a reservation to another user without ever returning
 // the request to the open queue: status stays 'processing' and only
-// processing_by moves, so no third party can slip in between. authorized is the
-// handler-resolved reservation:reassign grant; the store fails closed without it.
+// processing_by moves, so no third party can slip in between. mayReassign and
+// mayAssign are the handler-resolved reservation:reassign and
+// reservation:assign grants; the store reads them again inside the
+// transaction and fails closed without the one it needs.
 // reason is required and is shown in the request's history.
-func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserID int64, reason string, authorized bool) error {
-	if !authorized {
+//
+// Work the Accounts Manager assigned (assigned_by set, CR-03/05) is handing
+// out work, so either grant will do, the new holder must pass the same rules
+// as an assignee in review (assigneeTx), and the actor becomes its assigner.
+// A request someone took for themselves needs reservation:reassign.
+func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserID int64, reason string, mayReassign, mayAssign bool) error {
+	if !mayReassign && !mayAssign {
 		return fmt.Errorf("%w: reassigning someone else's reservation needs the reassign permission", ErrForbidden)
 	}
 	reason = strings.TrimSpace(reason)
@@ -161,10 +185,10 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 	}
 	defer tx.Rollback()
 	var status string
-	var processingBy sql.NullInt64
+	var processingBy, assignedBy sql.NullInt64
 	var requesterID int64
 	var paidOnVerbal int
-	if err := tx.QueryRowContext(ctx, `SELECT status, processing_by, requester_id, paid_on_verbal FROM payment_requests WHERE id=?`, id).Scan(&status, &processingBy, &requesterID, &paidOnVerbal); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT status, processing_by, assigned_by, requester_id, paid_on_verbal FROM payment_requests WHERE id=?`, id).Scan(&status, &processingBy, &assignedBy, &requesterID, &paidOnVerbal); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -173,6 +197,18 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 	if status != "processing" || !processingBy.Valid {
 		return fmt.Errorf("%w: only a reserved request can be reassigned", ErrForbidden)
 	}
+	// The handler's flags may be stale (a grant removed after the form
+	// loaded), so the grants are read again on this transaction and both must
+	// agree, as AccountsApprove does.
+	ps, err := effectivePermissionsQ(ctx, tx, actor.ID)
+	if err != nil {
+		return err
+	}
+	mayReassign = mayReassign && ps.Can("reservation", "reassign")
+	mayAssign = mayAssign && ps.Can("reservation", "assign")
+	if !mayReassign && (!assignedBy.Valid || !mayAssign) {
+		return fmt.Errorf("%w: reassigning someone else's reservation needs the reassign permission", ErrForbidden)
+	}
 	if paidOnVerbal == 1 && toUserID == requesterID {
 		return fmt.Errorf("%w: a request paid on a verbal approval cannot be handed to its own requester", ErrForbidden)
 	}
@@ -180,19 +216,29 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 		return fmt.Errorf("%w: that person already holds this reservation", ErrValidation)
 	}
 	var toName string
-	var active int
-	if err := tx.QueryRowContext(ctx, `SELECT name, active FROM users WHERE id=?`, toUserID).Scan(&toName, &active); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
+	if assignedBy.Valid {
+		if toName, err = assigneeTx(ctx, tx, toUserID); err != nil {
+			return err
 		}
-		return err
+	} else {
+		var active int
+		if err := tx.QueryRowContext(ctx, `SELECT name, active FROM users WHERE id=?`, toUserID).Scan(&toName, &active); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if active == 0 {
+			return fmt.Errorf("%w: that user is deactivated", ErrValidation)
+		}
 	}
-	if active == 0 {
-		return fmt.Errorf("%w: that user is deactivated", ErrValidation)
-	}
+	// assigned_by moves to the actor only on assigned work; a self-reserved
+	// request keeps its NULL. The Accounts Manager's note stays for the new
+	// holder; the reason goes to the history.
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests
-		SET processing_by=?, processing_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
-		WHERE id=? AND status='processing' AND processing_by=?`, toUserID, id, processingBy.Int64)
+		SET processing_by=?, processing_at=CURRENT_TIMESTAMP, assigned_by=CASE WHEN assigned_by IS NULL THEN NULL ELSE ? END,
+		updated_at=CURRENT_TIMESTAMP
+		WHERE id=? AND status='processing' AND processing_by=?`, toUserID, actor.ID, id, processingBy.Int64)
 	if err != nil {
 		return classify(err)
 	}
@@ -211,7 +257,8 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 }
 
 // RecordPaymentForRequest atomically appends a payment to the request the actor
-// holds. Installments return to approved with the remaining balance payable;
+// holds. Installments return to approved (to Accounts review while it is on)
+// with the remaining balance payable;
 // settled closes, while partial asks the manager to decide a proposed shortfall.
 // The cumulative amount cannot exceed approval. Confirmation keys and balance
 // snapshots reject replays and stale forms, including after a fresh reservation.
@@ -299,7 +346,7 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	in.VendorPayee = displayPayee
 	in.InvoiceNo = invoiceNo
 	// Validated on this transaction, not the pool (see rowQuerier).
-	if err := validatePaymentTx(ctx, tx, in, treatment == "recoverable"); err != nil {
+	if err := validateRequestPaymentTx(ctx, tx, in, requestID, treatment); err != nil {
 		return 0, err
 	}
 	// B4 (CR-01): an urgent request approved in the app whose money went out
@@ -362,6 +409,20 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 		return 0, fmt.Errorf("%w: another payment was recorded after this form opened; reopen the payment form to use the current balance", ErrValidation)
 	}
 	remaining := ceiling - previouslyPaid
+	// CR-03/05: the form's amount is what went to the bank. The first live
+	// payment also carries the request's deductions, and settles at bank plus
+	// deductions (C14, C16).
+	bank := in.Amount
+	deductions, err := firstPaymentDeductionsTx(ctx, tx, requestID)
+	if err != nil {
+		return 0, err
+	}
+	if dedTotal := DeductionsTotal(deductions); dedTotal > 0 {
+		if net := remaining - dedTotal; bank > net {
+			return 0, fmt.Errorf("%w: %s is more than the net to transfer of %s.", ErrValidation, money.FormatPaise(bank), money.FormatPaise(net))
+		}
+		in.Amount = bank + dedTotal
+	}
 	if in.Amount < remaining && settlement == "settled" && partialReason == "" {
 		return 0, fmt.Errorf("%w: explain the deduction or agreed adjustment before closing a short payment", ErrValidation)
 	}
@@ -401,14 +462,37 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if err != nil {
 		return 0, err
 	}
+	if err := writePaymentSplitsTx(ctx, tx, requestID, id, in.Amount); err != nil {
+		return 0, err
+	}
+	if len(deductions) > 0 {
+		if _, err := s.copyDeductionsToPaymentTx(ctx, tx, requestID, id); err != nil {
+			return 0, err
+		}
+	}
 	newStatus := "completed"
 	if settlement == "partial" {
 		newStatus = "partial_review"
 	}
+	// An installment leaves a balance to pay, so the request leaves
+	// processing: back to the Accounts Manager while Accounts review is on
+	// (never to an open pool any accountant could take), else to 'approved'.
+	// Either way nobody holds it, so the assignment goes with the holder.
+	releaseHolder := false
 	if settlement == "installment" && in.Amount < remaining {
+		releaseHolder = true
 		newStatus = "approved"
+		if on, err := appSetting(ctx, tx, SettingAccountsReview); err != nil {
+			return 0, err
+		} else if on == "1" {
+			newStatus = "accounts_review"
+		}
 	}
-	upd, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?, processing_by=CASE WHEN ?='approved' THEN NULL ELSE processing_by END, processing_at=CASE WHEN ?='approved' THEN NULL ELSE processing_at END, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing' AND processing_by=?`, newStatus, newStatus, newStatus, requestID, actor.ID)
+	upd, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?,
+		processing_by=CASE WHEN ? THEN NULL ELSE processing_by END, processing_at=CASE WHEN ? THEN NULL ELSE processing_at END,
+		assigned_by=CASE WHEN ? THEN NULL ELSE assigned_by END, assign_note=CASE WHEN ? THEN '' ELSE assign_note END,
+		updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing' AND processing_by=?`,
+		newStatus, releaseHolder, releaseHolder, releaseHolder, releaseHolder, requestID, actor.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -421,6 +505,7 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	after.RequestID = &requestID
 	after.Settlement = storedSettlement
 	after.PartialReason = partialReason
+	after.DeductionsTotal = DeductionsTotal(deductions)
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "create", "payment", &id, "Recorded payment "+money.FormatPaise(in.Amount)).withChange(nil, after)); err != nil {
 		return 0, err
 	}
@@ -429,7 +514,10 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 		reqAction, reqSummary = "mark_partial", actor.Name+" recorded a partial settlement: "+partialReason
 	}
 	if settlement == "installment" {
-		reqAction, reqSummary = "installment", actor.Name+" recorded an installment; "+money.FormatPaise(remaining-in.Amount)+" remains approved for payment"
+		reqAction, reqSummary = "installment", actor.Name+" recorded an installment; "+installmentRemains(remaining-in.Amount, newStatus)
+	}
+	if len(deductions) > 0 {
+		reqSummary = deductionsSettleSummary(actor, settlement, bank, previouslyPaid+in.Amount, remaining-in.Amount, newStatus, deductions, partialReason)
 	}
 	auditAfter["status"], auditAfter["payment_id"] = newStatus, id
 	if err := recordAuditTx(ctx, tx, auditBy(actor, reqAction, "payment_request", &requestID, reqSummary+verbalNote).withChange(auditBefore, auditAfter)); err != nil {
@@ -644,6 +732,10 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		q += `r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0`
 	case "processing":
 		q += `r.status='processing'`
+	case "mine":
+		// "Assigned to me" (CR-03/05): what the reader holds and must pay.
+		q += `r.status='processing' AND r.processing_by=?`
+		args = append(args, opts.ViewerID)
 	case "hold":
 		// A hold pauses an approved request and every writer that moves a
 		// request off 'approved' clears it, so the status test is belt and

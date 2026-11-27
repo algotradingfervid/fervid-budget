@@ -2,7 +2,7 @@ package app
 
 // The permission matrix on the Roles screen. The screen draws 9 rows (areas
 // of the product) by 7 columns (view, create, edit, approve, process, cancel,
-// export); underneath are 21 resources with their own action lists. This file
+// export); underneath are 23 resources with their own action lists. This file
 // is the only place the two are mapped onto each other. Enforcement never
 // uses it: permissions are stored and checked one (resource, action) pair at
 // a time.
@@ -75,6 +75,9 @@ var permGroups = []permGroupDef{
 				{Resource: "request", Action: "withdraw"}, {Resource: "request", Action: "cancel"},
 				{Resource: "approval", Action: "cancel"},
 			},
+			// Raising a statutory payment (CR-03/05) is the Accounts Manager's,
+			// not every requester's, so it is not part of Create.
+			"process": {{Resource: "request", Action: "create_statutory"}},
 		},
 	},
 	{
@@ -98,9 +101,15 @@ var permGroups = []permGroupDef{
 	{
 		Key:       "reservations",
 		Label:     "Reservations",
-		Resources: []string{"reservation"},
+		Resources: []string{"reservation", "accounts_review"},
 		Cells: map[string][]store.Grant{
 			"create": {{Resource: "reservation", Action: "reserve"}},
+			// Accounts review (CR-03/05): approve a request for payment and
+			// assign it to a colleague, or send it back to its approver.
+			"approve": {
+				{Resource: "accounts_review", Action: "approve"}, {Resource: "accounts_review", Action: "return"},
+				{Resource: "reservation", Action: "assign"},
+			},
 			"edit":   {{Resource: "reservation", Action: "reassign"}},
 			"cancel": {{Resource: "reservation", Action: "release"}},
 		},
@@ -164,17 +173,19 @@ var permGroups = []permGroupDef{
 	{
 		Key:       "administration",
 		Label:     "Administration",
-		Resources: []string{"user", "role", "notification", "config", "audit", "backup"},
+		Resources: []string{"user", "role", "notification", "config", "statutory_category", "audit", "backup"},
 		Cells: map[string][]store.Grant{
 			"view": {
 				{Resource: "user", Action: "view"}, {Resource: "role", Action: "view"},
 				{Resource: "notification", Action: "view"}, {Resource: "config", Action: "view"},
+				{Resource: "statutory_category", Action: "view"},
 				{Resource: "audit", Action: "view"}, {Resource: "backup", Action: "view"},
 			},
 			"create": {{Resource: "user", Action: "create"}, {Resource: "role", Action: "create"}, {Resource: "backup", Action: "create"}},
 			"edit": {
 				{Resource: "user", Action: "edit"}, {Resource: "role", Action: "edit"},
 				{Resource: "notification", Action: "edit"}, {Resource: "config", Action: "edit"},
+				{Resource: "statutory_category", Action: "edit"},
 			},
 			"cancel": {{Resource: "role", Action: "delete"}},
 		},
@@ -184,7 +195,11 @@ var permGroups = []permGroupDef{
 // permActionLabels names the Advanced entries whose derived label
 // ("<Entity> · <action>") would not say what the permission does.
 var permActionLabels = map[store.Grant]string{
-	{Resource: "payment", Action: "pay_verbal"}: "Pay urgent requests on verbal approval",
+	{Resource: "payment", Action: "pay_verbal"}:       "Pay urgent requests on verbal approval",
+	{Resource: "accounts_review", Action: "approve"}:  "Accounts review: approve and assign",
+	{Resource: "accounts_review", Action: "return"}:   "Accounts review: send back",
+	{Resource: "reservation", Action: "assign"}:       "Reservations: assign",
+	{Resource: "request", Action: "create_statutory"}: "Requests: raise statutory payments",
 }
 
 // permActionLabel is the Advanced label for one canonical action.

@@ -16,9 +16,10 @@ export default page({
     section('The screen'),
     shot('admin/roles', 'The permission matrix for one role. The tabs across the top are the roles that exist.'),
     prose(
-      'The tabs are the roles. Four are seeded and marked as system roles — Requester, Manager, ' +
+      'The tabs are the roles. Five are seeded. Four are marked as system roles — Requester, Manager, ' +
       'Accounts and Admin — and any role you create yourself appears alongside them carrying a ' +
-      '`custom` marker.\n\n' +
+      '`custom` marker. The fifth, Accounts Manager, is seeded as an editable starter role, so it ' +
+      'carries the `custom` marker too.\n\n' +
       '**Copy this role** and **＋ New role** sit at the top right, and appear only if you may ' +
       'create roles.\n\n' +
       'Under the tabs sits the selected role’s card: its name, its description, and a pill counting ' +
@@ -171,9 +172,9 @@ export default page({
 
     section('The administrator role'),
     prose(
-      'Admin is the widest role there is. It holds every one of the 67 permissions the product ' +
+      'Admin is the widest role there is. It holds every one of the 73 permissions the product ' +
       'defines and the `all` scope on both requests and payments, which makes it a strict superset ' +
-      'of the other three. That is why an administrator reaches every screen, and why you cannot ' +
+      'of the other four. That is why an administrator reaches every screen, and why you cannot ' +
       'reproduce a colleague’s missing button on your own account — see ' +
       '[What an administrator can do](page:admin/what-you-can-do).',
     ),

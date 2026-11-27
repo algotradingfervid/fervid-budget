@@ -4,7 +4,7 @@ export default page({
   section: 'reference',
   slug: 'permissions-matrix',
   title: 'The permission matrix',
-  summary: 'Which of the four built-in roles may do what, taken from the running system.',
+  summary: 'Which of the five built-in roles may do what, taken from the running system.',
   blocks: [
     prose(
       `Nothing in this product decides anything by looking at a role name. Every screen, every button
@@ -13,22 +13,23 @@ export default page({
        written here as \`request:withdraw\`.`,
     ),
     prose(
-      `There are 21 resources and 67 permissions between them. Four roles ship with the product, and
+      `There are 23 resources and 73 permissions between them. Five roles ship with the product, and
        this is what each of them holds.`,
     ),
     table(
       ['Role', 'What it is for', 'Permissions held', 'People holding it'],
       [
-        ['Requester', 'Raise and manage your own payment requests.', '9 of 67', '30'],
-        ['Manager', 'Review and decide on payment requests.', '11 of 67', '12'],
-        ['Accounts', 'Process approved requests and record payments.', '20 of 67', '10'],
-        ['Admin', 'Full administrative access.', 'All 67', '4'],
+        ['Requester', 'Raise and manage your own payment requests.', '9 of 73', '30'],
+        ['Manager', 'Review and decide on payment requests.', '11 of 73', '12'],
+        ['Accounts', 'Process approved requests and record payments.', '20 of 73', '10'],
+        ['Accounts Manager', 'Review approved requests, record deductions and assign them to Accounts; raise statutory payments.', '30 of 73', '0'],
+        ['Admin', 'Full administrative access.', 'All 73', '4'],
       ],
-      'The four built-in roles, as they stand in this system today. Both the descriptions and the counts are read from the live data.',
+      'The five built-in roles, as they stand in this system today. Both the descriptions and the counts are read from the live data.',
     ),
     note(
       `A person can hold more than one role, and their permissions are the union of all of them. These
-       four are only the ones the product ships with — an administrator can create others, so your
+       five are only the ones the product ships with — an administrator can create others, so your
        organisation may have roles this page does not name.`,
     ),
 
@@ -38,80 +39,86 @@ export default page({
        the database right now.`,
     ),
     table(
-      ['Resource', 'Action', 'Requester', 'Manager', 'Accounts', 'Admin'],
+      ['Resource', 'Action', 'Requester', 'Manager', 'Accounts', 'Accounts Manager', 'Admin'],
       [
-        ['`approval`', '`accept_partial`', '—', '✓', '—', '✓'],
-        ['`approval`', '`approve`', '—', '✓', '—', '✓'],
-        ['`approval`', '`cancel`', '—', '✓', '—', '✓'],
-        ['`approval`', '`reassign`', '—', '✓', '—', '✓'],
-        ['`approval`', '`reject`', '—', '✓', '—', '✓'],
-        ['`approval`', '`return`', '—', '✓', '—', '✓'],
-        ['`attachment`', '`create`', '✓', '—', '✓', '✓'],
-        ['`attachment`', '`view`', '✓', '✓', '✓', '✓'],
-        ['`audit`', '`view`', '—', '—', '—', '✓'],
-        ['`backup`', '`create`', '—', '—', '—', '✓'],
-        ['`backup`', '`view`', '—', '—', '—', '✓'],
-        ['`budget`', '`edit`', '—', '—', '—', '✓'],
-        ['`budget`', '`view`', '—', '—', '—', '✓'],
-        ['`config`', '`edit`', '—', '—', '—', '✓'],
-        ['`config`', '`view`', '—', '—', '—', '✓'],
-        ['`grid`', '`export`', '—', '—', '—', '✓'],
-        ['`grid`', '`view`', '—', '✓', '✓', '✓'],
-        ['`head`', '`create`', '—', '—', '—', '✓'],
-        ['`head`', '`edit`', '—', '—', '—', '✓'],
-        ['`head`', '`view`', '—', '—', '—', '✓'],
-        ['`month`', '`create`', '—', '—', '—', '✓'],
-        ['`month`', '`lock`', '—', '—', '—', '✓'],
-        ['`month`', '`view`', '—', '—', '—', '✓'],
-        ['`notification`', '`edit`', '—', '—', '—', '✓'],
-        ['`notification`', '`view`', '—', '—', '—', '✓'],
-        ['`payment`', '`create`', '—', '—', '✓', '✓'],
-        ['`payment`', '`edit`', '—', '—', '✓', '✓'],
-        ['`payment`', '`hold`', '—', '—', '✓', '✓'],
-        ['`payment`', '`mark_partial`', '—', '—', '✓', '✓'],
-        ['`payment`', '`pay_verbal`', '—', '—', '✓', '✓'],
-        ['`payment`', '`process`', '—', '—', '✓', '✓'],
-        ['`payment`', '`settle`', '—', '—', '✓', '✓'],
-        ['`payment`', '`view`', '—', '—', '✓', '✓'],
-        ['`payment`', '`void`', '—', '—', '✓', '✓'],
-        ['`project`', '`create`', '—', '—', '—', '✓'],
-        ['`project`', '`edit`', '—', '—', '—', '✓'],
-        ['`project`', '`view`', '—', '—', '—', '✓'],
-        ['`recoverable_category`', '`create`', '—', '—', '—', '✓'],
-        ['`recoverable_category`', '`delete`', '—', '—', '—', '✓'],
-        ['`recoverable_category`', '`edit`', '—', '—', '—', '✓'],
-        ['`recoverable_category`', '`view`', '—', '—', '—', '✓'],
-        ['`recoverable_report`', '`export`', '—', '—', '✓', '✓'],
-        ['`recoverable_report`', '`view`', '—', '—', '✓', '✓'],
-        ['`report`', '`export`', '—', '—', '✓', '✓'],
-        ['`report`', '`view`', '—', '✓', '✓', '✓'],
-        ['`request`', '`cancel`', '✓', '—', '—', '✓'],
-        ['`request`', '`comment`', '✓', '✓', '✓', '✓'],
-        ['`request`', '`create`', '✓', '—', '—', '✓'],
-        ['`request`', '`edit`', '✓', '—', '—', '✓'],
-        ['`request`', '`reraise`', '✓', '—', '—', '✓'],
-        ['`request`', '`view`', '✓', '✓', '✓', '✓'],
-        ['`request`', '`withdraw`', '✓', '—', '—', '✓'],
-        ['`reservation`', '`reassign`', '—', '—', '—', '✓'],
-        ['`reservation`', '`release`', '—', '—', '✓', '✓'],
-        ['`reservation`', '`reserve`', '—', '—', '✓', '✓'],
-        ['`role`', '`create`', '—', '—', '—', '✓'],
-        ['`role`', '`delete`', '—', '—', '—', '✓'],
-        ['`role`', '`edit`', '—', '—', '—', '✓'],
-        ['`role`', '`view`', '—', '—', '—', '✓'],
-        ['`user`', '`create`', '—', '—', '—', '✓'],
-        ['`user`', '`edit`', '—', '—', '—', '✓'],
-        ['`user`', '`view`', '—', '—', '—', '✓'],
-        ['`vendor`', '`create`', '—', '—', '—', '✓'],
-        ['`vendor`', '`edit`', '—', '—', '—', '✓'],
-        ['`vendor`', '`view`', '—', '—', '—', '✓'],
-        ['`vendor_bank`', '`edit`', '—', '—', '—', '✓'],
-        ['`vendor_bank`', '`view`', '—', '—', '—', '✓'],
+        ['`accounts_review`', '`approve`', '—', '—', '—', '✓', '✓'],
+        ['`accounts_review`', '`return`', '—', '—', '—', '✓', '✓'],
+        ['`approval`', '`accept_partial`', '—', '✓', '—', '—', '✓'],
+        ['`approval`', '`approve`', '—', '✓', '—', '—', '✓'],
+        ['`approval`', '`cancel`', '—', '✓', '—', '—', '✓'],
+        ['`approval`', '`reassign`', '—', '✓', '—', '—', '✓'],
+        ['`approval`', '`reject`', '—', '✓', '—', '—', '✓'],
+        ['`approval`', '`return`', '—', '✓', '—', '—', '✓'],
+        ['`attachment`', '`create`', '✓', '—', '✓', '✓', '✓'],
+        ['`attachment`', '`view`', '✓', '✓', '✓', '✓', '✓'],
+        ['`audit`', '`view`', '—', '—', '—', '—', '✓'],
+        ['`backup`', '`create`', '—', '—', '—', '—', '✓'],
+        ['`backup`', '`view`', '—', '—', '—', '—', '✓'],
+        ['`budget`', '`edit`', '—', '—', '—', '—', '✓'],
+        ['`budget`', '`view`', '—', '—', '—', '—', '✓'],
+        ['`config`', '`edit`', '—', '—', '—', '—', '✓'],
+        ['`config`', '`view`', '—', '—', '—', '—', '✓'],
+        ['`grid`', '`export`', '—', '—', '—', '—', '✓'],
+        ['`grid`', '`view`', '—', '✓', '✓', '✓', '✓'],
+        ['`head`', '`create`', '—', '—', '—', '—', '✓'],
+        ['`head`', '`edit`', '—', '—', '—', '—', '✓'],
+        ['`head`', '`view`', '—', '—', '—', '—', '✓'],
+        ['`month`', '`create`', '—', '—', '—', '—', '✓'],
+        ['`month`', '`lock`', '—', '—', '—', '—', '✓'],
+        ['`month`', '`view`', '—', '—', '—', '—', '✓'],
+        ['`notification`', '`edit`', '—', '—', '—', '—', '✓'],
+        ['`notification`', '`view`', '—', '—', '—', '—', '✓'],
+        ['`payment`', '`create`', '—', '—', '✓', '✓', '✓'],
+        ['`payment`', '`edit`', '—', '—', '✓', '✓', '✓'],
+        ['`payment`', '`hold`', '—', '—', '✓', '✓', '✓'],
+        ['`payment`', '`mark_partial`', '—', '—', '✓', '✓', '✓'],
+        ['`payment`', '`pay_verbal`', '—', '—', '✓', '✓', '✓'],
+        ['`payment`', '`process`', '—', '—', '✓', '✓', '✓'],
+        ['`payment`', '`settle`', '—', '—', '✓', '✓', '✓'],
+        ['`payment`', '`view`', '—', '—', '✓', '✓', '✓'],
+        ['`payment`', '`void`', '—', '—', '✓', '✓', '✓'],
+        ['`project`', '`create`', '—', '—', '—', '—', '✓'],
+        ['`project`', '`edit`', '—', '—', '—', '—', '✓'],
+        ['`project`', '`view`', '—', '—', '—', '—', '✓'],
+        ['`recoverable_category`', '`create`', '—', '—', '—', '—', '✓'],
+        ['`recoverable_category`', '`delete`', '—', '—', '—', '—', '✓'],
+        ['`recoverable_category`', '`edit`', '—', '—', '—', '—', '✓'],
+        ['`recoverable_category`', '`view`', '—', '—', '—', '—', '✓'],
+        ['`recoverable_report`', '`export`', '—', '—', '✓', '✓', '✓'],
+        ['`recoverable_report`', '`view`', '—', '—', '✓', '✓', '✓'],
+        ['`report`', '`export`', '—', '—', '✓', '✓', '✓'],
+        ['`report`', '`view`', '—', '✓', '✓', '✓', '✓'],
+        ['`request`', '`cancel`', '✓', '—', '—', '—', '✓'],
+        ['`request`', '`comment`', '✓', '✓', '✓', '✓', '✓'],
+        ['`request`', '`create`', '✓', '—', '—', '✓', '✓'],
+        ['`request`', '`create_statutory`', '—', '—', '—', '✓', '✓'],
+        ['`request`', '`edit`', '✓', '—', '—', '✓', '✓'],
+        ['`request`', '`reraise`', '✓', '—', '—', '✓', '✓'],
+        ['`request`', '`view`', '✓', '✓', '✓', '✓', '✓'],
+        ['`request`', '`withdraw`', '✓', '—', '—', '✓', '✓'],
+        ['`reservation`', '`assign`', '—', '—', '—', '✓', '✓'],
+        ['`reservation`', '`reassign`', '—', '—', '—', '✓', '✓'],
+        ['`reservation`', '`release`', '—', '—', '✓', '✓', '✓'],
+        ['`reservation`', '`reserve`', '—', '—', '✓', '✓', '✓'],
+        ['`role`', '`create`', '—', '—', '—', '—', '✓'],
+        ['`role`', '`delete`', '—', '—', '—', '—', '✓'],
+        ['`role`', '`edit`', '—', '—', '—', '—', '✓'],
+        ['`role`', '`view`', '—', '—', '—', '—', '✓'],
+        ['`statutory_category`', '`edit`', '—', '—', '—', '—', '✓'],
+        ['`statutory_category`', '`view`', '—', '—', '—', '✓', '✓'],
+        ['`user`', '`create`', '—', '—', '—', '—', '✓'],
+        ['`user`', '`edit`', '—', '—', '—', '—', '✓'],
+        ['`user`', '`view`', '—', '—', '—', '—', '✓'],
+        ['`vendor`', '`create`', '—', '—', '—', '—', '✓'],
+        ['`vendor`', '`edit`', '—', '—', '—', '—', '✓'],
+        ['`vendor`', '`view`', '—', '—', '—', '—', '✓'],
+        ['`vendor_bank`', '`edit`', '—', '—', '—', '—', '✓'],
+        ['`vendor_bank`', '`view`', '—', '—', '—', '—', '✓'],
       ],
-      'All 67 permissions against the four built-in roles.',
+      'All 73 permissions against the five built-in roles.',
     ),
     prose(
-      `The roles screen does not draw all 67 rows. It groups them into nine pages and seven action
+      `The roles screen does not draw all 73 rows. It groups them into nine pages and seven action
        columns, so one tick there can stand for several permissions at once — the **Approve** cell on
        the Payment requests row covers five \`approval\` actions together (approve, reject, return,
        reassign and accept_partial), while the sixth, \`approval:cancel\`, sits in the **Cancel** cell
@@ -140,13 +147,14 @@ export default page({
       ],
       'The four settings the Records it can see control offers.',
     ),
-    prose(`These are the scopes the four built-in roles carry today.`),
+    prose(`These are the scopes the five built-in roles carry today.`),
     table(
       ['Role', 'Scope on `request`', 'Scope on `payment`'],
       [
         ['Requester', '`own`', 'None'],
         ['Manager', '`all`', 'None'],
         ['Accounts', '`all`', '`all`'],
+        ['Accounts Manager', '`all`', '`all`'],
         ['Admin', '`all`', '`all`'],
       ],
       'Data scopes as they stand in this system. Only these two resources are scoped.',
@@ -215,16 +223,28 @@ export default page({
        recoverables list, but not the variance grid.`,
     ),
     warning(
-      `\`reservation:reassign\` is an administrator permission. An accountant can release a claim they
+      `\`reservation:reassign\` belongs to the Admin and Accounts Manager roles, not to Accounts. An accountant can release a claim they
        hold themselves, but taking one off a colleague is not theirs to do. Somebody who opens the
        release screen for a colleague's claim is told "Only the person holding this reservation can
        release it."; a release sent from a page that went out of date while the claim changed hands
        is refused with "Only the assignee may release this request".`,
     ),
 
+    subsection('Accounts Manager'),
+    prose(
+      `The Accounts Manager role holds every permission the Accounts role holds, and ten more: it can
+       approve or return a request at accounts review (\`accounts_review:approve\` and
+       \`accounts_review:return\`), assign and reassign a request to somebody in Accounts
+       (\`reservation:assign\` and \`reservation:reassign\`), raise statutory payment requests
+       (\`request:create_statutory\`, with \`request:create\`, \`request:edit\`, \`request:withdraw\` and
+       \`request:reraise\`), and read the statutory categories (\`statutory_category:view\`). Like
+       Accounts, it holds no approval permission, no \`request:cancel\` and nothing in administration;
+       editing the statutory categories is left to Admin.`,
+    ),
+
     subsection('Admin'),
     prose(
-      `The administrator holds all 67 permissions and reaches every screen. The full menu is what that
+      `The administrator holds all 73 permissions and reaches every screen. The full menu is what that
        looks like.`,
     ),
     shot(
@@ -266,7 +286,7 @@ export default page({
       },
       {
         q: 'Why does the roles screen show fewer rows than this page?',
-        a: `It groups the 67 permissions into nine pages and seven columns so the common case is one
+        a: `It groups the 73 permissions into nine pages and seven columns so the common case is one
             tick. Open the Advanced disclosure on a row to see and set its individual permissions.`,
       },
     ]),

@@ -1738,6 +1738,13 @@ pre {
   margin-left: 28px;
 }
 
+/* The register has nine columns; at 1280 px beside the sidebar the default
+   220px action column pushed Actions out of view. View and Edit share a line
+   and Remove wraps under them. */
+.payments-table td.actions-cell {
+  min-width: 150px;
+}
+
 .payments-table tr.is-voided td {
   color: var(--muted);
   background: #f8f5ef;
@@ -4387,3 +4394,170 @@ a[href^="mailto:"] { text-decoration: underline; }
 @media (max-width: 860px) and (max-height: 500px) {
   .page .action-bar { position: static; box-shadow: none; backdrop-filter: none; }
 }
+
+/* CR-03/05 */
+/* Gross → deductions → net: .compare with two new row kinds (mock-up N2). */
+.compare .cmp-row.ded .l { color: var(--ink-2); font-weight: 650; }
+.compare .cmp-row .l small { display: block; color: var(--muted); font-weight: 600; font-size: 11.5px; }
+/* CR-03/05 · Accounts review (W1-A): the review stage's pill, the gross →
+   deductions → net block, the deduction lines editor, the assignee picker
+   and the review page's two columns. */
+/* N1: terracotta "approved" family, dashed so it never reads as plain Approved. */
+.pill.review { background: var(--brand-tint); color: var(--brand-2); border-color: var(--brand); border-style: dashed; }
+.pill.statutory { background: #e6eef0; color: #24555f; border-color: #c3d8dc; }
+
+/* N2: .compare gains a row per deduction and the net to transfer. */
+.compare .cmp-row.ded .l { color: var(--ink-2); font-weight: 650; }
+.compare .cmp-row.ded .v { font-size: 14px; font-weight: 700; color: var(--ink-2); }
+.compare .cmp-row.net { background: var(--brand-tint); border-top: 2px solid var(--brand); }
+.compare .cmp-row.net .l { color: var(--brand-2); font-size: 13px; font-weight: 800; }
+.compare .cmp-row.net .v { color: var(--brand-2); font-size: 26px; line-height: 1.1; }
+.compare .cmp-row.net.is-bad { background: var(--bad-soft); border-top-color: var(--bad); }
+.compare .cmp-row.net.is-bad .l, .compare .cmp-row.net.is-bad .v { color: var(--bad); }
+.compare .cmp-row .v small { display: block; text-align: right; font-size: 11.5px; font-weight: 650; color: var(--muted); }
+/* Payment entry "What to transfer": facts beside the figures; stacked on phones. */
+.ded-transfer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ded-transfer > .dl { grid-template-columns: 1fr; border-right: 1px solid var(--line); }
+.ded-transfer > .dl > div { border-right: 0; }
+.ded-transfer-figures { padding: 12px; }
+@media (max-width: 860px) {
+  .ded-transfer { grid-template-columns: 1fr; }
+  .ded-transfer > .dl { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+/* Statutory category rows on Configuration: name, authority and the fixed
+   code note stacked in one cell. Wide only on desktop; the phone card stacks. */
+.cat-cell { display: grid; gap: 6px; }
+.cat-cell input { min-height: 34px; padding: 5px 8px; }
+@media (min-width: 861px) { .cat-cell { min-width: 260px; } }
+/* CR-03/05 · Reports → Statutory (register and TDS/TCS comparison) */
+.metric.bad .metric-value { color: var(--bad); }
+.metric-strip.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.metric.hero { border-color: var(--warn); border-width: 2px; background: var(--warn-soft); }
+.metric.hero .metric-value { color: var(--warn); font-size: 30px; }
+.gap { display: inline-block; padding: 2px 8px; border-radius: var(--r-sm); background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn-line); font-weight: 780; font-variant-numeric: tabular-nums; }
+.gap.zero { background: transparent; border-color: transparent; color: var(--ok); }
+.gap small { display: block; font-size: 10.5px; font-weight: 650; }
+tr.is-open td { background: var(--surface-2); }
+tr.drill > td { padding: 0 11px 12px; background: var(--surface-2); }
+.drill-box { padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.drill-box h4 { margin: 0 0 8px; font-size: 13px; }
+.drill-box table { font-size: 12.5px; }
+.drill-box tbody td { padding: 7px 9px; }
+/* The drill-down's Payments count is a plain disclosure, not a boxed field. */
+.st-pays { border: 0; border-radius: 0; background: transparent; }
+.st-pays > summary { display: list-item; list-style-position: inside; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; cursor: pointer; font-weight: 700; }
+.st-pays ul { margin: 6px 0 0; padding: 0; list-style: none; text-align: left; font-size: 12px; white-space: nowrap; }
+.cap { font-size: 12px; color: var(--muted); margin: 8px 0 0; max-width: 100ch; }
+.st-switch { margin: 0 0 12px; }
+.st-bar { justify-content: space-between; margin-bottom: 10px; }
+.st-hint { margin: 0 0 10px; }
+@media (max-width: 860px) {
+  /* Phones list overdue first, then due, then paid (N13). */
+  table.st-register tbody tr.st-overdue { order: -2; }
+  table.st-register tbody tr.st-due { order: -1; }
+  /* Only the difference tile shows on phones, at full width. */
+  .metric-strip.cols-3 { grid-template-columns: minmax(0, 1fr); }
+  table.t-cards tbody tr.drill { padding: 0; border: 0; background: transparent; }
+  table.t-cards tbody tr.drill > td { display: block; padding: 0; background: transparent; text-align: left; }
+  table.t-cards tbody tr.is-open td { background: transparent; }
+  .drill-box table.t-cards tbody tr { background: var(--surface-2); }
+  .st-pays ul { white-space: normal; }
+}
+/* CR-03/05 · W1-C1 statutory payment request (mock-up F1, F2, I) */
+.type-card.is-new { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); position: relative; }
+.type-card.is-new .nb { position: absolute; top: 10px; right: 10px; }
+.new-tag { display: inline-block; padding: 0 6px; border-radius: var(--r-pill); background: var(--brand); color: #fff; font-size: 9.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; vertical-align: middle; }
+.pill.statutory { background: #e6eef0; color: #24555f; border-color: #c3d8dc; }
+.split-head, .split-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 150px 32px; gap: 8px; align-items: center; }
+.split-head { padding: 0 0 4px; color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.split-row + .split-row { margin-top: 8px; }
+.split-row input, .split-row select { width: 100%; min-height: 36px; padding: 6px 8px; }
+.split-row .amt-in { position: relative; display: block; }
+.split-row .amt-in::before { content: "₹"; position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--muted); font-weight: 700; }
+.split-row .amt-in input { padding-left: 22px; text-align: right; font-weight: 750; font-variant-numeric: tabular-nums; }
+.split-row .x { width: 32px; height: 36px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); color: var(--muted); cursor: pointer; }
+.split-row .ml { display: none; }
+.split-total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 10px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--ok-soft); color: var(--ok); font-weight: 750; }
+.split-total .v { font-size: 16px; font-variant-numeric: tabular-nums; }
+.split-total.is-bad { background: var(--bad-soft); color: var(--bad); }
+.lockline { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: var(--r-sm); background: var(--surface-2); color: var(--ink-2); font-size: 13px; }
+.lockline b { display: block; }
+@media (max-width: 860px) {
+  .split-head { display: none; }
+  .split-row { grid-template-columns: minmax(0, 1fr) 32px; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: var(--r-sm); }
+  .split-row .ml { display: block; margin-bottom: 3px; color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+  .split-row > div:not(.c-x) { grid-column: 1; }
+  .split-row .c-x { grid-column: 2; grid-row: 1; }
+}
+
+.review-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.review-check > summary { cursor: pointer; list-style: none; }
+.review-check > summary::-webkit-details-marker { display: none; }
+.review-actions { margin-top: 0; }
+.wait-long { color: var(--warn); }
+.net-big { display: block; font-size: 16px; }
+td .net-big ~ .btn { margin-top: 6px; font-family: var(--font-ui); }
+
+/* The deduction lines editor. */
+.ded-head, .ded-row { display: grid; grid-template-columns: 92px 80px 62px minmax(100px, 1fr) 32px; gap: 8px; align-items: center; }
+.ded-row .c-x { grid-column: 5; grid-row: 1; }
+.ded-row .c-note { grid-column: 1 / -1; }
+.ded-head { padding: 0 0 4px; color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.ded-head .r { text-align: right; }
+.ded-row + .ded-row { margin-top: 8px; }
+.ded-row input, .ded-row select { min-height: 36px; padding: 6px 8px; width: 100%; min-width: 0; }
+.ded-row .amt-in { position: relative; display: block; }
+.ded-row .amt-in::before { content: "₹"; position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--muted); font-weight: 700; }
+.ded-row .amt-in input { padding-left: 22px; text-align: right; font-weight: 750; font-variant-numeric: tabular-nums; }
+.ded-row .x { width: 32px; height: 36px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); color: var(--muted); cursor: pointer; }
+.ded-row .ml { display: none; }
+.ded-row input.bad { border-color: var(--bad); box-shadow: 0 0 0 2px rgba(180, 35, 24, .15); }
+.ded-hint { display: flex; align-items: center; gap: 6px; margin-top: 5px; padding: 5px 9px; border-radius: var(--r-sm); background: var(--info-soft); color: var(--info); font-size: 11.5px; font-weight: 650; }
+.ded-add { margin-top: 10px; flex-wrap: wrap; }
+
+/* The assignee picker (N5, N6). */
+.picker { display: grid; gap: 6px; }
+.pk { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff; font-size: 13px; cursor: pointer; }
+.pk.is-on { border-color: var(--brand); box-shadow: var(--focus); }
+.pk b { font-weight: 750; }
+.pk small { display: block; color: var(--muted); font-size: 11.5px; }
+.pk small.stale { color: var(--warn); font-weight: 700; }
+.load { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); white-space: nowrap; font-weight: 700; }
+.load .bar { width: 46px; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.load .bar span { display: block; height: 100%; background: var(--track); }
+.load .bar span.hi { background: var(--warn); }
+
+/* N16: on a phone the columns stack and each deduction line is a small card. */
+@media (max-width: 860px) {
+  .review-grid { grid-template-columns: minmax(0, 1fr); }
+  .ded-head { display: none; }
+  .ded-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: var(--r-sm); align-items: end; }
+  .ded-row .ml { display: block; margin-bottom: 3px; color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+  .ded-row .c-kind { grid-column: 1; }
+  .ded-row .c-sec { grid-column: 2; }
+  .ded-row .c-x { grid-column: 3; grid-row: 1; }
+  .ded-row .c-rate { grid-column: 1; }
+  .ded-row .c-amt { grid-column: 2 / span 2; }
+  .ded-row .c-note { grid-column: 1 / -1; }
+}
+
+/* CR-03/05 · UI review fixes. The review's Approve button is the mock-up's
+   solid green; disabled it is plainly grey, never a paler green. */
+.review-actions .btn.approve { background: var(--ok); border-color: var(--ok); color: #fff; }
+.review-actions .btn.approve:hover { background: #0b4f30; border-color: #0b4f30; }
+.review-actions .btn.approve[disabled] { background: var(--surface-2); border-color: var(--line-2); color: var(--muted); opacity: 1; }
+/* "Check before you approve": the duplicate check closes the card. */
+.review-check .check-dup { margin: 0; border-radius: 0; border-width: 1px 0 0 3px; }
+.review-check > summary { justify-content: flex-start; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.review-check > summary .m-only { font-weight: 600; }
+/* A request card's meta line flows as text, not as a wrapping flex row: in a
+   flex row the "·" after the requester was an item of its own and was left
+   alone at a line end whenever the next item wrapped. As text, a no-break
+   space glues it to the next word (requester_who emits no space after it),
+   so the line can break before the "·" but never just after it. */
+.req-card .rc-meta { display: block; }
+.req-card .rc-meta .who, .req-card .rc-meta .pill { vertical-align: middle; }
+.req-card .rc-meta .who-sep { margin-left: 5px; }
+.req-card .rc-meta .who-sep::after { content: "\00a0"; }
+/* A queue card's note from the Accounts Manager. */
+.req-card .rc-note { color: var(--ink-2); }

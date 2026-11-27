@@ -23,6 +23,7 @@ type Warning struct {
 // renderPartial) then adds what every page shares: the signed-in User, Perms,
 // the CSRF token, the request id and the navigation Shell.
 type PageData struct {
+	AccountsReview     AccountsReviewView // CR-03/05 Accounts review screens
 	AttachmentMaxMB    int64
 	PaymentModeChoices []PaymentModeChoice
 	ContextBackHref    string
@@ -56,6 +57,7 @@ type PageData struct {
 	PaymentAmount        string
 	SubmissionKey        string
 	RequestPayments      []store.Payment
+	PayDeductions        *DeductionsView // CR-03/05: deductions on payments (deductions.go)
 	RequestFieldErrors   map[string]string
 	RequestClearHref     string
 	RequestProjectID     int64
@@ -70,6 +72,7 @@ type PageData struct {
 	MonthPlans           []store.MonthPlan
 	Audit                []store.AuditEntry
 	Reports              []store.ReportRow
+	StatutoryReport      *StatutoryReportView // Reports → Statutory (CR-03/05)
 	Summary              ReportSummary
 	Backups              []string
 	BackupRows           []BackupRow
@@ -137,6 +140,9 @@ type PageData struct {
 	// MarkUrgent is the requester's "Mark as urgent" window (verbal_mark.go);
 	// nil when the reader may not use it on this request.
 	MarkUrgent *markUrgentSheet
+	// Statutory is the statutory payment form's own data (CR-03/05,
+	// statutory_request.go); nil on every other screen.
+	Statutory *statutoryForm
 
 	// Vendor master. Vendor.Bank is nil for a caller without vendor_bank:view:
 	// the store does not even read the bank columns for them.
@@ -227,6 +233,9 @@ type PageData struct {
 	Categories       []store.RecoverableCategory
 	CategoryUsage    []store.RecoverableCategoryUsage
 	CategoryID       int64
+	// StatutoryCategories is the statutory category master on Configuration
+	// (CR-03/05), empty when the reader may not view it.
+	StatutoryCategories []store.StatutoryCategory
 	// CategoryIDs maps a rollup's category label to its id, so a dashboard
 	// row can link to the list filtered by ?category={id}.
 	CategoryIDs          map[string]int64

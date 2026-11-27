@@ -242,7 +242,7 @@
     {{- else if eq .Request2.Status "rejected"}}This request was rejected. No payment was recorded.
     {{- else if eq .Request2.Status "cancelled"}}This request was cancelled. No payment was recorded.
     {{- else if eq .Request2.Status "withdrawn"}}This request was withdrawn. No payment was recorded.
-    {{- else if eq .Request2.Status "approved"}}Approved but not yet paid.
+    {{- else if .Request2.AwaitingPayment}}Approved but not yet paid.
     {{- else if eq .Request2.Status "processing"}}With Accounts for payment. No payment has been recorded.
     {{- else if eq .Request2.Status "cancellation_requested"}}Cancellation requested. No payment has been recorded.
     {{- else}}No payment has been recorded for this request.

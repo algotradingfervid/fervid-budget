@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -50,6 +51,8 @@ func waitingOn(req store.Request, viewerID int64) Waiting {
 		return Waiting{Text: "Waiting on " + req.RequesterName}
 	case "approved":
 		return Waiting{Text: "Waiting on Accounts"}
+	case "accounts_review":
+		return Waiting{Text: "Waiting on the Accounts Manager"}
 	case "rejected":
 		return Waiting{Text: "Closed. Raise a new request if needed", Class: "closed"}
 	case "withdrawn":
@@ -93,6 +96,7 @@ func waitingOn(req store.Request, viewerID int64) Waiting {
 // Every other status is its own class name.
 var pillClasses = map[string]string{
 	"pending":                "awaiting",
+	"accounts_review":        "review no-dot", // the mock-up draws it without a dot everywhere
 	"cancellation_requested": "cancelreq",
 	"withdrawn":              "cancelled",
 	"partial_review":         "partial",
@@ -112,6 +116,7 @@ var requestStatusTexts = map[string]string{
 	"pending":                "Awaiting approval",
 	"returned":               "Returned for correction",
 	"approved":               "Approved — awaiting payment",
+	"accounts_review":        "Accounts review",
 	"rejected":               "Rejected — final",
 	"withdrawn":              "Withdrawn",
 	"cancellation_requested": "Cancellation requested",
@@ -136,20 +141,32 @@ type Pill struct{ Class, Text string }
 
 // statusPill is the pill for a request. Three cases need more than the status:
 // money paid on a verbal approval the approver has not yet recorded reads
-// "Paid · approval to be recorded" (CR-01) while it is approved, processing or
-// completed; any other status keeps its own pill,
+// "Paid · approval to be recorded" (CR-01) while it is approved (or in Accounts
+// review), processing or completed; any other status keeps its own pill,
 // a reserved request names who has it ("With Accounts — taken by you"), and a
 // partial review with an open concern reads "Partial — under discussion".
 // Every screen showing a request's pill uses this.
 func statusPill(req store.Request, viewerID int64) Pill {
 	switch {
 	case req.ApprovalToRecord() && req.PaidAmount > 0 &&
-		(req.Status == "approved" || req.Status == "processing" || req.Status == "completed"):
+		(req.AwaitingPayment() || req.Status == "processing" || req.Status == "completed"):
 		return Pill{Class: "paidwait", Text: "Paid · approval to be recorded"}
 	case req.Status == "processing" && req.ProcessingByName != "":
 		holder := req.ProcessingByName
 		if req.ProcessingBy != nil && *req.ProcessingBy == viewerID {
 			holder = "you"
+		}
+		// Assigned by the Accounts Manager (CR-03/05) rather than taken.
+		if req.AssignedBy != nil {
+			by := req.AssignedByName
+			if *req.AssignedBy == viewerID {
+				by = "you"
+			}
+			// The assignee reads it as theirs (mock-up wording).
+			if holder == "you" && by != "you" {
+				return Pill{Class: "processing", Text: "Assigned to you by " + by}
+			}
+			return Pill{Class: "processing", Text: requestStatusText(req.Status) + " — assigned to " + holder + " by " + by}
 		}
 		return Pill{Class: "processing", Text: requestStatusText(req.Status) + " — taken by " + holder}
 	case req.Status == "partial_review" && req.ConcernOpen:
@@ -207,6 +224,20 @@ func formatLongDate(iso string) string {
 	return t.Format("2 January 2006")
 }
 
+// dayLong is a stored timestamp's local day as formatLongDate writes a day,
+// "27 November 2026", for a time.Time or *time.Time; nil shows as "".
+func dayLong(t any) string {
+	switch v := t.(type) {
+	case time.Time:
+		return v.Local().Format("2 January 2006")
+	case *time.Time:
+		if v != nil {
+			return v.Local().Format("2 January 2006")
+		}
+	}
+	return ""
+}
+
 // amountValue formats paise for a money input box, without the ₹ sign (the
 // box shows its own). Zero or less gives an empty box.
 func amountValue(paise int64) string {
@@ -222,9 +253,9 @@ func threadDot(e store.ThreadEntry) string {
 	switch e.Action {
 	case "submit", "reraise", "unhold", "reserve_verbal":
 		return "brand"
-	case "approve", "record_approval":
+	case "approve", "record_approval", "accounts_approve", "settle":
 		return "ok"
-	case "return", "cancel_request", "cancel_decline", "hold", "mark_urgent":
+	case "return", "accounts_return", "cancel_request", "cancel_decline", "hold", "mark_urgent":
 		return "warn"
 	case "reject", "cancel", "withdraw":
 		return "bad"
@@ -245,11 +276,13 @@ func threadGlyph(e store.ThreadEntry) string {
 	switch e.Action {
 	case "submit", "reraise":
 		return "＋"
-	case "approve", "record_approval":
+	case "approve", "record_approval", "accounts_approve":
 		return "✓"
+	case "settle": // "recorded ₹98,000.00 paid to the bank" (mock-up E)
+		return "₹"
 	case "mark_urgent":
 		return "!"
-	case "return":
+	case "return", "accounts_return":
 		return "↩"
 	case "reject", "withdraw":
 		return "✕"
@@ -414,6 +447,21 @@ func trailAction(e store.AuditEntry) string {
 // note on the entry is appended.
 func trailBody(e store.AuditEntry) string {
 	body := e.Summary
+	// A payment that carried deductions (CR-03/05) records its settled gross;
+	// the trail says what went to the bank and what that settled.
+	if e.EntityType == "payment" && e.Action == "create" {
+		var after struct{ Amount, DeductionsTotal int64 }
+		if json.Unmarshal([]byte(e.AfterJSON), &after) == nil && after.DeductionsTotal > 0 {
+			return "Recorded payment " + money.FormatPaise(after.Amount-after.DeductionsTotal) + " to the bank (settles " + money.FormatPaise(after.Amount) + ")"
+		}
+	}
+	if e.Action == "approve" {
+		if title, then := approvalTitle(body); then != "" {
+			body = title + ". " + then
+		} else {
+			body = title
+		}
+	}
 	if e.ActorName != "" {
 		rest := strings.TrimPrefix(body, e.ActorName+" ")
 		if rest != body && rest != "" {

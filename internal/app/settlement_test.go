@@ -428,7 +428,7 @@ func TestStaleSettlementConfirmationShowsCurrentHolderAndCannotResubmit(t *testi
 	form := url.Values{"request_id": {strconvFormat(id)}, "head_id": {strconvFormat(headID)}, "amount": {"123.45"}, "paid_on": {"2026-07-23"}, "payment_mode": {"bank_transfer"}, "reference_no": {"STALE-REF-123"}, "remarks": {"Keep this processing note"}, "settlement": {"settled"}}
 	preview := responseBody(t, s.postForm(fmt.Sprintf("/requests/%d/settlement-preview", id), form))
 	mustContain(t, "original confirmation", preview, "Reserved by you", "Confirm and save payment")
-	if err := s.st.ReassignReservation(s.ctx, admin, id, next.ID, "Shift handover", true); err != nil {
+	if err := s.st.ReassignReservation(s.ctx, admin, id, next.ID, "Shift handover", true, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, fragment := range []bool{false, true} {

@@ -1,0 +1,267 @@
+{{/* Statutory payment requests (CR-03/05, mock-up screens F1, F2 and I): the
+     chooser card (statutory_type_card), the new form (statutory_request_form),
+     the edit and correction screen (statutory_request_edit), the
+     category-dependent middle that GET /requests/new/statutory-fields swaps in
+     (statutory_fields), and the list card's meta line (statutory_card_meta).
+     The handlers are in statutory_request.go. */}}
+
+{{/* Shown on the chooser only to request:create_statutory holders (C7). */}}
+{{define "statutory_type_card"}}
+  <a class="type-card is-new" href="/requests/new?type=statutory">
+    <span class="nb new-tag">New</span>
+    <span class="tc-ico" aria-hidden="true">§</span>
+    <b>Statutory payment</b>
+    <p>TDS, TCS, GST, EPF, ESI, professional tax or income tax owed to the government.</p>
+    <span class="tc-tag pill statutory no-dot">Paid to the authority · needs category and period</span>
+  </a>
+{{end}}
+
+{{/* Note N10: the pill replaces the project and head of the card meta. */}}
+{{define "statutory_card_meta"}}<span class="pill statutory no-dot">{{statutoryPill .}}</span> {{if .HeadID}}Split across projects{{else}}Outside the budget{{end}}{{end}}
+
+{{/* Everything that depends on the category. Nothing carries the required
+     attribute (a swapped-out required control blocks submission); the store
+     enforces every rule and the asterisks inform the reader. Controls that
+     change the fields reload this block with the whole form included, so
+     what was typed is kept. */}}
+{{define "statutory_fields"}}{{$f := .Statutory}}
+<fieldset>
+  <legend>Statutory details</legend>
+  <div class="form-grid">
+    <div class="field span-4">
+      <label for="st-category">Category <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "st-category"}}<span class="field-error-message" id="error-st-category">{{.}}</span>{{end}}
+      <select id="st-category" name="statutory_category" aria-required="true"
+              hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields" hx-trigger="change" {{if index .RequestFieldErrors "st-category"}}aria-invalid="true" aria-describedby="error-st-category"{{end}}>
+        {{if not $f.Category.Code}}<option value="" selected>Choose a category</option>{{end}}
+        {{range $f.Categories}}<option value="{{.Code}}" {{select $f.Category.Code .Code}}>{{.Name}}</option>{{end}}
+      </select>
+    </div>
+    <div class="field span-4 m-half">
+      <label for="st-period">Period <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "st-period"}}<span class="field-error-message" id="error-st-period">{{.}}</span>{{end}}
+      {{if eq $f.Category.PeriodKind "quarter_or_fy"}}
+      <select id="st-period" name="statutory_period" aria-required="true">
+        <option value="">Choose a year or quarter</option>
+        {{range $f.PeriodOptions}}<option value="{{.Value}}" {{select $f.Period .Value}}>{{.Label}}</option>{{end}}
+      </select>
+      <span class="hint">The year or quarter the tax belongs to, not when you pay.</span>
+      {{else}}
+      <input id="st-period" type="month" name="statutory_period" aria-required="true" value="{{$f.Period}}" placeholder="2026-10" {{if index .RequestFieldErrors "st-period"}}aria-invalid="true" aria-describedby="error-st-period"{{end}}>
+      <span class="hint">The month the tax belongs to, not the month you pay.</span>
+      {{end}}
+    </div>
+    <div class="field span-4 m-half">
+      <label for="st-due">Due by <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "st-due"}}<span class="field-error-message" id="error-st-due">{{.}}</span>{{end}}
+      <input id="st-due" type="date" name="needed_by" aria-required="true" value="{{.Request2.NeededBy}}" {{if index .RequestFieldErrors "st-due"}}aria-invalid="true" aria-describedby="error-st-due"{{end}}>
+    </div>
+    <div class="field span-6">
+      <label for="st-authority">Paid to (authority) <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "st-authority"}}<span class="field-error-message" id="error-st-authority">{{.}}</span>{{end}}
+      <input id="st-authority" name="vendor_payee" aria-required="true" value="{{.Request2.VendorPayee}}" {{if index .RequestFieldErrors "st-authority"}}aria-invalid="true" aria-describedby="error-st-authority"{{end}}>
+      <span class="hint">Filled in from the category. Change it if needed.</span>
+    </div>
+    <div class="field span-6">
+      <label for="st-challan">Challan or reference <span class="opt">optional</span></label>
+      <input id="st-challan" name="challan_ref" value="{{$f.Challan}}" placeholder="e.g. ITNS 281 challan number">
+      <span class="hint">Left empty, it takes the bank reference after payment.</span>
+    </div>
+  </div>
+</fieldset>
+
+<fieldset>
+  <legend>Amount</legend>
+  <div class="form-grid">
+    <div class="field span-6 money-field">
+      <label for="amount">Amount <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "amount"}}<span class="field-error-message" id="error-amount">{{.}}</span>{{end}}
+      <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="amount" name="amount" inputmode="decimal" aria-required="true" value="{{if .RequestRawAmount}}{{.RequestRawAmount}}{{else}}{{amountValue .Request2.Amount}}{{end}}"
+        {{if $f.Category.CountsInBudget}}hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields" hx-trigger="change"{{end}} {{if index .RequestFieldErrors "amount"}}aria-invalid="true" aria-describedby="error-amount"{{end}}></span>
+      <span class="in-words">{{if .Request2.Amount}}{{inWords .Request2.Amount}}{{else}}Enter the amount to pay{{end}}</span>
+    </div>
+    <div class="field span-6">
+      <label for="st-penalty">Of which interest or penalty</label>{{with index .RequestFieldErrors "st-penalty"}}<span class="field-error-message" id="error-st-penalty">{{.}}</span>{{end}}
+      <input id="st-penalty" name="penalty_amount" inputmode="decimal" value="{{$f.Penalty}}" placeholder="₹0" {{if index .RequestFieldErrors "st-penalty"}}aria-invalid="true" aria-describedby="error-st-penalty"{{end}}>
+      <span class="hint">{{$f.PenaltyHint}}</span>
+    </div>
+  </div>
+</fieldset>
+
+{{if $f.Category.Code}}
+{{if $f.Category.CountsInBudget}}
+<fieldset>
+  <legend>Split across projects</legend>
+  <p class="hint" style="margin:0 0 10px">{{$f.Short}} counts on the project budgets. Charge each project's head its share. Head-office staff go to Headquarters.</p>
+  <div class="split-head" aria-hidden="true"><span>Project</span><span>Head</span><span style="text-align:right">Amount</span><span></span></div>
+  {{range $i, $row := $f.Splits}}
+  <div class="split-row">
+    <div><label class="ml" for="sp-project-{{$i}}">Project</label>
+      <select id="sp-project-{{$i}}" name="split_project_id" aria-label="Project, line {{add $i 1}}"
+              hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields" hx-trigger="change">
+        <option value="">Choose a project</option>
+        {{range $.Projects}}<option value="{{.ID}}" {{if eq $row.ProjectID .ID}}selected{{end}}>{{.Name}}</option>{{end}}
+      </select></div>
+    <div><label class="ml" for="sp-head-{{$i}}">Head</label>
+      <select id="sp-head-{{$i}}" name="split_head_id" aria-label="Head, line {{add $i 1}}">
+        <option value="">Choose a head</option>
+        {{range $row.Heads}}<option value="{{.ID}}" {{if eq $row.HeadID .ID}}selected{{end}}>{{if not $row.ProjectID}}{{.Project}} / {{end}}{{.Name}}</option>{{end}}
+      </select></div>
+    <div><label class="ml" for="sp-amount-{{$i}}">Amount</label>
+      <span class="amt-in"><input id="sp-amount-{{$i}}" name="split_amount" inputmode="decimal" aria-label="Amount, line {{add $i 1}}" value="{{$row.Amount}}"
+        hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields" hx-trigger="change"></span></div>
+    <div class="c-x"><button type="button" class="x" aria-label="Remove line {{add $i 1}}"
+        hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields"
+        hx-vals='{"split_op":"remove","split_index":"{{$i}}"}'>✕</button></div>
+  </div>
+  {{end}}
+  <div class="row" style="margin-top:10px"><button type="button" class="btn small outline"
+      hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields"
+      hx-vals='{"split_op":"add"}'>＋ Add project</button></div>
+  <div class="split-total{{if ne $f.Gap 0}} is-bad{{end}}" aria-live="polite">
+    <span>Lines total {{money $f.LinesTotal}} of {{money $f.Amount}}</span>
+    <span class="v">{{if gt $f.Gap 0}}{{money $f.Gap}} not split yet{{else if lt $f.Gap 0}}{{money $f.Excess}} more than the amount{{else}}Fully split{{end}}</span>
+  </div>
+</fieldset>
+{{else}}
+<fieldset>
+  <legend>Charge to</legend>
+  <div class="lockline"><span aria-hidden="true">⊘</span><div><b>Outside the budget</b>{{$f.OutsideText}}</div></div>
+</fieldset>
+{{end}}
+{{end}}
+{{end}}
+
+{{/* The refused-split banner (F2) and the duplicate warning with its reason. */}}
+{{define "statutory_banners"}}{{with .Statutory}}{{if .MismatchTitle}}
+<div class="banner bad" role="alert">
+  <span class="b-ico" aria-hidden="true">✕</span>
+  <div><b>{{.MismatchTitle}}</b><p>{{.MismatchBody}}</p></div>
+</div>
+{{end}}{{if .Duplicate}}
+<div class="banner warn" role="alert">
+  <span class="b-ico" aria-hidden="true">⚠</span>
+  <div><b>{{.Duplicate}}</b><p>Check the earlier request first. An arrears top-up for the same period is fine with a reason.</p></div>
+</div>
+{{end}}{{end}}{{end}}
+
+{{define "statutory_duplicate_reason"}}{{if or .Statutory.Duplicate .DuplicateReason}}
+  <div class="field">
+    <label for="duplicate-reason">Reason to raise it again <span class="req" aria-hidden="true">*</span></label>
+    <textarea id="duplicate-reason" name="duplicate_reason">{{.DuplicateReason}}</textarea>
+    <span class="hint">At least 10 characters. It is recorded in the history.</span>
+  </div>
+{{end}}{{end}}
+
+{{/* Purpose, approver and the challan or working. */}}
+{{define "statutory_purpose"}}
+<fieldset>
+  <legend>Purpose and approval</legend>
+  <div class="form-grid">
+    <div class="field span-12">
+      <label for="purpose">Purpose <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "purpose"}}<span class="field-error-message" id="error-purpose">{{.}}</span>{{end}}
+      <input id="purpose" name="purpose" aria-required="true" value="{{.Request2.Purpose}}" {{if index .RequestFieldErrors "purpose"}}aria-invalid="true" aria-describedby="error-purpose"{{end}}>
+    </div>
+    <div class="field span-6">
+      <label for="approver">Approver <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "approver"}}<span class="field-error-message" id="error-approver">{{.}}</span>{{end}}
+      <select id="approver" name="manager_id" aria-required="true" {{if eq (index .Settings "allow_approver_choice") "0"}}disabled{{end}} {{if index .RequestFieldErrors "approver"}}aria-invalid="true" aria-describedby="error-approver"{{end}}>
+        <option value="">Choose an approver</option>
+        {{range .Approvers}}<option value="{{.ID}}" {{if eq $.Request2.ManagerID .ID}}selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+      {{if eq (index .Settings "allow_approver_choice") "0"}}<input type="hidden" name="manager_id" value="{{.Request2.ManagerID}}">{{end}}
+      <span class="hint">People who can approve any request.</span>
+    </div>
+    <div class="field span-6">
+      <span class="flabel">Attachment {{if eq (index .Settings "require_attachments") "1"}}<span class="req" aria-hidden="true">*</span>{{else}}<span class="opt">optional</span>{{end}}</span>
+      {{range .RequestAtts}}
+      <div class="file-row">
+        <span class="f-ico" aria-hidden="true">{{fileKind .OriginalName}}</span><span><b>{{.OriginalName}}</b><small>{{fileSize .SizeBytes}}</small></span>
+      </div>
+      {{end}}
+      <div class="stack-8">
+        <div class="uploader">
+          <div class="up-ico" aria-hidden="true">⇪</div>
+          <label for="attachment"><b>Add the challan or working</b></label>
+          <small>PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB</small>
+          <input type="file" id="attachment" name="attachment" accept=".pdf,.jpg,.jpeg,.png">
+        </div>
+      </div>
+    </div>
+    {{if eq (index .Settings "require_attachments") "1"}}
+    <div class="field span-12">
+      <label for="att-exception">If you cannot attach a document, say why <span class="req" aria-hidden="true">*</span></label>
+      <input id="att-exception" name="attachment_exception_reason" aria-required="true" value="{{.Request2.AttachmentExceptionReason}}">
+    </div>
+    {{end}}
+  </div>
+</fieldset>
+{{end}}
+
+{{define "statutory_request_form"}}
+{{template "top" .}}
+{{template "request_error_summary" .}}
+<section class="page-banner">
+  <div>
+    <div class="eyebrow">New request · step 2 of 2</div>
+    <h1>Statutory payment</h1>
+    <p class="sub">A tax or contribution owed to the government. Management approves it like any other request.</p>
+  </div>
+  <div class="pb-actions"><a class="btn outline" href="/requests/new">← Change type</a></div>
+</section>
+{{template "statutory_banners" .}}
+
+<form method="post" enctype="multipart/form-data" action="/requests">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="type" value="statutory">
+  <input type="hidden" name="treatment" value="budget">
+  <div id="statutory-fields">{{template "statutory_fields" .}}</div>
+  {{template "statutory_purpose" .}}
+  {{template "statutory_duplicate_reason" .}}
+  <div class="action-bar">
+    <span class="ab-note" data-follows-select="approver" data-follows-text="Goes to {name} for approval, then to {{if .Statutory.ReviewOn}}Accounts review{{else}}Accounts{{end}}.">Goes to your approver for approval, then to {{if .Statutory.ReviewOn}}Accounts review{{else}}Accounts{{end}}.</span>
+    <span class="row-end"></span>
+    <a class="btn outline" href="/">Cancel</a>
+    <button class="btn primary" type="submit">Submit for approval</button>
+  </div>
+</form>
+{{template "bottom" .}}
+{{end}}
+
+{{/* Edit, and the correction screen of a returned request (the main button
+     then also resubmits it, as on request_edit). */}}
+{{define "statutory_request_edit"}}
+{{template "top" .}}
+{{template "request_error_summary" .}}
+<section class="page-banner">
+  <div>
+    <div class="eyebrow">{{.Request2.Number}} · {{reqStatus .Request2.Status}}</div>
+    <h1>Statutory payment</h1>
+    <p class="sub">{{.Request2.ShortTitle}}</p>
+  </div>
+</section>
+{{if eq .Request2.Status "returned"}}
+<div class="banner warn">
+  <span class="b-ico" aria-hidden="true">↩</span>
+  <div><b>{{.Request2.ManagerName}} sent this back</b><p>“{{.Request2.DecisionReason}}”</p></div>
+</div>
+{{else}}
+<div class="banner info">
+  <span class="b-ico" aria-hidden="true">i</span>
+  <div><b data-follows-select="approver" data-follows-text="Editing tells {name} again">Editing tells {{.Request2.ManagerName}} again</b>
+    <p>Every change is recorded in the history and notifies your approver.</p></div>
+</div>
+{{end}}
+{{template "statutory_banners" .}}
+
+<form method="post" enctype="multipart/form-data" action="/requests/{{.Request2.ID}}/edit">
+  <input type="hidden" name="revision" value="{{.RequestRevision}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="type" value="statutory">
+  <input type="hidden" name="treatment" value="budget">
+  <div id="statutory-fields">{{template "statutory_fields" .}}</div>
+  {{template "statutory_purpose" .}}
+  {{template "statutory_duplicate_reason" .}}
+  <div class="action-bar">
+    <span class="ab-note d-only">Every change is recorded in the history.</span>
+    <span class="row-end"></span>
+    <a class="btn outline" href="/requests/{{.Request2.ID}}">Discard changes</a>
+    <button class="btn primary" type="submit" data-follows-select="approver" data-follows-text="Save and notify {name}"{{if eq .Request2.Status "returned"}} name="submit_action" value="resubmit"{{end}}>Save and notify {{.Request2.ManagerName}}</button>
+  </div>
+</form>
+{{template "bottom" .}}
+{{end}}

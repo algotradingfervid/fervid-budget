@@ -219,6 +219,35 @@ func upVerbalApprovalNotificationEvents(tx *sql.Tx) error {
 		len(defaultNotificationSettings)+len(auditNotificationSettings)+len(reassignmentNotificationSettings))
 }
 
+// accountsManagerNotificationSettings are the three rules added by v22
+// (CR-03/05, Accounts review). Email is off by default, as for v9's rules.
+//
+// "Accounts" on accounts_review_needed means the Accounts Managers (holders of
+// accounts_review:approve), and on request_assigned the assignee (the request's
+// processing_by); internal/notify resolves both.
+var accountsManagerNotificationSettings = []NotificationSetting{
+	{Event: "accounts_review_needed", Label: "Approved — Accounts review needed", Audience: "Accounts Managers",
+		IncludeAccounts: true,
+		SubjectTemplate: "{{number}} needs Accounts review — {{approved_amount}} to {{payee}}",
+		BodyTemplate:    "{{approver}} approved {{number}} for {{approved_amount}} to {{payee}}. Record any deductions and assign it to a colleague to pay.\n\nProject: {{project}} / {{head}}\nNeeded by: {{needed_by}}\n\nOpen it: {{link}}"},
+	{Event: "request_assigned", Label: "Assigned for payment", Audience: "Assigned accountant",
+		IncludeAccounts: true,
+		SubjectTemplate: "{{number}} is assigned to you to pay — {{payee}}",
+		BodyTemplate:    "{{number}} ({{approved_amount}} to {{payee}}) has been reviewed and assigned to you to pay. The amount to transfer and any deductions are on the request.\n\nOpen it: {{link}}"},
+	{Event: "request_sent_back", Label: "Sent back from Accounts review", Audience: "Approver + requester",
+		IncludeRequester: true, IncludeManager: true,
+		SubjectTemplate: "{{number}} was sent back from Accounts review",
+		BodyTemplate:    "The Accounts Manager sent {{number}} ({{amount}} to {{payee}}) back to {{approver}} with a comment. It is waiting on {{approver}} again.\n\nOpen it: {{link}}"},
+}
+
+// upAccountsManagerNotificationEvents is v22's notification step. It only adds
+// rows, and its sort order continues where v21 stopped.
+func upAccountsManagerNotificationEvents(tx *sql.Tx) error {
+	return seedNotificationSettings(tx, accountsManagerNotificationSettings,
+		len(defaultNotificationSettings)+len(auditNotificationSettings)+len(reassignmentNotificationSettings)+
+			len(verbalApprovalNotificationSettings))
+}
+
 // seedNotificationSettings inserts event rules without ever overwriting one.
 //
 // ON CONFLICT DO NOTHING, never DO UPDATE: an installed database has an

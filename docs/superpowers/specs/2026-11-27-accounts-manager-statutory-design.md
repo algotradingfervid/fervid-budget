@@ -202,7 +202,7 @@ Today Accounts pays an urgent request on verbal approval straight from `pending`
 | The Accounts Manager is also the requester or the approver | The store refuses the review for that request. Another Accounts Manager or an admin must act. A statutory request the Accounts Manager raised is fine to review, because management approved it. |
 | The assignee is deactivated, or holds no `payment:process` | They are not offered in the picker, and the store refuses inside the transaction. Deactivating a user who holds assigned requests lists those requests with a prompt to reassign them. |
 | The assignee is away | The 24-hour stale reminder goes to the assignee and to the Accounts Managers, who reassign manually. Nothing moves automatically. |
-| Deductions entered, then the request is sent back and re-approved | The deductions stay as a draft on the request, and the Accounts Manager confirms them again in the next review. |
+| Deductions entered, then the request is sent back and re-approved | Send-back deletes the deductions (R3), so the next review starts again from the vendor suggestion. |
 | A void after payment | The payment's deductions are voided with it, and the budget and comparison drop both. |
 | A penalty paid on a statutory request | Counted in the payment and in the budget for employee-related types. The register shows the penalty separately. |
 | The period was already paid, and an arrears top-up follows | The duplicate warning appears and can be overridden with a reason. |
@@ -225,3 +225,19 @@ Today Accounts pays an urgent request on verbal approval straight from `pending`
 ## 11. Size
 
 About 12–14 developer days: review stage and assignment (3), deductions on requests and payments plus the grid (2.5), statutory type, split lines and category master (3), reports and comparison (1.5), permissions, role, notifications and migration (1.5), tests, video and browser checks (2–3). Independent pieces for parallel agents are to be identified in the plan.
+
+## 12. Rulings made during review (2026-11-27)
+
+| # | Ruling |
+|---|---|
+| R1 | **Instalments:** with Accounts review on, an instalment payment returns the request to `accounts_review`. Any exit from `processing` clears `processing_by`, `assigned_by` and `assign_note`. |
+| R2 | **Send back:** refused once any non-voided payment exists. The Accounts Manager releases or reassigns instead. |
+| R3 | **Draft deductions:** send-back deletes them, so the next review starts again from the vendor suggestion. |
+| R4 | **Reassigning:** reassigning Accounts-Manager-assigned work applies the same assignee rules as assigning. It needs `reservation:assign` or `reservation:reassign`, and it updates `assigned_by`. Approve & assign also needs `reservation:assign`. |
+| R5 | **Statutory report detail:** totals stay visible to `report:view`. Individual rows, the drill-down and row-level CSV need `payment:view` and are filtered by the viewer's data scope. |
+| R6 | **Split rounding:** the remainder goes to the largest line. A share is never negative and never exceeds its line. |
+| R7 | **Locked deductions:** no suggested deduction line is shown once the deductions are locked. |
+| R8 | **Verbal pay-out:** with review on, `/requests/{id}/pay-verbal` redirects to the review page. |
+| R9 | **Roles screen:** it keeps T0's cell placement, with no new matrix rows. |
+| R10 | **Display formats:** money uses the app's standard format (₹1,00,000.00), and dates use the app's date helpers. |
+| R11 | **Amount limits:** deduction and split lines are capped at `money.MaxAmount` (100 crore = 100,000,000,000 paise) each, and their totals are checked for overflow. |

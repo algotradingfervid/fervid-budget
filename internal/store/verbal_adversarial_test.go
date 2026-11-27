@@ -313,7 +313,9 @@ func TestAdvMigrationUpgradesARealV20Database(t *testing.T) {
 		snapBefore[id] = advRowSnapshot(t, s, id)
 	}
 
-	migrations = saved
+	// Stop at v21: this test is about the v20 -> v21 step, and v22 adds
+	// grants and rules of its own (see migrations_v22_test.go).
+	migrations = saved[:21]
 	if err := migrate(s.DB()); err != nil {
 		t.Fatalf("v20 -> v21: %v", err)
 	}
@@ -331,23 +333,6 @@ func TestAdvMigrationUpgradesARealV20Database(t *testing.T) {
 		}
 		if after := advRowSnapshot(t, s, id); !strings.HasPrefix(after, snapBefore[id]) {
 			t.Errorf("request %d old columns changed:\n before %s\n after  %s", id, snapBefore[id], after)
-		}
-		r, err := s.Request(ctx, id)
-		if err != nil {
-			t.Fatalf("Request(%d) after v21: %v", id, err)
-		}
-		if r.ApprovalToRecord() || r.PaidOnVerbal {
-			t.Errorf("historical request %d became approval-to-record", id)
-		}
-	}
-	// No historical request joins the approval-to-record reminder.
-	due, err := s.RequestsPendingReminder(ctx, time.Now().AddDate(1, 0, 0), ReminderThresholds{PendingAfterDays: 1, RepeatEveryDays: 1, StaleAfterDays: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range due {
-		if r.Status != "pending" {
-			t.Errorf("reminder picked up historical %s request %s", r.Status, r.Number)
 		}
 	}
 
@@ -411,6 +396,33 @@ func TestAdvMigrationUpgradesARealV20Database(t *testing.T) {
 	for _, id := range ids {
 		if v := readVerbalRow(t, s, id); v.PaidOnVerbal != 0 || v.VerbalHow != "" {
 			t.Errorf("re-run touched request %d: %+v", id, v)
+		}
+	}
+	advIntegrity(t, s)
+
+	// The store's readers expect the latest schema, so finish the upgrade
+	// (v22 onwards) and read the historical rows through them.
+	migrations = saved
+	if err := migrate(s.DB()); err != nil {
+		t.Fatalf("v21 -> latest: %v", err)
+	}
+	for _, id := range ids {
+		r, err := s.Request(ctx, id)
+		if err != nil {
+			t.Fatalf("Request(%d) after the upgrade: %v", id, err)
+		}
+		if r.ApprovalToRecord() || r.PaidOnVerbal {
+			t.Errorf("historical request %d became approval-to-record", id)
+		}
+	}
+	// No historical request joins the approval-to-record reminder.
+	due, err := s.RequestsPendingReminder(ctx, time.Now().AddDate(1, 0, 0), ReminderThresholds{PendingAfterDays: 1, RepeatEveryDays: 1, StaleAfterDays: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range due {
+		if r.Status != "pending" {
+			t.Errorf("reminder picked up historical %s request %s", r.Status, r.Number)
 		}
 	}
 	advIntegrity(t, s)

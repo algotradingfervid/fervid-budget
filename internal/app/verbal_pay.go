@@ -18,7 +18,7 @@ import (
 // fields when the requester recorded none.
 func (a *App) payVerbalForm(w http.ResponseWriter, r *http.Request) {
 	req, ok := a.loadViewableRequest(w, r)
-	if !ok {
+	if !ok || a.verbalIsReviewed(w, r, req) {
 		return
 	}
 	a.renderPayVerbal(w, r, http.StatusOK, req, store.VerbalApproval{}, "")
@@ -30,7 +30,7 @@ func (a *App) payVerbalForm(w http.ResponseWriter, r *http.Request) {
 // told the approval still has to be recorded in the app.
 func (a *App) payVerbal(w http.ResponseWriter, r *http.Request) {
 	req, ok := a.loadViewableRequest(w, r)
-	if !ok {
+	if !ok || a.verbalIsReviewed(w, r, req) {
 		return
 	}
 	u := auth.CurrentUser(r)
@@ -50,6 +50,18 @@ func (a *App) payVerbal(w http.ResponseWriter, r *http.Request) {
 	}
 	a.fire(r, notify.EventApprovalToRecord, req.ID)
 	http.Redirect(w, r, fmt.Sprintf("/payments/new?request=%d", req.ID), http.StatusSeeOther)
+}
+
+// verbalIsReviewed sends the reader to the request's Accounts review page
+// while Accounts review is on, and reports whether it did: there the
+// Accounts Manager takes the verbal pay-out together with its deductions and
+// assignee (spec §7.4), so this window would skip both.
+func (a *App) verbalIsReviewed(w http.ResponseWriter, r *http.Request, req store.Request) bool {
+	if !a.reviewEnabled(r) {
+		return false
+	}
+	http.Redirect(w, r, fmt.Sprintf("/requests/%d/accounts-review", req.ID), http.StatusSeeOther)
+	return true
 }
 
 func (a *App) renderPayVerbal(w http.ResponseWriter, r *http.Request, status int, req store.Request, typed store.VerbalApproval, errMsg string) {

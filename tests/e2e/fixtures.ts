@@ -130,7 +130,7 @@ async function addUser(page: Page, user: { email: string; name: string; roles: R
 /** An accountant whose email is `${runId}@example.test`, named "Data Entry …". */
 export async function createDataEntryUser(page: Page, runId: string) {
   const email = `${runId}@example.test`;
-  await addUser(page, { email, name: `Data Entry ${runId}`, roles: [/^Accounts/] });
+  await addUser(page, { email, name: `Data Entry ${runId}`, roles: [/^Accounts —/] });
   return { email, password: fixturePassword };
 }
 
@@ -157,7 +157,7 @@ export async function createUser(page: Page, prefix: string, runId: string, role
  * request out of it.
  */
 export async function createAccountsUser(page: Page, runId: string) {
-  return createUser(page, 'accounts', runId, [/^Accounts/]);
+  return createUser(page, 'accounts', runId, [/^Accounts —/]);
 }
 
 /**
