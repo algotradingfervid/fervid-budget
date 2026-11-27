@@ -154,7 +154,7 @@ func scopeRank(scope string) int {
 var resourceActions = map[string][]string{
 	"request":              {"view", "create", "edit", "withdraw", "reraise", "comment", "cancel"},
 	"approval":             {"approve", "reject", "return", "reassign", "accept_partial", "cancel"},
-	"payment":              {"view", "create", "edit", "void", "process", "settle", "mark_partial", "hold"},
+	"payment":              {"view", "create", "edit", "void", "process", "settle", "mark_partial", "hold", "pay_verbal"},
 	"reservation":          {"reserve", "release", "reassign"},
 	"attachment":           {"view", "create"},
 	"vendor":               {"view", "create", "edit"},

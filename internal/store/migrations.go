@@ -54,6 +54,8 @@ type migration struct {
 //	v18 password reset tokens and throttle
 //	v19 session revocation (users.session_version)
 //	v20 budget lines
+//	v21 verbal approval: payment_requests verbal columns, payment:pay_verbal
+//	    for Accounts and Admin, two notification rules
 var migrations = []migration{
 	{
 		Version: 1,
@@ -378,6 +380,33 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 18, Name: "password_reset", Up: upPasswordReset},
 	{Version: 19, Name: "session_revocation", Up: upSessionRevocation},
 	{Version: 20, Name: "budget_lines", Up: upBudgetLines},
+	{Version: 21, Name: "verbal_approval", Up: upVerbalApproval},
+}
+
+// upVerbalApproval is migration v21 (CR-01, paid on verbal approval). It adds
+// the verbal-approval columns to payment_requests, gives payment:pay_verbal to
+// the system Accounts and Admin roles the way v5 added the reservation grants
+// (adding only, so an administrator's changes to a role survive), and seeds
+// the two notification rules after v11's. Every step is safe to re-run.
+func upVerbalApproval(tx *sql.Tx) error {
+	for _, c := range []struct{ col, def string }{
+		{"verbal_how", "TEXT NOT NULL DEFAULT ''"},
+		{"verbal_on", "TEXT"},
+		{"verbal_note", "TEXT NOT NULL DEFAULT ''"},
+		{"verbal_recorded_by", "INTEGER REFERENCES users(id)"},
+		{"verbal_checked_by", "INTEGER REFERENCES users(id)"},
+		{"paid_on_verbal", "INTEGER NOT NULL DEFAULT 0"},
+		{"approval_recorded_at", "TIMESTAMP"},
+	} {
+		if err := addColumnIfMissing(tx, "payment_requests", c.col, c.def); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO role_permissions(role_id,resource,action)
+		SELECT id,'payment','pay_verbal' FROM roles WHERE is_system=1 AND lower(name) IN ('accounts','admin')`); err != nil {
+		return err
+	}
+	return upVerbalApprovalNotificationEvents(tx)
 }
 
 // upRequestConcernOpen adds payment_requests.concern_open.
@@ -568,6 +597,9 @@ var systemRoleDefaults = []systemRoleDef{
 			{"request", "view"}, {"request", "comment"},
 			{"payment", "view"}, {"payment", "create"}, {"payment", "edit"}, {"payment", "void"},
 			{"payment", "process"}, {"payment", "settle"}, {"payment", "mark_partial"}, {"payment", "hold"},
+			// Pay an urgent request on the approver's verbal approval (CR-01);
+			// v21 adds it to databases seeded before it existed.
+			{"payment", "pay_verbal"},
 			// Accounts takes work from the queue; reassigning work away from
 			// somebody else stays with an administrator.
 			{"reservation", "reserve"}, {"reservation", "release"},

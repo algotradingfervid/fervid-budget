@@ -1712,6 +1712,20 @@ pre {
   flex: 0 0 auto;
 }
 
+/* The verbal-approval section of the Mark as urgent window (verbal_mark.html). */
+.verbal-box {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-sm);
+}
+
+.verbal-box .checkline {
+  align-items: flex-start;
+}
+
 .budget-editor {
   overflow-x: auto;
 }
@@ -2055,6 +2069,9 @@ td.actions-cell > span { display: flex; flex-wrap: wrap; gap: 6px; align-items: 
 .pill.bad        { color: var(--bad);     background: var(--bad-soft);   border-color: var(--bad-line); }
 .pill.info       { color: var(--info);    background: var(--info-soft);  border-color: var(--info-line); }
 .pill.warn       { color: var(--warn);    background: var(--warn-soft);  border-color: var(--warn-line); }
+/* Paid on verbal approval (CR-01); paidwait: the approver has yet to record it. */
+.pill.verbal     { color: var(--warn);    background: var(--warn-soft);  border-color: var(--warn-line); }
+.pill.paidwait   { color: var(--info);    background: var(--info-soft);  border-color: var(--info-line); }
 
 /* Variance-grid tones. The grid writes the head's status straight into the
    class, so these names come from the Go code (statusForView), not from here.
@@ -3790,6 +3807,8 @@ td .t-sub {
   .d-only { display: none !important; }
 
   .banner { flex-wrap: wrap; }
+  /* The text keeps its place beside the icon; only .b-actions wraps below. */
+  .banner > div { flex: 1 1 0; }
 
   .banner .b-actions {
     width: 100%;

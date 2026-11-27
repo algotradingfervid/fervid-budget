@@ -97,13 +97,13 @@ const SEEDED_GRANTS: Record<Exclude<CallerId, 'C-anon'>, string[]> = {
   'C-acc': [
     'request:view', 'request:comment',
     'payment:view', 'payment:create', 'payment:edit', 'payment:void',
-    'payment:process', 'payment:settle', 'payment:mark_partial', 'payment:hold',
+    'payment:process', 'payment:settle', 'payment:mark_partial', 'payment:hold', 'payment:pay_verbal',
     'reservation:reserve', 'reservation:release',
     'attachment:view', 'attachment:create',
     'grid:view', 'report:view', 'report:export',
     'recoverable_report:view', 'recoverable_report:export'
   ],
-  // Admin holds adminGrants() — every one of the 66 canonical pairs.
+  // Admin holds adminGrants() — every one of the 67 canonical pairs.
   'C-adm': ['*'],
   'C-none': []
 };
@@ -112,7 +112,7 @@ const SEEDED_GRANTS: Record<Exclude<CallerId, 'C-anon'>, string[]> = {
 const VOCABULARY: Record<string, string[]> = {
   request: ['view', 'create', 'edit', 'withdraw', 'reraise', 'comment', 'cancel'],
   approval: ['approve', 'reject', 'return', 'reassign', 'accept_partial', 'cancel'],
-  payment: ['view', 'create', 'edit', 'void', 'process', 'settle', 'mark_partial', 'hold'],
+  payment: ['view', 'create', 'edit', 'void', 'process', 'settle', 'mark_partial', 'hold', 'pay_verbal'],
   reservation: ['reserve', 'release', 'reassign'],
   attachment: ['view', 'create'],
   vendor: ['view', 'create', 'edit'],
@@ -392,6 +392,13 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
   ]);
   matrixTest('TC-A-M11', 'payment:settle', () => [
     { id: 'RT-59', method: 'POST', path: () => `/requests/${W.tProc}/settlement-preview`, gate: 'payment:settle' }
+  ]);
+  // CR-01: the pay-on-verbal-approval window and its POST. tPending is not
+  // urgent, so a permitted GET still renders (the window says it no longer
+  // qualifies) and the POST is refused by CSRF before the store is reached.
+  matrixTest('TC-A-M12b', 'payment:pay_verbal', () => [
+    { id: 'RT-98', method: 'GET', path: () => `/requests/${W.tPending}/pay-verbal`, gate: 'payment:pay_verbal' },
+    { id: 'RT-99', method: 'POST', path: () => `/requests/${W.tPending}/pay-verbal`, gate: 'payment:pay_verbal' }
   ]);
   matrixTest('TC-A-M12', 'payment:hold', () => [
     { id: 'RT-64', method: 'POST', path: () => `/requests/${W.tApproved}/hold`, gate: 'payment:hold' },
@@ -1584,7 +1591,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
   // 7. Vocabulary integrity.
   // =========================================================================
 
-  test('TC-A-115 — the roles matrix offers all 21 resources and all 66 pairs', async () => {
+  test('TC-A-115 — the roles matrix offers all 21 resources and all 67 pairs', async () => {
     await W.adminPage.goto(`/roles?role=${W.systemRoleIds.Admin}`);
     await openAdvanced(W.adminPage);
     // The desktop Advanced disclosures carry one live checkbox per canonical
@@ -1596,9 +1603,9 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     const resources = new Set(values.map(v => v.split(':')[0]));
 
     const expectedPairs = Object.entries(VOCABULARY).flatMap(([r, acts]) => acts.map(a => `${r}:${a}`));
-    expect(expectedPairs.length, 'the vocabulary is 66 (resource, action) pairs').toBe(66);
+    expect(expectedPairs.length, 'the vocabulary is 67 (resource, action) pairs').toBe(67);
     expect(Object.keys(VOCABULARY).length, 'across 21 resources').toBe(21);
-    expect(pairs.size, 'and the matrix screen offers every one of them, exactly once').toBe(66);
+    expect(pairs.size, 'and the matrix screen offers every one of them, exactly once').toBe(67);
     expect(resources.size, 'covering all 21 resources').toBe(21);
 
     const missing = expectedPairs.filter(p => !pairs.has(p));
@@ -1612,8 +1619,8 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     await openAdvanced(W.adminPage);
     await expect(
       W.adminPage.locator('.perm-table input[name="perm"]:checked'),
-      'adminGrants() is every canonical pair, so all 66 render checked'
-    ).toHaveCount(66);
+      'adminGrants() is every canonical pair, so all 67 render checked'
+    ).toHaveCount(67);
   });
 
   test('TC-A-117 — saving the matrix round-trips exactly', async () => {
@@ -1630,7 +1637,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     // Grant every pair through the screen's own Advanced checkboxes.
     const boxes = W.adminPage.locator('.perm-table input[name="perm"]');
     const count = await boxes.count();
-    expect(count, 'the desktop matrix draws one live checkbox per canonical pair').toBe(66);
+    expect(count, 'the desktop matrix draws one live checkbox per canonical pair').toBe(67);
     for (let i = 0; i < count; i++) await boxes.nth(i).check();
     await W.adminPage.getByRole('button', { name: 'Save role' }).click();
     await expect(W.adminPage).toHaveURL(new RegExp(`/roles\\?role=${roleId}$`));
@@ -1639,7 +1646,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     await expect(
       W.adminPage.locator('.perm-table input[name="perm"]:checked'),
       'every pair ticked comes back ticked — UpdateRolePermissions replaces the whole set'
-    ).toHaveCount(66);
+    ).toHaveCount(67);
     // Every cell whose whole action set is now held renders as fully granted, so
     // the summary row and the Advanced disclosure cannot disagree.
     const cells = W.adminPage.locator('.perm-table input[name="cell"]');
@@ -1701,7 +1708,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     const routeGates = new Set([
       'month:view', 'month:create', 'month:lock',
       'payment:view', 'payment:create', 'payment:edit', 'payment:void', 'payment:process',
-      'payment:settle', 'payment:hold',
+      'payment:settle', 'payment:hold', 'payment:pay_verbal',
       'attachment:view', 'attachment:create',
       'grid:view', 'grid:export', 'report:view', 'report:export',
       'recoverable_report:view', 'recoverable_report:export',
@@ -1718,7 +1725,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
       'user:view', 'user:create', 'user:edit', 'role:view', 'role:edit', 'role:create', 'role:delete',
       'config:view', 'config:edit', 'audit:view', 'backup:view', 'backup:create'
     ]);
-    expect(routeGates.size, 'routes and save handlers name 61 distinct pairs').toBe(61);
+    expect(routeGates.size, 'routes and save handlers name 62 distinct pairs').toBe(62);
 
     const all = Object.entries(VOCABULARY).flatMap(([r, acts]) => acts.map(a => `${r}:${a}`));
     const unconsumed = all.filter(p => !routeGates.has(p)).sort();
@@ -2360,7 +2367,7 @@ function localToday(): string {
 /**
  * Opens all nine "Advanced — every permission behind this row" disclosures.
  *
- * They are `<details>` and start closed, so the 66 canonical checkboxes inside
+ * They are `<details>` and start closed, so the 67 canonical checkboxes inside
  * them are present but not visible, and Playwright refuses to tick an invisible
  * control. Clicking each summary is what a person does.
  */

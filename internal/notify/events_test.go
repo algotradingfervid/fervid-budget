@@ -23,6 +23,8 @@ func TestAllEventsIsTheFullCatalogueInSeededOrder(t *testing.T) {
 		// v11 — the two the repair's own documentation pass found still firing
 		// nothing, one of them behind a screen that promised otherwise.
 		"approval_reassigned", "request_cancelled",
+		// v21 — CR-01, paid on verbal approval.
+		"request_verbal_approval", "approval_to_record",
 	}
 	if len(AllEvents) != len(want) {
 		t.Fatalf("AllEvents = %d events, want %d", len(AllEvents), len(want))
@@ -50,6 +52,8 @@ func TestAllEventsIsTheFullCatalogueInSeededOrder(t *testing.T) {
 		{EventPaymentPartialConcern, "payment_partial_concern"},
 		{EventCancellationAccepted, "request_cancellation_accepted"},
 		{EventCancellationDeclined, "request_cancellation_declined"},
+		{EventRequestVerbalApproval, "request_verbal_approval"},
+		{EventApprovalToRecord, "approval_to_record"},
 	} {
 		if pair[0] != pair[1] {
 			t.Fatalf("event constant = %q, want %q", pair[0], pair[1])

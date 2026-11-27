@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR-02 Requester name · Fervid Budget</title>
+<link rel="stylesheet" href="../mockup.css">
+<style>
+  body { background: var(--paper); }
+  .doc h3 { margin: 18px 0 6px; font-size: 15px; font-family: var(--font-ui); font-weight: 780; }
+  .doc p, .doc li { max-width: 78ch; font-size: 14px; color: var(--ink-2); }
+  .doc ul, .doc ol { padding-left: 20px; }
+  .doc li { margin: 4px 0; }
+  .doc code { font-family: var(--font-mono); font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  .tag { display: inline-block; padding: 2px 9px; border-radius: var(--r-pill); font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+  .tag.before { background: var(--surface-3); color: var(--muted); }
+  .tag.after { background: var(--brand-tint); color: var(--brand-2); }
+
+  /* Before/after comparison */
+  .cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 10px 0 6px; }
+  .cmp > div { min-width: 0; }
+  .cmp .cap { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12.5px; color: var(--muted); font-weight: 700; }
+  .frame { background: var(--paper); border: 1px solid var(--line-2); border-radius: 12px; padding: 14px; }
+  .frame .fh { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .frame .fh b { font-family: var(--font-display); font-size: 19px; color: var(--ink); }
+  .frame .fh small { color: var(--muted); font-size: 12px; }
+  .phones { display: flex; gap: 24px; flex-wrap: wrap; margin: 10px 0; }
+  .phone { width: 360px; max-width: 100%; border: 8px solid #262321; border-radius: 30px; background: var(--paper); padding: 14px 12px 18px; }
+  .phone .pt { font-weight: 780; font-size: 15px; margin: 2px 2px 10px; }
+  .fake-input { flex: 1 1 auto; min-width: 0; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--surface); color: var(--muted); font-size: 12.5px; }
+  .fake-bar { display: flex; gap: 8px; margin-bottom: 10px; }
+  .hl { outline: 2px dashed var(--brand); outline-offset: 2px; border-radius: 4px; }
+
+  /* The proposed component: who raised it */
+  .rc-who { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); font-weight: 700; }
+  .rc-who .av { width: 18px; height: 18px; flex: none; display: grid; place-items: center; border-radius: 50%;
+    background: var(--surface-3); color: var(--ink-2); font-size: 9px; font-weight: 800; letter-spacing: .02em; }
+  .rc-who.you .av { background: var(--brand); color: #fff; }
+  .rc-who.gone { color: var(--muted); font-weight: 600; }
+  .rc-who.gone .av { background: var(--surface-2); color: var(--muted-2); border: 1px dashed var(--line-2); }
+  .rc-who .off { font-size: 10.5px; font-weight: 700; color: var(--muted-2); border: 1px solid var(--line-2); border-radius: var(--r-pill); padding: 0 6px; }
+  .sep { color: var(--line-2); }
+
+  /* Code reference tables */
+  .ref { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+  .ref th, .ref td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .ref th { background: var(--surface-2); font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .ref td code { white-space: nowrap; }
+  .ok { color: var(--ok); font-weight: 750; }
+  .no { color: var(--bad); font-weight: 750; }
+  .wrap-x { overflow-x: auto; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; font-size: 14px; }
+  .kv b { color: var(--ink); }
+
+  @media (max-width: 760px) {
+    .cmp { grid-template-columns: 1fr; }
+    .doc { padding: 20px 16px 60px; }
+    .cover { padding: 28px 16px 24px; }
+    .cover h1 { font-size: 28px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="cover">
+  <div class="c-mark"><span class="sq">F</span><span><b>Fervid Budget</b><small>Change request mock-up</small></span></div>
+  <div class="eyebrow">REQ-CR-02 · Enhancement · 26 Nov 2026</div>
+  <h1>Show who raised each request, on every request list</h1>
+  <p>Managers should see the requester's name on each request card without opening it. This page shows
+    what the app does today, what we propose, mock-ups of each affected screen, and the work involved.</p>
+  <div class="c-meta"><span>Effort: Small</span><span>No database change</span><span>6 screens touched</span><span>1 small open question</span></div>
+</header>
+
+<div class="doc">
+
+<!-- 1 -->
+<section>
+  <h2>1. The ask</h2>
+  <p class="lead">"The request preview shown to the Manager must display the Requester's name alongside the request
+    details, so managers can identify who raised a request at a glance without opening each request. Expected: the
+    preview shows the Requester name for every request; clearly visible and consistent across all request statuses."</p>
+  <div class="kv" style="margin-top:10px">
+    <b>Done means</b><span>Every request card on the manager's lists names the person who raised it, in the same place and the same style, whatever the request's status.</span>
+    <b>Also covered</b><span>Accounts and administrators see the same card, so they get it too. Search by requester name works on every list and the search boxes say so.</span>
+    <b>Not covered</b><span>A separate "Requester" drop-down filter (search already finds requests by name; see §3). The request detail page, which already shows "raised by …".</span>
+  </div>
+</section>
+
+<!-- 2 -->
+<section>
+  <h2>2. What happens today</h2>
+  <p class="lead">The name is already loaded for every request — it just is not printed on the card. The July 2026
+    design mock-ups put the requester first on the card's detail line
+    (<code>mockups/screens/approvals-list.html:41</code> "Arun Mehta · Operations / Travel …"); the built card dropped it.</p>
+
+  <div class="cmp">
+    <div>
+      <div class="cap"><span class="tag before">Today</span> All requests, as the manager sees it (from the client's screenshot)</div>
+      <div class="frame">
+        <div class="fh"><b>All requests</b><small>24 shown · sorted by who is holding them up</small></div>
+        <div class="req-list">
+          <a class="req-card is-urgent">
+            <span class="rc-top"><span class="rc-no">PR-2026-000006</span><span class="rc-amt">₹12,500</span></span>
+            <span class="rc-title">Printer cartridges for Head Office</span>
+            <span class="rc-meta"><span class="pill urgent">Urgent</span> Reimbursement · Head Office / Office expenses</span>
+            <span class="rc-foot"><span class="pill awaiting">Awaiting approval</span><span class="waiting">Waiting on QA Manager 1</span></span>
+          </a>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="cap">What the manager has to do</div>
+      <div class="frame" style="font-size:14px">
+        <p style="margin:0 0 8px">Open each card to find out who raised it. The name shows only on the detail page
+          ("raised by …", <code>request_detail.html:132</code>) — or by accident, in the footer, when the request is waiting on the requester.</p>
+        <p style="margin:0">Search already matches the requester's name on <code>/requests</code>, but the search box hint ("Number, payee, invoice, purpose…") does not say so.</p>
+      </div>
+    </div>
+  </div>
+
+  <h3>Every list of requests a manager, accountant or admin sees</h3>
+  <div class="wrap-x">
+  <table class="ref">
+    <thead><tr><th>Screen</th><th>Template</th><th>Query feeding it</th><th>Name loaded?</th><th>Name shown?</th></tr></thead>
+    <tbody>
+      <tr><td><b>All requests / My requests</b> (<code>/requests</code>, every tab)</td>
+        <td><code>requests_list.html:10–28</code> (shared <code>request_card</code>, meta line 15–19)</td>
+        <td><code>requests.go:544</code> → <code>ListRequestsPage</code>, <code>request_list.go:143</code> → <code>requestSelect</code></td>
+        <td class="ok">Yes</td><td class="no">No</td></tr>
+      <tr><td><b>Approvals</b> (<code>/approvals</code>: To approve, Partial review, Cancellations, Decided)</td>
+        <td><code>requests_list.html:179</code> (same <code>request_card</code>)</td>
+        <td><code>requests.go:1233</code> → <code>ListRequests</code>, <code>request_list.go:167</code></td>
+        <td class="ok">Yes</td><td class="no">No</td></tr>
+      <tr><td><b>Home dashboard</b> work areas (Awaiting your approval, Decisions, Partial payments, Concerns, Approved and unclaimed)</td>
+        <td><code>dashboard.html:67–76</code></td>
+        <td><code>dashboard.go:51–66, 97</code> (<code>ListRequests</code>); accounts area <code>dashboard.go:108</code> → <code>accounts_queue.go:569</code> (<code>requestSelect</code>)</td>
+        <td class="ok">Yes</td><td class="no">No</td></tr>
+      <tr><td><b>Duplicate warning</b> on the new-request form</td>
+        <td><code>request_form.html:715–733</code> (its own card, meta line 726)</td>
+        <td><code>SimilarRequests</code>, <code>request_list.go:232</code> (<code>requestSelect</code>)</td>
+        <td class="ok">Yes</td><td class="no">No</td></tr>
+      <tr><td><b>Vendor → Requests tab</b> (accounts/admin)</td>
+        <td><code>vendors.html:269–283</code></td>
+        <td><code>vendors.go:253</code> → <code>ListRequestsPage</code></td>
+        <td class="ok">Yes</td><td class="no">No</td></tr>
+      <tr><td><b>Accounts payment queue</b> (all tabs)</td>
+        <td><code>accounts_queue.html:77, 92</code> ("Name · approved …" under the number)</td>
+        <td><code>accounts_queue.go:527</code> <code>LinkablePaymentRequests</code></td>
+        <td class="ok">Yes</td><td class="ok">Yes</td></tr>
+      <tr><td><b>Payment request picker</b></td>
+        <td><code>payment_entry.html:317</code></td><td>same as accounts queue</td>
+        <td class="ok">Yes</td><td class="ok">Yes</td></tr>
+      <tr><td><b>Recoverables list</b></td>
+        <td><code>recoverables.html:154, 170</code> (Requester column)</td><td>recoverables query</td>
+        <td class="ok">Yes</td><td class="ok">Yes</td></tr>
+      <tr><td><b>CSV export</b> of /requests and /approvals</td>
+        <td>—</td><td><code>requests.go:1290–1293</code> ("Requester" column)</td>
+        <td class="ok">Yes</td><td class="ok">Yes</td></tr>
+      <tr><td><b>Notifications</b> (in-app and email)</td>
+        <td><code>notifications.html:33–37</code></td>
+        <td>Default bodies start "{{requester}} raised …" (<code>migrations_notifications.go:22</code>); admin-editable</td>
+        <td class="ok">Yes</td><td class="ok">Yes (body)</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="hint" style="margin-top:8px">The name comes from <code>requestSelect</code>, <code>internal/store/requests.go:97, 106</code>
+    (<code>JOIN users ru ON ru.id=r.requester_id</code>) into <code>Request.RequesterName</code>, <code>models.go:477</code>. Every list above reads through it,
+    so no query needs a new join.</p>
+</section>
+
+<!-- 3 -->
+<section>
+  <h2>3. Proposed behaviour</h2>
+  <ol>
+    <li><b>Where:</b> the requester becomes the first item on the card's detail line, before the type and project:
+      <span class="rc-who"><span class="av">TA</span>Tauseef Alam</span> <span class="sep">·</span> Reimbursement · Head Office / Office expenses.
+      A small initials circle plus the name in darker, bolder text than the rest of the line, so it can be picked out at a glance. It sits in the same place on every status, every tab, every list.</li>
+    <li><b>One card, everywhere:</b> the change is made once in the shared request card, so All requests, My requests and every Approvals tab change together. The dashboard rows and the duplicate warning get the same name block. The vendor "Requests" table gets a Requester column.</li>
+    <li><b>Your own requests</b> show <span class="rc-who you"><span class="av">You</span>You</span> (brand-coloured circle) instead of your name. This covers a manager's own request on All requests (already marked with the terracotta left edge) and every card on My requests. It stays on My requests too, for the same "consistent everywhere" rule.</li>
+    <li><b>Deactivated requester:</b> requests are never deleted with their user, so the name always exists. A deactivated person's name is shown greyed with an <span class="rc-who gone"><span class="av">RI</span>Rakesh Iyer <span class="off">inactive</span></span> tag, so a manager knows a returned request will not be answered.</li>
+    <li><b>Raised on someone's behalf:</b> the app has no "raise for another person" feature — the requester is always the signed-in person who submitted (<code>request_validation.go:328</code>), and reimbursements pay that person. So "Raised by" is always the person who will be paid or answer questions. Nothing extra to show.</li>
+    <li><b>Search:</b> already matches the requester's name on All requests (<code>request_list.go:93</code>), Approvals and the Accounts queue (<code>accounts_queue.go:613</code>). We only fix the search hints so people know: "Number, payee, requester, invoice, purpose…". No new drop-down filter: with 24–200 open requests, typing a name is faster than scrolling a user list, and it avoids a new filter in the URL, CSV and pager.</li>
+    <li><b>Footer unchanged:</b> "→ Waiting on …" keeps naming whoever owes the next step. When a request is returned, the requester's name can appear in both places — the top says who raised it, the bottom says who is holding it. That is intended.</li>
+  </ol>
+</section>
+
+<!-- 4 -->
+<section>
+  <h2>4. Mock-ups</h2>
+
+  <h3>4a. All requests — desktop (manager)</h3>
+  <div class="cmp">
+    <div>
+      <div class="cap"><span class="tag before">Before</span></div>
+      <div class="frame">
+        <div class="fh"><b>All requests</b><small>24 shown · sorted by who is holding them up</small></div>
+        <div class="fake-bar"><span class="fake-input">Number, payee, invoice, purpose…</span></div>
+        <div class="segmented" style="margin-bottom:10px"><a class="is-active">Open <span class="n">18</span></a><a>Needs me <span class="n">4</span></a><a>Closed <span class="n">6</span></a><a>All <span class="n">24</span></a></div>
+        <div class="req-list">
+          <a class="req-card is-urgent"><span class="rc-top"><span class="rc-no">PR-2026-000006</span><span class="rc-amt">₹12,500</span></span>
+            <span class="rc-title">Printer cartridges for Head Office</span>
+            <span class="rc-meta"><span class="pill urgent">Urgent</span> Reimbursement · Head Office / Office expenses</span>
+            <span class="rc-foot"><span class="pill awaiting">Awaiting approval</span><span class="waiting">Waiting on QA Manager 1</span></span></a>
+          <a class="req-card"><span class="rc-top"><span class="rc-no">PR-2026-000004</span><span class="rc-amt">₹48,000</span></span>
+            <span class="rc-title">Courier charges — October</span>
+            <span class="rc-meta">Vendor invoice · Head Office / Logistics · invoice BD/1182</span>
+            <span class="rc-foot"><span class="pill processing">With Accounts — taken by QA Accounts 2</span><span class="waiting">Waiting on QA Accounts 2 (Accounts)</span></span></a>
+          <a class="req-card is-mine"><span class="rc-top"><span class="rc-no">PR-2026-000003</span><span class="rc-amt">₹6,200</span></span>
+            <span class="rc-title">Client lunch — Ridge Metro review</span>
+            <span class="rc-meta">Reimbursement · Ridge Metro Phase II / Hospitality</span>
+            <span class="rc-foot"><span class="pill awaiting">Awaiting approval</span><span class="waiting">Waiting on QA Admin</span></span></a>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="cap"><span class="tag after">After</span></div>
+      <div class="frame">
+        <div class="fh"><b>All requests</b><small>24 shown · sorted by who is holding them up</small></div>
+        <div class="fake-bar"><span class="fake-input hl">Number, payee, requester, invoice, purpose…</span></div>
+        <div class="segmented" style="margin-bottom:10px"><a class="is-active">Open <span class="n">18</span></a><a>Needs me <span class="n">4</span></a><a>Closed <span class="n">6</span></a><a>All <span class="n">24</span></a></div>
+        <div class="req-list">
+          <a class="req-card is-urgent"><span class="rc-top"><span class="rc-no">PR-2026-000006</span><span class="rc-amt">₹12,500</span></span>
+            <span class="rc-title">Printer cartridges for Head Office</span>
+            <span class="rc-meta"><span class="rc-who hl"><span class="av">TA</span>Tauseef Alam</span> <span class="sep">·</span> <span class="pill urgent">Urgent</span> Reimbursement · Head Office / Office expenses</span>
+            <span class="rc-foot"><span class="pill awaiting">Awaiting approval</span><span class="waiting">Waiting on QA Manager 1</span></span></a>
+          <a class="req-card"><span class="rc-top"><span class="rc-no">PR-2026-000004</span><span class="rc-amt">₹48,000</span></span>
+            <span class="rc-title">Courier charges — October</span>
+            <span class="rc-meta"><span class="rc-who hl"><span class="av">SP</span>Sneha Pillai</span> <span class="sep">·</span> Vendor invoice · Head Office / Logistics · invoice BD/1182</span>
+            <span class="rc-foot"><span class="pill processing">With Accounts — taken by QA Accounts 2</span><span class="waiting">Waiting on QA Accounts 2 (Accounts)</span></span></a>
+          <a class="req-card is-mine"><span class="rc-top"><span class="rc-no">PR-2026-000003</span><span class="rc-amt">₹6,200</span></span>
+            <span class="rc-title">Client lunch — Ridge Metro review</span>
+            <span class="rc-meta"><span class="rc-who you hl"><span class="av">You</span>You</span> <span class="sep">·</span> Reimbursement · Ridge Metro Phase II / Hospitality</span>
+            <span class="rc-foot"><span class="pill awaiting">Awaiting approval</span><span class="waiting">Waiting on QA Admin</span></span></a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h3>4b. Same name block across statuses (After)</h3>
+  <div class="frame">
+    <div class="req-list" style="grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));">
+      <a class="req-card"><span class="rc-top"><span class="rc-no">PR-2026-000011</span><span class="rc-amt">₹9,800</span></span>
+        <span class="rc-title">Site safety boots</span>
+        <span class="rc-meta"><span class="rc-who"><span class="av">AM</span>Arun Mehta</span> <span class="sep">·</span> Reimbursement · Site / Safety</span>
+        <span class="rc-foot"><span class="pill returned">Returned for correction</span><span class="waiting">Waiting on Arun Mehta</span></span></a>
+      <a class="req-card"><span class="rc-top"><span class="rc-no">PR-2026-000009</span><span class="rc-amt">₹1,20,000</span></span>
+        <span class="rc-title">Anand Steel — TMT advance</span>
+        <span class="rc-meta"><span class="rc-who"><span class="av">VS</span>Vikram Shah</span> <span class="sep">·</span> Vendor advance · Ridge Metro / Materials</span>
+        <span class="rc-foot"><span class="pill approved">Approved</span><span class="waiting">Waiting on Accounts</span></span></a>
+      <a class="req-card"><span class="rc-top"><span class="rc-no">PR-2026-000008</span><span class="rc-amt">₹47,000</span></span>
+        <span class="rc-title">Event stall booking</span>
+        <span class="rc-meta"><span class="rc-who"><span class="av">SP</span>Sneha Pillai</span> <span class="sep">·</span> Vendor invoice · Growth / Marketing</span>
+        <span class="rc-foot"><span class="pill cancelreq">Cancellation requested</span><span class="waiting you">Waiting on you</span></span></a>
+      <a class="req-card"><span class="rc-top"><span class="rc-no">PR-2026-000002</span><span class="rc-amt">₹2,00,000</span></span>
+        <span class="rc-title">EMD for Ridge Metro Phase II tender</span>
+        <span class="rc-meta"><span class="rc-who gone"><span class="av">RI</span>Rakesh Iyer <span class="off">inactive</span></span> <span class="sep">·</span> <span class="pill recoverable">Recoverable · EMD</span> Deposit</span>
+        <span class="rc-foot"><span class="pill completed">Completed</span><span class="waiting done">Paid in full</span></span></a>
+      <a class="req-card"><span class="rc-top"><span class="rc-no">PR-2026-000001</span><span class="rc-amt">₹3,400</span></span>
+        <span class="rc-title">Taxi fares — client visit</span>
+        <span class="rc-meta"><span class="rc-who"><span class="av">TA</span>Tauseef Alam</span> <span class="sep">·</span> Reimbursement · Head Office / Travel</span>
+        <span class="rc-foot"><span class="pill rejected">Rejected</span><span class="waiting closed">Closed. Raise a new request if needed</span></span></a>
+    </div>
+  </div>
+
+  <h3>4c. All requests and Approvals — phone</h3>
+  <div class="phones">
+    <div>
+      <div class="cap"><span class="tag before">Before</span> All requests</div>
+      <div class="phone">
+        <div class="pt">All requests</div>
+        <div class="fake-bar"><span class="fake-input">Search requests…</span><span class="btn filter-btn">Filters</span></div>
+        <div class="req-list">
+          <a class="req-card is-urgent"><span class="rc-top"><span class="rc-no">PR-2026-000006</span><span class="rc-amt">₹12,500</span></span>
+            <span class="rc-title">Printer cartridges for Head Office</span>
+            <span class="rc-meta"><span class="pill urgent">Urgent</span> Reimbursement · Head Office / Office expenses</span>
+            <span class="rc-foot"><span class="pill awaiting">Awaiting approval</span><span class="waiting">Waiting on QA Manager 1</span></span></a>
+          <a class="req-card"><span class="rc-top"><span class="rc-no">PR-2026-000004</span><span class="rc-amt">₹48,000</span></span>
+            <span class="rc-title">Courier charges — October</span>
+            <span class="rc-meta">Vendor invoice · Head Office / Logistics</span>
+            <span class="rc-foot"><span class="pill processing">With Accounts — taken by QA Accounts 2</span></span></a>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="cap"><span class="tag after">After</span> All requests</div>
+      <div class="phone">
+        <div class="pt">All requests</div>
+        <div class="fake-bar"><span class="fake-input hl">Search name, number, payee…</span><span class="btn filter-btn">Filters</span></div>
+        <div class="req-list">
+          <a class="req-card is-urgent"><span class="rc-top"><span class="rc-no">PR-2026-000006</span><span class="rc-amt">₹12,500</span></span>
+            <span class="rc-title">Printer cartridges for Head Office</span>
+            <span class="rc-meta"><span class="rc-who"><span class="av">TA</span>Tauseef Alam</span> <span class="sep">·</span> <span class="pill urgent">Urgent</span> Reimbursement · Head Office / Office expenses</span>
+            <span class="rc-foot"><span class="pill awaiting">Awaiting approval</span><span class="waiting">Waiting on QA Manager 1</span></span></a>
+          <a class="req-card"><span class="rc-top"><span class="rc-no">PR-2026-000004</span><span class="rc-amt">₹48,000</span></span>
+            <span class="rc-title">Courier charges — October</span>
+            <span class="rc-meta"><span class="rc-who"><span class="av">SP</span>Sneha Pillai</span> <span class="sep">·</span> Vendor invoice · Head Office / Logistics</span>
+            <span class="rc-foot"><span class="pill processing">With Accounts — taken by QA Accounts 2</span></span></a>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="cap"><span class="tag after">After</span> Approvals · To approve</div>
+      <div class="phone">
+        <div class="pt">Waiting on you</div>
+        <div class="segmented" style="margin-bottom:10px"><a class="is-active">To approve <span class="n">2</span></a><a>Partial <span class="n">1</span></a><a>Cancellations <span class="n">1</span></a></div>
+        <div class="req-list">
+          <a class="req-card is-urgent"><span class="rc-top"><span class="rc-no">PR-2026-000006</span><span class="rc-amt">₹12,500</span></span>
+            <span class="rc-title">Printer cartridges for Head Office</span>
+            <span class="rc-meta"><span class="rc-who"><span class="av">TA</span>Tauseef Alam</span> <span class="sep">·</span> <span class="pill urgent">Urgent</span> Reimbursement · Head Office / Office expenses</span>
+            <span class="rc-foot"><span class="pill awaiting">Awaiting approval</span><span class="waiting you">Waiting on you</span></span></a>
+          <a class="req-card"><span class="rc-top"><span class="rc-no">PR-2026-000010</span><span class="rc-amt">₹2,35,000</span></span>
+            <span class="rc-title">Meridian Facility Services — November housekeeping</span>
+            <span class="rc-meta"><span class="rc-who"><span class="av">SP</span>Sneha Pillai</span> <span class="sep">·</span> Vendor invoice · Operations / Facilities</span>
+            <span class="rc-foot"><span class="pill awaiting">Awaiting approval</span><span class="waiting you">Waiting on you</span></span></a>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="hint">On a phone the name wraps with the rest of the line; the circle keeps it findable even when the line breaks.
+    Approvals on desktop is the same card as 4a.</p>
+
+  <h3>4d. Home dashboard — "Awaiting your approval"</h3>
+  <div class="cmp">
+    <div>
+      <div class="cap"><span class="tag before">Before</span></div>
+      <section class="area">
+        <div class="a-head"><span class="a-ico">✓</span><h2>Awaiting your approval</h2><span class="n">2</span></div>
+        <div class="a-list">
+          <a><span class="al-main"><b>PR-2026-000006 · Printer cartridges for Head Office</b>
+            <small><span class="pill urgent">Urgent</span> <span class="pill awaiting">Awaiting approval</span> <span class="waiting you">Waiting on you</span></small></span><span class="al-amt">₹12,500</span></a>
+          <a><span class="al-main"><b>PR-2026-000010 · Meridian Facility Services</b>
+            <small><span class="pill awaiting">Awaiting approval</span> <span class="waiting you">Waiting on you</span></small></span><span class="al-amt">₹2,35,000</span></a>
+        </div>
+      </section>
+    </div>
+    <div>
+      <div class="cap"><span class="tag after">After</span></div>
+      <section class="area">
+        <div class="a-head"><span class="a-ico">✓</span><h2>Awaiting your approval</h2><span class="n">2</span></div>
+        <div class="a-list">
+          <a><span class="al-main"><b>PR-2026-000006 · Printer cartridges for Head Office</b>
+            <small><span class="rc-who hl"><span class="av">TA</span>Tauseef Alam</span> <span class="pill urgent">Urgent</span> <span class="pill awaiting">Awaiting approval</span> <span class="waiting you">Waiting on you</span></small></span><span class="al-amt">₹12,500</span></a>
+          <a><span class="al-main"><b>PR-2026-000010 · Meridian Facility Services</b>
+            <small><span class="rc-who hl"><span class="av">SP</span>Sneha Pillai</span> <span class="pill awaiting">Awaiting approval</span> <span class="waiting you">Waiting on you</span></small></span><span class="al-amt">₹2,35,000</span></a>
+        </div>
+      </section>
+    </div>
+  </div>
+  <p class="hint">The same applies to the other dashboard areas (Decisions, Partial payments, Concerns, Approved and unclaimed). The employee's own areas ("Needs your action", "In progress") show "You".</p>
+
+  <h3>4e. Duplicate warning and Vendor → Requests (After)</h3>
+  <div class="cmp">
+    <div>
+      <div class="banner warn">
+        <span class="b-ico">⚠</span>
+        <div>
+          <b>A similar request already exists</b>
+          <p>Review these possible matches before submitting.</p>
+          <div class="req-list" style="margin-top:8px">
+            <a class="req-card"><span class="rc-top"><span class="rc-no">PR-2026-000004</span><span class="rc-amt">₹48,000</span></span>
+              <span class="rc-title">Courier charges — October</span>
+              <span class="rc-meta"><span class="rc-who hl"><span class="av">SP</span>Sneha Pillai</span> <span class="sep">·</span> Blue Dart · invoice BD/1182 · raised 3 Nov 2026</span>
+              <span class="rc-foot"><span class="pill processing">With Accounts — taken by QA Accounts 2</span></span></a>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="ref">
+        <thead><tr><th>Request</th><th class="hl">Requester</th><th>Purpose</th><th>Amount</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td>PR-2026-000004</td><td>Sneha Pillai</td><td>Courier charges — October</td><td>₹48,000</td><td>processing</td></tr>
+          <tr><td>PR-2026-000002</td><td>Rakesh Iyer <span class="off" style="font-size:10.5px;color:var(--muted-2)">(inactive)</span></td><td>Courier charges — September</td><td>₹39,500</td><td>completed</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <p class="hint">Accounts queue, payment picker, recoverables list, CSV export and notifications already name the requester and are unchanged.</p>
+</section>
+
+<!-- 5 -->
+<section>
+  <h2>5. Code changes</h2>
+  <p class="lead">Templates and CSS do most of the work. One small store change carries the "inactive" flag.</p>
+  <div class="wrap-x">
+  <table class="ref">
+    <thead><tr><th>#</th><th>File</th><th>Change</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><code>internal/store/requests.go:97, 125</code><br><code>internal/store/models.go:477</code></td>
+        <td>Add <code>ru.active</code> to <code>requestSelect</code> and scan it into a new <code>Request.RequesterActive bool</code>. Every list query picks it up automatically. No migration.</td></tr>
+      <tr><td>2</td><td><code>internal/app/templates/requests_list.html</code> — new <code>{{define "request_who"}}</code></td>
+        <td>One partial taking the request and the viewer id: initials circle (existing <code>initials</code> func, <code>view_helpers.go:425</code>) + name, or "You" when <code>RequesterID == ViewerID</code>, plus the "inactive" tag when <code>!RequesterActive</code>. Called through the existing <code>card</code> func (<code>template_funcs.go:134</code>), so no new view-model.</td></tr>
+      <tr><td>3</td><td><code>requests_list.html:15</code></td><td>Insert <code>request_who</code> as the first item of <code>.rc-meta</code> in <code>request_card</code> (covers /requests and /approvals).</td></tr>
+      <tr><td>4</td><td><code>dashboard.html:70</code></td><td>Insert <code>request_who</code> (via <code>card . $.User.ID</code>) at the start of the <code>&lt;small&gt;</code> line.</td></tr>
+      <tr><td>5</td><td><code>request_form.html:726</code></td><td>Insert <code>request_who</code> at the start of the duplicate card's meta line.</td></tr>
+      <tr><td>6</td><td><code>vendors.html:271–278</code></td><td>Add a "Requester" column (name + "(inactive)").</td></tr>
+      <tr><td>7</td><td><code>requests_list.html:91, 108, 161</code>; <code>accounts_queue.html:49, 56</code></td><td>Search hints mention "requester". No query change: name search already exists in <code>request_list.go:93</code> and <code>accounts_queue.go:613</code>.</td></tr>
+      <tr><td>8</td><td><code>web/static/fervid-ds.css</code> (near <code>.req-card .rc-meta</code>, line 2681)</td><td>New <code>.rc-who</code>, <code>.rc-who .av</code>, <code>.rc-who.you</code>, <code>.rc-who.gone</code> rules (about 10 lines); reused in dashboard rows.</td></tr>
+      <tr><td>9</td><td><code>requests_list.html:1–9</code></td><td>Fix the stale header comment: the duplicate warning does not use <code>request_card</code>.</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<!-- 6 -->
+<section>
+  <h2>6. Edge cases</h2>
+  <ul>
+    <li><b>Viewer is the requester:</b> "You" (brand circle). Works with the existing <code>is-mine</code> left edge; urgent cards keep the red edge.</li>
+    <li><b>Manager's own request</b> on All requests: "You"; the footer names their own approver ("Waiting on QA Admin"), since nobody approves their own request (<code>requests.go:974</code>).</li>
+    <li><b>Deactivated requester:</b> name greyed plus "inactive". The user row is never deleted (<code>payment_requests.requester_id</code> references <code>users</code>, <code>migrations.go:197</code>), so the name is never blank.</li>
+    <li><b>Renamed user:</b> the name is joined live, so all cards show the current name; the audit trail keeps the old one. Acceptable.</li>
+    <li><b>Long or single-word names:</b> the meta line already wraps (<code>overflow-wrap:anywhere</code>, <code>fervid-ds.css:2681–2692</code>); <code>initials</code> handles one word ("Q") and empty ("··").</li>
+    <li><b>Returned / on-hold requests:</b> the name can appear twice (top: raised by; footer: waiting on). Kept on purpose.</li>
+    <li><b>Scope:</b> nothing new is exposed. A viewer only sees cards they may already open, and the requester's name is already on the detail page.</li>
+    <li><b>Screen readers:</b> the circle is <code>aria-hidden</code>; the name is read as "Raised by Tauseef Alam" using a visually hidden prefix (<code>.sr-only</code>).</li>
+  </ul>
+</section>
+
+<!-- 7 -->
+<section>
+  <h2>7. Open question</h2>
+  <ol>
+    <li><b>"You" on My requests.</b> We propose showing "You" on every card, including the employee's own My requests list, so the card looks the same everywhere. The alternative hides the name block when every card is the viewer's — slightly cleaner, but the card then varies by page. Default if we hear nothing: show "You" everywhere.</li>
+  </ol>
+  <p class="hint">Decided without asking: placement (first on the detail line), initials circle, search only (no drop-down filter), "inactive" tag, footer unchanged.</p>
+</section>
+
+<!-- 8 -->
+<section>
+  <h2>8. Effort and test plan</h2>
+  <div class="kv">
+    <b>Effort</b><span><b>S</b> — about half a day including tests. One store column, one shared partial, four template insertions, CSS, hint text.</span>
+    <b>Risk</b><span>Low. <code>requestSelect</code> is shared by every request read; adding one scanned column is mechanical, and the full Go suite covers it.</span>
+  </div>
+  <h3>Tests</h3>
+  <ul>
+    <li><b>Go (render):</b> extend the card-structure test (<code>requests_test.go:627</code>) — as a manager, <code>/requests?bucket=all</code> and each <code>/approvals</code> tab show the requester's name in <code>.rc-meta</code>, once per card, for pending, returned, approved, processing, partial review, cancellation requested, completed, rejected, withdrawn and cancelled.</li>
+    <li><b>Go:</b> the viewer's own request shows "You", not their name; a deactivated requester shows the name plus "inactive"; dashboard approval area and duplicate warning include the name; vendor Requests tab has the column.</li>
+    <li><b>Go (store):</b> <code>RequesterActive</code> is false after deactivating the user.</li>
+    <li><b>Search:</b> existing name search on /requests and the Accounts queue keeps passing; add one for /approvals if missing.</li>
+    <li><b>E2E (Playwright, <code>tests/e2e/requests.spec.ts</code>):</b> sign in as a manager, open All requests and Approvals at 1280 px and 390 px; every card's meta line starts with a name; no horizontal scroll.</li>
+    <li><b>Browser check:</b> drive /requests, /approvals and Home as manager, accounts and admin before calling it done.</li>
+  </ul>
+</section>
+
+</div>
+</body>
+</html>

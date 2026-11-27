@@ -158,6 +158,8 @@ func (a *App) routes(mux *http.ServeMux) {
 	write("POST /requests/{id}/hold", "payment", "hold", a.requestHold)
 	write("POST /requests/{id}/unhold", "payment", "hold", a.requestUnhold)
 	read("GET /accounts-queue", "payment", "process", a.accountsQueue)
+	read("GET /requests/{id}/pay-verbal", "payment", "pay_verbal", a.payVerbalForm)
+	write("POST /requests/{id}/pay-verbal", "payment", "pay_verbal", a.payVerbal)
 	// A partial payment goes back to the approver. Anyone who can see the
 	// request may read the review page; accepting it or raising a concern
 	// needs approval:accept_partial.
@@ -170,6 +172,8 @@ func (a *App) routes(mux *http.ServeMux) {
 	read("GET /requests/{id}", "request", "view", a.requestDetail)
 	read("GET /requests/{id}/edit", "request", "edit", a.requestEditForm)
 	write("POST /requests/{id}/edit", "request", "edit", a.requestEdit)
+	read("GET /requests/{id}/mark-urgent", "request", "edit", a.requestMarkUrgentForm)
+	write("POST /requests/{id}/mark-urgent", "request", "edit", a.requestMarkUrgent)
 	write("POST /requests/{id}/comment", "request", "comment", a.requestComment)
 	// Adding a document works without edit rights, so a requester can still
 	// send the document Accounts asked for while the request is on hold.
@@ -177,6 +181,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	write("POST /requests/{id}/withdraw", "request", "withdraw", a.requestWithdraw)
 	write("POST /requests/{id}/reraise", "request", "reraise", a.requestReraise)
 	write("POST /requests/{id}/approve", "approval", "approve", a.requestApprove)
+	write("POST /requests/{id}/record-approval", "approval", "approve", a.requestRecordApproval)
 	write("POST /requests/{id}/return", "approval", "return", a.requestReturn)
 	write("POST /requests/{id}/reject", "approval", "reject", a.requestReject)
 	// Handing the approval to another approver (not the same as

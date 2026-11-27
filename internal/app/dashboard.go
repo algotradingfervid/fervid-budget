@@ -54,7 +54,7 @@ var dashboardAreas = []dashboardArea{
 	{"request", "create", "in-progress", "▤", "In progress", "See all my requests →", "/requests?bucket=open",
 		store.RequestListOptions{Scope: "own", Bucket: "open"}},
 	{"approval", "approve", "approvals", "✓", "Awaiting your approval", "Open the approvals queue →", "/approvals",
-		store.RequestListOptions{RoutedToViewer: true, Statuses: []string{"pending"}}},
+		store.RequestListOptions{RoutedToViewer: true, Statuses: []string{"pending"}, OrApprovalToRecord: true}},
 	{"approval", "approve", "decisions", "⏸", "Decisions only you can make", "Review all →", "/approvals?bucket=cancellations",
 		store.RequestListOptions{RoutedToViewer: true, Statuses: []string{"cancellation_requested"}}},
 	{"approval", "accept_partial", "partials", "₹", "Partial payments to review", "Open the partial reviews →", "/approvals?bucket=partial-review",

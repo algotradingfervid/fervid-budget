@@ -2504,7 +2504,7 @@ test.describe('D · the reserve→settle journey on a phone', () => {
 
     await adminPage.goto(`/accounts-queue?tab=approved&q=${encodeURIComponent(request.number)}`);
     await expect(adminPage.locator('.metric-strip .metric')).toHaveCount(4);
-    await expect(adminPage.locator('.segmented a')).toHaveCount(5);
+    await expect(adminPage.locator('.segmented a')).toHaveCount(6); // + "Urgent · verbal approval" (CR-01, admin holds payment:pay_verbal)
     await noOverflow('the queue');
 
     await adminPage

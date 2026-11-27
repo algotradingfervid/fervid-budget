@@ -209,3 +209,22 @@ func TestCompulsoryAttachmentsAreEnforcedOnSubmit(t *testing.T) {
 	requireStatus(t, accepted, http.StatusSeeOther)
 	_ = responseBody(t, accepted)
 }
+
+// REQ-ATT-01: every real PDF was refused because pdfcpu was handed a bare
+// Configuration whose resource limits were all zero (any stream "too long")
+// and which could not read PDF 1.5+. Strict mode then also refused common,
+// harmless deviations such as the dates Indian government portals write.
+func TestValidatedAttachmentTypeAcceptsRealWorldPDFs(t *testing.T) {
+	for _, tc := range []struct{ name, version, info string }{
+		{"content stream", "1.4", "/Producer (Scanner)"},
+		{"pdf 1.7", "1.7", "/Producer (Microsoft Word)"},
+		{"portal date with trailing quote", "1.4", "/CreationDate (D:20260727140350Z')"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mime, err := validatedAttachmentType(bytes.NewReader(buildTestPDF(tc.version, tc.info)), "invoice.pdf")
+			if err != nil || mime != "application/pdf" {
+				t.Fatalf("real-world PDF rejected: mime=%q err=%v", mime, err)
+			}
+		})
+	}
+}

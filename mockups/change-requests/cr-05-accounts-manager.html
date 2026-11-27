@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR-05 Accounts Manager review · Fervid Budget</title>
+<link rel="stylesheet" href="../mockup.css">
+<style>
+  /* Explainer page chrome only. Product surfaces inside the frames use mockup.css as-is. */
+  html, body { background: var(--paper); }
+  body { padding-top: 0; }
+  .doc-wrap { max-width: 1100px; margin: 0 auto; padding: 28px 16px 60px; }
+  .doc-top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 12.5px; margin-bottom: 14px; }
+  .doc-top a { font-weight: 700; }
+  .cr-hero { padding: 22px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); margin-bottom: 26px; }
+  .cr-hero .eyebrow { color: var(--brand); font-size: 11px; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
+  .cr-hero h1 { font-size: 28px; margin: 4px 0 8px; }
+  .cr-hero .lead { font-size: 15px; color: var(--ink-2); max-width: 760px; }
+  .tldr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  .tldr > div { padding: 11px 13px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm); font-size: 13px; }
+  .tldr b { display: block; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+  section.s { margin: 34px 0 0; }
+  section.s > h2 { font-size: 21px; display: flex; gap: 10px; align-items: baseline; margin-bottom: 10px; }
+  section.s > h2 .n { font-family: var(--font-mono); font-size: 13px; color: var(--brand); }
+  section.s > p, section.s li { max-width: 820px; color: var(--ink-2); }
+  section.s h3 { margin: 18px 0 6px; }
+  .cite { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  code { font-family: var(--font-mono); font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .note { border: 1px dashed var(--line-2); border-radius: var(--r-sm); padding: 10px 12px; font-size: 13px; color: var(--ink-2); background: transparent; }
+  .note b { color: var(--brand-2); }
+  .rec { display: inline-block; font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ok); background: var(--ok-soft); border: 1px solid #bfdccc; border-radius: 4px; padding: 1px 6px; margin-right: 6px; }
+
+  /* Status flow */
+  .sflow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+  .sflow .st { padding: 6px 10px; border-radius: var(--r-pill); border: 1px solid var(--line-2); background: var(--surface-2); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+  .sflow .st small { display: block; font-weight: 600; color: var(--muted); font-size: 10.5px; }
+  .sflow .st.new { background: var(--brand-tint); border-color: var(--brand); color: var(--brand-2); border-width: 2px; }
+  .sflow .ar { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .sflow .ar i { font-style: normal; display: block; font-size: 10px; text-align: center; }
+  .sflow-side { margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+  /* Device frames */
+  .frames { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; margin-top: 10px; }
+  .frame-d { border: 1px solid var(--line-2); border-radius: 10px; overflow: hidden; background: var(--paper); box-shadow: var(--shadow-2); }
+  .frame-d .fbar { display: flex; gap: 6px; align-items: center; padding: 7px 11px; background: #12110f; color: #8f8880; font-family: var(--font-mono); font-size: 11px; }
+  .frame-d .fbar i { width: 9px; height: 9px; border-radius: 50%; background: #3a3531; display: inline-block; }
+  .frame-d .fbody { display: grid; grid-template-columns: 150px minmax(0, 1fr); min-height: 300px; }
+  .mini-side { background: var(--sidebar); color: #cfc6b9; padding: 12px 8px; font-size: 12px; }
+  .mini-side .ms-brand { color: #fff; font-weight: 750; margin: 0 6px 12px; font-size: 12.5px; }
+  .mini-side div.it { padding: 6px 8px; border-radius: 6px; display: flex; justify-content: space-between; }
+  .mini-side div.it.on { background: #2b2825; color: #fff; }
+  .mini-side .bdg { background: var(--brand); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 10.5px; font-weight: 800; }
+  .fmain { padding: 16px; min-width: 0; }
+  .frame-m { width: 340px; max-width: 100%; border: 9px solid #12110f; border-radius: 28px; overflow: hidden; background: var(--paper); box-shadow: var(--shadow-2); }
+  .frame-m .mtop { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--surface); border-bottom: 1px solid var(--line); font-weight: 750; font-size: 14px; }
+  .frame-m .mtop .back { color: var(--brand-2); font-size: 16px; }
+  .frame-m .mbody { padding: 12px; font-size: 13px; }
+  .frame-m .mbody .form-grid > .field { grid-column: 1 / -1; }
+  .frame-m .sticky-act { display: grid; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--surface); }
+  .cap { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+
+  /* Assignee picker */
+  .picker { display: grid; gap: 6px; }
+  .pk { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff; font-size: 13px; }
+  .pk.is-on { border-color: var(--brand); box-shadow: var(--focus); }
+  .pk.is-off { opacity: .55; background: var(--surface-2); }
+  .pk b { font-weight: 750; }
+  .pk small { display: block; color: var(--muted); font-size: 11.5px; }
+  .load { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .load .bar { width: 54px; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+  .load .bar span { display: block; height: 100%; background: var(--track); }
+  .load .bar span.hi { background: var(--warn); }
+
+  .tbl-compact td, .tbl-compact th { padding: 8px 10px; }
+  .kv { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 4px 12px; font-size: 13px; }
+  .kv dt { color: var(--muted); font-weight: 700; }
+  .kv dd { margin: 0; }
+  ol.qs li { margin-bottom: 8px; }
+
+  @media (max-width: 860px) {
+    .frames { grid-template-columns: 1fr; }
+    .frame-m { margin: 0 auto; }
+    .frame-d .fbody { grid-template-columns: 1fr; }
+    .mini-side { display: none; }
+    .two, .tldr { grid-template-columns: 1fr; }
+    .kv { grid-template-columns: 1fr; }
+    .kv dd { margin-bottom: 6px; }
+  }
+</style>
+</head>
+<body>
+<div class="doc-wrap">
+
+<div class="doc-top">
+  <a href="../index.html">&larr; Mock-ups index</a>
+  <span class="muted">·</span>
+  <span class="muted">Change request design mock — not built. Nothing in the app has changed.</span>
+</div>
+
+<header class="cr-hero">
+  <div class="eyebrow">REQ-CR-05 · New feature · Design proposal</div>
+  <h1>Accounts Manager review, approval and assignment</h1>
+  <p class="lead">Once a manager approves a request, an <b>Accounts Manager</b> checks it, approves it for payment and
+    hands it to a named Accounts team member. That person sees it in an <b>Assigned to me</b> list, and every step is
+    written into the request's history.</p>
+  <div class="tldr">
+    <div><b>What changes for people</b>Approved requests stop going straight into the open Accounts queue. They wait for the Accounts Manager first.</div>
+    <div><b>What we reuse</b>Today's "reserve / reassign / release" machinery. An assignment is a reservation made on someone's behalf.</div>
+    <div><b>Size</b>About 7–9 developer days including tests. One database migration. No change for requesters.</div>
+  </div>
+</header>
+
+<!-- ============================================================ 1 -->
+<section class="s" id="ask">
+  <h2><span class="n">1</span>The ask</h2>
+  <p>The client wants clear ownership after approval: <i>"The Accounts Manager reviews each request and approves it. On approval,
+    the request is assigned to the concerned team member for further processing."</i></p>
+  <div class="kv">
+    <dt>Done means</dt>
+    <dd>(a) The Accounts Manager can open a manager-approved request and approve it. (b) In the same step or later, they assign it to one
+      Accounts team member. (c) The assignment, and any later change of assignee, shows in the request history.</dd>
+    <dt>Out of scope</dt>
+    <dd>Changing how managers approve, how payments are recorded, or adding approval limits by amount (raised as a question, not built).</dd>
+  </div>
+</section>
+
+<!-- ============================================================ 2 -->
+<section class="s" id="today">
+  <h2><span class="n">2</span>How it works today</h2>
+  <p>After the manager approves, the request is <b>Approved — awaiting payment</b> and sits in an open pool. Any Accounts user can
+    <b>take</b> it, which moves it to <b>With Accounts — taken by &lt;name&gt;</b>. Nobody decides who should do it.</p>
+
+  <div class="sflow" aria-label="Current status flow">
+    <span class="st">Pending<small>with manager</small></span>
+    <span class="ar">&rarr;<i>manager approves</i></span>
+    <span class="st">Approved<small>open Accounts pool</small></span>
+    <span class="ar">&rarr;<i>Accounts user takes it</i></span>
+    <span class="st">With Accounts<small>processing</small></span>
+    <span class="ar">&rarr;<i>payment recorded</i></span>
+    <span class="st">Completed<small>or partial review</small></span>
+  </div>
+  <p class="sflow-side">Side paths: manager returns or rejects; requester asks to cancel an approved request; Accounts puts an approved request on hold (a flag, not a status); a holder releases it back to the pool.</p>
+
+  <h3>What the code does (verified)</h3>
+  <div class="table-wrap">
+  <table class="tbl-compact">
+    <thead><tr><th>Behaviour</th><th>Where</th></tr></thead>
+    <tbody>
+      <tr><td>All request statuses; on-hold is a flag on <code>approved</code>, not a status</td><td class="cite">internal/store/request_transitions.go:43-51</td></tr>
+      <tr><td>Allowed status changes; <code>processing</code> is moved by Accounts code with its own guarded UPDATEs</td><td class="cite">request_transitions.go:53-71</td></tr>
+      <tr><td>Manager approval: <code>pending &rarr; approved</code> in one write transaction, conditional UPDATE</td><td class="cite">request_transitions.go:249-317 (UPDATE :296)</td></tr>
+      <tr><td>Accounts takes a request: <code>approved &rarr; processing</code>, sets <code>processing_by</code>; first committer wins</td><td class="cite">internal/store/accounts_queue.go:40-88</td></tr>
+      <tr><td>Release back to the pool (reason + "no payment started" confirmation)</td><td class="cite">accounts_queue.go:97-131</td></tr>
+      <tr><td><b>Reassign already exists</b>: hands a reservation to another active user, status stays <code>processing</code>, needs <code>reservation:reassign</code></td><td class="cite">accounts_queue.go:138-193</td></tr>
+      <tr><td>Who may receive a reassignment: active users who hold <code>payment:process</code></td><td class="cite">internal/app/linking.go:665-681</td></tr>
+      <tr><td>Reassign / release routes and their required grants</td><td class="cite">internal/app/routes.go:154, :160</td></tr>
+      <tr><td>Queue tabs and counts, incl. "reserved by me" and stale counts</td><td class="cite">accounts_queue.go:527-562</td></tr>
+      <tr><td>Stale = 24 h untouched; nothing auto-releases; hourly reminder to the holder</td><td class="cite">internal/store/models.go:569-571; store/reminders.go:111-121</td></tr>
+      <tr><td>Permission vocabulary: <code>reservation</code> has <code>reserve, release, reassign</code></td><td class="cite">internal/store/permissions.go:153-158</td></tr>
+      <tr><td>Roles screen matrix: "Reservations" row maps create/edit/cancel to those three</td><td class="cite">internal/app/permmap.go:95-103</td></tr>
+      <tr><td>Starter roles; Accounts gets reserve + release, "reassigning work away from somebody else stays with an administrator"</td><td class="cite">internal/store/migrations.go:536-583</td></tr>
+      <tr><td>Roles are data: later migrations must <i>add</i> grants, never reseed</td><td class="cite">migrations.go:600-603</td></tr>
+      <tr><td>Status column only forbids <code>'draft'</code> — a new status needs no table rebuild</td><td class="cite">migrations.go:166, :206-207</td></tr>
+      <tr><td>Approval notifies requester + the whole Accounts group; reassign notifies the new holder personally</td><td class="cite">internal/notify/events.go:21, :69-78; notify/service.go:136-138</td></tr>
+      <tr><td>History: every step is an audit row whose summary starts with the actor's name; reservation trail filters <code>process / release / reassign</code></td><td class="cite">accounts_queue.go:80-86; linking.go:685-695</td></tr>
+      <tr><td>Display labels ("With Accounts — taken by …")</td><td class="cite">internal/app/view_helpers.go:114-148</td></tr>
+      <tr><td>Deactivating a user warns only about requests waiting on them <i>as approver</i> — not reservations they hold</td><td class="cite">internal/app/deactivation.go:87-113; store/catalog.go:184, :201</td></tr>
+      <tr><td>Approver reassignment pattern (own approver or admin; reason; notify)</td><td class="cite">internal/app/approval_reassign.go:23-56</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="note" style="margin-top:12px"><b>Key finding.</b> Reassignment with a reason, history entry and personal notification is already built for reservations.
+    "Assign" is the same operation starting from an unreserved request, so most of the risky concurrency work has a proven pattern to copy.</p>
+</section>
+
+<!-- ============================================================ 3 -->
+<section class="s" id="proposal">
+  <h2><span class="n">3</span>Proposed workflow</h2>
+
+  <div class="sflow" aria-label="Proposed status flow">
+    <span class="st">Pending<small>with manager</small></span>
+    <span class="ar">&rarr;<i>manager approves</i></span>
+    <span class="st new">Accounts review<small>NEW · with Accounts Manager</small></span>
+    <span class="ar">&rarr;<i>approve &amp; assign</i></span>
+    <span class="st">With Accounts<small>assigned to &lt;name&gt;</small></span>
+    <span class="ar">&rarr;</span>
+    <span class="st">Completed</span>
+  </div>
+  <p class="sflow-side">From Accounts review the Accounts Manager can also: <b>approve without assigning</b> (goes to the open pool, as today) · <b>send back</b> to the approving manager · <b>reject</b> (reason required). The requester can still ask to cancel.</p>
+
+  <div class="two" style="margin-top:14px">
+    <div class="panel">
+      <h3 style="margin-top:0">What the Accounts Manager checks</h3>
+      <ul class="small" style="padding-left:18px;margin:6px 0 0">
+        <li>Invoice and attachments present and readable</li>
+        <li>Payee, bank details on file (vendor) and amount match the invoice</li>
+        <li>Budget head and project make sense; approved amount vs requested</li>
+        <li>Duplicate warning (same vendor + invoice no.) — already computed on the detail page</li>
+      </ul>
+      <p class="cap">A checklist on screen, not stored ticks — the approval itself is the record. (Can be made mandatory later.)</p>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:0">Decisions available</h3>
+      <ul class="small" style="padding-left:18px;margin:6px 0 0">
+        <li><b>Approve &amp; assign</b> — pick a team member; request becomes <i>With Accounts — assigned to X</i>.</li>
+        <li><b>Approve to open queue</b> — anyone in Accounts may take it (today's behaviour).</li>
+        <li><b>Send back to manager</b> — returns to <i>Pending</i> with the manager, comment required.</li>
+        <li><b>Reject</b> — final, reason required, requester and manager notified.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Recommendations</h3>
+  <ul>
+    <li><span class="rec">Recommend</span><b>Permission, not a new hard-wired role.</b> The app's roles are already configurable data with a permission matrix
+      (<span class="cite">permissions.go:43-46</span>, <span class="cite">permmap.go</span>). Add grants <code>accounts_review:approve</code>, <code>accounts_review:return</code>,
+      <code>accounts_review:reject</code> and <code>reservation:assign</code>. The migration also creates an editable <b>"Accounts Manager"</b> starter role
+      bundling them with <code>reservation:reassign</code> and <code>reservation:release</code>, so the admin just adds that role to the right person alongside "Accounts".</li>
+    <li><span class="rec">Recommend</span><b>Assignment reuses the reservation.</b> Assigning sets <code>status='processing'</code> and <code>processing_by=assignee</code>, plus a new <code>assigned_by</code>.
+      The assignee's "Assigned to me" list is the existing <i>reserved by me</i> view; stale reminders, release and reassign all work unchanged.</li>
+    <li><span class="rec">Recommend</span><b>Keep self-pickup.</b> The manager can still "approve to open queue", and Accounts users can still take from it. This avoids the Accounts Manager becoming a
+      bottleneck on busy days or when on leave.</li>
+    <li><span class="rec">Recommend</span><b>Reassign later.</b> The Accounts Manager can move an assigned request to someone else at any time (existing reassign, reason required, "no payment started" confirmation).</li>
+    <li><span class="rec">Recommend</span><b>Assignee away.</b> Existing 24 h stale reminder goes to the assignee <i>and</i> a copy to Accounts Managers, with a one-click "Reassign" link. Nothing is ever moved automatically — a bank transfer may already be under way (<span class="cite">models.go:569-571</span>).</li>
+    <li><span class="rec">Recommend</span><b>Notifications.</b> Manager approval now notifies Accounts Managers (not the whole Accounts group). Assignment notifies the assignee personally; requester sees it in history. Reassign keeps its current notifications.</li>
+    <li><b>Small-amount bypass?</b> Should requests below a threshold skip Accounts review and go straight to the open pool? Not built in this proposal — see Open questions.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ 4 -->
+<section class="s" id="screens">
+  <h2><span class="n">4</span>Mocked screens</h2>
+  <p>Static mock-ups in the production look. Names and amounts are illustrative.</p>
+
+  <!-- 4a review queue -->
+  <h3>4a · Accounts Manager — review queue</h3>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span style="margin-left:8px">/accounts-review</span></div>
+      <div class="fbody">
+        <div class="mini-side">
+          <div class="ms-brand">Fervid Budget</div>
+          <div class="it">Dashboard</div>
+          <div class="it on">Accounts review <span class="bdg">4</span></div>
+          <div class="it">Accounts queue</div>
+          <div class="it">Payments</div>
+          <div class="it">Reports</div>
+        </div>
+        <div class="fmain">
+          <div class="page-banner">
+            <div>
+              <div class="eyebrow">Accounts Manager</div>
+              <h1>Accounts review</h1>
+              <p class="sub">Manager-approved requests waiting for your check and assignment.</p>
+            </div>
+          </div>
+          <div class="metric-strip">
+            <div class="metric"><span class="metric-label">Waiting review</span><span class="metric-value">4</span><span class="metric-foot">₹3,42,500</span></div>
+            <div class="metric warn"><span class="metric-label">Oldest</span><span class="metric-value">2 d</span><span class="metric-foot">PR-2026-000141</span></div>
+            <div class="metric"><span class="metric-label">Assigned, not started</span><span class="metric-value">3</span></div>
+            <div class="metric bad"><span class="metric-label">Stale (&gt;24 h)</span><span class="metric-value">1</span><span class="metric-foot">needs reassign?</span></div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Request</th><th>Payee · head</th><th class="num">Amount</th><th>Waiting</th><th></th></tr></thead>
+              <tbody>
+                <tr><td><b class="num">PR-2026-000141</b> <span class="pill urgent">Urgent</span><span class="t-sub">Panel wiring, Block C</span></td><td>Sundaram Electricals<span class="t-sub">Site · Electrical</span></td><td class="num">₹1,00,000</td><td>2 d<span class="t-sub">by R. Kumar</span></td><td><a class="btn small primary" href="#detail">Review</a></td></tr>
+                <tr><td><b class="num">PR-2026-000146</b><span class="t-sub">Laptop for new hire</span></td><td>Croma Retail<span class="t-sub">Office · IT</span></td><td class="num">₹82,500</td><td>5 h<span class="t-sub">by S. Rao</span></td><td><a class="btn small" href="#detail">Review</a></td></tr>
+                <tr><td><b class="num">PR-2026-000149</b><span class="t-sub">Travel advance — Pune</span></td><td>Anil Varma<span class="t-sub">Travel · Advance</span></td><td class="num">₹25,000</td><td>3 h<span class="t-sub">by R. Kumar</span></td><td><a class="btn small" href="#detail">Review</a></td></tr>
+                <tr><td><b class="num">PR-2026-000150</b><span class="t-sub">Cement, 120 bags</span></td><td>UltraBuild Traders<span class="t-sub">Site · Materials</span></td><td class="num">₹1,35,000</td><td>40 m<span class="t-sub">by S. Rao</span></td><td><a class="btn small" href="#detail">Review</a></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="frame-m">
+      <div class="mtop">Accounts review <span class="pill neutral no-dot" style="margin-left:auto">4</span></div>
+      <div class="mbody stack-8">
+        <a class="req-card is-urgent" href="#detail"><div class="rc-top"><span class="rc-no">PR-2026-000141</span><span class="rc-amt">₹1,00,000</span></div><span class="rc-title">Panel wiring, Block C</span><span class="rc-meta">Sundaram Electricals · approved by R. Kumar · 2 d</span></a>
+        <a class="req-card" href="#detail"><div class="rc-top"><span class="rc-no">PR-2026-000146</span><span class="rc-amt">₹82,500</span></div><span class="rc-title">Laptop for new hire</span><span class="rc-meta">Croma Retail · approved by S. Rao · 5 h</span></a>
+        <a class="req-card" href="#detail"><div class="rc-top"><span class="rc-no">PR-2026-000149</span><span class="rc-amt">₹25,000</span></div><span class="rc-title">Travel advance — Pune</span><span class="rc-meta">Anil Varma · approved by R. Kumar · 3 h</span></a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4b detail + approve & assign -->
+  <h3 id="detail">4b · Request detail with the "Approve &amp; assign" panel, and 4c · assignee picker with workload</h3>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span style="margin-left:8px">/requests/141</span></div>
+      <div class="fmain">
+        <div class="page-banner">
+          <div>
+            <div class="eyebrow">PR-2026-000141 · <span class="pill processing no-dot" style="vertical-align:middle">Accounts review</span></div>
+            <h1>Panel wiring, Block C</h1>
+            <p class="sub">Sundaram Electricals Pvt Ltd · approved by R. Kumar for ₹1,00,000 · 2 days ago</p>
+          </div>
+        </div>
+        <div class="two">
+          <div class="card">
+            <div class="card-head"><h3>Check before approving</h3></div>
+            <div class="card-body stack-8">
+              <label class="checkline"><input type="checkbox" checked> Invoice INV-7781 attached and matches ₹1,00,000</label>
+              <label class="checkline"><input type="checkbox" checked> Vendor bank details on file</label>
+              <label class="checkline"><input type="checkbox"> Budget head: Site · Electrical (₹2.1 L left this month)</label>
+              <div class="banner good" style="margin:6px 0 0"><span class="b-ico">&#10003;</span><div>No duplicate invoice found for this vendor.</div></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Approve &amp; assign</h3></div>
+            <div class="card-body">
+              <div class="flabel" style="margin-bottom:6px">Assign to <span class="opt">active Accounts users · current load</span></div>
+              <div class="picker">
+                <label class="pk is-on"><input type="radio" name="as" checked><span><b>Lakshmi Iyer</b><small>Accounts · on duty</small></span><span class="load"><span class="bar"><span style="width:30%"></span></span>2 open</span></label>
+                <label class="pk"><input type="radio" name="as"><span><b>Deepak Menon</b><small>Accounts · 1 stale</small></span><span class="load"><span class="bar"><span class="hi" style="width:85%"></span></span>6 open</span></label>
+                <label class="pk"><input type="radio" name="as"><span><b>You (Priya Nair)</b><small>Accounts Manager</small></span><span class="load"><span class="bar"><span style="width:15%"></span></span>1 open</span></label>
+                <label class="pk"><input type="radio" name="as"><span><b>Leave in open queue</b><small>Anyone in Accounts may take it</small></span><span></span></label>
+                <label class="pk is-off"><input type="radio" name="as" disabled><span><b>Ravi Shah</b><small>Deactivated — cannot be assigned</small></span><span></span></label>
+              </div>
+              <div class="field" style="margin-top:10px"><label for="n1">Note to assignee <span class="opt">optional</span></label><textarea id="n1" style="min-height:54px">Pay before Friday — vendor holding delivery.</textarea></div>
+              <div class="row" style="margin-top:10px">
+                <button class="btn approve" type="button">Approve &amp; assign to Lakshmi</button>
+                <button class="btn outline" type="button">Send back</button>
+                <button class="btn ghost" type="button" style="color:var(--bad)">Reject</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="cap">"Open" = requests currently With Accounts held by that person. Sorted by lowest load; the stale count warns before you pile on.</p>
+      </div>
+    </div>
+    <div class="frame-m">
+      <div class="mtop"><span class="back">&lsaquo;</span> PR-2026-000141</div>
+      <div class="mbody stack-12">
+        <div><span class="pill processing no-dot">Accounts review</span> <span class="pill urgent">Urgent</span></div>
+        <div><b style="font-size:16px">Panel wiring, Block C</b><div class="muted small">Sundaram Electricals · ₹1,00,000 · approved by R. Kumar</div></div>
+        <div class="flabel">Assign to</div>
+        <div class="picker">
+          <label class="pk is-on"><input type="radio" name="am" checked><span><b>Lakshmi Iyer</b><small>2 open</small></span><span class="load"><span class="bar"><span style="width:30%"></span></span></span></label>
+          <label class="pk"><input type="radio" name="am"><span><b>Deepak Menon</b><small>6 open · 1 stale</small></span><span class="load"><span class="bar"><span class="hi" style="width:85%"></span></span></span></label>
+          <label class="pk"><input type="radio" name="am"><span><b>Open queue</b><small>anyone may take it</small></span><span></span></label>
+        </div>
+      </div>
+      <div class="sticky-act">
+        <button class="btn approve block" type="button">Approve &amp; assign</button>
+        <div class="row"><button class="btn outline" type="button" style="flex:1">Send back</button><button class="btn outline" type="button" style="flex:1;color:var(--bad)">Reject</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4d assigned to me -->
+  <h3>4d · Accounts user — "Assigned to me"</h3>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span style="margin-left:8px">/accounts-queue?status=mine</span></div>
+      <div class="fbody">
+        <div class="mini-side">
+          <div class="ms-brand">Fervid Budget</div>
+          <div class="it">Dashboard</div>
+          <div class="it on">Accounts queue <span class="bdg">2</span></div>
+          <div class="it">Payments</div>
+        </div>
+        <div class="fmain">
+          <div class="page-banner"><div><div class="eyebrow">Accounts</div><h1>Accounts queue</h1></div></div>
+          <div class="row" style="margin-bottom:12px">
+            <span class="btn small primary">Assigned to me · 2</span>
+            <span class="btn small">Open queue · 3</span>
+            <span class="btn small">With others · 7</span>
+            <span class="btn small">On hold · 1</span>
+            <span class="btn small">Paid</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Request</th><th>Assigned by</th><th>Note</th><th class="num">Amount</th><th>Since</th><th></th></tr></thead>
+              <tbody>
+                <tr><td><b class="num">PR-2026-000141</b> <span class="pill urgent">Urgent</span><span class="t-sub">Sundaram Electricals</span></td><td>Priya Nair</td><td class="small">Pay before Friday — vendor holding delivery.</td><td class="num">₹1,00,000</td><td>10 m</td><td><a class="btn small primary" href="#hist">Record payment</a></td></tr>
+                <tr><td><b class="num">PR-2026-000133</b><span class="t-sub">Croma Retail</span></td><td><span class="muted">Taken by you</span></td><td></td><td class="num">₹14,200</td><td>3 h</td><td><a class="btn small" href="#hist">Record payment</a></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="frame-m">
+      <div class="mtop">Assigned to me <span class="pill neutral no-dot" style="margin-left:auto">2</span></div>
+      <div class="mbody stack-8">
+        <div class="reserve-bar" style="margin:0"><span class="rb-dot"></span><b>Assigned to you by Priya Nair</b><span class="rb-meta">10 minutes ago</span></div>
+        <a class="req-card is-mine" href="#hist"><div class="rc-top"><span class="rc-no">PR-2026-000141</span><span class="rc-amt">₹1,00,000</span></div><span class="rc-title">Panel wiring, Block C</span><span class="rc-meta">"Pay before Friday — vendor holding delivery."</span></a>
+        <a class="req-card is-mine" href="#hist"><div class="rc-top"><span class="rc-no">PR-2026-000133</span><span class="rc-amt">₹14,200</span></div><span class="rc-title">Laptop accessories</span><span class="rc-meta">Taken by you · 3 h</span></a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4e history -->
+  <h3 id="hist">4e · Request history entries</h3>
+  <div class="frames">
+    <div class="panel">
+      <ol class="thread">
+        <li><span class="tl-dot">S</span><div class="tl-head"><b>Anil Varma submitted the request</b><time>24 Nov, 09:12</time></div></li>
+        <li><span class="tl-dot ok">&#10003;</span><div class="tl-head"><b>R. Kumar approved request PR-2026-000141 for ₹1,00,000</b><time>24 Nov, 11:40</time></div><div class="tl-body">Now waiting for Accounts review.</div></li>
+        <li><span class="tl-dot ok">&#10003;</span><div class="tl-head"><b>Priya Nair approved it for payment and assigned it to Lakshmi Iyer</b><time>26 Nov, 10:02</time></div><div class="tl-body"><p>"Pay before Friday — vendor holding delivery."</p><div class="tl-change">assigned_to: <span class="now">Lakshmi Iyer</span></div></div></li>
+        <li><span class="tl-dot brand">&#8644;</span><div class="tl-head"><b>Priya Nair reassigned the reservation to Deepak Menon: Lakshmi on leave until Monday</b><time>27 Nov, 09:30</time></div><div class="tl-body"><div class="tl-change">assigned_to: <span class="was">Lakshmi Iyer</span> &rarr; <span class="now">Deepak Menon</span></div></div></li>
+        <li><span class="tl-dot ok">&#8377;</span><div class="tl-head"><b>Deepak Menon recorded payment ₹1,00,000</b><time>27 Nov, 12:15</time></div></li>
+      </ol>
+    </div>
+    <div class="note">
+      <b>Wording rule kept:</b> every summary starts with the actor's name, as the existing history does (<span class="cite">accounts_queue.go:80-83</span>).
+      Send-back reads "Priya Nair sent the request back to R. Kumar: &lt;comment&gt;"; reject reads "Priya Nair rejected the request: &lt;reason&gt;".
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ 5 -->
+<section class="s" id="data">
+  <h2><span class="n">5</span>Data and model changes</h2>
+  <div class="table-wrap">
+  <table class="tbl-compact">
+    <thead><tr><th>Change</th><th>Detail</th></tr></thead>
+    <tbody>
+      <tr><td>New status <code>accounts_review</code></td><td>Add to <code>requestStatuses</code>; transitions <code>pending&rarr;accounts_review</code> (replaces <code>pending&rarr;approved</code>), <code>accounts_review&rarr;approved | processing | pending | rejected | cancellation_requested | cancelled</code>. No table rebuild (CHECK only forbids 'draft').</td></tr>
+      <tr><td>New columns on <code>payment_requests</code></td><td><code>accounts_reviewed_by</code>, <code>accounts_reviewed_at</code>, <code>assigned_by</code> (NULL = self-pickup). Assignee stays in <code>processing_by</code>.</td></tr>
+      <tr><td>Store functions</td><td><code>AccountsApprove(actor, id, assigneeID|0, note, revision)</code>, <code>AccountsSendBack</code>, <code>AccountsReject</code>; extend <code>ReassignReservation</code> to accept <code>reservation:assign</code> holders. Assignee eligibility (active + <code>payment:process</code> + <code>reservation:reserve</code>) checked <i>inside</i> the write tx.</td></tr>
+      <tr><td>Permissions</td><td>New resource <code>accounts_review: approve, return, reject</code>; new action <code>reservation:assign</code>. Map into the Roles matrix (Reservations row, "Approve" column) and <code>permmap_test</code>. Admin gets all via migration insert.</td></tr>
+      <tr><td>Audit actions</td><td><code>accounts_approve</code>, <code>assign</code>, <code>accounts_return</code>, <code>accounts_reject</code>; add <code>assign</code> to <code>reservationTrail</code>.</td></tr>
+      <tr><td>Notifications</td><td>New events <code>accounts_review_needed</code> (Accounts Managers), <code>request_assigned</code> (assignee); retarget <code>request_approved</code>; stale reminder copies Accounts Managers. New rows in notification rules (like v9/v11).</td></tr>
+      <tr><td>UI</td><td>"Accounts review" nav item + badge (<span class="cite">nav.go:175</span>), queue tab "Assigned to me", pill text "Accounts review" and "With Accounts — assigned to X", detail-page panel.</td></tr>
+      <tr><td>Migration v21</td><td>Columns + grants + "Accounts Manager" starter role (non-system, editable) + notification rules. Additive only, per <span class="cite">migrations.go:600-603</span>.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>In-flight requests at go-live</h3>
+  <p><span class="rec">Recommend</span>Leave them alone. Requests already <i>Approved</i> stay in the open queue; those <i>With Accounts</i> stay with their holder. Only approvals made after
+    go-live enter Accounts review. No data rewrite, nothing for people to re-do, and the Accounts Manager can still reassign any current reservation from day one.</p>
+</section>
+
+<!-- ============================================================ 6 -->
+<section class="s" id="edge">
+  <h2><span class="n">6</span>Edge cases</h2>
+  <div class="table-wrap">
+  <table class="tbl-compact">
+    <thead><tr><th>Case</th><th>Proposed behaviour</th></tr></thead>
+    <tbody>
+      <tr><td>Accounts Manager assigns to self</td><td>Allowed (shown as "You"). Small teams need it. History says so plainly.</td></tr>
+      <tr><td>Accounts Manager is also the requester or the approving manager</td><td>Refused in the store, like self-approval today (<span class="cite">request_transitions.go:265-270</span>). Another Accounts Manager or admin must act.</td></tr>
+      <tr><td>Assignee deactivated</td><td>Not offered in the picker; store refuses inside the tx (as <span class="cite">accounts_queue.go:173-175</span>). Gap today: deactivating someone who holds reservations gives no warning — extend the deactivation check (<span class="cite">deactivation.go:87-113</span>) to list them with a "reassign" prompt.</td></tr>
+      <tr><td>Assignee away / no action</td><td>24 h stale reminder to assignee + copy to Accounts Managers; manual reassign. Never auto-moved.</td></tr>
+      <tr><td>Two Accounts Managers approve at once</td><td>One write transaction with <code>beginWriteTx</code> and a conditional <code>UPDATE … WHERE status='accounts_review'</code>; loser sees "Already decided by X" (the reservation-conflict screen pattern). The earlier payment defect came from validation outside the tx — all eligibility and permission checks must be read in the same transaction (<span class="cite">tx.go:19-21</span>, <span class="cite">request_scope.go:73-75</span>).</td></tr>
+      <tr><td>AM approves while an Accounts user self-picks the same request</td><td>Cannot happen: self-pickup only matches <code>status='approved'</code>; review rows are <code>accounts_review</code>.</td></tr>
+      <tr><td>Request edited or cancellation asked while AM has it open</td><td>Use the existing decision-revision token (<span class="cite">request_transitions.go:113-124</span>) so a stale form is refused. Declined cancellation must return to <code>accounts_review</code>, not <code>approved</code> — today's decline hard-codes approved (<span class="cite">request_transitions.go:615-659</span>).</td></tr>
+      <tr><td>Partial payment, then "continue"</td><td>Today it returns to the open pool (<span class="cite">request_transitions.go:768</span>). Proposal: keep that, so no new rule. (Could return to the same assignee — product call.)</td></tr>
+      <tr><td>No Accounts Manager exists</td><td>Admin holds all grants, so admin can always act. Dashboard warns admin if review items exist and no active user holds <code>accounts_review:approve</code>.</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<!-- ============================================================ 7 -->
+<section class="s" id="questions">
+  <h2><span class="n">7</span>Open questions for the client</h2>
+  <ol class="qs">
+    <li><b>Small amounts:</b> should requests below a threshold (for example ₹10,000) skip Accounts review and go straight to the open queue? If yes, what amount, and is it one value for all projects?</li>
+    <li><b>Send back and reject:</b> when the Accounts Manager finds a problem, should it go back to the approving manager (our default) or straight to the requester? And may the Accounts Manager reject outright, or only send back?</li>
+    <li><b>Self-pickup:</b> we recommend Accounts users can still take requests the Accounts Manager leaves in the open queue. Or must every request be assigned by the Accounts Manager?</li>
+  </ol>
+</section>
+
+<!-- ============================================================ 8 -->
+<section class="s" id="effort">
+  <h2><span class="n">8</span>Effort and test plan</h2>
+  <div class="two">
+    <div class="table-wrap">
+      <table class="tbl-compact">
+        <thead><tr><th>Work</th><th class="num">Days</th></tr></thead>
+        <tbody>
+          <tr><td>Migration v21, status, permissions, role, permmap</td><td class="num">1</td></tr>
+          <tr><td>Store: approve/assign, send back, reject, assign-capable reassign, cancellation return path</td><td class="num">1.5</td></tr>
+          <tr><td>Handlers, routes, review queue, detail panel, picker with load, "Assigned to me" tab, pills, badges</td><td class="num">2</td></tr>
+          <tr><td>Notifications + rules, stale copy to AMs, deactivation warning</td><td class="num">1</td></tr>
+          <tr><td>Go tests + Playwright, browser walk-through on desktop and phone</td><td class="num">2–3</td></tr>
+          <tr><td><b>Total</b></td><td class="num"><b>7.5–8.5</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:0">Test plan outline</h3>
+      <ul class="small" style="padding-left:18px;margin:6px 0 0">
+        <li>Store: every new transition allowed/refused; self-review refused; inactive / non-Accounts assignee refused in-tx.</li>
+        <li>Concurrency: two parallel <code>AccountsApprove</code> calls — exactly one wins, no wedged lock (pattern of <span class="cite">store/payment_concurrency_test.go</span>).</li>
+        <li>Permissions: route matrix; permmap covers new actions; admin keeps all; plain Accounts cannot see review queue.</li>
+        <li>Migration: v20 database with approved + processing rows upgrades untouched.</li>
+        <li>History and notifications: each action writes one audit row with actor-first summary; assignee gets one in-app + email.</li>
+        <li>Playwright (separate DB from the audit suite): manager approves &rarr; AM assigns &rarr; assignee pays; reassign; send back; phone width.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</div>
+</body>
+</html>

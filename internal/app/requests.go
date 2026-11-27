@@ -638,6 +638,9 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 		}
 		data.Approvers = approvers
 	}
+	if data.MarkUrgent, err = a.markUrgentSheetFor(r, req); err != nil {
+		return PageData{}, err
+	}
 	// Most requests have no payment yet; that is not an error.
 	pay, perr := a.st.PaymentForRequest(r.Context(), req.ID)
 	switch {
@@ -656,7 +659,7 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 // act). Other managers may not, or they could take and approve each other's
 // requests. The detail page and the route both use this.
 func (a *App) mayReassignApprover(u store.User, req store.Request) bool {
-	if !a.auth.Can(u, "approval", "reassign") || !store.Reassignable(req.Status) {
+	if !a.auth.Can(u, "approval", "reassign") || !store.ReassignableRequest(req) {
 		return false
 	}
 	return req.ManagerID == u.ID || a.auth.Can(u, "user", "edit")
@@ -874,6 +877,10 @@ func (a *App) requestEdit(w http.ResponseWriter, r *http.Request) {
 	// for "Save corrections" on a returned request, which stays returned.
 	if resubmitting || req.Status == "pending" {
 		a.fire(r, notify.EventRequestEdited, req.ID)
+	}
+	// Ticking "Marked urgent" on a pending request is urgent news for the approver.
+	if req.Status == "pending" && !req.Urgent && in.Urgent {
+		a.fire(r, notify.EventRequestUrgent, req.ID)
 	}
 	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
 }
@@ -1241,7 +1248,7 @@ func (a *App) approvals(w http.ResponseWriter, r *http.Request) {
 	var list []store.Request
 	for _, tab := range approvalTabs {
 		opts := store.RequestListOptions{Scope: a.auth.Scope(u, "request"), ViewerID: u.ID,
-			RoutedToViewer: true, Statuses: tab.Statuses, Query: query}
+			RoutedToViewer: true, Statuses: tab.Statuses, OrApprovalToRecord: tab.Key == "to-approve", Query: query}
 		n, err := a.st.CountRequests(r.Context(), opts)
 		if err != nil {
 			a.respondStoreError(w, r, err)
@@ -1256,8 +1263,13 @@ func (a *App) approvals(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	paidOn, err := a.verbalPaidOn(r.Context(), list)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.render(w, r, "approvals", PageData{Title: "Approvals", Requests: list, Bucket: bucket,
-		Counts: counts, Query: query})
+		Counts: counts, Query: query, VerbalPaidOn: paidOn})
 }
 
 // knownApprovalTab reports whether key names one of approvalTabs.
@@ -1277,6 +1289,19 @@ func (a *App) requestsExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	list := page.Requests
+	// Only a recorded verbal approval needs its first payment day, for the
+	// gap; they are read in one query.
+	var verbalIDs []int64
+	for _, req := range list {
+		if req.PaidOnVerbal && req.ApprovalRecordedAt != nil {
+			verbalIDs = append(verbalIDs, req.ID)
+		}
+	}
+	firstPaid, err := a.st.FirstPaidOn(r.Context(), verbalIDs)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export",
 		EntityType: "payment_request", Summary: "Exported request list"})
 	rows := make([][]string, 0, len(list))
@@ -1286,12 +1311,12 @@ func (a *App) requestsExport(w http.ResponseWriter, r *http.Request) {
 		if req.ApprovedAmount != nil {
 			approved = csvAmount(*req.ApprovedAmount)
 		}
-		rows = append(rows, []string{csvText(req.Number), requestStatusText(csvText(req.Status)), typeLabel(req.Type), csvText(req.ShortTitle),
+		rows = append(rows, append([]string{csvText(req.Number), requestStatusText(csvText(req.Status)), typeLabel(req.Type), csvText(req.ShortTitle),
 			csvAmount(req.Amount), approved, csvText(req.Vendor), csvText(req.RequesterName), csvText(req.ManagerName),
-			req.CreatedAt.Format(time.DateOnly)})
+			req.CreatedAt.Format(time.DateOnly)}, verbalCSVCells(req, firstPaid[req.ID])...))
 	}
 	a.sendCSV(w, r, "requests.csv",
-		[]string{"Number", "Status", "Type", "Title", "Amount", "Approved amount", "Payee", "Requester", "Approver", "Created"}, rows)
+		append([]string{"Number", "Status", "Type", "Title", "Amount", "Approved amount", "Payee", "Requester", "Approver", "Created"}, verbalCSVHeader...), rows)
 }
 
 // optionalID returns nil for an id of 0 or less, else a pointer to id.

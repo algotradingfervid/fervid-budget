@@ -1,0 +1,74 @@
+{{/* CR-01 · the approver records an approval Accounts already paid on
+     (spec rule B5). "verbal_record_banner", "verbal_record_button" and
+     "verbal_record_sheet" are included by request_detail; "verbal_record_card"
+     by the approvals queue's "To approve" tab. */}}
+
+{{/* The approver's banner while their approval is still to be recorded. Only
+     the request's approver sees it; everyone else reads the pills and history. */}}
+{{define "verbal_record_banner"}}{{if and (eq .Request2.ManagerID .User.ID) .Request2.ApprovalToRecord}}
+{{$paidOn := firstPaidOn .RequestPayments}}
+<div class="banner warn">
+  <span class="b-ico" aria-hidden="true">₹</span>
+  <div>
+    <b>{{if $paidOn}}Paid {{money .Request2.PaidAmount}} on {{dateLong $paidOn}} on your verbal approval{{else}}Accounts is paying this on your verbal approval{{end}}</b>
+    <p>{{if .Request2.VerbalOn}}{{with .Request2.VerbalRecordedByName}}{{.}}{{else}}Accounts{{end}} recorded that you approved {{verbalHow .Request2.VerbalHow}} on {{dateLong .Request2.VerbalOn}}{{if .Request2.VerbalNote}}: “{{.Request2.VerbalNote}}”{{else}}.{{end}}{{end}}
+      {{with .Request2.VerbalCheckedByName}}{{.}} checked it{{if $paidOn}} and paid{{end}}.{{end}}</p>
+    <p>Record your approval to complete the request.</p>
+  </div>
+</div>
+{{end}}{{end}}
+
+{{/* Record approval, added to the approver's usual action bar while their
+     approval is to be recorded, so the bar's other actions (a partial review,
+     a cancellation decision, the payment, reassigning) stay. */}}
+{{define "verbal_record_button"}}{{if and (eq .Request2.ManagerID .User.ID) .Request2.ApprovalToRecord (.Perms.Can "approval" "approve")}}
+    <button class="btn approve" type="button" data-open="record-approval-sheet">Record approval</button>
+{{end}}{{end}}
+
+{{/* Record approval's confirmation sheet (mock F), outside the action bar. */}}
+{{define "verbal_record_sheet"}}
+{{$paidOn := firstPaidOn .RequestPayments}}
+{{if and (eq .Request2.ManagerID .User.ID) .Request2.ApprovalToRecord (.Perms.Can "approval" "approve")}}
+<div class="overlay" id="record-approval-sheet" hidden>
+  <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/record-approval">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="sh-head">
+      <div>
+        <h2>Record your approval</h2>
+        <p class="sh-sub">{{.Request2.Number}} · {{.Request2.Vendor}}</p>
+      </div>
+      <button class="sh-close" type="button" data-close="record-approval-sheet" aria-label="Close">✕</button>
+    </div>
+    <div class="sh-body stack-12">
+      <div class="compare">
+        {{if .Request2.VerbalOn}}<div class="cmp-row"><span class="l">Verbal approval{{with .Request2.VerbalRecordedByName}} (recorded by {{.}}){{end}}</span><span class="v">{{verbalHow .Request2.VerbalHow}} · {{dateLong .Request2.VerbalOn}}</span></div>{{end}}
+        {{if $paidOn}}<div class="cmp-row"><span class="l">Paid{{with .Request2.VerbalCheckedByName}} by {{.}}{{end}}</span><span class="v">{{money .Request2.PaidAmount}} · {{dateLong $paidOn}}</span></div>
+        {{else}}<div class="cmp-row"><span class="l">Paid</span><span class="v">Not yet</span></div>{{end}}
+        <div class="cmp-row match"><span class="l">You approve (requested amount)</span><span class="v">{{money (approvedOf .Request2)}}</span></div>
+      </div>
+      <div class="field">
+        <label for="ra-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="ra-note" name="note" placeholder="e.g. Confirmed. Approved by phone on {{dateLong .Request2.VerbalOn}}."></textarea>
+      </div>
+      <p class="hint" style="margin:0">Your approval goes on the request's history{{if $paidOn}} with how many days after payment it was recorded{{end}}. Nothing is paid again.</p>
+    </div>
+    {{template "sheet_foot" (dict "ID" "record-approval-sheet" "Back" "Go back" "Tone" "approve" "Submit" "Record approval")}}
+  </form>
+</div>
+{{end}}
+{{end}}
+
+{{/* A request paid on the reader's verbal approval, on the approvals queue
+     (mock E left). Not an <a> like request_card, because it holds a button. */}}
+{{define "verbal_record_card"}}{{$r := .Req}}
+<div class="req-card{{if $r.Urgent}} is-urgent{{end}}">
+  <span class="rc-top"><a class="rc-no" href="/requests/{{$r.ID}}">{{$r.Number}}</a><span class="rc-amt">{{money $r.Amount}}</span></span>
+  <span class="rc-title">{{$r.ShortTitle}}</span>
+  <span class="rc-meta">{{if .PaidOn}}Paid on {{dateLong .PaidOn}} on your verbal approval.{{else}}Accounts is paying this on your verbal approval.{{end}} Record your approval.</span>
+  <span class="rc-foot">
+    {{if $r.Urgent}}<span class="pill urgent">Urgent</span>{{end}}
+    {{$p := statusPill $r .ViewerID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>
+    <span class="row-end"></span>
+    <a class="btn small approve" href="/requests/{{$r.ID}}">Record approval</a>
+  </span>
+</div>
+{{end}}

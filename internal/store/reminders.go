@@ -93,15 +93,27 @@ func (s *Store) ReminderThresholds(ctx context.Context) (ReminderThresholds, err
 // than the configured threshold and have not been reminded within the repeat
 // cadence. A request on hold is excluded: it is waiting on the requester by
 // design, and nagging the approver about it is noise.
+//
+// It also covers a request paid on a verbal approval the approver has not yet
+// recorded (CR-01), whatever its status; its wait runs from when Accounts took
+// it to pay, which is the stand-in approval's approved_at. processing_at would
+// not do: an installment sends the request back to 'approved' and clears it.
+// An unpaid reservation is left out: it is the holder's to chase, and
+// RequestsStaleProcessing does that; reminding the approver too would stamp
+// reminder_last_sent and starve the holder's reminder.
 func (s *Store) RequestsPendingReminder(ctx context.Context, now time.Time, th ReminderThresholds) ([]Request, error) {
 	th = th.withDefaults()
 	firstDue := now.UTC().AddDate(0, 0, -th.PendingAfterDays)
 	repeatDue := now.UTC().AddDate(0, 0, -th.RepeatEveryDays)
 	rows, err := s.db.QueryContext(ctx, requestSelect+`
-		WHERE r.status='pending' AND COALESCE(r.on_hold,0)=0
-		  AND r.submitted_at IS NOT NULL AND r.submitted_at <= ?
+		WHERE COALESCE(r.on_hold,0)=0
+		  AND ((r.status='pending' AND r.submitted_at IS NOT NULL AND r.submitted_at <= ?)
+		    OR (r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'
+		        AND r.approved_at IS NOT NULL AND r.approved_at <= ?
+		        AND NOT (r.status='processing'
+		          AND NOT EXISTS(SELECT 1 FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL))))
 		  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ?)
-		ORDER BY r.submitted_at, r.id`, firstDue, repeatDue)
+		ORDER BY r.submitted_at, r.id`, firstDue, firstDue, repeatDue)
 	if err != nil {
 		return nil, err
 	}

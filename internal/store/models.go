@@ -170,6 +170,13 @@ type Payment struct {
 	// request). A "recoverable" payment has no head, so a screen reads this to
 	// name it rather than print an empty "Project / Head".
 	Treatment string
+	// The linked request's verbal-approval facts (CR-01), read so the ledger
+	// and CSV need no request per row: whether Accounts paid on a verbal
+	// approval, when the approver recorded it, and the request's earliest
+	// payment day that is not voided ("" with no request).
+	PaidOnVerbal       bool
+	ApprovalRecordedAt *time.Time
+	RequestFirstPaidOn string
 }
 
 // Attachment is a file stored against a ledger payment.
@@ -418,6 +425,12 @@ type PaymentInput struct {
 	// day (server local time) is refused, because money cannot have left the
 	// bank in the future. Zero means time.Now(). Tests set it to pin the day.
 	Now time.Time
+	// Verbal is "Paid earlier on verbal approval" (CR-01 B4): an urgent
+	// request approved in the app whose money went out earlier on a verbal
+	// approval. VerbalAuthorized is the handler-resolved payment:pay_verbal
+	// grant; the store refuses Verbal without it.
+	Verbal           *VerbalApproval
+	VerbalAuthorized bool
 }
 
 // PaymentListOptions filters the payment ledger.
@@ -440,6 +453,9 @@ type PaymentListOptions struct {
 	// ExcludeRecoverable leaves out payments that settle a recoverable request.
 	// The variance grid sets it: a recoverable is a deposit, not budget spend.
 	ExcludeRecoverable bool
+	// PaidOnVerbal keeps only payments whose request was paid on a verbal
+	// approval: the ledger's "Paid on verbal approval" filter.
+	PaidOnVerbal bool
 }
 
 // Request is one payment request with the names its screens show joined in.
@@ -492,13 +508,49 @@ type Request struct {
 	// holds the request answers in the conversation. It is a flag, not a status
 	// (the request stays 'partial_review'), exactly as on_hold is a flag on
 	// 'approved': the display reads "Partial — under discussion" from it.
-	ConcernOpen      bool
-	PaidAmount       int64 // sum of the request's payments that are not voided
-	ReminderLastSent *time.Time
-	SubmittedAt      *time.Time
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ConcernOpen bool
+	// The verbal approval (CR-01): the approver was unavailable and approved
+	// by phone, in person or by message. VerbalHow is "" when none was
+	// recorded; VerbalOn is the local YYYY-MM-DD day it was given.
+	VerbalHow            string
+	VerbalOn             string
+	VerbalNote           string
+	VerbalRecordedBy     *int64
+	VerbalRecordedByName string // joined; "" when nobody recorded one
+	VerbalCheckedBy      *int64
+	VerbalCheckedByName  string // joined; the accountant who checked it before paying
+	// PaidOnVerbal is set when Accounts paid on the verbal approval. Until
+	// ApprovalRecordedAt is set the approver still has to record it in the app.
+	PaidOnVerbal       bool
+	ApprovalRecordedAt *time.Time
+	PaidAmount         int64 // sum of the request's payments that are not voided
+	ReminderLastSent   *time.Time
+	SubmittedAt        *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
+
+// ApprovalToRecord reports whether Accounts paid on a verbal approval that the
+// approver has not yet recorded in the app. A cancelled request has nothing
+// left to record.
+func (r Request) ApprovalToRecord() bool {
+	return r.PaidOnVerbal && r.ApprovalRecordedAt == nil && r.Status != "cancelled"
+}
+
+// VerbalApproval is a verbal approval as entered on the Mark as urgent or Pay
+// on verbal approval window: how it was given (one of VerbalHows), the local
+// YYYY-MM-DD day, and an optional note. validateVerbalApproval checks it.
+type VerbalApproval struct {
+	How  string
+	On   string
+	Note string
+}
+
+// VerbalHows are the ways a verbal approval can be given, in form order.
+var VerbalHows = []string{"phone", "in_person", "message"}
+
+// MaxVerbalNoteRunes caps VerbalApproval.Note.
+const MaxVerbalNoteRunes = 500
 
 // RequestInput is a request as submitted by the new-request or edit form.
 type RequestInput struct {
@@ -555,6 +607,10 @@ type RequestListOptions struct {
 	Status       string   // "" or "all" = any status; otherwise exact status
 	Statuses     []string // optional explicit set; wins over Status when non-empty
 	Bucket       string   // "" | "open" | "closed" | "needs-me" | "all"
+	// OrApprovalToRecord widens Statuses to also match requests paid on a
+	// verbal approval the approver has not yet recorded, whatever their
+	// status: the approvals queue's "To approve" tab.
+	OrApprovalToRecord bool
 	// ConcernOpen narrows to partial reviews whose concern Accounts has not
 	// yet answered — the accountant's "concerns to answer" list.
 	ConcernOpen bool
@@ -574,7 +630,7 @@ const StaleReservation = 24 * time.Hour
 type LinkableOptions struct {
 	Scope    string // the viewer's request data scope (ScopeOwn | ScopeAssigned | ScopeAll), from auth.Scope
 	ViewerID int64
-	Status   string // "" (picker pool, including unavailable) | "approved" (unclaimed, not held) | "processing" | "hold" | "partial_review" | "paid"
+	Status   string // "" (picker pool, including unavailable) | "approved" (unclaimed, not held) | "processing" | "hold" | "partial_review" | "paid" | "verbal" (pending urgent)
 	Query    string
 	Limit    int
 	Now      time.Time // injected clock; zero means time.Now()
@@ -593,6 +649,7 @@ type LinkableCounts struct {
 	ReservedByOthers  int
 	StaleReservations int
 	ApprovedAmount    int64
+	Verbal            int // pending and urgent: the "Urgent · verbal approval" tab
 }
 
 // LinkableSet splits what the caller may act on from what they may only see.

@@ -40,6 +40,7 @@ type PageData struct {
 	Month    string
 	Status   string
 	Query    string
+	Show     string // the payment ledger's "Show" filter: "" or "verbal" (CR-01)
 	Grid     store.GridData
 	Projects []store.Project
 	// AllProjects is every project, retired ones included. Projects is the
@@ -133,6 +134,9 @@ type PageData struct {
 	// worked out once so the button and the sheet agree with the route.
 	CanReassignApprover bool
 	NewUser             newUserForm
+	// MarkUrgent is the requester's "Mark as urgent" window (verbal_mark.go);
+	// nil when the reader may not use it on this request.
+	MarkUrgent *markUrgentSheet
 
 	// Vendor master. Vendor.Bank is nil for a caller without vendor_bank:view:
 	// the store does not even read the bank columns for them.
@@ -165,6 +169,9 @@ type PageData struct {
 	TypeFilter string
 	Treatment  string
 	Counts     map[string]int
+	// VerbalPaidOn is the first payment day of each listed request paid on a
+	// verbal approval the approver has still to record (the approvals cards).
+	VerbalPaidOn map[int64]string
 	// Page describes the part of the requests list on screen (total, offset,
 	// whether more rows exist), so the list can say what it is not showing and
 	// offer the next page.
@@ -188,6 +195,7 @@ type PageData struct {
 	// reader does not.
 	Linkable    store.LinkableSet
 	Tab         string
+	PayVerbal   store.VerbalApproval // the pay-on-verbal window's typed fields (CR-01)
 	RecentPaid  []PaidRequestRow
 	Settlement  SettlementPreview
 	ReserveMine bool

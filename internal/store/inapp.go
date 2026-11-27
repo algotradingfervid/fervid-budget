@@ -63,7 +63,8 @@ func notificationKind(event string) string {
 	switch event {
 	case "reminder_pending", "reminder_stale_reservation":
 		return "reminder"
-	case "request_returned", "request_on_hold", "request_rejected", "payment_partial_concern", "request_cancelled":
+	case "request_returned", "request_on_hold", "request_rejected", "payment_partial_concern", "request_cancelled",
+		"approval_to_record": // paid on the reader's verbal approval, waiting for them to record it
 		return "mention"
 	default:
 		return "activity"

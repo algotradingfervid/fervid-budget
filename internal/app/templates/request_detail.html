@@ -136,6 +136,7 @@
          so the pill checks for an active hold first and says "On hold" rather
          than "Approved, awaiting payment". */}}
     {{if activeHold .Request2}}<span class="pill hold">On hold</span>{{else}}{{$p := statusPill .Request2 .User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>{{end}}
+    {{template "verbal_pill" .Request2}}
     {{$w := waitingOn .Request2 .User.ID}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>
   </div>
 </div>
@@ -148,6 +149,7 @@
 {{define "request_detail"}}
 {{template "top" .}}
 {{template "request_head" .}}
+{{template "verbal_record_banner" .}}
 
 {{/* Not shown while the request is on hold: the hold banner below is the only
      banner in that state, and this one would wrongly say the approver is
@@ -325,6 +327,7 @@
   {{if and $mine (or (eq .Request2.Status "pending") (eq .Request2.Status "returned")) (.Perms.Can "request" "edit")}}
     <a class="btn outline" href="/requests/{{.Request2.ID}}/edit">Edit request</a>
   {{end}}
+  {{template "mark_urgent_button" .}}
   {{if and $mine (eq .Request2.Status "pending") (.Perms.Can "request" "withdraw")}}
     <form method="post" action="/requests/{{.Request2.ID}}/withdraw"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn outline" type="submit">Withdraw</button></form>
   {{end}}
@@ -375,7 +378,9 @@
   {{if and .CanReassignApprover .Approvers}}
     <button class="btn outline" type="button" data-open="reassign-approver-sheet">Reassign approval</button>
   {{end}}
+  {{template "verbal_record_button" .}}
 </div>
+{{template "verbal_record_sheet" .}}
 
 {{if and .CanReassignApprover .Approvers}}
 <div class="overlay" id="reassign-approver-sheet" hidden>
@@ -435,6 +440,7 @@
 </div>
 {{end}}
 
+{{template "mark_urgent_sheet" .}}
 {{if and $mineToDecide (eq .Request2.Status "pending")}}{{template "request_sheets" .}}{{end}}
 {{template "bottom" .}}
 {{end}}

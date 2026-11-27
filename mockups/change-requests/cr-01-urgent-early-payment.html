@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paid on verbal approval · REQ-CR-01 · Fervid Budget</title>
+<link rel="stylesheet" href="../mockup.css">
+<style>
+  /* Page-local additions. Everything else comes from ../mockup.css (production tokens). */
+  body { padding-top: 0; }
+  .doc h3 { font-size: 16px; margin: 18px 0 8px; }
+  .doc ul { max-width: 82ch; padding-left: 20px; color: var(--ink-2); }
+  .doc li { margin-bottom: 5px; }
+  .doc code { font-family: var(--font-mono); font-size: 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+  .cite { font-family: var(--font-mono); font-size: 11.5px; color: var(--brand-2); overflow-wrap: anywhere; }
+
+  .rules { display: grid; gap: 8px; margin-top: 10px; }
+  .rule { display: grid; grid-template-columns: 34px 1fr; gap: 10px; padding: 11px 13px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+  .rule .no { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--brand); padding-top: 1px; }
+  .rule b { display: block; font-size: 14px; }
+  .rule p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+
+  .ba { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-top: 10px; }
+  @media (max-width: 900px) { .ba { grid-template-columns: minmax(0, 1fr); } }
+  .ba-col { min-width: 0; }
+  .ba-col > .tag { display: inline-block; margin-bottom: 6px; padding: 2px 9px; border-radius: var(--r-pill); font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+  .tag.before { background: var(--surface-3); color: var(--muted); }
+  .tag.after { background: var(--ok-soft); color: var(--ok); }
+
+  /* A framed slice of the app */
+  .frame { border: 1px solid var(--line-2); border-radius: var(--r); overflow: hidden; background: var(--paper); box-shadow: var(--shadow-1); }
+  .frame .fr-top { display: flex; align-items: center; gap: 8px; padding: 7px 11px; background: var(--sidebar); color: #c9c2b9; font-size: 11.5px; }
+  .frame .fr-top .sq { width: 18px; height: 18px; flex: none; border-radius: 4px; background: var(--brand); color: #fff; display: grid; place-items: center; font-family: var(--font-display); font-size: 11px; }
+  .frame .fr-top b { color: #fff; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .frame .fr-top .who { margin-left: auto; color: #a49c93; white-space: nowrap; }
+  .frame .fr-body { padding: 14px; }
+  .frame.dim .fr-body { background: rgba(24, 22, 20, .42); padding: 18px 14px; }
+  .frame .sheet { width: 100%; max-width: 540px; margin: 0 auto; max-height: none; }
+  .frame .segmented { max-width: 100%; overflow-x: auto; }
+  .frame .action-bar { position: static; margin: 0; }
+
+  .pill.verbal { background: var(--warn-soft); color: var(--warn); border: 1px solid #ecd39a; }
+  .pill.paidwait { background: var(--info-soft); color: var(--info); border: 1px solid #bcd0e6; }
+
+  .datebar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 10px 0 4px; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--surface); }
+  .datebar > div { padding: 9px 11px; border-right: 1px solid var(--line); }
+  .datebar > div:last-child { border-right: 0; }
+  .datebar small { display: block; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+  .datebar b { font-size: 14px; }
+  .datebar .hl { background: var(--warn-soft); }
+  .datebar .hl b, .datebar .hl small { color: var(--warn); }
+  @media (max-width: 620px) { .datebar { grid-template-columns: 1fr 1fr; } .datebar > div:nth-child(2) { border-right: 0; } .datebar > div:nth-child(-n+2) { border-bottom: 1px solid var(--line); } }
+
+  .effort { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px; background: var(--brand); color: #fff; font-family: var(--font-display); font-size: 20px; font-weight: 700; margin-right: 12px; vertical-align: middle; }
+  .q { padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--brand); border-radius: var(--r); margin-top: 8px; }
+  .q b { display: block; }
+  .q p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
+  .doc > section > .table-wrap td { vertical-align: top; }
+  @media (max-width: 620px) { .cover h1 { font-size: 26px; } .doc { padding: 20px 16px 60px; } .cover { padding: 26px 16px 22px; } }
+</style>
+<style>
+  .verbal-box { padding: 12px; background: var(--warn-soft); border: 1px solid #ecd39a; border-radius: var(--r-sm); display: grid; gap: 10px; }
+  .verbal-box .checkline { align-items: flex-start; }
+  .mail { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); overflow: hidden; }
+  .mail + .mail { margin-top: 8px; }
+  .mail .m-h { padding: 8px 12px; background: var(--surface-2); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .mail .m-h b { color: var(--ink); }
+  .mail .m-b { padding: 10px 12px; font-size: 13px; }
+  .mail .m-b p { margin: 0 0 4px; }
+  .note-alt { padding: 12px 14px; background: var(--surface); border: 1px dashed var(--line-2); border-radius: var(--r); margin-top: 12px; }
+  .note-alt b { display: block; }
+  .note-alt p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body data-chrome="none">
+
+<header class="cover">
+  <div class="c-mark"><span class="sq">F</span><span><b>Fervid Budget</b><small>Change request · design mock</small></span></div>
+  <div class="eyebrow">REQ-CR-01 · Payments · Enhancement · rev 4 · 27 Nov 2026</div>
+  <h1>Paid on verbal approval</h1>
+  <p>When the approver is away, the requester gets their approval by phone or in person, marks the request
+    urgent and records that verbal approval in the app. Accounts pays straight away with the real payment date.
+    The approver records the approval from their own login when they are back, and the app keeps the whole
+    sequence on record.</p>
+  <div class="c-meta">
+    <span>Design only, not built</span><span>2 new request states</span><span>8 screens affected</span><span>Effort: M</span><span>2 open questions</span>
+  </div>
+</header>
+
+<div class="doc">
+
+<!-- 1 ─────────────────────────────────────────────────────────── -->
+<section>
+  <h2>1. The ask, in plain words</h2>
+  <p class="lead">This is how it works in-house today, outside the app. Someone raises a request. They then find out the
+    approver won't be available for a while: on leave, travelling, at a site. So they phone the approver, get a
+    verbal OK, treat the request as urgent and get Accounts to pay. The approval is real; it just isn't in the app
+    yet. Today the app can't follow this. Accounts can't pay a request the approver hasn't approved in the app,
+    and once the approval is in, the app refuses a payment dated before it.</p>
+  <div class="banner warn" style="margin-top:10px">
+    <span class="b-ico">!</span>
+    <div>
+      <b>What the client hit: PR-2026-000026, "Paid on 2026-11-18"</b>
+      <p>The app refused it with <em>"payment date cannot precede approval"</em>. The money left the bank on 18 Nov on the approver's phone approval. The in-app approval came later.</p>
+    </div>
+  </div>
+  <div class="datebar" aria-label="Timeline of PR-2026-000026">
+    <div><small>Raised (normal)</small><b>17 Nov</b></div>
+    <div class="hl"><small>Marked urgent + verbal approval</small><b>18 Nov</b></div>
+    <div class="hl"><small>Accounts pays and records it</small><b>18 Nov</b></div>
+    <div><small>Approver records approval</small><b>21 Nov</b></div>
+  </div>
+  <p class="lead" style="margin-top:12px"><b>What "done" looks like:</b> on 18 Nov Arun Mehta learns that Kavita Rao, his approver,
+    is at the Pune site audit until 21 Nov. He calls her and she says yes. On his request he presses <b>Mark as urgent</b>,
+    gives the reason and ticks "Kavita Rao is unavailable and approved this verbally": by phone, 18 Nov, "Approved on call 10:40".
+    Kavita and Accounts both get the <b>URGENT</b> email at once. Priya Nair (Accounts) sees the request in her
+    <b>Urgent · verbal approval</b> tab, checks Arun's note, pays and records it dated 18 Nov. The request shows
+    <span class="pill paidwait no-dot">Paid · approval to be recorded</span>. On 21 Nov Kavita logs in and presses one button,
+    <b>Record approval</b>. The history reads: raised, marked urgent with verbal approval, paid, "Approval recorded 21 Nov,
+    3 days after payment". The ledger, request page and CSV mark the payment <span class="pill verbal no-dot">Paid on verbal approval</span>.</p>
+  <p class="lead"><b>No day count at payment time.</b> Nobody knows the gap until the approver records the approval, so it is calculated then.</p>
+</section>
+
+<!-- 2 ─────────────────────────────────────────────────────────── -->
+<section>
+  <h2>2. What happens today</h2>
+  <ul>
+    <li><b>The requester can already make a request urgent.</b> While a request is awaiting approval (or returned), its requester can edit it, tick "Marked urgent" and give a reason. The update writes <code>urgent</code> and <code>urgency_reason</code> <span class="cite">internal/store/requests.go:458</span>, and only for the editable statuses <span class="cite">requests.go:315</span>. A reason is required by default <span class="cite">internal/store/request_validation.go:390-425</span>. The client's own QA screenshot shows this edit page on an Awaiting approval request.</li>
+    <li><b>But nobody is told it became urgent.</b> Saving an edit sends only the ordinary "request edited" event <span class="cite">internal/app/requests.go:876</span>. The URGENT email is raised only on submit, re-raise and approval <span class="cite">internal/app/notify_hook.go:36</span>, and Accounts hears about urgent requests only after approval <span class="cite">internal/store/migrations_notifications.go:35</span>. The history doesn't say the request was switched from normal to urgent.</li>
+    <li><b>Accounts can't touch an unapproved request.</b> Reserving only moves <code>approved → processing</code> <span class="cite">internal/store/accounts_queue.go:39-51</span>. Anything else is refused with "only an approved request can be taken for processing" <span class="cite">accounts_queue.go:32</span>. Recording a payment needs that reservation <span class="cite">accounts_queue.go:271-273</span>. The Accounts queue tabs only list approved and later statuses <span class="cite">accounts_queue.go:572-595</span>.</li>
+    <li><b>The date refusal.</b> The payment date may not be earlier than the local day of approval <span class="cite">accounts_queue.go:284-289</span>. It came in with security commit <code>953d093</code> (27 Sep 2026), and the manual explains it at <span class="cite">docs/manual/reference/error-messages.html:211</span>. No automated test covers it.</li>
+    <li><b>Approval.</b> Only the request's own approver can approve, only from <code>pending</code>, never above the requested amount. It is refused if the "Needed by" month is locked, and it stamps <code>approved_at</code> <span class="cite">internal/store/request_transitions.go:249-318</span>. A decision is bound to a revision that includes the latest audit id <span class="cite">internal/store/requests.go:356-366</span>.</li>
+    <li><b>Changing the approver.</b> The requester can already pick a different approver on the edit page while the request is pending, and the request moves to that person.</li>
+    <li><b>Budget.</b> The grid counts each payment against its head in the month of its payment date, whatever the request's status <span class="cite">internal/store/grid.go:23-37</span>.</li>
+    <li><b>Reminders and lists.</b> Approvers get reminders about pending requests after 3 days, then daily <span class="cite">internal/store/reminders.go:50-52, 97-108</span>. The manager's "needs me" list covers <code>pending / cancellation_requested / partial_review</code> <span class="cite">internal/store/request_list.go:57-58</span>.</li>
+    <li><b>Audit.</b> Every change writes an <code>audit_log</code> row in the same transaction <span class="cite">internal/store/audit.go:32</span>. The request history is built from those rows <span class="cite">internal/store/request_thread.go:122</span>. Payments against a request can't be edited or voided <span class="cite">internal/store/payments.go:153-156</span>.</li>
+  </ul>
+</section>
+
+<!-- 3 ─────────────────────────────────────────────────────────── -->
+<section>
+  <h2>3. Proposed behaviour</h2>
+  <div class="flow"><pre>  REQUESTER                     ACCOUNTS                                     APPROVER
+  ─────────                     ────────                                     ────────
+  Submit (normal) ─▶ Awaiting approval
+                         │
+  Approver away? Phone them, then
+  <b>Mark as urgent + verbal approval</b> ──▶ URGENT email to approver and Accounts
+                         │
+                         └ Pay on verbal approval ─▶ <b>Accounts paying · approval to be recorded</b>
+                                                       ├ Release (no money sent) ─▶ Awaiting approval
+                                                       └ Record payment ─▶ <b>Paid · approval to be recorded</b>
+                                                                                    │
+                                                                       Record approval (one button)
+                                                                                    ▼
+                                                                  Completed  (or Approved, if a balance
+                                                                  is still to pay); gap written to history</pre></div>
+
+  <div class="rules">
+    <div class="rule"><span class="no">R1</span><div><b>The requester converts the request</b><p>On their own request while it is awaiting approval, the requester presses <b>Mark as urgent</b> (a new short window on the request page; the same fields are also on the Edit page). They give the urgency reason, as today, and tick "<i>Kavita Rao</i> is unavailable and approved this verbally", with how (phone, in person or message), the date it was given (today by default, not before the request was raised) and a short note. The name is always the request's assigned approver. A request on hold, returned or withdrawn can't be converted.</p></div></div>
+    <div class="rule"><span class="no">R2</span><div><b>Everyone is told at once</b><p>Saving a switch from normal to urgent sends the <b>URGENT</b> email instead of the ordinary "edited" one: to the approver straight away (so they know even while away) and, when a verbal approval is recorded, to Accounts too. The history gets "Marked urgent by Arun Mehta (was normal). Verbal approval from Kavita Rao by phone, 18 Nov."</p></div></div>
+    <div class="rule"><span class="no">R3</span><div><b>Accounts finds it in its own tab</b><p>A new Accounts queue tab, <b>Urgent · verbal approval</b>, lists urgent requests still awaiting approval, showing who recorded the verbal approval and when. "Pay on verbal approval" reserves the request so nobody pays it twice, then opens the usual payment form. If no money was sent, Accounts can release it with the existing "no payment was initiated" confirmation.</p></div></div>
+    <div class="rule"><span class="no">R4</span><div><b>Accounts confirms, then pays</b><p>The payment window shows the requester's record of the verbal approval, and Accounts ticks "I've checked this verbal approval" before saving. If Accounts made the call themselves and the requester recorded nothing, Accounts fills in the same details there instead. Once Accounts reserves the request, the requester can no longer change the urgent flag or the verbal-approval details.</p></div></div>
+    <div class="rule"><span class="no">R5</span><div><b>The requested amount is the limit</b><p>No approved amount exists yet, so the payment can't be more than the amount requested. Only one payment is allowed before the approval is recorded. Existing date rules apply: not in the future, not before the request was raised, not in a locked month.</p></div></div>
+    <div class="rule"><span class="no">R6</span><div><b>New status, and the approver is reminded</b><p>The request becomes <span class="pill paidwait no-dot">Paid · approval to be recorded</span>. The approver and requester are notified. The request stays at the top of the approver's Approvals list as "Paid on 18 Nov on your verbal approval. Record your approval." Until they act, the existing reminders keep going (after 3 days, then daily).</p></div></div>
+    <div class="rule"><span class="no">R7</span><div><b>The approver has one action: Record approval</b><p>One button, no amount to type. It records the formal approval for the requested amount, dated today, from the approver's own login. If the full amount was paid, the request closes as Completed. If less was paid, the rest stays payable in the normal way. The history line is "Approval recorded 21 Nov, 3 days after payment. Verbal approval given 18 Nov."</p></div></div>
+    <div class="rule"><span class="no">R8</span><div><b>No Reject, Return, edit or withdraw</b><p>The approval was given verbally, so the approver's screen offers only Record approval for these requests. The requester can't edit or withdraw a paid request, and cancellation isn't offered.</p></div></div>
+    <div class="rule"><span class="no">R9</span><div><b>Budget counts on the payment date</b><p>The payment counts against the request's head in the month it was paid, from the moment it is recorded. That is today's grid rule, so the grid code doesn't change.</p></div></div>
+    <div class="rule"><span class="no">R10</span><div><b>Marked permanently, and limited by a permission</b><p>The payment detail, the request page, the ledger (with a filter) and the CSV show <span class="pill verbal no-dot">Paid on verbal approval</span>, who recorded the verbal approval, and the gap in days once the approval is recorded. Any requester can record a verbal approval on their own request. Only people with <code>payment:record_before_approval</code> can pay on one. Accounts and Administrator have it by default, and an administrator can narrow it.</p></div></div>
+    <div class="rule"><span class="no">R11</span><div><b>Recorded late, after the in-app approval</b><p>If the approver approves in the app first and Accounts records the payment afterwards with an earlier payment date (the screenshot's exact order), an urgent request accepts it with the same tick box and note. The gap is known straight away and recorded the same way.</p></div></div>
+  </div>
+
+  <div class="note-alt"><b>When another manager is available</b>
+    <p>If someone else can approve in the app, the requester can already change the approver on the Edit page and the request moves to them, a normal in-app approval. The Mark as urgent window says so in one line. Verbal approval is for when no approver can act in the app.</p></div>
+</section>
+
+<!-- 4 ─────────────────────────────────────────────────────────── -->
+<section>
+  <h2>4. Mocked screens</h2>
+  <p class="lead">Example: PR-2026-000026, ₹1,85,000 requested by Arun Mehta for Shakti Power Systems (generator repair, Ridge Metro Phase II), raised as a normal request on 17 Nov. The approver is Kavita Rao, away at the Pune site audit until 21 Nov, who approved by phone on 18 Nov. Priya Nair (Accounts) paid the same day.</p>
+
+  <div class="grp">A · Requester: marking the request urgent <span>request_detail.html, request_edit.html, requests.go:458</span></div>
+  <div class="ba">
+    <div class="ba-col"><span class="tag before">Today: Edit page</span>
+      <div class="frame"><div class="fr-top"><span class="sq">F</span><b>Edit request · PR-2026-000026</b><span class="who">Arun Mehta · Employee</span></div>
+        <div class="fr-body stack-12">
+          <div class="banner info" style="margin:0"><span class="b-ico">i</span><div><b>Editing tells Kavita Rao again</b><p>It restarts the 3-day reminder clock.</p></div></div>
+          <label class="checkline"><input type="checkbox" checked> Marked urgent</label>
+          <div class="field"><label>Why is it urgent</label><input value="Generator down, site stopped"></div>
+          <p class="hint" style="margin:0">Saving sends Kavita the ordinary "request edited" email. Accounts isn't told, and Accounts still can't pay until Kavita approves in the app.</p>
+          <div class="row"><span class="row-end"></span><span class="btn primary">Save changes</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="ba-col"><span class="tag after">Proposed: "Mark as urgent" window</span>
+      <div class="frame dim"><div class="fr-top"><span class="sq">F</span><b>Mark as urgent</b><span class="who">Arun Mehta</span></div>
+        <div class="fr-body">
+          <div class="sheet">
+            <div class="sh-head"><div><h2>Mark as urgent</h2><p class="sh-sub">PR-2026-000026 · waiting for Kavita Rao since 17 Nov</p></div><span class="sh-close">✕</span></div>
+            <div class="sh-body stack-12">
+              <div class="field"><label for="ureason">Why is it urgent <span class="req">*</span></label><input id="ureason" value="Generator down, site stopped"></div>
+              <div class="verbal-box">
+                <label class="checkline"><input type="checkbox" checked><span><b>Kavita Rao is unavailable and approved this verbally</b><br><small class="muted">Tick only if you have her go-ahead. Accounts can then pay before she approves in the app.</small></span></label>
+                <div class="form-grid">
+                  <div class="field" style="grid-column:span 6"><label for="vhow">How</label><select id="vhow"><option>Phone call</option><option>In person</option><option>Message</option></select></div>
+                  <div class="field" style="grid-column:span 6"><label for="vdate1">Date</label><input id="vdate1" type="date" value="2026-11-18"></div>
+                </div>
+                <div class="field"><label for="vnote1">Note <span class="opt">optional</span></label><input id="vnote1" value="Away at Pune audit till 21 Nov; approved on call 10:40"></div>
+              </div>
+              <p class="hint" style="margin:0">Kavita and Accounts get the URGENT email now. Is another manager free to approve in the app? <a href="#">Change the approver</a> instead.</p>
+            </div>
+            <div class="sh-foot"><span class="btn outline">Go back</span><span class="row-end"></span><span class="btn primary">Mark as urgent</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grp">B · What gets sent on saving <span>notify_hook.go:36, migrations_notifications.go:35</span></div>
+  <div class="ba">
+    <div class="ba-col"><span class="tag before">Today</span>
+      <div class="mail"><div class="m-h">To <b>Kavita Rao</b> · Subject <b>PR-2026-000026 was edited</b></div>
+        <div class="m-b"><p>Arun Mehta edited PR-2026-000026. Please review it.</p><p class="muted">Accounts: nothing sent.</p></div></div>
+    </div>
+    <div class="ba-col"><span class="tag after">Proposed</span>
+      <div class="mail"><div class="m-h">To <b>Kavita Rao</b> · Subject <b>URGENT: PR-2026-000026 paid on your verbal approval</b></div>
+        <div class="m-b"><p>Arun Mehta marked PR-2026-000026 (₹1,85,000, Shakti Power Systems) urgent and recorded your verbal approval by phone on 18 Nov. Accounts may pay it now. Record your approval when you're back.</p></div></div>
+      <div class="mail"><div class="m-h">To <b>Accounts</b> · Subject <b>URGENT: PR-2026-000026 ready to pay on verbal approval</b></div>
+        <div class="m-b"><p>Verbal approval from Kavita Rao, recorded by Arun Mehta. Reason: generator down, site stopped. Open the Urgent · verbal approval tab.</p></div></div>
+    </div>
+  </div>
+
+  <div class="grp">C · Accounts queue: finding the urgent request <span>accounts_queue.html, accounts_queue.go:572</span></div>
+  <div class="ba">
+    <div class="ba-col"><span class="tag before">Today</span>
+      <div class="frame"><div class="fr-top"><span class="sq">F</span><b>Accounts queue</b><span class="who">Priya Nair · Accounts</span></div>
+        <div class="fr-body">
+          <div class="segmented"><a class="is-active">Approved <span class="n">7</span></a><a>Processing <span class="n">2</span></a><a>On hold</a><a>Paid</a></div>
+          <div class="empty" style="margin-top:10px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r)">PR-2026-000026 doesn't appear here until Kavita Rao approves it in the app.</div>
+        </div>
+      </div>
+    </div>
+    <div class="ba-col"><span class="tag after">Proposed</span>
+      <div class="frame"><div class="fr-top"><span class="sq">F</span><b>Accounts queue</b><span class="who">Priya Nair · Accounts</span></div>
+        <div class="fr-body">
+          <div class="segmented"><a>Approved <span class="n">7</span></a><a class="is-active">Urgent · verbal approval <span class="n">1</span></a><a>Processing</a><a>Paid</a></div>
+          <div class="req-card is-urgent" style="margin-top:10px">
+            <div class="rc-top"><span class="rc-no">PR-2026-000026</span><span class="rc-amt">₹1,85,000</span></div>
+            <span class="rc-title">Generator alternator repair, Ridge Metro site</span>
+            <div class="rc-meta">Arun Mehta · Shakti Power Systems · verbal approval from Kavita Rao by phone, 18 Nov (recorded by Arun Mehta)</div>
+            <div class="rc-foot"><span class="pill urgent">Urgent</span><span class="pill awaiting">Awaiting approval</span><span class="row-end"></span><a class="btn small primary">Pay on verbal approval</a></div>
+          </div>
+          <p class="hint" style="margin-top:8px">The tab appears only for people with <code>payment:record_before_approval</code>.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grp">D · "Confirm the payment" window <span>payment_entry.html:157-235</span></div>
+  <div class="ba">
+    <div class="ba-col"><span class="tag before">Today, as in the client's screenshot</span>
+      <div class="frame dim"><div class="fr-top"><span class="sq">F</span><b>Confirm the payment</b><span class="who">Priya Nair</span></div>
+        <div class="fr-body">
+          <div class="sheet">
+            <div class="sh-head"><div><h2>Confirm the payment</h2><p class="sh-sub">PR-2026-000026 · Shakti Power Systems</p></div><span class="sh-close">✕</span></div>
+            <div class="sh-body stack-12">
+              <div class="banner bad" style="margin:0"><span class="b-ico">✕</span><div><b>payment date cannot precede approval</b><p>Nothing has been saved. Correct it and confirm again.</p></div></div>
+              <div class="compare">
+                <div class="cmp-row"><span class="l">Remaining before this payment</span><span class="v">₹1,85,000</span></div>
+                <div class="cmp-row"><span class="l">Actually paid</span><span class="v">₹1,85,000</span></div>
+              </div>
+            </div>
+            <div class="sh-foot"><span class="btn outline">Go back</span><span class="row-end"></span><span class="btn primary">Confirm and save payment</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="ba-col"><span class="tag after">Proposed: recorded on 18 Nov</span>
+      <div class="frame dim"><div class="fr-top"><span class="sq">F</span><b>Confirm the payment</b><span class="who">Priya Nair</span></div>
+        <div class="fr-body">
+          <div class="sheet">
+            <div class="sh-head"><div><h2>Confirm the payment</h2><p class="sh-sub">PR-2026-000026 · Shakti Power Systems</p></div><span class="sh-close">✕</span></div>
+            <div class="sh-body stack-12">
+              <div class="banner warn" style="margin:0"><span class="b-ico">!</span><div>
+                <b>Kavita Rao hasn't recorded her approval in the app yet</b>
+                <p>Arun Mehta recorded her verbal approval: by phone, 18 Nov. "Away at Pune audit till 21 Nov; approved on call 10:40."</p>
+              </div></div>
+              <div class="compare">
+                <div class="cmp-row"><span class="l">Requested</span><span class="v">₹1,85,000</span></div>
+                <div class="cmp-row"><span class="l">Paid on 18 Nov 2026</span><span class="v">₹1,85,000</span></div>
+              </div>
+              <label class="checkline" style="padding:10px 11px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-sm)">
+                <input type="checkbox" checked>
+                <span><b>I've checked this verbal approval</b> <span class="req">*</span><br><small class="muted">Kavita Rao will be asked to record her approval from her login.</small></span>
+              </label>
+              <p class="hint" style="margin:0">If Arun had recorded nothing, the same How / Date / Note fields would appear here for you to fill in.</p>
+              <div class="banner info" style="margin:0"><span class="b-ico">i</span><div><b>Confirming saves the payment</b><p>It cannot be edited or cancelled afterwards.</p></div></div>
+            </div>
+            <div class="sh-foot"><span class="btn outline">Go back</span><span class="row-end"></span><span class="btn primary">Confirm and save payment</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grp">E · Approver: Approvals list and request page <span>approvals, request_detail.html</span></div>
+  <div class="ba">
+    <div class="ba-col"><span class="tag after">Proposed: Approvals list</span>
+      <div class="frame"><div class="fr-top"><span class="sq">F</span><b>Approvals</b><span class="who">Kavita Rao · Manager</span></div>
+        <div class="fr-body">
+          <div class="req-list">
+            <div class="req-card is-urgent">
+              <div class="rc-top"><span class="rc-no">PR-2026-000026</span><span class="rc-amt">₹1,85,000</span></div>
+              <span class="rc-title">Generator alternator repair, Ridge Metro site</span>
+              <div class="rc-meta">Paid on 18 Nov on your verbal approval. Record your approval.</div>
+              <div class="rc-foot"><span class="pill urgent">Urgent</span><span class="pill paidwait no-dot">Paid · approval to be recorded</span><span class="row-end"></span><a class="btn small approve">Record approval</a></div>
+            </div>
+            <div class="req-card">
+              <div class="rc-top"><span class="rc-no">PR-2026-000031</span><span class="rc-amt">₹42,500</span></div>
+              <span class="rc-title">Site office printer toner, Q4</span>
+              <div class="rc-meta">Sneha Pillai · Nova Print Works · submitted 19 Nov</div>
+              <div class="rc-foot"><span class="pill awaiting">Awaiting approval</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="ba-col"><span class="tag after">Proposed: request page, as Kavita sees it</span>
+      <div class="frame"><div class="fr-top"><span class="sq">F</span><b>PR-2026-000026</b><span class="who">Kavita Rao · Manager</span></div>
+        <div class="fr-body">
+          <div class="banner warn" style="margin:0 0 10px">
+            <span class="b-ico">₹</span>
+            <div><b>Paid ₹1,85,000 on 18 Nov on your verbal approval</b>
+              <p>Arun Mehta recorded that you approved by phone on 18 Nov: "Away at Pune audit till 21 Nov; approved on call 10:40." Priya Nair checked it and paid.</p>
+              <p>Record your approval to complete the request.</p></div>
+          </div>
+          <div class="action-bar">
+            <span class="ab-note">Only this action is offered for a request paid on your verbal approval.</span>
+            <span class="row-end"></span>
+            <span class="btn approve">Record approval</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grp">F · "Record approval" confirmation <span>request_detail.html approve sheet</span></div>
+  <div class="ba">
+    <div class="ba-col"><span class="tag before">Today's approve window</span>
+      <div class="frame dim"><div class="fr-top"><span class="sq">F</span><b>Approve</b><span class="who">Kavita Rao</span></div>
+        <div class="fr-body">
+          <div class="sheet">
+            <div class="sh-head"><div><h2>Approve ₹1,85,000?</h2><p class="sh-sub">PR-2026-000026 · Shakti Power Systems</p></div><span class="sh-close">✕</span></div>
+            <div class="sh-body stack-12">
+              <div class="field money-field"><label>Amount approved</label><div class="money-wrap"><span class="cur">₹</span><input value="1,85,000"></div></div>
+              <div class="field"><label>Note <span class="opt">optional</span></label><textarea></textarea></div>
+            </div>
+            <div class="sh-foot"><span class="btn outline" style="color:var(--bad);border-color:#edc3bd">Reject</span><span class="btn outline">Return</span><span class="row-end"></span><span class="btn approve">Approve</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="ba-col"><span class="tag after">Proposed for a paid request</span>
+      <div class="frame dim"><div class="fr-top"><span class="sq">F</span><b>Record approval</b><span class="who">Kavita Rao</span></div>
+        <div class="fr-body">
+          <div class="sheet">
+            <div class="sh-head"><div><h2>Record your approval</h2><p class="sh-sub">PR-2026-000026 · Shakti Power Systems</p></div><span class="sh-close">✕</span></div>
+            <div class="sh-body stack-12">
+              <div class="compare">
+                <div class="cmp-row"><span class="l">Verbal approval (recorded by Arun Mehta)</span><span class="v">Phone · 18 Nov 2026</span></div>
+                <div class="cmp-row"><span class="l">Paid by Priya Nair</span><span class="v">₹1,85,000 · 18 Nov</span></div>
+                <div class="cmp-row match"><span class="l">You approve (requested amount)</span><span class="v">₹1,85,000</span></div>
+              </div>
+              <div class="field"><label>Note <span class="opt">optional</span></label><textarea placeholder="e.g. Confirmed. Approved by phone on 18 Nov."></textarea></div>
+              <p class="hint" style="margin:0">Recording completes the request. It will show "Approval recorded 21 Nov, 3 days after payment".</p>
+            </div>
+            <div class="sh-foot"><span class="btn outline">Go back</span><span class="row-end"></span><span class="btn approve">Record approval</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grp">G · Request history: the whole sequence on record <span>request_thread.go:122</span></div>
+  <div class="ba">
+    <div class="ba-col"><span class="tag after">18 Nov: paid, approval to be recorded</span>
+      <div class="frame"><div class="fr-top"><span class="sq">F</span><b>PR-2026-000026</b><span class="who">Arun Mehta · Employee</span></div>
+        <div class="fr-body">
+          <div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap"><span class="pill urgent">Urgent</span><span class="pill paidwait no-dot">Paid · approval to be recorded</span></div>
+          <ol class="thread">
+            <li><span class="tl-dot brand">＋</span><div class="tl-head"><b>Arun Mehta submitted the request</b><time>17 Nov, 16:20</time></div></li>
+            <li><span class="tl-dot warn">!</span><div class="tl-head"><b>Arun Mehta marked it urgent (was normal)</b><time>18 Nov, 10:52</time></div>
+              <div class="tl-body"><p>Reason: generator down, site stopped.</p><p>Verbal approval from Kavita Rao by phone, 18 Nov. Note: Away at Pune audit till 21 Nov; approved on call 10:40.</p><p class="muted">URGENT email sent to Kavita Rao and Accounts.</p></div></li>
+            <li><span class="tl-dot brand">◷</span><div class="tl-head"><b>Priya Nair reserved it to pay on verbal approval</b><time>18 Nov, 11:02</time></div></li>
+            <li><span class="tl-dot warn">₹</span><div class="tl-head"><b>Priya Nair recorded ₹1,85,000 paid on 18 Nov on Kavita Rao's verbal approval</b><time>18 Nov, 11:40</time></div>
+              <div class="tl-body"><p class="muted">Waiting for Kavita Rao to record her approval.</p></div></li>
+          </ol>
+        </div>
+      </div>
+    </div>
+    <div class="ba-col"><span class="tag after">21 Nov: approval recorded</span>
+      <div class="frame"><div class="fr-top"><span class="sq">F</span><b>PR-2026-000026</b><span class="who">Arun Mehta · Employee</span></div>
+        <div class="fr-body">
+          <div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap"><span class="pill completed">Completed</span><span class="pill urgent">Urgent</span><span class="pill verbal no-dot">Paid on verbal approval</span></div>
+          <ol class="thread">
+            <li><span class="tl-dot brand">＋</span><div class="tl-head"><b>Arun Mehta submitted the request</b><time>17 Nov, 16:20</time></div></li>
+            <li><span class="tl-dot warn">!</span><div class="tl-head"><b>Arun Mehta marked it urgent (was normal)</b><time>18 Nov, 10:52</time></div>
+              <div class="tl-body"><p>Verbal approval from Kavita Rao by phone, 18 Nov.</p></div></li>
+            <li><span class="tl-dot warn">₹</span><div class="tl-head"><b>Priya Nair recorded ₹1,85,000 paid on 18 Nov on Kavita Rao's verbal approval</b><time>18 Nov, 11:40</time></div></li>
+            <li><span class="tl-dot ok">✓</span><div class="tl-head"><b>Kavita Rao recorded her approval for ₹1,85,000</b><time>21 Nov, 10:05</time></div>
+              <div class="tl-body"><p>Approval recorded 3 days after payment. Verbal approval given 18 Nov. Request completed.</p></div></li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grp">H · Payment detail and ledger <span>payments.html:193-205, payments list, CSV</span></div>
+  <div class="ba">
+    <div class="ba-col"><span class="tag after">Payment detail</span>
+      <div class="frame"><div class="fr-top"><span class="sq">F</span><b>Payment · PR-2026-000026</b><span class="who">Priya Nair</span></div>
+        <div class="fr-body">
+          <div class="card">
+            <div class="card-head"><h2>Payment</h2><span class="row-end"></span><span class="pill verbal no-dot">Paid on verbal approval</span></div>
+            <dl class="dl">
+              <div><dt>Paid on</dt><dd>18 November 2026</dd></div>
+              <div><dt>Verbal approval</dt><dd>Kavita Rao · phone · 18 Nov 2026</dd></div>
+              <div><dt>Recorded by</dt><dd>Arun Mehta · checked by Priya Nair</dd></div>
+              <div><dt>Approval recorded</dt><dd>21 November 2026 · 3 days later</dd></div>
+              <div><dt>Reference</dt><dd class="num">N22126111800931</dd></div>
+              <div><dt>Note</dt><dd>Away at Pune audit till 21 Nov; approved on call 10:40.</dd></div>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="ba-col"><span class="tag after">Payments ledger</span>
+      <div class="frame"><div class="fr-top"><span class="sq">F</span><b>Payments · November 2026</b><span class="who">Priya Nair</span></div>
+        <div class="fr-body">
+          <div class="field" style="max-width:260px;margin-bottom:10px"><label>Show</label><select><option>Paid on verbal approval</option></select></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Paid</th><th>Request</th><th class="num">Amount</th><th>Approval</th></tr></thead>
+              <tbody>
+                <tr><td>18 Nov</td><td><a href="#">PR-2026-000026</a><span class="t-sub">Arun Mehta · Shakti Power Systems</span></td><td class="num">₹1,85,000</td><td><span class="pill verbal no-dot">Recorded 3 days later</span></td></tr>
+                <tr><td>24 Nov</td><td><a href="#">PR-2026-000034</a><span class="t-sub">Sneha Pillai · advance</span></td><td class="num">₹25,000</td><td><span class="pill paidwait no-dot">To be recorded</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="hint" style="margin-top:8px">CSV columns added: Paid on verbal approval, Verbal approver, How, Verbal approval date, Recorded by, Checked by, Approval recorded, Gap (days), Note.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 5 ─────────────────────────────────────────────────────────── -->
+<section>
+  <h2>5. Data and model changes</h2>
+  <div class="banner info" style="margin:0 0 10px"><span class="b-ico">i</span><div><b>Superseded by the build spec</b>
+    <p>The build uses a simpler model with no new statuses: "Pay on verbal approval" records a stand-in approval with a "paid on verbal approval" flag, and the request follows the normal approved → processing → completed path. See <code>docs/superpowers/specs/2026-11-27-cr-01-verbal-approval-spec.md</code>. The screens above are unchanged. The table below is kept for reference.</p></div></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Change</th><th>Where it lands</th></tr></thead>
+      <tbody>
+        <tr><td><b>Mark as urgent</b>: a new requester action on a pending request, sharing the store update the Edit page already uses. The update also accepts the verbal-approval fields (how, date, note). The date can't be in the future or before the day raised. The fields are refused once the request has been reserved by Accounts. When <code>urgent</code> goes from 0 to 1 it writes a new audit action <code>marked_urgent</code>, with the reason and verbal-approval details in the body, so the history can say "was normal".</td><td><span class="cite">requests.go:315, 458</span>, <span class="cite">request_validation.go:390-425</span>, <span class="cite">request_thread.go:95</span></td></tr>
+        <tr><td><b>Urgent alert on conversion</b>: when an edit switches a request to urgent, send <code>EventRequestUrgent</code> instead of <code>EventRequestEdited</code>. When a verbal approval is recorded, the urgent recipients for a pending request include Accounts too. The email text names the verbal approval.</td><td><span class="cite">internal/app/requests.go:876</span>, <span class="cite">notify_hook.go:36</span>, <span class="cite">migrations_notifications.go:35-38</span></td></tr>
+        <tr><td><b>Two new request statuses</b>: <code>processing_verbal</code> ("Accounts paying · approval to be recorded") and <code>paid_verbal</code> ("Paid · approval to be recorded"). Transitions: <code>pending→processing_verbal</code> (reserve), <code>processing_verbal→pending</code> (release), <code>processing_verbal→processing</code> (approver approves in the app first: normal flow), <code>processing_verbal→paid_verbal</code> (record payment), <code>paid_verbal→completed | approved</code> (record approval). Edit, withdraw, return, reject and cancel all check for specific statuses, so they refuse the new ones without extra code. Each refusal still gets a test.</td><td><span class="cite">request_transitions.go:59-96</span> (table, <code>statusPhrase</code>), status pills</td></tr>
+        <tr><td><b>Reserve on verbal approval</b>: a second guarded UPDATE <code>WHERE status='pending' AND urgent=1 AND on_hold=0 AND processing_by IS NULL</code>, with the permission checked inside the transaction.</td><td><span class="cite">accounts_queue.go:39-87</span></td></tr>
+        <tr><td><b>Record payment</b>: from <code>processing_verbal</code>, the limit is the requested <code>amount</code>, the approval-date check doesn't apply, and the "checked" tick box is required. If the requester recorded no verbal approval, Accounts must supply how and date. The status moves to <code>paid_verbal</code>. For R11 (recorded after the in-app approval), an urgent request with the permission and the tick box accepts a payment date before the local approval day.</td><td><span class="cite">accounts_queue.go:249-316</span></td></tr>
+        <tr><td><b>Record approval</b>: <code>ApproveRequest</code> accepts <code>paid_verbal</code> and approves the requested amount, so the screen asks for no amount. It goes to <code>completed</code> if paid = requested, otherwise <code>approved</code> with the balance payable. It stamps <code>approved_at</code> and <code>early_days</code> (local approval day minus payment date). Only the request's approver may do it, as today.</td><td><span class="cite">request_transitions.go:249-318</span></td></tr>
+        <tr><td><b>Migration v21</b>: <code>payments.paid_on_verbal INTEGER NOT NULL DEFAULT 0</code>. On <code>payment_requests</code>: <code>verbal_approved_on TEXT</code>, <code>verbal_how TEXT</code>, <code>verbal_note TEXT NOT NULL DEFAULT ''</code>, <code>verbal_recorded_by INTEGER REFERENCES users(id)</code>, <code>verbal_checked_by INTEGER REFERENCES users(id)</code>, <code>early_days INTEGER</code> (NULL until recorded). The verbal approver is always the assigned approver at that moment, kept in the audit body. Grant <code>payment:record_before_approval</code> to Accounts and Admin, following the v5 pattern.</td><td><span class="cite">migrations.go:268-300, 380</span>, <span class="cite">schema.go:65</span>, <span class="cite">permissions.go:157</span></td></tr>
+        <tr><td><b>Lists and reminders</b>: add <code>paid_verbal</code> (and <code>processing_verbal</code>) to the approver's "needs me" list and the pending-reminder query. Add <code>processing_verbal</code> to the stale-reservation reminder. Add the new Accounts queue tab. Add <code>paid_verbal</code> to <code>reassignableStatuses</code>.</td><td><span class="cite">request_list.go:58</span>, <span class="cite">request_transitions.go:383</span>, <span class="cite">reminders.go:97-125</span>, <span class="cite">accounts_queue.go:572</span></td></tr>
+        <tr><td><b>Notification after payment</b>: new event <code>payment_verbal_approval</code> for the approver and requester: "{{number}} was paid {{paid_amount}} on your verbal approval. Record your approval: {{link}}". The usual <code>request_approved</code> / <code>payment_settled</code> emails follow when the approval is recorded.</td><td><span class="cite">internal/notify/events.go:55</span>, <span class="cite">migrations_notifications.go:30-48</span></td></tr>
+        <tr><td><b>Audit / history</b>: new request actions <code>marked_urgent</code>, <code>reserve_verbal</code> and <code>paid_on_verbal</code>. When the approval is recorded, the approve summary gains "approval recorded N days after payment; verbal approval given D". Dot and symbol mapping is added for each.</td><td><span class="cite">accounts_queue.go:361-373</span>, <span class="cite">request_thread.go:95</span>, <span class="cite">internal/app/view_helpers.go:215-250</span></td></tr>
+        <tr><td><b>Budget</b>: no change. The payment already counts on its payment date.</td><td><span class="cite">grid.go:23-37</span></td></tr>
+        <tr><td><b>Screens, CSV, manual</b>: the Mark as urgent window and the same fields on the Edit page, the queue tab, confirm window, Approvals card, request banner with Record approval only, payment detail, ledger filter and new CSV columns. Rewrite the error-messages callout and add a manual page for "When your approver is away".</td><td><span class="cite">request_detail.html</span>, <span class="cite">payment_entry.html</span>, <span class="cite">payments.html</span>, <span class="cite">csv_export.go</span>, <span class="cite">error-messages.html:211</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 6 ─────────────────────────────────────────────────────────── -->
+<section>
+  <h2>6. Edge cases, audit and security</h2>
+  <ul>
+    <li><b>The requester ticks "verbal approval" without having it.</b> The approver gets the URGENT email the moment it is saved, even while away, so a false claim is noticed quickly. Accounts must check it before paying. The record names who claimed it and can't be changed once Accounts has reserved the request. The ledger filter and CSV list every case by requester.</li>
+    <li><b>The requester marks it urgent but records no verbal approval.</b> The request still appears in the Accounts urgent tab, marked "No verbal approval recorded". Accounts can pay only after recording the approval they took themselves.</li>
+    <li><b>The requester changes their mind before payment.</b> While nobody has reserved it, they can edit the request again and untick urgent or the verbal approval. The history keeps both entries.</li>
+    <li><b>The approver approves in the app while Accounts is paying.</b> The request moves to normal processing and the payment continues as an ordinary one. If its payment date is before that approval, R11 applies. A decision form opened before the payment was recorded is refused as stale, because the revision includes the audit id.</li>
+    <li><b>The approver doesn't record the approval.</b> The existing reminders keep going after 3 days, then daily. If the approver is away for long, an administrator can reassign the request (<code>paid_verbal</code> is added to the reassignable statuses). The new approver records the approval, and the history shows both names.</li>
+    <li><b>The approver disputes the verbal approval.</b> This is handled outside the app through an administrator. The app doesn't offer reject on these requests.</li>
+    <li><b>Locked months.</b> Recording a payment into a locked month is refused, as today. Record approval keeps today's "Needed by" month-lock check, so a locked month needs an administrator to unlock it before the approval can be recorded.</li>
+    <li><b>Budget timing.</b> The head shows the spend from the payment date, before the approval is in the app. That matches when the cash actually left.</li>
+    <li><b>Enforcement.</b> Every rule runs in the store inside the write transaction. Screens only reflect them. The payment and its audit rows commit together. Payments stay immutable and can't be voided.</li>
+  </ul>
+</section>
+
+<!-- 7 ─────────────────────────────────────────────────────────── -->
+<section>
+  <h2>7. Open questions for the client</h2>
+  <div class="q"><b>1. Who phones the approver: the requester, Accounts, or either?</b>
+    <p>We've designed for the requester to record the verbal approval when marking the request urgent, with Accounts able to record it at payment time if they made the call. If only one of them ever does it, we'll drop the other path.</p></div>
+  <div class="q"><b>2. Must the verbal approval come from the assigned approver?</b>
+    <p>Our default is the request's own approver, who then records it. If they can't be reached at all and someone senior such as the MD gives the go-ahead, should the requester be able to name them? If so, who records the approval in the app: the MD, or the assigned approver?</p></div>
+</section>
+
+<!-- 8 ─────────────────────────────────────────────────────────── -->
+<section>
+  <h2>8. Effort and test plan</h2>
+  <p class="lead"><span class="effort">M</span>About 3 to 4 working days. The Mark as urgent window and its store change, the urgent alert on conversion, two new statuses and their transitions, a reservation variant, the payment-recording rule, one approval variant with no amount input, one migration, one permission, one notification event, reminders and lists, eight screens, CSV and the manual. No changes to recoverables or budget.</p>
+  <h3>Test plan</h3>
+  <ul>
+    <li><b>Mark as urgent</b> (store, written first): allowed for the requester on a pending request; refused for anyone else, and on held, returned, withdrawn or reserved requests; reason required; verbal date not in the future or before the day raised; <code>marked_urgent</code> written only on a 0→1 switch.</li>
+    <li><b>Notifications</b>: converting sends the URGENT email (not "edited") to the approver, and to Accounts when a verbal approval is recorded; an ordinary edit still sends "edited"; <code>payment_verbal_approval</code> after payment goes to the approver and requester.</li>
+    <li><b>Payment</b> (the current date rule has no test): reserve a pending urgent request (allowed); reserve non-urgent, held or returned requests, or without the permission (refused); release goes back to pending. Recording: limit is the requested amount; "checked" tick box required; Accounts must supply details when the requester recorded none; payment date not in the future and not in a locked month; only one payment.</li>
+    <li><b>Record approval</b>: full payment → completed, with <code>early_days</code> right across the IST/UTC boundary; partial payment → approved with the balance payable; refused for anyone but the approver; a stale revision is refused; a locked "Needed by" month is refused.</li>
+    <li><b>Refusals on the new statuses</b>: edit, withdraw, return, reject, request cancellation, cancel outright. R11 late recording, allowed and refused.</li>
+    <li><b>Migration and reminders</b>: v21 on an existing database and the grant; the "needs me" list and reminders include <code>paid_verbal</code>.</li>
+    <li><b>Browser end-to-end</b> (Playwright, driven from the frontend): raise a normal request as Employee, Mark as urgent with verbal approval, check the emails, Pay on verbal approval as Accounts, see the Approvals card as Manager, Record approval, then check history, payment detail, ledger filter and CSV.</li>
+    <li><b>Full suite</b>: <code>make test</code>, <code>make vet</code>, both Playwright suites on separate databases.</li>
+  </ul>
+</section>
+
+</div>
+</body>
+</html>

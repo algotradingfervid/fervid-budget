@@ -39,6 +39,18 @@ const (
 	// asked for it). Told to the requester, whose money is not coming.
 	EventRequestCancelled = "request_cancelled"
 
+	// Paid on verbal approval (CR-01).
+
+	// EventRequestVerbalApproval: the requester recorded the approver's verbal
+	// approval on a pending urgent request. Told to the approver and the
+	// Accounts group, which may now pay it; unlike EventRequestUrgent, Accounts
+	// is told while the request is still pending.
+	EventRequestVerbalApproval = "request_verbal_approval"
+	// EventApprovalToRecord: Accounts is paying a request on a verbal approval.
+	// Told to the approver, who must record the approval in the app, and the
+	// requester.
+	EventApprovalToRecord = "approval_to_record"
+
 	// Cancellation asked for by the requester.
 
 	EventCancellationRequested = "request_cancellation_requested" // the approver and the accountant holding the payment
@@ -90,6 +102,7 @@ var AllEvents = []string{
 	EventPaymentPartialAccepted, EventPaymentPartialConcern,
 	EventCancellationAccepted, EventCancellationDeclined,
 	EventApproverReassigned, EventRequestCancelled,
+	EventRequestVerbalApproval, EventApprovalToRecord,
 }
 
 // reminderLabel names which reminder went out, for the history row

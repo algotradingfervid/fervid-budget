@@ -344,7 +344,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     expect(reqCountAfter, 'the requester who asked to cancel gets no row of their own from this event').toBe(reqCountBefore);
   });
 
-  // The rules screen lists the 23 seeded events in notify.AllEvents order.
+  // The rules screen lists the 25 seeded events in notify.AllEvents order.
   // This catches an event that is declared but never seeded, or seeded in the
   // wrong place.
   test('TC-F-010 — the admin rules screen renders exactly the seeded events, in notify.AllEvents order', async () => {
@@ -362,7 +362,9 @@ test.describe.serial('TC-F — notifications & reminders', () => {
       'payment_partial_accepted', 'payment_partial_concern',
       'request_cancellation_accepted', 'request_cancellation_declined',
       // approver reassignment and outright cancellation by an approver
-      'approval_reassigned', 'request_cancelled'
+      'approval_reassigned', 'request_cancelled',
+      // CR-01: paid on verbal approval
+      'request_verbal_approval', 'approval_to_record'
     ]);
   });
 
@@ -374,7 +376,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     const pills = await adminPage.locator('.t-cards tbody tr td[data-label="Email"] .pill').allTextContents();
     // Asserted as a count, because a row that failed to seed would otherwise
     // pass this test silently.
-    expect(pills.length, 'every seeded event has an Email cell').toBe(23);
+    expect(pills.length, 'every seeded event has an Email cell').toBe(25);
     for (const text of pills) {
       expect(text.trim(), 'every seeded event ships with email Off').toBe('Off');
     }
@@ -724,7 +726,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     await adminPage.goto('/admin/notifications');
     const rows = adminPage.locator('.t-cards tbody tr');
     const count = await rows.count();
-    expect(count, 'one row per seeded event').toBe(23);
+    expect(count, 'one row per seeded event').toBe(25);
     for (let i = 0; i < count; i++) {
       await expect(rows.nth(i).locator('td[data-label="In-app"] .pill')).toHaveText('On');
     }
