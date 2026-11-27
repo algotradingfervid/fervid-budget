@@ -488,7 +488,7 @@ func TestAdvInstallmentWithSwitchOnStaysOutOfOpenPool(t *testing.T) {
 	req, _ := f.s.Request(ctx, id)
 	if req.Status == "approved" {
 		err := f.s.ReserveRequest(ctx, f.acc2, id)
-		t.Skipf("BUG: installment with Accounts review on returns the request to the open 'approved' pool (assigned_by still set: %v); another accountant self-reserves it: ReserveRequest err=%v", req.AssignedBy != nil, err)
+		t.Fatalf("installment with Accounts review on returns the request to the open 'approved' pool (assigned_by still set: %v); another accountant self-reserves it: ReserveRequest err=%v", req.AssignedBy != nil, err)
 	}
 	if req.Status != "accounts_review" || req.ProcessingBy != nil || req.AssignedBy != nil {
 		t.Fatalf("after the installment: status %q holder %v assigned %v", req.Status, req.ProcessingBy, req.AssignedBy)
@@ -522,8 +522,9 @@ func TestAdvDeductionsLockedAcrossPartialAndContinue(t *testing.T) {
 	for name, try := range map[string][]Deduction{
 		"changed amount": {{Kind: "tds", Section: "194C", Rate: "2", Amount: 100000}, ds[1]},
 		"dropped line":   ds[:1],
-		"none":           nil,
 		"added line":     append(append([]Deduction(nil), ds...), Deduction{Kind: "gst", Amount: 1}),
+		// Posting no lines at all is accepted on a locked request (ruling R7,
+		// TestFxaLockedReviewAcceptsNoDeductions).
 	} {
 		err := f.s.AccountsApprove(ctx, f.am, id, AccountsDecision{AssigneeID: f.acc2.ID, Deductions: try, Revision: f.revision(t, id)}, true)
 		if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "fixed") {
@@ -1022,7 +1023,7 @@ func TestAdvStatutorySplitOverflow(t *testing.T) {
 	}
 	id, err := s.CreateRequest(t.Context(), p.am, in)
 	if err == nil {
-		t.Skipf("BUG: split lines %d+%d+1002 wrap to the amount ₹10 and are accepted (request %d); validateStatutoryTx sums without an overflow or per-line cap check", int64(math.MaxInt64), int64(math.MaxInt64), id)
+		t.Fatalf("split lines %d+%d+1002 wrap to the amount ₹10 and are accepted (request %d); validateStatutoryTx sums without an overflow or per-line cap check", int64(math.MaxInt64), int64(math.MaxInt64), id)
 	}
 	if !errors.Is(err, ErrValidation) {
 		t.Fatalf("err = %v", err)
@@ -1066,7 +1067,7 @@ func TestAdvStatutoryDuplicateHeadLines(t *testing.T) {
 func TestAdvDeductionOverflow(t *testing.T) {
 	_, err := CleanDeductions(10000000, []Deduction{{Kind: "tds", Amount: math.MaxInt64}, {Kind: "tds", Amount: math.MaxInt64}, {Kind: "tds", Amount: 2}})
 	if err == nil {
-		t.Skip("BUG: CleanDeductions accepts lines of MaxInt64+MaxInt64+2 paise on a ₹1,00,000 gross: the int64 total wraps to 0, so 'net > 0' passes (no per-line MaxAmount cap)")
+		t.Fatal("CleanDeductions accepts lines of MaxInt64+MaxInt64+2 paise on a ₹1,00,000 gross: the int64 total wraps to 0, so 'net > 0' passes (no per-line MaxAmount cap)")
 	}
 	if !errors.Is(err, ErrValidation) {
 		t.Fatalf("err = %v", err)

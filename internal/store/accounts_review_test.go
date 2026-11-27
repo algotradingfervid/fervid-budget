@@ -294,7 +294,7 @@ func TestAccountsSendBackReturnsToApprover(t *testing.T) {
 	f := newReviewFixture(t)
 	f.enable(t, true)
 	id := f.inReview(t, nil)
-	// A draft deduction kept for the next review.
+	// A draft deduction from an earlier look at it.
 	if _, err := f.s.DB().Exec(`INSERT INTO request_deductions(request_id,kind,section,rate,amount,note,sort_order) VALUES(?,'tds','194C','2',200000,'',0)`, id); err != nil {
 		t.Fatal(err)
 	}
@@ -314,8 +314,10 @@ func TestAccountsSendBackReturnsToApprover(t *testing.T) {
 	if req.Status != "pending" || req.ManagerID != f.manager.ID || req.ApprovedAmount != nil || req.ApprovedAt != nil {
 		t.Fatalf("after send back: %+v", req)
 	}
-	if ds, _ := f.s.RequestDeductions(t.Context(), id); len(ds) != 1 {
-		t.Fatalf("draft deductions lost: %+v", ds)
+	// Ruling R3: a send back drops the draft; the next review starts again
+	// from the vendor suggestion.
+	if ds, _ := f.s.RequestDeductions(t.Context(), id); len(ds) != 0 {
+		t.Fatalf("send back kept the draft deductions: %+v", ds)
 	}
 	if s := lastAuditSummary(t, f.s, id, "accounts_return"); s != "Priya Nair sent it back to R. Kumar: Invoice is for Block D, not C" {
 		t.Fatalf("summary = %q", s)

@@ -158,7 +158,9 @@ func validateStatutoryTx(ctx context.Context, tx *sql.Tx, in *RequestInput) erro
 		if err := validateRequestRefs(ctx, tx, RequestInput{ManagerID: in.ManagerID, ProjectID: sp.ProjectID, HeadID: sp.HeadID}); err != nil {
 			return err
 		}
-		total += sp.Amount
+		if total, err = addLine(total, sp.Amount); err != nil {
+			return err
+		}
 	}
 	if total != in.Amount {
 		return &SplitTotalError{Lines: total, Amount: in.Amount}
