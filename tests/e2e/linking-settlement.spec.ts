@@ -37,7 +37,9 @@ test.describe('payment linking and settlement', () => {
     // atomically. The queue's default tab is "approved".
     await adminPage.goto('/accounts-queue');
     await expect(adminPage.locator('.metric-strip .metric')).toHaveCount(4);
-    await expect(adminPage.locator('.segmented a')).toHaveCount(5);
+    // Six tabs: the admin holds payment:pay_verbal, which adds "Urgent · verbal
+    // approval" (CR-01) to the five every accountant sees.
+    await expect(adminPage.locator('.segmented a')).toHaveCount(6);
     const row = adminPage.locator('tr', { hasText: request.number });
     // Reserving is a mutation, so the control is a submit button in a POST
     // form, not a link. At 390 px the table is display:block cards, but the
