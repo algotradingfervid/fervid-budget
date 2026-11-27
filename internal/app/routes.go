@@ -86,6 +86,11 @@ func (a *App) routes(mux *http.ServeMux) {
 	read("GET /reports/projects", "report", "view", a.report)
 	read("GET /reports/heads", "report", "view", a.report)
 	read("GET /reports/ytd.csv", "report", "export", a.exportYTD)
+	// Reports → Statutory (CR-03/05): the register, the TDS/TCS comparison and its drill-down, and their CSVs.
+	read("GET /reports/statutory", "report", "view", a.statutoryReport)
+	read("GET /reports/statutory/deductions", "report", "view", a.statutoryDeductions)
+	read("GET /reports/statutory.csv", "report", "export", a.exportStatutoryRegister)
+	read("GET /reports/statutory/comparison.csv", "report", "export", a.exportStatutoryComparison)
 
 	// Recoverables. Recording money coming back also needs payment:create.
 	read("GET /recoverables", "recoverable_report", "view", a.recoverablesDashboard)
