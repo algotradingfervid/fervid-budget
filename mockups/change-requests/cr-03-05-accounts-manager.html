@@ -1,0 +1,1257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accounts Manager review, deductions and statutory payments · CR-03 + CR-05 · Fervid Budget</title>
+<link rel="stylesheet" href="../mockup.css">
+<style>
+  /* ── Explainer page chrome. Product surfaces inside the frames use ../mockup.css
+        (production tokens) plus the few production rules copied below. ── */
+  html, body { background: var(--paper); overflow-x: hidden; }
+  body { padding-top: 0; }
+  .doc { width: min(1680px, 100%); padding: 24px 32px 70px; }
+  @media (max-width: 620px) { .doc { padding: 20px 16px 60px; } .cover { padding: 26px 16px 22px; } .cover h1 { font-size: 26px; } }
+  .doc h3 { font-size: 16px; margin: 18px 0 8px; }
+  /* .doc h2 (mockup.css) must not reach inside the app frames */
+  .doc .frame-d h2, .doc .frame-m h2 { font-size: 18px; margin: 0; }
+  .doc .card-head h2 { font-size: 14px; }
+  .doc .section-head h2 { font-size: 17px; }
+  .doc .sheet .sh-head h2 { font-size: 17px; }
+  .doc > section > ul, .doc > section > ol { max-width: 92ch; padding-left: 20px; color: var(--ink-2); }
+  .doc li { margin-bottom: 5px; }
+  .doc code { font-family: var(--font-mono); font-size: 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+  .cap { font-size: 12px; color: var(--muted); margin: 8px 0 0; max-width: 100ch; }
+  .new-tag { display: inline-block; padding: 0 6px; border-radius: var(--r-pill); background: var(--brand); color: #fff; font-size: 9.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; vertical-align: middle; }
+  .supersede { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .kv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 6px 14px; font-size: 13.5px; max-width: 980px; }
+  .kv dt { color: var(--muted); font-weight: 750; }
+  .kv dd { margin: 0; color: var(--ink-2); }
+  @media (max-width: 620px) { .kv { grid-template-columns: 1fr; } .kv dd { margin-bottom: 6px; } }
+
+  /* Workflow diagram */
+  .wf { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; margin-top: 12px; }
+  .wf .st { position: relative; padding: 12px 14px 12px; margin-right: 22px; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r); min-width: 0; }
+  .wf .st:last-child { margin-right: 0; }
+  .wf .st:not(:last-child)::after { content: "→"; position: absolute; right: -19px; top: 50%; transform: translateY(-50%); color: var(--brand); font-weight: 800; font-size: 16px; }
+  .wf .st.new { border: 2px solid var(--brand); background: var(--brand-tint); }
+  .wf .who-step { font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .wf .st b { display: block; margin-top: 2px; font-size: 14px; }
+  .wf .st .amt { display: block; margin-top: 6px; font-size: 18px; font-weight: 780; font-variant-numeric: tabular-nums; }
+  .wf .st small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+  .wf-side { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+  .wf-side > div { padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: var(--r-sm); font-size: 12.5px; color: var(--ink-2); }
+  .wf-side b { display: block; font-size: 13px; color: var(--ink); }
+  @media (max-width: 980px) {
+    .wf { grid-template-columns: 1fr; gap: 22px; }
+    .wf .st { margin-right: 0; }
+    .wf .st:not(:last-child)::after { content: "↓"; right: auto; left: 22px; top: auto; bottom: -21px; transform: none; }
+    .wf-side { grid-template-columns: 1fr; }
+  }
+
+  /* Device frames: desktop + phone side by side, wrapping below each other when narrow */
+  .frames { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; margin-top: 10px; }
+  .frame-d { flex: 1 1 720px; min-width: 0; border: 1px solid var(--line-2); border-radius: 10px; overflow: hidden; background: var(--paper); box-shadow: var(--shadow-2); }
+  .frame-d .fbar { display: flex; gap: 6px; align-items: center; padding: 7px 11px; background: #12110f; color: #8f8880; font-family: var(--font-mono); font-size: 11px; }
+  .frame-d .fbar i { width: 9px; height: 9px; border-radius: 50%; background: #3a3531; display: inline-block; flex: none; }
+  .frame-d .fbar span { margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .frame-d .fbody { display: grid; grid-template-columns: 150px minmax(0, 1fr); min-height: 300px; }
+  .frame-d .fbody.nos { grid-template-columns: minmax(0, 1fr); }
+  .fmain { padding: 18px; min-width: 0; }
+  .mini-side { background: var(--sidebar); color: #cfc6b9; padding: 12px 8px; font-size: 12px; }
+  .mini-side .ms-brand { display: flex; align-items: center; gap: 7px; color: #fff; font-weight: 750; margin: 0 6px 12px; font-size: 12.5px; }
+  .mini-side .ms-brand .sq { width: 18px; height: 18px; border-radius: 4px; background: var(--brand); color: #fff; display: grid; place-items: center; font-family: var(--font-display); font-size: 11px; }
+  .mini-side .ms-g { margin: 10px 8px 4px; color: #8a8178; font-size: 9.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+  .mini-side .it { padding: 6px 8px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .mini-side .it.on { background: #2b2825; color: #fff; }
+  .mini-side .bdg { background: var(--brand); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 10.5px; font-weight: 800; }
+  .mini-side .it.nw { box-shadow: inset 2px 0 0 var(--brand); }
+  .mini-side .me { margin: 16px 6px 0; padding-top: 10px; border-top: 1px solid #2f2b28; color: #fff; font-weight: 700; }
+  .mini-side .me small { display: block; color: #8a8178; font-weight: 600; }
+
+  .frame-m { flex: 0 0 406px; max-width: 100%; min-width: 0; border: 8px solid #12110f; border-radius: 28px; overflow: hidden; background: var(--paper); box-shadow: var(--shadow-2); }
+  .frame-m .mtop { display: flex; align-items: center; gap: 9px; padding: 10px 12px; background: var(--surface); border-bottom: 1px solid var(--line); font-weight: 750; font-size: 14px; min-width: 0; }
+  .frame-m .mtop .back { color: var(--brand-2); font-size: 18px; line-height: 1; }
+  .frame-m .mtop .ttl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .frame-m .mtop .ttl small { display: block; color: var(--muted); font-size: 11px; font-weight: 600; }
+  .frame-m .mtop .rt { margin-left: auto; flex: none; }
+  .frame-m .mbody { padding: 12px; font-size: 13px; min-width: 0; }
+  .frame-m .mfoot { display: grid; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: rgba(251, 250, 247, .97); box-shadow: 0 -6px 18px rgba(31, 39, 37, .07); }
+  .frame-m .mfoot .row > .btn { flex: 1 1 auto; }
+  .frame-d.dim .fmain, .frame-m.dim .mbody { background: rgba(24, 22, 20, .42); }
+  .frame-m.dim .mbody { padding: 60px 0 0; }
+  .frame-m.dim .sheet { width: 100%; border-radius: 16px 16px 0 0; border-bottom: 0; max-height: none; }
+  .frame-m.dim .sheet .sh-foot { flex-wrap: wrap; }
+  .frame-m.dim .sheet .sh-foot .btn { flex: 1 1 auto; }
+  .frame-d .sheet { margin: 10px auto; max-height: none; }
+  .frame-d .action-bar, .frame-m .action-bar { position: static; }
+  @media (max-width: 860px) {
+    .frame-d .fbody { grid-template-columns: minmax(0, 1fr); }
+    .mini-side { display: none; }
+    .frame-m { flex-basis: 100%; }
+    .frame-d [style*="grid-template-columns"] { grid-template-columns: minmax(0, 1fr) !important; }
+    .frame-d .dl[style*="border-right"] { border-right: 0 !important; }
+    .frame-d .ded-head { display: none; }
+    .frame-d .ded-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; }
+    .frame-d .ded-row .c-x { grid-column: 3; } .frame-d .ded-row .c-amt { grid-column: 2 / span 2; }
+    .frame-d .split-head { display: none; }
+    .frame-d .split-row { grid-template-columns: minmax(0, 1fr) 32px; }
+    .frame-d .split-row > div:not(.c-x) { grid-column: 1; } .frame-d .split-row .c-x { grid-column: 2; grid-row: 1; }
+    .frame-d .metric-strip.cols-3 { grid-template-columns: minmax(0, 1fr); }
+    .frame-d .form-grid > .field { grid-column: 1 / -1; }
+    .frame-d .metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  /* Production rules not in mockup.css yet: CR-02 requester block (fervid-ds.css:2713-2728) */
+  .who { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--ink); }
+  .who b { font-weight: 720; overflow-wrap: anywhere; }
+  .who .who-i { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--surface-3); color: var(--ink-2); font-size: 9px; font-weight: 800; letter-spacing: .02em; }
+  .who.is-you .who-i { background: var(--brand); color: #fff; }
+  .who.is-inactive { color: var(--muted); }
+  .who-sep { color: var(--muted-2); }
+  .t-sub .who { font-size: 11.5px; }
+  /* Production pills not in mockup.css yet (fervid-ds.css:2071-2074) */
+  .pill.warn { background: var(--warn-soft); color: var(--warn); border-color: #ecd39a; }
+  .pill.verbal { background: var(--warn-soft); color: var(--warn); border-color: #ecd39a; }
+  /* Production report tabs (fervid-ds.css:390-443) */
+  .tabs { display: inline-flex; align-items: center; gap: 2px; padding: 3px; margin-bottom: 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 7px; max-width: 100%; overflow-x: auto; }
+  .tab { min-height: 28px; padding: 5px 10px; border-radius: 5px; color: var(--muted); font-weight: 680; white-space: nowrap; flex-shrink: 0; text-decoration: none; }
+  .tab.is-active { color: #fff; background: var(--brand); }
+
+  /* The phone frames use the production phone rules, re-scoped from html[data-device="mobile"] to .frame-m */
+  .frame-m .form-grid > .field { grid-column: 1 / -1; }
+  .frame-m .form-grid > .field.m-half { grid-column: span 6; }
+  .frame-m .dl { grid-template-columns: 1fr; }
+  .frame-m .dl > div { border-right: 0; }
+  .frame-m .metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .frame-m .metric .metric-value { font-size: 18px; }
+  .frame-m .segmented { display: flex; width: 100%; }
+  .frame-m .banner { flex-wrap: wrap; }
+  .frame-m .banner .b-actions { margin-left: 0; width: 100%; }
+  .frame-m .d-only, .frame-d .m-only { display: none !important; }
+  .frame-m .type-grid { grid-template-columns: 1fr; }
+  .frame-m .type-card { display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; padding: 13px; }
+  .frame-m .type-card .tc-ico { grid-row: 1 / span 3; width: 36px; height: 36px; margin-bottom: 0; font-size: 16px; }
+  .frame-m .type-card .tc-tag { justify-self: start; margin-top: 6px; }
+  .frame-m .table-wrap { background: transparent; border: 0; border-radius: 0; overflow: visible; }
+  .frame-m table.t-cards { display: block; }
+  .frame-m table.t-cards thead { display: none; }
+  .frame-m table.t-cards tbody { display: grid; gap: 9px; }
+  .frame-m table.t-cards tbody tr { display: block; padding: 11px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+  .frame-m table.t-cards tbody td { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 3px 0; border: 0; text-align: right; min-width: 0; }
+  .frame-m table.t-cards tbody td::before { content: attr(data-label); flex: none; color: var(--muted); font-size: 11px; font-weight: 750; letter-spacing: .05em; text-transform: uppercase; text-align: left; }
+  .frame-m table.t-cards tbody td[data-label=""]::before { content: none; }
+  .frame-m table.t-cards tbody td.t-lead { display: block; padding-bottom: 7px; margin-bottom: 5px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 720; font-size: 14px; }
+  .frame-m table.t-cards tbody td.t-lead::before { content: none; }
+  .frame-m table.t-cards tfoot { display: block; margin-top: 9px; border-radius: var(--r); overflow: hidden; }
+  .frame-m table.t-cards tfoot tr { display: block; }
+  .frame-m table.t-cards tfoot td { display: flex; justify-content: space-between; gap: 10px; padding: 7px 12px; }
+  .frame-m table.t-cards tfoot td::before { content: attr(data-label); color: #a9a29a; font-size: 11px; font-weight: 750; text-transform: uppercase; }
+  .frame-m .req-head .rh-amt { font-size: 23px; }
+  .frame-m .fieldset-tight, .frame-m fieldset { padding: 12px; }
+
+  /* ── Proposed components for this change (to be added to fervid-ds.css) ── */
+  /* Status pill for the new stage: terracotta "approved" family, dashed so it never reads as plain Approved */
+  .pill.review { background: var(--brand-tint); color: var(--brand-2); border-color: var(--brand); border-style: dashed; }
+
+  /* Gross → deductions → net: .compare with two new row kinds */
+  .compare .cmp-row.ded .l { color: var(--ink-2); font-weight: 650; }
+  .compare .cmp-row.ded .l small { display: block; color: var(--muted); font-weight: 600; font-size: 11.5px; }
+  .compare .cmp-row.ded .v { font-size: 14px; font-weight: 700; color: var(--ink-2); }
+  .compare .cmp-row.net { background: var(--brand-tint); border-top: 2px solid var(--brand); }
+  .compare .cmp-row.net .l { color: var(--brand-2); font-size: 13px; font-weight: 800; }
+  .compare .cmp-row.net .v { color: var(--brand-2); font-size: 26px; line-height: 1.1; }
+  .compare .cmp-row.net.is-bad { background: var(--bad-soft); border-top-color: var(--bad); }
+  .compare .cmp-row.net.is-bad .l, .compare .cmp-row.net.is-bad .v { color: var(--bad); }
+  .compare .cmp-row .v small { display: block; text-align: right; font-size: 11.5px; font-weight: 650; color: var(--muted); }
+
+  /* Deduction lines editor */
+  .ded-head, .ded-row { display: grid; grid-template-columns: 92px 80px 62px minmax(100px, 1fr) 32px; gap: 8px; align-items: center; }
+  .ded-row .c-x { grid-column: 5; grid-row: 1; }
+  .ded-row .c-note { grid-column: 1 / -1; }
+  .ded-head { padding: 0 0 4px; color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+  .ded-row + .ded-row, .ded-row + .ded-hint + .ded-row { margin-top: 8px; }
+  .ded-row input, .ded-row select { min-height: 36px; padding: 6px 8px; }
+  .ded-row .amt-in { position: relative; }
+  .ded-row .amt-in::before { content: "₹"; position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--muted); font-weight: 700; }
+  .ded-row .amt-in input { padding-left: 22px; text-align: right; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .ded-row .x { width: 32px; height: 36px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); color: var(--muted); }
+  .ded-row .ml { display: none; }
+  .ded-hint { display: flex; align-items: center; gap: 6px; margin-top: 5px; padding: 5px 9px; border-radius: var(--r-sm); background: var(--info-soft); color: var(--info); font-size: 11.5px; font-weight: 650; }
+  .ded-row.is-bad input.bad, .ded-row input.bad { border-color: var(--bad); box-shadow: 0 0 0 2px rgba(180, 35, 24, .15); }
+  .ded-add { margin-top: 10px; }
+  .frame-m .ded-head { display: none; }
+  .frame-m .ded-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: var(--r-sm); align-items: end; }
+  .frame-m .ded-row .ml { display: block; margin-bottom: 3px; color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+  .frame-m .ded-row .c-kind { grid-column: 1; } .frame-m .ded-row .c-sec { grid-column: 2; }
+  .frame-m .ded-row .c-x { grid-column: 3; grid-row: 1; }
+  .frame-m .ded-row .c-rate { grid-column: 1; } .frame-m .ded-row .c-amt { grid-column: 2 / span 2; }
+  .frame-m .ded-row .c-note { grid-column: 1 / -1; }
+
+  /* Assignee picker */
+  .picker { display: grid; gap: 6px; }
+  .pk { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff; font-size: 13px; }
+  .pk.is-on { border-color: var(--brand); box-shadow: var(--focus); }
+  .pk b { font-weight: 750; }
+  .pk small { display: block; color: var(--muted); font-size: 11.5px; }
+  .pk small.stale { color: var(--warn); font-weight: 700; }
+  .load { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); white-space: nowrap; font-weight: 700; }
+  .load .bar { width: 46px; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+  .load .bar span { display: block; height: 100%; background: var(--track); }
+  .load .bar span.hi { background: var(--warn); }
+
+  /* Split lines (statutory EPF/ESI/PT) */
+  .split-head, .split-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 150px 32px; gap: 8px; align-items: center; }
+  .split-head { padding: 0 0 4px; color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+  .split-row + .split-row { margin-top: 8px; }
+  .split-row input, .split-row select { min-height: 36px; padding: 6px 8px; }
+  .split-row .amt-in { position: relative; }
+  .split-row .amt-in::before { content: "₹"; position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--muted); font-weight: 700; }
+  .split-row .amt-in input { padding-left: 22px; text-align: right; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .split-row .x { width: 32px; height: 36px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); color: var(--muted); }
+  .split-total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 10px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--ok-soft); color: var(--ok); font-weight: 750; }
+  .split-total .v { font-size: 16px; font-variant-numeric: tabular-nums; }
+  .split-total.is-bad { background: var(--bad-soft); color: var(--bad); }
+  .split-row .ml { display: none; }
+  .frame-m .split-head { display: none; }
+  .frame-m .split-row { grid-template-columns: minmax(0, 1fr) 32px; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: var(--r-sm); }
+  .frame-m .split-row .ml { display: block; margin-bottom: 3px; color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+  .frame-m .split-row > div:not(.c-x) { grid-column: 1; }
+  .frame-m .split-row .c-x { grid-column: 2; grid-row: 1; }
+
+  .lockline { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: var(--r-sm); background: var(--surface-2); color: var(--ink-2); font-size: 13px; }
+  .lockline b { display: block; }
+
+  /* Comparison report: the difference is the thing to look at, but it is not an error */
+  .metric.hero { border-color: var(--warn); border-width: 2px; background: var(--warn-soft); }
+  .metric.hero .metric-value { color: var(--warn); font-size: 30px; }
+  .gap { display: inline-block; padding: 2px 8px; border-radius: var(--r-sm); background: var(--warn-soft); color: var(--warn); border: 1px solid #ecd39a; font-weight: 780; font-variant-numeric: tabular-nums; }
+  .gap.zero { background: transparent; border-color: transparent; color: var(--ok); }
+  .gap small { display: block; font-size: 10.5px; font-weight: 650; }
+  tr.is-open td { background: var(--surface-2); }
+  tr.drill > td { padding: 0 11px 12px; background: var(--surface-2); }
+  .drill-box { padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); }
+  .drill-box h4 { margin: 0 0 8px; font-size: 13px; }
+  .drill-box table { font-size: 12.5px; }
+  .drill-box tbody td { padding: 7px 9px; }
+
+  .type-card.is-new { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); position: relative; }
+  .type-card.is-new .nb { position: absolute; top: 10px; right: 10px; }
+  .pill.statutory { background: #e6eef0; color: #24555f; border-color: #c3d8dc; }
+
+  .perm-new td { background: var(--brand-tint); }
+  .cat-cell { display: grid; gap: 6px; min-width: 260px; }
+  .pb-cell { display: grid; gap: 6px; min-width: 240px; }
+  .cat-cell .t-sub { grid-column: 1 / -1; }
+  .cat-cell input, td select { min-height: 34px; padding: 5px 8px; }
+  .perm-table td.c, .perm-table th.c { text-align: center; }
+
+  /* Wording table */
+  .words td:first-child { width: 28%; color: var(--muted); font-weight: 700; font-size: 12.5px; }
+  .words td { vertical-align: top; }
+  .words q { quotes: "“" "”"; font-weight: 650; color: var(--ink); }
+  .dec { display: grid; gap: 8px; margin-top: 10px; }
+  .dec > div { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 10px; padding: 11px 13px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+  .dec .no { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--brand); padding-top: 1px; }
+  .dec b { display: block; font-size: 14px; }
+  .dec p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body data-chrome="none">
+
+<header class="cover">
+  <div class="c-mark"><span class="sq">F</span><span><b>Fervid Budget</b><small>Change request · design mock</small></span></div>
+  <div class="eyebrow">REQ-CR-03 + REQ-CR-05 · combined design · 27 Nov 2026</div>
+  <h1>Accounts Manager review, deductions and statutory payments</h1>
+  <p>Every manager-approved request now stops with the Accounts Manager, who sets the TDS or other deductions and
+    hands it to one colleague. The colleague transfers the net amount and the request completes at the full approved
+    amount. Statutory dues are raised and approved in the same app, and a monthly report puts the TDS and TCS
+    deducted next to what was paid to the government.</p>
+  <div class="c-meta">
+    <span>Design only, not built</span><span>Follows the spec of 27 Nov 2026 (D1–D9, C1–C14)</span><span>1 new status</span><span>9 screens</span><span>Effort ≈ 12–14 developer days</span>
+  </div>
+</header>
+
+<div class="doc">
+
+<!-- 1 ─────────────────────────────────────────────────────────── -->
+<section id="ask">
+  <h2>1. The ask</h2>
+  <p class="lead">The client's Accounts team is four people. The senior accountant decides what actually goes to the bank,
+    including what is cut for TDS, TCS or GST, and guides the other three. The app should follow that: management approves,
+    the <b>Accounts Manager</b> reviews, sets the deductions and assigns one colleague, and that colleague pays and closes it.
+    Statutory dues (TDS, GST, EPF, ESI and so on) are paid through the same app, approved by management because paying them
+    is a cash-flow decision.</p>
+  <dl class="kv" style="margin-top:12px">
+    <dt>Done means</dt>
+    <dd>A ₹1,00,000 vendor request with 2% TDS is approved by R. Kumar, reviewed by Priya Nair (TDS ₹2,000, assigned to Lakshmi Iyer),
+      paid by Lakshmi as ₹98,000 to the bank, and shows <b>Completed at ₹1,00,000</b>. The project head counts ₹1,00,000 in the month of the
+      transfer. Priya can raise October's TDS and a split EPF payment, and Reports → Statutory shows deducted vs paid for October.</dd>
+    <dt>Not in this change</dt>
+    <dd>Tax calculation, challan matching or any enforcement; the "Other expense" card (parked); automatic reassignment; approval chains.</dd>
+  </dl>
+  <div class="supersede">
+    <a class="btn small outline" href="cr-03-statutory-and-others.html">CR-03 mock (superseded)</a>
+    <a class="btn small outline" href="cr-05-accounts-manager.html">CR-05 mock (superseded)</a>
+    <span class="hint" style="align-self:center">Where those pages disagree with this one, this page and the spec win.</span>
+  </div>
+</section>
+
+<!-- 2 ─────────────────────────────────────────────────────────── -->
+<section id="workflow">
+  <h2>2. The agreed workflow</h2>
+  <p class="lead">One new status, <b>Accounts review</b>, sits between the manager's approval and the payment work. There is no bypass,
+    no open pool for new work, and no reject at this stage (management owns that decision).</p>
+  <div class="wf" aria-label="Workflow with the example amounts">
+    <div class="st"><span class="who-step">Manager · R. Kumar</span><b>Approves the request</b><span class="amt">₹1,00,000</span><small>approved (gross)</small></div>
+    <div class="st new"><span class="who-step">Accounts review <span class="new-tag">New</span></span><b>Waits for the Accounts Manager</b><span class="amt"><span class="pill review no-dot">Accounts review</span></span><small>urgent and verbal first, then oldest</small></div>
+    <div class="st new"><span class="who-step">Accounts Manager · Priya Nair</span><b>Sets deductions and assigns</b><span class="amt">− ₹2,000</span><small>TDS 194C at 2% · assigned to Lakshmi Iyer</small></div>
+    <div class="st"><span class="who-step">Accounts · Lakshmi Iyer</span><b>Transfers the net amount</b><span class="amt">₹98,000</span><small>to the bank · deductions read-only</small></div>
+    <div class="st"><span class="who-step">Done</span><b>Completed at gross</b><span class="amt">₹1,00,000</span><small>₹98,000 bank + ₹2,000 TDS · budget counts ₹1,00,000</small></div>
+  </div>
+  <div class="wf-side">
+    <div><b>Send back (Accounts Manager)</b>With a comment, to the approving manager. The request returns to Awaiting approval with the same approver; the requester is told. Draft deductions are kept.</div>
+    <div><b>Release back to review (colleague)</b>If the bank amount must differ, the colleague releases it with a reason. It goes back to Accounts review, never to an open pool.</div>
+    <div><b>Statutory payment</b>Raised by the Accounts Manager, approved by management, then the same review → assign → pay path. Usually no deductions.</div>
+  </div>
+</section>
+
+<!-- 3 ─────────────────────────────────────────────────────────── -->
+<section id="screens">
+  <h2>3. Mocked screens</h2>
+  <p class="lead">Desktop on the left, phone (390 px) on the right. Example dates are early November 2026: "today" is 4 Nov for the review
+    and 5 Nov for the payment. Names and amounts are illustrative. Elements marked <span class="new-tag">New</span> do not exist today.</p>
+
+  <!-- A ═══════════════════════════════════════════════════════ -->
+  <div class="grp" id="a">A · Accounts review list <span>new route /accounts-review · nav item with a count · Accounts Manager and admin only</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/accounts-review</span></div>
+      <div class="fbody">
+        <div class="mini-side">
+          <div class="ms-brand"><span class="sq">F</span>Fervid Budget</div>
+          <div class="it">Home</div>
+          <div class="it">Notifications</div>
+          <div class="ms-g">Requests</div>
+          <div class="it">My requests</div>
+          <div class="it on nw">Accounts review <span class="bdg">5</span></div>
+          <div class="it">Accounts queue <span class="bdg">1</span></div>
+          <div class="it">Recoverables</div>
+          <div class="ms-g">Money</div>
+          <div class="it">Payments ledger</div>
+          <div class="it">Reports</div>
+          <div class="me">Priya Nair<small>Accounts Manager</small></div>
+        </div>
+        <div class="fmain">
+          <section class="page-banner">
+            <div>
+              <div class="eyebrow">Accounts Manager</div>
+              <h1>Accounts review</h1>
+              <p class="sub">Approved by management, waiting for your check, deductions and assignment.</p>
+            </div>
+          </section>
+          <div class="metric-strip">
+            <div class="metric"><span class="metric-label">Waiting review</span><span class="metric-value">5</span><span class="metric-foot">₹6,51,100</span></div>
+            <div class="metric bad"><span class="metric-label">Urgent · verbal</span><span class="metric-value">1</span><span class="metric-foot">shown first</span></div>
+            <div class="metric warn"><span class="metric-label">Oldest</span><span class="metric-value">2 d</span><span class="metric-foot">PR-2026-000141</span></div>
+            <div class="metric"><span class="metric-label">Assigned, not paid</span><span class="metric-value">12</span><span class="metric-foot">1 open over a day</span></div>
+          </div>
+          <div class="table-wrap">
+            <table class="t-cards">
+              <thead><tr><th>Request</th><th>Payee · charge to</th><th class="num">Amount</th><th>Approver · waited</th><th class="c">Action</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td class="t-lead" data-label="Request"><a href="#b">PR-2026-000158</a> <span class="pill urgent">Urgent</span> <span class="pill verbal no-dot">Verbal approval</span><span class="t-sub"><span class="who"><span class="who-i" aria-hidden="true">VR</span><b>Vikram Rao</b></span> <span class="who-sep">·</span> Generator alternator repair</span></td>
+                  <td data-label="Payee">Shakti Power Systems<span class="t-sub">Ridge Metro Phase II / Plant hire</span></td>
+                  <td class="num" data-label="Amount">₹1,85,000</td>
+                  <td data-label="Approver">R. Kumar<span class="t-sub">by phone, 4 Nov · waited 25 min</span></td>
+                  <td class="c" data-label=""><a class="btn small primary" href="#b">Review</a></td>
+                </tr>
+                <tr>
+                  <td class="t-lead" data-label="Request"><a href="#b">PR-2026-000141</a><span class="t-sub"><span class="who"><span class="who-i" aria-hidden="true">SP</span><b>Sneha Pillai</b></span> <span class="who-sep">·</span> Panel wiring, Block C</span></td>
+                  <td data-label="Payee">Sundaram Electricals Pvt Ltd<span class="t-sub">Ridge Metro Phase II / Electrical works</span></td>
+                  <td class="num" data-label="Amount">₹1,00,000</td>
+                  <td data-label="Approver">R. Kumar<span class="t-sub">2 Nov · waited <b style="color:var(--warn)">2 d</b></span></td>
+                  <td class="c" data-label=""><a class="btn small" href="#b">Review</a></td>
+                </tr>
+                <tr>
+                  <td class="t-lead" data-label="Request"><a href="#b">PR-2026-000146</a><span class="t-sub"><span class="who"><span class="who-i" aria-hidden="true">TA</span><b>Tauseef Alam</b></span> <span class="who-sep">·</span> Laptops for two site engineers</span></td>
+                  <td data-label="Payee">Croma Retail<span class="t-sub">Headquarters / IT equipment</span></td>
+                  <td class="num" data-label="Amount">₹82,500</td>
+                  <td data-label="Approver">S. Rao<span class="t-sub">3 Nov · waited 1 d</span></td>
+                  <td class="c" data-label=""><a class="btn small" href="#b">Review</a></td>
+                </tr>
+                <tr>
+                  <td class="t-lead" data-label="Request"><a href="#b">PR-2026-000149</a> <span class="pill statutory no-dot">Statutory · TDS · Oct 2026</span><span class="t-sub"><span class="who is-you"><span class="who-i" aria-hidden="true">Y</span><b>You</b></span> <span class="who-sep">·</span> TDS for October 2026</span></td>
+                  <td data-label="Payee">Income Tax Department<span class="t-sub">Outside the budget · due 7 Nov</span></td>
+                  <td class="num" data-label="Amount">₹1,48,600</td>
+                  <td data-label="Approver">R. Kumar<span class="t-sub">3 Nov · waited 18 h</span></td>
+                  <td class="c" data-label=""><a class="btn small" href="#b">Review</a></td>
+                </tr>
+                <tr>
+                  <td class="t-lead" data-label="Request"><a href="#b">PR-2026-000150</a><span class="t-sub"><span class="who"><span class="who-i" aria-hidden="true">SP</span><b>Sneha Pillai</b></span> <span class="who-sep">·</span> Cement, 120 bags</span></td>
+                  <td data-label="Payee">UltraBuild Traders<span class="t-sub">Coastal Highway Pkg 3 / Materials</span></td>
+                  <td class="num" data-label="Amount">₹1,35,000</td>
+                  <td data-label="Approver">R. Kumar<span class="t-sub">4 Nov · waited 40 min</span></td>
+                  <td class="c" data-label=""><a class="btn small" href="#b">Review</a></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="cap">Sorted: urgent and verbal-approval requests first, then the longest wait. Waits over a day turn amber. Your own statutory request shows as "You" and can be reviewed, because management approved it.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="frame-m">
+      <div class="mtop"><span class="back">⌂</span><span class="ttl">Accounts review<small>5 waiting · ₹6,51,100</small></span><span class="rt pill neutral no-dot">5</span></div>
+      <div class="mbody">
+        <div class="req-list">
+          <a class="req-card is-urgent" href="#b">
+            <span class="rc-top"><span class="rc-no">PR-2026-000158</span><span class="rc-amt">₹1,85,000</span></span>
+            <span class="rc-title">Generator alternator repair</span>
+            <span class="rc-meta"><span class="who"><span class="who-i" aria-hidden="true">VR</span><b>Vikram Rao</b></span><span class="who-sep">·</span><span class="pill urgent">Urgent</span> Shakti Power Systems · Ridge Metro Phase II / Plant hire</span>
+            <span class="rc-foot"><span class="pill verbal no-dot">Verbal approval · R. Kumar by phone</span><span class="waiting you">You · 25 min</span></span>
+          </a>
+          <a class="req-card" href="#b">
+            <span class="rc-top"><span class="rc-no">PR-2026-000141</span><span class="rc-amt">₹1,00,000</span></span>
+            <span class="rc-title">Panel wiring, Block C</span>
+            <span class="rc-meta"><span class="who"><span class="who-i" aria-hidden="true">SP</span><b>Sneha Pillai</b></span><span class="who-sep">·</span>Sundaram Electricals · Ridge Metro Phase II / Electrical works</span>
+            <span class="rc-foot"><span class="pill review no-dot">Accounts review</span><span class="waiting you">Approved by R. Kumar · 2 d</span></span>
+          </a>
+          <a class="req-card" href="#b">
+            <span class="rc-top"><span class="rc-no">PR-2026-000146</span><span class="rc-amt">₹82,500</span></span>
+            <span class="rc-title">Laptops for two site engineers</span>
+            <span class="rc-meta"><span class="who"><span class="who-i" aria-hidden="true">TA</span><b>Tauseef Alam</b></span><span class="who-sep">·</span>Croma Retail · Headquarters / IT equipment</span>
+            <span class="rc-foot"><span class="pill review no-dot">Accounts review</span><span class="waiting you">Approved by S. Rao · 1 d</span></span>
+          </a>
+          <a class="req-card is-mine" href="#b">
+            <span class="rc-top"><span class="rc-no">PR-2026-000149</span><span class="rc-amt">₹1,48,600</span></span>
+            <span class="rc-title">TDS for October 2026</span>
+            <span class="rc-meta"><span class="who is-you"><span class="who-i" aria-hidden="true">Y</span><b>You</b></span><span class="who-sep">·</span><span class="pill statutory no-dot">Statutory · TDS</span> Income Tax Department · due 7 Nov</span>
+            <span class="rc-foot"><span class="pill review no-dot">Accounts review</span><span class="waiting you">Approved by R. Kumar · 18 h</span></span>
+          </a>
+        </div>
+        <p class="cap" style="text-align:center">1 more · scroll</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- B ═══════════════════════════════════════════════════════ -->
+  <div class="grp" id="b">B · Review a request: check, deductions, net, assign <span>request page for status accounts_review · Accounts Manager view</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/requests/141 · Accounts review</span></div>
+      <div class="fbody nos">
+        <div class="fmain">
+          <div class="req-head">
+            <div class="rh-top"><span class="rh-no">PR-2026-000141</span><span class="rh-amt">₹1,00,000</span></div>
+            <h1>Panel wiring, Block C</h1>
+            <p class="rh-meta">Vendor invoice payment · Ridge Metro Phase II / Electrical works · raised by Sneha Pillai on 2 Nov</p>
+            <div class="rh-status"><span class="pill review no-dot">Accounts review</span><span class="waiting you">Waiting on you · approved by R. Kumar 2 days ago</span></div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;align-items:start">
+            <div class="stack-12">
+              <div class="card">
+                <div class="card-head"><h2>Check before you approve</h2></div>
+                <dl class="dl">
+                  <div><dt>Approved</dt><dd>₹1,00,000 by R. Kumar · 2 Nov<br><span class="muted small">Requested ₹1,00,000</span></dd></div>
+                  <div><dt>Payee</dt><dd>Sundaram Electricals Pvt Ltd<br><span class="muted small">Bank details on file · TDS 194C at 2% on file</span></dd></div>
+                  <div><dt>Invoice</dt><dd>INV-7781 · 30 Oct 2026<br><a class="small" href="#b">1 file attached</a></dd></div>
+                  <div><dt>Charge to</dt><dd>Ridge Metro Phase II / Electrical works<br><span class="muted small">₹2,10,000 left in November</span></dd></div>
+                </dl>
+                <div class="banner good" style="margin:0;border-radius:0;border-width:1px 0 0 3px"><span class="b-ico">✓</span><div>No other request with this vendor and invoice number.</div></div>
+              </div>
+
+              <fieldset>
+                <legend>Deductions <span class="new-tag">New</span></legend>
+                <div class="ded-head"><span>Kind</span><span>Section</span><span>Rate %</span><span style="text-align:right">Amount</span><span></span></div>
+                <div class="ded-row">
+                  <div class="c-kind"><span class="ml">Kind</span><select aria-label="Kind"><option>TDS</option><option>TCS</option><option>GST</option><option>Other</option></select></div>
+                  <div class="c-sec"><span class="ml">Section</span><input aria-label="Section" value="194C"></div>
+                  <div class="c-rate"><span class="ml">Rate %</span><input aria-label="Rate" value="2" inputmode="decimal"></div>
+                  <div class="c-amt"><span class="ml">Amount</span><span class="amt-in"><input aria-label="Amount" value="2,000" inputmode="decimal"></span></div>
+                  <div class="c-note"><span class="ml">Note</span><input aria-label="Note" placeholder="Note (optional)"></div>
+                  <div class="c-x"><span class="x" aria-label="Remove">✕</span></div>
+                </div>
+                <div class="ded-hint"><span aria-hidden="true">i</span>Suggested from the vendor master: 194C at 2% of ₹1,00,000. Change it if this invoice is different.</div>
+                <div class="row ded-add"><span class="btn small outline">＋ Add a deduction</span><span class="hint">TDS, TCS, GST or other. Amounts can't be negative.</span></div>
+              </fieldset>
+            </div>
+
+            <div class="stack-12">
+              <div class="compare">
+                <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">₹1,00,000</span></div>
+                <div class="cmp-row ded"><span class="l">TDS 194C at 2%</span><span class="v">− ₹2,000</span></div>
+                <div class="cmp-row net"><span class="l">Net to transfer</span><span class="v">₹98,000</span></div>
+              </div>
+              <p class="hint" style="margin:0">The request completes at ₹1,00,000. The budget counts ₹1,00,000.</p>
+
+              <div>
+                <span class="flabel" style="margin-bottom:6px">Assign to <span class="req" style="color:var(--bad)">*</span> <span class="opt" style="color:var(--muted);font-weight:600;font-size:11px">open = requests they hold now</span></span>
+                <div class="picker">
+                  <label class="pk is-on"><input type="radio" name="asd" checked><span><b>Lakshmi Iyer</b><small>Accounts</small></span><span class="load"><span class="bar"><span style="width:25%"></span></span>2 open</span></label>
+                  <label class="pk"><input type="radio" name="asd"><span><b>Arun Shah</b><small>Accounts</small></span><span class="load"><span class="bar"><span style="width:40%"></span></span>3 open</span></label>
+                  <label class="pk"><input type="radio" name="asd"><span><b>Deepak Menon</b><small class="stale">! 1 open over a day</small></span><span class="load"><span class="bar"><span class="hi" style="width:85%"></span></span>6 open</span></label>
+                  <label class="pk"><input type="radio" name="asd"><span><b>You</b><small>Priya Nair · Accounts Manager</small></span><span class="load"><span class="bar"><span style="width:12%"></span></span>1 open</span></label>
+                </div>
+                <p class="hint" style="margin:6px 0 0">Only active people who can record payments are listed.</p>
+              </div>
+              <div class="field"><label for="bn">Note to Lakshmi <span class="opt">optional</span></label><textarea id="bn" style="min-height:58px">Pay before Friday — vendor is holding delivery.</textarea></div>
+              <div class="row" style="flex-wrap:wrap">
+                <span class="btn approve">Approve &amp; assign to Lakshmi</span>
+                <span class="btn outline">Send back</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="frame-m">
+      <div class="mtop"><span class="back">‹</span><span class="ttl">PR-2026-000141<small>Accounts review</small></span></div>
+      <div class="mbody stack-12">
+        <div class="req-head" style="margin:0">
+          <div class="rh-top"><span class="rh-no">PR-2026-000141</span><span class="rh-amt">₹1,00,000</span></div>
+          <h1 style="font-size:17px">Panel wiring, Block C</h1>
+          <p class="rh-meta">Sundaram Electricals · Ridge Metro Phase II / Electrical works · raised by Sneha Pillai</p>
+          <div class="rh-status"><span class="pill review no-dot">Accounts review</span><span class="waiting you">Approved by R. Kumar · 2 d</span></div>
+        </div>
+        <details class="card" style="padding:10px 12px"><summary style="font-weight:750">Check before you approve <span class="muted small">· 4 checks, no duplicate</span></summary></details>
+        <fieldset>
+          <legend>Deductions</legend>
+          <div class="ded-row">
+            <div class="c-kind"><span class="ml">Kind</span><select aria-label="Kind"><option>TDS</option></select></div>
+            <div class="c-sec"><span class="ml">Section</span><input aria-label="Section" value="194C"></div>
+            <div class="c-x"><span class="x" aria-label="Remove">✕</span></div>
+            <div class="c-rate"><span class="ml">Rate %</span><input aria-label="Rate" value="2"></div>
+            <div class="c-amt"><span class="ml">Amount</span><span class="amt-in"><input aria-label="Amount" value="2,000"></span></div>
+            <div class="c-note"><span class="ml">Note</span><input aria-label="Note" placeholder="Note (optional)"></div>
+          </div>
+          <div class="ded-hint"><span aria-hidden="true">i</span>Suggested from the vendor master: 194C at 2%.</div>
+          <div class="ded-add"><span class="btn small outline">＋ Add a deduction</span></div>
+        </fieldset>
+        <div class="compare">
+          <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">₹1,00,000</span></div>
+          <div class="cmp-row ded"><span class="l">TDS 194C at 2%</span><span class="v">− ₹2,000</span></div>
+          <div class="cmp-row net"><span class="l">Net to transfer</span><span class="v">₹98,000</span></div>
+        </div>
+        <div>
+          <span class="flabel" style="margin-bottom:6px">Assign to</span>
+          <div class="picker">
+            <label class="pk is-on"><input type="radio" name="asm" checked><span><b>Lakshmi Iyer</b><small>2 open</small></span><span class="load"><span class="bar"><span style="width:25%"></span></span></span></label>
+            <label class="pk"><input type="radio" name="asm"><span><b>Arun Shah</b><small>3 open</small></span><span class="load"><span class="bar"><span style="width:40%"></span></span></span></label>
+            <label class="pk"><input type="radio" name="asm"><span><b>Deepak Menon</b><small class="stale">6 open · 1 over a day</small></span><span class="load"><span class="bar"><span class="hi" style="width:85%"></span></span></span></label>
+            <label class="pk"><input type="radio" name="asm"><span><b>You</b><small>1 open</small></span><span class="load"><span class="bar"><span style="width:12%"></span></span></span></label>
+          </div>
+        </div>
+        <div class="field"><label for="bnm">Note to Lakshmi <span class="opt">optional</span></label><input id="bnm" value="Pay before Friday — vendor is holding delivery."></div>
+      </div>
+      <div class="mfoot">
+        <span class="btn approve block">Approve &amp; assign to Lakshmi</span>
+        <span class="btn outline block">Send back</span>
+      </div>
+    </div>
+  </div>
+
+  <h3>B2 · Net to transfer at ₹0 (refused), and the send-back window</h3>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/requests/141 · deductions error</span></div>
+      <div class="fbody nos">
+        <div class="fmain">
+          <div class="banner bad"><span class="b-ico">✕</span><div><b>Net to transfer must be more than ₹0</b><p>The deductions add up to ₹1,00,000, the whole approved amount. Correct the amount to approve.</p></div></div>
+          <div style="display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;align-items:start">
+            <fieldset>
+              <legend>Deductions</legend>
+              <div class="ded-head"><span>Kind</span><span>Section</span><span>Rate %</span><span style="text-align:right">Amount</span><span></span></div>
+              <div class="ded-row">
+                <div class="c-kind"><select aria-label="Kind"><option>TDS</option></select></div>
+                <div class="c-sec"><input aria-label="Section" value="194C"></div>
+                <div class="c-rate"><input aria-label="Rate" value="2"></div>
+                <div class="c-amt"><span class="amt-in"><input class="bad" aria-invalid="true" aria-label="Amount" value="1,00,000"></span></div>
+                <div class="c-note"><input aria-label="Note" placeholder="Note (optional)"></div>
+                <div class="c-x"><span class="x">✕</span></div>
+              </div>
+              <p class="err" style="margin:6px 0 0">This is 100% of the approved amount. At 2% it would be ₹2,000.</p>
+            </fieldset>
+            <div class="stack-12">
+              <div class="compare">
+                <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">₹1,00,000</span></div>
+                <div class="cmp-row ded"><span class="l">TDS 194C at 2%</span><span class="v">− ₹1,00,000</span></div>
+                <div class="cmp-row net is-bad"><span class="l">Net to transfer</span><span class="v">₹0</span></div>
+              </div>
+              <div class="row"><span class="btn approve is-disabled" aria-disabled="true">Approve &amp; assign to Lakshmi</span><span class="btn outline">Send back</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="frame-m dim">
+      <div class="mtop"><span class="back">‹</span><span class="ttl">PR-2026-000141</span></div>
+      <div class="mbody">
+        <div class="sheet">
+          <div class="sh-head"><div><h2>Send back to R. Kumar?</h2><p class="sh-sub">PR-2026-000141 · Sundaram Electricals · ₹1,00,000</p></div><span class="sh-close">✕</span></div>
+          <div class="sh-body stack-12">
+            <div class="field"><label for="sbc">What needs fixing <span class="req">*</span></label><textarea id="sbc" class="bad" aria-invalid="true" style="border-color:var(--bad)"></textarea><span class="err">Write what needs fixing. R. Kumar and Sneha Pillai will read it.</span></div>
+            <p class="hint" style="margin:0">It goes back to <b>Awaiting approval</b> with R. Kumar, and Sneha Pillai is told. The deductions you entered are kept as a draft for the next review.</p>
+          </div>
+          <div class="sh-foot"><span class="btn outline">Go back</span><span class="row-end"></span><span class="btn primary">Send back</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- C ═══════════════════════════════════════════════════════ -->
+  <div class="grp" id="c">C · Accounts queue: "Assigned to me" <span>accounts_queue.html · new first tab · the colleague's view</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/accounts-queue?tab=mine</span></div>
+      <div class="fbody">
+        <div class="mini-side">
+          <div class="ms-brand"><span class="sq">F</span>Fervid Budget</div>
+          <div class="it">Home</div>
+          <div class="it">Notifications <span class="bdg">1</span></div>
+          <div class="ms-g">Requests</div>
+          <div class="it">My requests</div>
+          <div class="it on">Accounts queue <span class="bdg">2</span></div>
+          <div class="ms-g">Money</div>
+          <div class="it">Payments ledger</div>
+          <div class="me">Lakshmi Iyer<small>Accounts</small></div>
+        </div>
+        <div class="fmain">
+          <section class="page-banner">
+            <div>
+              <div class="eyebrow">Accounts</div>
+              <h1>Payment queue</h1>
+              <p class="sub">2 assigned to you · ₹2,46,600 to transfer</p>
+            </div>
+          </section>
+          <div class="segmented" style="margin-bottom:12px">
+            <a class="is-active">Assigned to me <span class="n">2</span></a>
+            <a>Processing <span class="n">7</span></a>
+            <a>On hold <span class="n">1</span></a>
+            <a>Partial review</a>
+            <a>Paid <span class="n">38</span></a>
+          </div>
+          <div class="table-wrap">
+            <table class="t-cards">
+              <thead><tr><th>Request</th><th>Payee</th><th>Assigned by</th><th class="num">Net to transfer</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td class="t-lead" data-label="Request"><a href="#d">PR-2026-000141</a><span class="t-sub"><span class="who"><span class="who-i" aria-hidden="true">SP</span><b>Sneha Pillai</b></span> <span class="who-sep">·</span> Panel wiring, Block C</span></td>
+                  <td data-label="Payee">Sundaram Electricals Pvt Ltd<span class="t-sub">Ridge Metro Phase II / Electrical works</span></td>
+                  <td data-label="Assigned by">Priya Nair · 10 min ago<span class="t-sub">“Pay before Friday — vendor is holding delivery.”</span></td>
+                  <td class="num" data-label="Net to transfer"><b style="font-size:16px">₹98,000</b><span class="t-sub">of ₹1,00,000 · TDS ₹2,000</span><a class="btn small primary" href="#d" style="margin-top:6px">Record payment</a></td>
+                </tr>
+                <tr>
+                  <td class="t-lead" data-label="Request"><a href="#d">PR-2026-000149</a> <span class="pill statutory no-dot">Statutory · TDS</span><span class="t-sub"><span class="who"><span class="who-i" aria-hidden="true">PN</span><b>Priya Nair</b></span> <span class="who-sep">·</span> TDS for October 2026</span></td>
+                  <td data-label="Payee">Income Tax Department<span class="t-sub">Due 7 Nov · outside the budget</span></td>
+                  <td data-label="Assigned by">Priya Nair · 9 min ago<span class="t-sub">“Challan ITNS 281, pay on the portal.”</span></td>
+                  <td class="num" data-label="Net to transfer"><b style="font-size:16px">₹1,48,600</b><span class="t-sub">no deductions</span><a class="btn small primary" href="#d" style="margin-top:6px">Record payment</a></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="cap">"Approved, unclaimed" shows only while requests approved before go-live are still waiting, then disappears. Nothing new reaches an open pool.</p>
+        </div>
+      </div>
+    </div>
+    <div class="frame-m">
+      <div class="mtop"><span class="back">⌂</span><span class="ttl">Payment queue<small>2 assigned to you</small></span></div>
+      <div class="mbody stack-8">
+        <div class="segmented"><a class="is-active">Assigned to me <span class="n">2</span></a><a>Processing <span class="n">7</span></a><a>On hold</a><a>Paid</a></div>
+        <a class="req-card is-mine" href="#d">
+          <span class="rc-top"><span class="rc-no">PR-2026-000141</span><span class="rc-amt">₹98,000</span></span>
+          <span class="rc-title">Panel wiring, Block C</span>
+          <span class="rc-meta"><span class="who"><span class="who-i" aria-hidden="true">SP</span><b>Sneha Pillai</b></span><span class="who-sep">·</span>Sundaram Electricals · net of TDS ₹2,000 · approved ₹1,00,000</span>
+          <span class="rc-meta" style="color:var(--ink-2)">“Pay before Friday — vendor is holding delivery.” — Priya Nair</span>
+          <span class="rc-foot"><span class="pill processing">Assigned to you by Priya Nair</span><span class="btn small primary">Record payment</span></span>
+        </a>
+        <a class="req-card is-mine" href="#d">
+          <span class="rc-top"><span class="rc-no">PR-2026-000149</span><span class="rc-amt">₹1,48,600</span></span>
+          <span class="rc-title">TDS for October 2026</span>
+          <span class="rc-meta"><span class="who"><span class="who-i" aria-hidden="true">PN</span><b>Priya Nair</b></span><span class="who-sep">·</span><span class="pill statutory no-dot">Statutory · TDS</span> Income Tax Department · due 7 Nov</span>
+          <span class="rc-foot"><span class="pill processing">Assigned to you by Priya Nair</span><span class="btn small primary">Record payment</span></span>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- D ═══════════════════════════════════════════════════════ -->
+  <div class="grp" id="d">D · Payment entry for the assignee <span>payment_entry.html · deductions read-only · confirm window</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/payments/new?request=141</span></div>
+      <div class="fbody nos">
+        <div class="fmain">
+          <section class="page-banner"><div><div class="eyebrow">Accounts · payment entry</div><h1>Record the payment</h1><p class="sub">PR-2026-000141 · Sundaram Electricals Pvt Ltd</p></div></section>
+          <div class="reserve-bar"><span class="rb-dot"></span><b>Assigned to you by Priya Nair</b><span class="rb-meta">since 10:02 · nobody else can process this request</span></div>
+
+          <div class="card" style="margin-bottom:14px">
+            <div class="card-head"><h2>What to transfer</h2><a class="small" href="#e">Open the request →</a></div>
+            <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0">
+              <dl class="dl" style="grid-template-columns:1fr;border-right:1px solid var(--line)">
+                <div><dt>Payee</dt><dd>Sundaram Electricals Pvt Ltd</dd></div>
+                <div><dt>Charge to</dt><dd>Ridge Metro Phase II / Electrical works</dd></div>
+                <div><dt>Deductions set by</dt><dd>Priya Nair · 4 Nov <span class="muted small">· you can't change them</span></dd></div>
+              </dl>
+              <div style="padding:12px">
+                <div class="compare">
+                  <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">₹1,00,000</span></div>
+                  <div class="cmp-row ded"><span class="l">TDS 194C at 2%</span><span class="v">− ₹2,000</span></div>
+                  <div class="cmp-row net"><span class="l">Net to transfer</span><span class="v">₹98,000</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="banner"><div><b>Vendor payment destination · Sundaram Electricals Pvt Ltd</b><p>Bank: Sundaram Electricals Pvt Ltd · account 50200041187723 · IFSC HDFC0001203</p></div></div>
+
+          <fieldset>
+            <legend>Payment</legend>
+            <div class="form-grid">
+              <div class="field span-6"><label for="d-net">Net to transfer</label><input id="d-net" value="₹98,000" readonly><span class="hint">Approved amount less the deductions Priya Nair set.</span></div>
+              <div class="field span-6 money-field"><label for="d-amt">Amount sent to the bank <span class="req">*</span></label><span class="money-wrap"><span class="cur">₹</span><input id="d-amt" value="98,000"></span><span class="in-words">Rupees ninety-eight thousand only</span></div>
+              <div class="field span-12">
+                <div class="banner good" style="margin:0"><span class="b-ico">✓</span><div><b>Matches the net to transfer</b><p>The request will complete at ₹1,00,000 (₹98,000 bank + ₹2,000 TDS).</p></div></div>
+              </div>
+              <div class="field span-4"><label>Paid on <span class="req">*</span></label><input type="date" value="2026-11-05"></div>
+              <div class="field span-4"><label>Payment mode <span class="req">*</span></label><select><option>NEFT</option></select></div>
+              <div class="field span-4"><label>Transaction / UTR reference <span class="req">*</span></label><input class="num" value="N309261105004217"></div>
+              <div class="field span-12"><p class="hint" style="margin:0">Amount must differ? <a href="#d">Release back to Accounts review</a> with a reason, and Priya Nair will change the deductions.</p></div>
+            </div>
+          </fieldset>
+          <div class="action-bar"><span class="ab-note">Nothing is saved until you confirm on the next step.</span><span class="row-end"></span><span class="btn outline">Release back to review</span><span class="btn primary">Payment settled →</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="frame-m dim">
+      <div class="mtop"><span class="back">‹</span><span class="ttl">Record the payment<small>PR-2026-000141</small></span></div>
+      <div class="mbody">
+        <div class="sheet">
+          <div class="sh-head"><div><h2>Confirm the payment</h2><p class="sh-sub">PR-2026-000141 · Sundaram Electricals</p></div><span class="sh-close">✕</span></div>
+          <div class="sh-body stack-12">
+            <div class="compare">
+              <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">₹1,00,000</span></div>
+              <div class="cmp-row"><span class="l">Sent to the bank · 5 Nov</span><span class="v">₹98,000</span></div>
+              <div class="cmp-row ded"><span class="l">TDS 194C at 2%<small>set by Priya Nair</small></span><span class="v">₹2,000</span></div>
+              <div class="cmp-row match"><span class="l">Outcome</span><span class="v" style="font-size:14px;text-align:right">Completed at ₹1,00,000<small style="color:var(--ok)">₹98,000 bank + ₹2,000 TDS</small></span></div>
+            </div>
+            <p class="hint" style="margin:0">Nothing is short, so no reason is needed.</p>
+            <div class="banner info" style="margin:0"><span class="b-ico">i</span><div><b>Confirming saves the payment</b><p>It cannot be edited or cancelled afterwards.</p></div></div>
+          </div>
+          <div class="sh-foot"><span class="btn outline">Go back</span><span class="row-end"></span><span class="btn primary">Confirm and save payment</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- E ═══════════════════════════════════════════════════════ -->
+  <div class="grp" id="e">E · Request page after payment <span>request_detail.html · deductions block + history</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/requests/141</span></div>
+      <div class="fbody nos">
+        <div class="fmain">
+          <div class="req-head">
+            <div class="rh-top"><span class="rh-no">PR-2026-000141</span><span class="rh-amt">₹1,00,000</span></div>
+            <h1>Panel wiring, Block C</h1>
+            <p class="rh-meta">Vendor invoice payment · Ridge Metro Phase II / Electrical works · raised by Sneha Pillai on 2 Nov</p>
+            <div class="rh-status"><span class="pill completed">Completed</span><span class="waiting done">Paid 5 Nov by Lakshmi Iyer</span></div>
+          </div>
+          <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:14px;align-items:start">
+            <div class="card">
+              <div class="card-head"><h2>Payment outcome</h2><span class="pill completed no-dot">Settled in full</span></div>
+              <div style="padding:12px" class="stack-12">
+                <div class="compare">
+                  <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">₹1,00,000</span></div>
+                  <div class="cmp-row ded"><span class="l">TDS 194C at 2%<small>set by Priya Nair in Accounts review, 4 Nov</small></span><span class="v">₹2,000</span></div>
+                  <div class="cmp-row"><span class="l">Sent to the bank<br><small style="font-weight:600">5 Nov · NEFT · N309261105004217</small></span><span class="v">₹98,000</span></div>
+                  <div class="cmp-row match"><span class="l">Settled</span><span class="v">₹1,00,000</span></div>
+                </div>
+                <p class="hint" style="margin:0">Counts as ₹1,00,000 on Ridge Metro Phase II / Electrical works in November 2026.</p>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h2>History and conversation</h2></div>
+              <div style="padding:12px 14px">
+                <ol class="thread">
+                  <li><span class="tl-dot brand">＋</span><div class="tl-head"><b>Sneha Pillai submitted the request</b><time>2 Nov, 09:12</time></div></li>
+                  <li><span class="tl-dot ok">✓</span><div class="tl-head"><b>R. Kumar approved it for ₹1,00,000</b><time>2 Nov, 11:40</time></div><div class="tl-body"><p class="muted">Now waiting for Accounts review.</p></div></li>
+                  <li><span class="tl-dot ok">✓</span><div class="tl-head"><b>Priya Nair approved it for payment with TDS ₹2,000 (194C) and assigned it to Lakshmi Iyer</b><time>4 Nov, 10:02</time></div><div class="tl-body"><p>Net to transfer ₹98,000.</p><p>“Pay before Friday — vendor is holding delivery.”</p></div></li>
+                  <li><span class="tl-dot ok">₹</span><div class="tl-head"><b>Lakshmi Iyer recorded ₹98,000 paid to the bank and completed it at ₹1,00,000 (₹98,000 bank + ₹2,000 TDS)</b><time>5 Nov, 12:15</time></div></li>
+                </ol>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="frame-m">
+      <div class="mtop"><span class="back">‹</span><span class="ttl">PR-2026-000141<small>Completed</small></span></div>
+      <div class="mbody stack-12">
+        <div class="req-head" style="margin:0">
+          <div class="rh-top"><span class="rh-no">PR-2026-000141</span><span class="rh-amt">₹1,00,000</span></div>
+          <h1 style="font-size:17px">Panel wiring, Block C</h1>
+          <div class="rh-status"><span class="pill completed">Completed</span><span class="waiting done">Paid 5 Nov</span></div>
+        </div>
+        <div class="compare">
+          <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">₹1,00,000</span></div>
+          <div class="cmp-row ded"><span class="l">TDS 194C at 2%<small>set by Priya Nair</small></span><span class="v">₹2,000</span></div>
+          <div class="cmp-row"><span class="l">Sent to the bank</span><span class="v">₹98,000</span></div>
+          <div class="cmp-row match"><span class="l">Settled</span><span class="v">₹1,00,000</span></div>
+        </div>
+        <div class="section-head" style="margin:4px 0 0"><h2 style="font-size:15px">History</h2></div>
+        <ol class="thread">
+          <li><span class="tl-dot ok">✓</span><div class="tl-head"><b>R. Kumar approved it for ₹1,00,000</b><time>2 Nov</time></div></li>
+          <li><span class="tl-dot ok">✓</span><div class="tl-head"><b>Priya Nair approved it for payment with TDS ₹2,000 (194C) and assigned it to Lakshmi Iyer</b><time>4 Nov</time></div></li>
+          <li><span class="tl-dot ok">₹</span><div class="tl-head"><b>Lakshmi Iyer recorded ₹98,000 paid to the bank and completed it at ₹1,00,000</b><time>5 Nov</time></div></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <!-- F ═══════════════════════════════════════════════════════ -->
+  <div class="grp" id="f">F1 · Statutory payment: TDS (outside the budget) <span>request_form.html · type=statutory · Accounts Manager and admin only</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/requests/new?type=statutory</span></div>
+      <div class="fbody nos">
+        <div class="fmain">
+          <section class="page-banner"><div><div class="eyebrow">New request · step 2 of 2</div><h1>Statutory payment</h1><p class="sub">A tax or contribution owed to the government. Management approves it like any other request.</p></div></section>
+          <fieldset>
+            <legend>Statutory details</legend>
+            <div class="form-grid">
+              <div class="field span-4"><label>Category <span class="req">*</span></label><select><option>TDS — tax deducted at source</option></select></div>
+              <div class="field span-4"><label>Period <span class="req">*</span></label><input type="month" value="2026-10"><span class="hint">The month the tax belongs to, not the month you pay.</span></div>
+              <div class="field span-4"><label>Due by <span class="req">*</span></label><input type="date" value="2026-11-07"></div>
+              <div class="field span-6"><label>Paid to (authority) <span class="req">*</span></label><input value="Income Tax Department"><span class="hint">Filled in from the category. Change it if needed.</span></div>
+              <div class="field span-6"><label>Challan or reference <span class="opt">optional</span></label><input placeholder="e.g. ITNS 281 challan number"><span class="hint">Left empty, it takes the bank reference after payment.</span></div>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Amount</legend>
+            <div class="form-grid">
+              <div class="field span-6 money-field"><label>Amount <span class="req">*</span></label><span class="money-wrap"><span class="cur">₹</span><input value="1,48,600"></span><span class="in-words">Rupees one lakh forty-eight thousand six hundred only</span></div>
+              <div class="field span-6"><label>Of which interest or penalty</label><input value="₹0"><span class="hint">Part of the amount above. Shown on its own in the register and left out of the TDS comparison.</span></div>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Charge to</legend>
+            <div class="lockline"><span aria-hidden="true">⊘</span><div><b>Outside the budget</b>TDS is not charged to a project. Each vendor payment already counted it at the full amount.</div></div>
+          </fieldset>
+          <fieldset>
+            <legend>Purpose and approval</legend>
+            <div class="form-grid">
+              <div class="field span-12"><label>Purpose <span class="req">*</span></label><input value="TDS deducted on vendor payments in October 2026"></div>
+              <div class="field span-6"><label>Approver <span class="req">*</span></label><select><option>R. Kumar · Managing Director</option></select><span class="hint">People who can approve any request.</span></div>
+              <div class="field span-6"><span class="flabel">Attachment <span class="opt" style="color:var(--muted);font-weight:600;font-size:11px">optional</span></span><label class="uploader" style="padding:10px"><b>Add the challan or working</b><small>PDF, JPG or PNG</small></label></div>
+            </div>
+          </fieldset>
+          <div class="action-bar"><span class="ab-note">Goes to R. Kumar for approval, then to Accounts review.</span><span class="row-end"></span><span class="btn outline">Cancel</span><span class="btn primary">Submit for approval</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="frame-m">
+      <div class="mtop"><span class="back">‹</span><span class="ttl">Statutory payment<small>Step 2 of 2</small></span></div>
+      <div class="mbody stack-12">
+        <fieldset>
+          <legend>Statutory details</legend>
+          <div class="form-grid">
+            <div class="field"><label>Category <span class="req">*</span></label><select><option>TDS — tax deducted at source</option></select></div>
+            <div class="field m-half"><label>Period <span class="req">*</span></label><input type="month" value="2026-10"></div>
+            <div class="field m-half"><label>Due by <span class="req">*</span></label><input type="date" value="2026-11-07"></div>
+            <div class="field"><label>Paid to (authority) <span class="req">*</span></label><input value="Income Tax Department"></div>
+            <div class="field"><label>Challan or reference <span class="opt">optional</span></label><input placeholder="Left empty: bank reference"></div>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Amount</legend>
+          <div class="form-grid">
+            <div class="field money-field"><label>Amount <span class="req">*</span></label><span class="money-wrap"><span class="cur">₹</span><input value="1,48,600"></span></div>
+            <div class="field"><label>Of which interest or penalty</label><input value="₹0"><span class="hint">Left out of the TDS comparison.</span></div>
+          </div>
+        </fieldset>
+        <div class="lockline"><span aria-hidden="true">⊘</span><div><b>Outside the budget</b>Not charged to a project.</div></div>
+        <div class="field"><label>Approver <span class="req">*</span></label><select><option>R. Kumar · Managing Director</option></select></div>
+      </div>
+      <div class="mfoot"><span class="btn primary block">Submit for approval</span></div>
+    </div>
+  </div>
+
+  <div class="grp">F2 · Statutory payment: EPF split across projects (lines don't add up) <span>request_splits · budget_scope = counts on project heads</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/requests/new?type=statutory · EPF</span></div>
+      <div class="fbody nos">
+        <div class="fmain">
+          <div class="banner bad"><span class="b-ico">✕</span><div><b>The project lines add up to ₹2,34,000</b><p>They must equal the amount, ₹2,46,000. Add ₹12,000 to a line, or add another project.</p></div></div>
+          <fieldset>
+            <legend>Statutory details</legend>
+            <div class="form-grid">
+              <div class="field span-3"><label>Category</label><select><option>EPF — provident fund</option></select></div>
+              <div class="field span-3"><label>Period</label><input type="month" value="2026-10"></div>
+              <div class="field span-3"><label>Due by</label><input type="date" value="2026-11-15"></div>
+              <div class="field span-3"><label>Paid to</label><input value="EPFO"></div>
+              <div class="field span-6 money-field"><label>Amount <span class="req">*</span></label><span class="money-wrap"><span class="cur">₹</span><input value="2,46,000"></span></div>
+              <div class="field span-6"><label>Of which interest or penalty</label><input value="₹0"><span class="hint">For EPF, ESI and professional tax this counts on the project heads too.</span></div>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Split across projects</legend>
+            <p class="hint" style="margin:0 0 10px">EPF counts on the project budgets. Charge each project's head its share. Head-office staff go to Headquarters.</p>
+            <div class="split-head"><span>Project</span><span>Head</span><span style="text-align:right">Amount</span><span></span></div>
+            <div class="split-row"><div><select><option>Headquarters</option></select></div><div><select><option>Staff costs — statutory</option></select></div><div><span class="amt-in"><input value="68,000"></span></div><div class="c-x"><span class="x">✕</span></div></div>
+            <div class="split-row"><div><select><option>Ridge Metro Phase II</option></select></div><div><select><option>Site staff</option></select></div><div><span class="amt-in"><input value="1,12,000"></span></div><div class="c-x"><span class="x">✕</span></div></div>
+            <div class="split-row"><div><select><option>Coastal Highway Pkg 3</option></select></div><div><select><option>Site staff</option></select></div><div><span class="amt-in"><input value="54,000"></span></div><div class="c-x"><span class="x">✕</span></div></div>
+            <div class="row" style="margin-top:10px"><span class="btn small outline">＋ Add project</span></div>
+            <div class="split-total is-bad"><span>Lines total ₹2,34,000 of ₹2,46,000</span><span class="v">₹12,000 not split yet</span></div>
+          </fieldset>
+          <div class="action-bar"><span class="row-end"></span><span class="btn outline">Cancel</span><span class="btn primary">Submit for approval</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="frame-m">
+      <div class="mtop"><span class="back">‹</span><span class="ttl">Statutory payment · EPF<small>Step 2 of 2</small></span></div>
+      <div class="mbody stack-12">
+        <div class="banner bad" style="margin:0"><span class="b-ico">✕</span><div><b>Lines add up to ₹2,34,000</b><p>They must equal ₹2,46,000.</p></div></div>
+        <div class="field money-field"><label>Amount</label><span class="money-wrap"><span class="cur">₹</span><input value="2,46,000"></span></div>
+        <fieldset>
+          <legend>Split across projects</legend>
+          <div class="split-row"><div><span class="ml">Project</span><select><option>Headquarters</option></select></div><div><span class="ml">Head</span><select><option>Staff costs — statutory</option></select></div><div><span class="ml">Amount</span><span class="amt-in"><input value="68,000"></span></div><div class="c-x"><span class="x">✕</span></div></div>
+          <div class="split-row"><div><span class="ml">Project</span><select><option>Ridge Metro Phase II</option></select></div><div><span class="ml">Head</span><select><option>Site staff</option></select></div><div><span class="ml">Amount</span><span class="amt-in"><input value="1,12,000"></span></div><div class="c-x"><span class="x">✕</span></div></div>
+          <div class="split-row"><div><span class="ml">Project</span><select><option>Coastal Highway Pkg 3</option></select></div><div><span class="ml">Head</span><select><option>Site staff</option></select></div><div><span class="ml">Amount</span><span class="amt-in"><input value="54,000"></span></div><div class="c-x"><span class="x">✕</span></div></div>
+          <div style="margin-top:10px"><span class="btn small outline">＋ Add project</span></div>
+          <div class="split-total is-bad"><span>₹2,34,000 of ₹2,46,000</span><span class="v">₹12,000 left</span></div>
+        </fieldset>
+      </div>
+      <div class="mfoot"><span class="btn primary block">Submit for approval</span></div>
+    </div>
+  </div>
+
+  <!-- G ═══════════════════════════════════════════════════════ -->
+  <div class="grp" id="g">G1 · Reports → Statutory: the register <span>reports.html · new tab · CSV export</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/reports/statutory?view=register</span></div>
+      <div class="fbody nos">
+        <div class="fmain">
+          <section class="page-banner"><div><div class="eyebrow">Analysis</div><h1>Reports</h1><p class="sub">Apr 2026 to Nov 2026 · statutory view</p></div><div class="pb-actions"><span class="btn outline">Export register CSV</span></div></section>
+          <div class="tabs"><a class="tab">Monthly</a><a class="tab">Projects</a><a class="tab">Heads</a><a class="tab is-active">Statutory <span class="new-tag" style="background:#fff;color:var(--brand)">New</span></a></div>
+          <div class="segmented" style="margin:0 0 12px"><a class="is-active">Register</a><a>TDS/TCS comparison</a></div>
+          <div class="metric-strip">
+            <div class="metric"><span class="metric-label">Due in November</span><span class="metric-value">2</span><span class="metric-foot">₹3,58,200</span></div>
+            <div class="metric bad"><span class="metric-label">Overdue</span><span class="metric-value">1</span><span class="metric-foot">ESI · Sep 2026</span></div>
+            <div class="metric warn"><span class="metric-label">Paid late this year</span><span class="metric-value">1</span><span class="metric-foot">TDS · Sep 2026</span></div>
+            <div class="metric"><span class="metric-label">Interest and penalties</span><span class="metric-value">₹1,450</span><span class="metric-foot">since April</span></div>
+          </div>
+          <div class="table-wrap">
+            <table class="t-cards">
+              <thead><tr><th>Category · period</th><th>Projects</th><th>Due · paid</th><th>Reference</th><th class="num">Amount</th><th class="num">Penalty</th><th>Status</th></tr></thead>
+              <tbody>
+                <tr><td class="t-lead" data-label="Category"><b>TDS</b> · Oct 2026<span class="t-sub"><a href="#b">PR-2026-000149</a></span></td><td data-label="Projects"><span class="muted">Outside budget</span></td><td data-label="Due">7 Nov<span class="t-sub">paid 5 Nov</span></td><td class="num" data-label="Reference">ITNS281-05112600347</td><td class="num" data-label="Amount">₹1,48,600</td><td class="num" data-label="Penalty">—</td><td data-label="Status"><span class="pill good">Paid on time</span></td></tr>
+                <tr><td class="t-lead" data-label="Category"><b>EPF</b> · Oct 2026<span class="t-sub"><a href="#f">PR-2026-000153</a></span></td><td data-label="Projects">3 projects</td><td data-label="Due">15 Nov<span class="t-sub">not paid</span></td><td data-label="Reference">—</td><td class="num" data-label="Amount">₹2,46,000</td><td class="num" data-label="Penalty">—</td><td data-label="Status"><span class="pill info">Due</span></td></tr>
+                <tr><td class="t-lead" data-label="Category"><b>GST</b> · Oct 2026<span class="t-sub">PR-2026-000155</span></td><td data-label="Projects"><span class="muted">Outside budget</span></td><td data-label="Due">20 Nov<span class="t-sub">not paid</span></td><td data-label="Reference">—</td><td class="num" data-label="Amount">₹1,12,200</td><td class="num" data-label="Penalty">—</td><td data-label="Status"><span class="pill info">Due</span></td></tr>
+                <tr><td class="t-lead" data-label="Category"><b>ESI</b> · Sep 2026<span class="t-sub">PR-2026-000132</span></td><td data-label="Projects">3 projects</td><td data-label="Due">15 Oct<span class="t-sub">not paid</span></td><td data-label="Reference">—</td><td class="num" data-label="Amount">₹38,400</td><td class="num" data-label="Penalty">—</td><td data-label="Status"><span class="pill bad">Overdue</span></td></tr>
+                <tr><td class="t-lead" data-label="Category"><b>TDS</b> · Sep 2026<span class="t-sub">PR-2026-000118</span></td><td data-label="Projects"><span class="muted">Outside budget</span></td><td data-label="Due">7 Oct<span class="t-sub">paid 9 Oct</span></td><td class="num" data-label="Reference">ITNS281-09102600112</td><td class="num" data-label="Amount">₹1,32,650</td><td class="num" data-label="Penalty">₹1,450</td><td data-label="Status"><span class="pill warn">Paid late</span></td></tr>
+                <tr><td class="t-lead" data-label="Category"><b>EPF</b> · Sep 2026<span class="t-sub">PR-2026-000121</span></td><td data-label="Projects">3 projects</td><td data-label="Due">15 Oct<span class="t-sub">paid 14 Oct</span></td><td class="num" data-label="Reference">TRRN 1402610047</td><td class="num" data-label="Amount">₹2,41,500</td><td class="num" data-label="Penalty">—</td><td data-label="Status"><span class="pill good">Paid on time</span></td></tr>
+              </tbody>
+              <tfoot><tr><td data-label="" colspan="4">6 shown</td><td class="num" data-label="Amount">₹9,19,350</td><td class="num" data-label="Penalty">₹1,450</td><td data-label=""></td></tr></tfoot>
+            </table>
+          </div>
+          <p class="cap">"Paid" is the bank transfer date of the statutory request. A row is <i>due</i> until its due date, then <i>overdue</i>. Filters: category, period range, status.</p>
+        </div>
+      </div>
+    </div>
+    <div class="frame-m">
+      <div class="mtop"><span class="back">‹</span><span class="ttl">Reports · Statutory<small>Register · Apr–Nov 2026</small></span><span class="rt btn small outline">CSV</span></div>
+      <div class="mbody stack-8">
+        <div class="segmented"><a class="is-active">Register</a><a>TDS/TCS comparison</a></div>
+        <div class="table-wrap">
+          <table class="t-cards">
+            <tbody>
+              <tr><td class="t-lead" data-label="">ESI · Sep 2026 <span class="pill bad" style="float:right">Overdue</span></td><td data-label="Due">15 Oct</td><td data-label="Projects">3 projects</td><td class="num" data-label="Amount"><b>₹38,400</b></td></tr>
+              <tr><td class="t-lead" data-label="">EPF · Oct 2026 <span class="pill info" style="float:right">Due</span></td><td data-label="Due">15 Nov</td><td data-label="Projects">3 projects</td><td class="num" data-label="Amount"><b>₹2,46,000</b></td></tr>
+              <tr><td class="t-lead" data-label="">TDS · Oct 2026 <span class="pill good" style="float:right">Paid on time</span></td><td data-label="Paid">5 Nov · due 7 Nov</td><td data-label="Reference">ITNS281-05112600347</td><td class="num" data-label="Amount"><b>₹1,48,600</b></td></tr>
+              <tr><td class="t-lead" data-label="">TDS · Sep 2026 <span class="pill warn" style="float:right">Paid late</span></td><td data-label="Paid">9 Oct · due 7 Oct</td><td class="num" data-label="Penalty">₹1,450</td><td class="num" data-label="Amount"><b>₹1,32,650</b></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="cap">Phone sorts overdue first, then due, then paid.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="grp" id="g2">G2 · Reports → Statutory: TDS/TCS comparison <span>reporting only · nothing is enforced or matched</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/reports/statutory?view=comparison</span></div>
+      <div class="fbody nos">
+        <div class="fmain">
+          <div class="row" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:10px">
+            <div class="segmented"><a>Register</a><a class="is-active">TDS/TCS comparison</a></div>
+            <span class="btn outline">Export comparison CSV</span>
+          </div>
+          <div class="banner info"><span class="b-ico">i</span><div><b>For reporting only</b><p>"Deducted" counts in the month of the vendor's bank transfer. "Paid to government" counts in the statutory request's period, so October's TDS paid on 5 Nov sits beside October's deductions. Interest and penalty are left out and shown on their own.</p></div></div>
+          <div class="metric-strip cols-3">
+            <div class="metric"><span class="metric-label">TDS deducted · Oct 2026</span><span class="metric-value">₹1,52,400</span><span class="metric-foot">on 12 vendor payments</span></div>
+            <div class="metric"><span class="metric-label">TDS paid to govt · Oct 2026</span><span class="metric-value">₹1,48,600</span><span class="metric-foot">PR-2026-000149</span></div>
+            <div class="metric hero"><span class="metric-label">Difference · Oct 2026</span><span class="metric-value">₹3,800</span><span class="metric-foot">more deducted than paid</span></div>
+          </div>
+          <div class="table-wrap">
+            <table class="t-cards">
+              <thead><tr><th>Period · kind</th><th class="num">Deducted on payments</th><th class="num">Paid to govt<br>(excl. penalty)</th><th class="num">Difference</th><th class="num">Interest /<br>penalty</th></tr></thead>
+              <tbody>
+                <tr><td class="t-lead" data-label="Period">Nov 2026 · TDS<span class="t-sub"><a>By vendor and project ▾</a></span></td><td class="num" data-label="Deducted">₹46,000</td><td class="num" data-label="Paid">— <span class="t-sub">due 7 Dec</span></td><td class="num" data-label="Difference"><span class="muted">Not due yet</span></td><td class="num" data-label="Penalty">—</td></tr>
+                <tr class="is-open"><td class="t-lead" data-label="Period"><b>Oct 2026</b> · <b>TDS</b><span class="t-sub"><a>Hide ▴</a></span></td><td class="num" data-label="Deducted">₹1,52,400</td><td class="num" data-label="Paid">₹1,48,600</td><td class="num" data-label="Difference"><span class="gap">₹3,800<small>more deducted</small></span></td><td class="num" data-label="Penalty">₹0</td></tr>
+                <tr class="drill"><td colspan="5">
+                  <div class="drill-box">
+                    <h4>TDS deducted in October 2026, by vendor and project</h4>
+                    <table>
+                      <thead><tr><th>Vendor</th><th>Section</th><th>Project</th><th class="num">Payments</th><th class="num">Deducted</th></tr></thead>
+                      <tbody>
+                        <tr><td>Apex Consulting Engineers</td><td>194J · 10%</td><td>Headquarters</td><td class="num">1</td><td class="num">₹45,000</td></tr>
+                        <tr><td>Sundaram Electricals Pvt Ltd</td><td>194C · 2%</td><td>Ridge Metro Phase II</td><td class="num">3</td><td class="num">₹38,000</td></tr>
+                        <tr><td>Nova Security Services</td><td>194C · 2%</td><td>Headquarters</td><td class="num">2</td><td class="num">₹30,000</td></tr>
+                        <tr><td>UltraBuild Traders</td><td>194C · 2%</td><td>Coastal Highway Pkg 3</td><td class="num">2</td><td class="num">₹27,000</td></tr>
+                        <tr><td>Kaveri Transport Co.</td><td>194C · 1%</td><td>Ridge Metro Phase II</td><td class="num">4</td><td class="num">₹12,400</td></tr>
+                      </tbody>
+                    </table>
+                    <p class="cap">By project: Headquarters ₹75,000 · Ridge Metro Phase II ₹50,400 · Coastal Highway Pkg 3 ₹27,000. Each row opens the payments behind it.</p>
+                  </div>
+                </td></tr>
+                <tr><td class="t-lead" data-label="Period">Oct 2026 · TCS<span class="t-sub"><a>By vendor and project ▾</a></span></td><td class="num" data-label="Deducted">₹4,200</td><td class="num" data-label="Paid">₹4,200</td><td class="num" data-label="Difference"><span class="gap zero">₹0</span></td><td class="num" data-label="Penalty">₹0</td></tr>
+                <tr><td class="t-lead" data-label="Period">Sep 2026 · TDS<span class="t-sub"><a>By vendor and project ▾</a></span></td><td class="num" data-label="Deducted">₹1,31,200</td><td class="num" data-label="Paid">₹1,31,200</td><td class="num" data-label="Difference"><span class="gap zero">₹0</span></td><td class="num" data-label="Penalty">₹1,450</td></tr>
+                <tr><td class="t-lead" data-label="Period">Sep 2026 · TCS<span class="t-sub"><a>By vendor and project ▾</a></span></td><td class="num" data-label="Deducted">₹3,900</td><td class="num" data-label="Paid">₹3,900</td><td class="num" data-label="Difference"><span class="gap zero">₹0</span></td><td class="num" data-label="Penalty">₹0</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="frame-m">
+      <div class="mtop"><span class="back">‹</span><span class="ttl">Reports · Statutory<small>TDS/TCS comparison</small></span><span class="rt btn small outline">CSV</span></div>
+      <div class="mbody stack-8">
+        <div class="segmented"><a>Register</a><a class="is-active">TDS/TCS comparison</a></div>
+        <p class="hint" style="margin:0">For reporting only. Penalty is left out.</p>
+        <div class="metric hero"><span class="metric-label">TDS difference · Oct 2026</span><span class="metric-value">₹3,800</span><span class="metric-foot">₹1,52,400 deducted · ₹1,48,600 paid</span></div>
+        <div class="table-wrap">
+          <table class="t-cards">
+            <tbody>
+              <tr><td class="t-lead" data-label="">Oct 2026 · TDS</td><td class="num" data-label="Deducted">₹1,52,400</td><td class="num" data-label="Paid to govt">₹1,48,600</td><td class="num" data-label="Difference"><span class="gap">₹3,800</span></td><td data-label=""><a class="small">By vendor and project →</a></td></tr>
+              <tr><td class="t-lead" data-label="">Oct 2026 · TCS</td><td class="num" data-label="Deducted">₹4,200</td><td class="num" data-label="Paid to govt">₹4,200</td><td class="num" data-label="Difference"><span class="gap zero">₹0</span></td></tr>
+              <tr><td class="t-lead" data-label="">Sep 2026 · TDS</td><td class="num" data-label="Deducted">₹1,31,200</td><td class="num" data-label="Paid to govt">₹1,31,200</td><td class="num" data-label="Difference"><span class="gap zero">₹0</span></td><td class="num" data-label="Penalty">₹1,450</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- H ═══════════════════════════════════════════════════════ -->
+  <div class="grp" id="h">H1 · Configuration → Statutory categories <span>admin.html · built like Recoverable categories · seeded, admin-editable</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/configuration#statutory-categories</span></div>
+      <div class="fbody nos">
+        <div class="fmain">
+          <fieldset>
+            <legend>Statutory categories <span class="new-tag">New</span></legend>
+            <div class="table-wrap" style="margin-bottom:10px">
+              <table class="t-cards">
+                <thead><tr><th>Category · default authority</th><th>Period · budget</th><th class="c">Active</th><th></th></tr></thead>
+                <tbody>
+                  <tr><td class="t-lead" data-label="Category"><div class="cat-cell"><input value="TDS — tax deducted at source" aria-label="Name"><input value="Income Tax Department" aria-label="Default authority"><span class="t-sub">code <code>tds</code> · never changes</span></div></td><td data-label="Period · budget"><div class="pb-cell"><select><option>Month</option></select><select><option>Outside budget</option></select></div></td><td class="c" data-label="Active"><input type="checkbox" checked></td><td data-label=""><span class="btn small outline">Save</span></td></tr>
+                  <tr><td class="t-lead" data-label="Category"><div class="cat-cell"><input value="TCS — tax collected at source" aria-label="Name"><input value="Income Tax Department" aria-label="Default authority"><span class="t-sub">code <code>tcs</code> · never changes</span></div></td><td data-label="Period · budget"><div class="pb-cell"><select><option>Month</option></select><select><option>Outside budget</option></select></div></td><td class="c" data-label="Active"><input type="checkbox" checked></td><td data-label=""><span class="btn small outline">Save</span></td></tr>
+                  <tr><td class="t-lead" data-label="Category"><div class="cat-cell"><input value="GST" aria-label="Name"><input value="GST portal (GSTN)" aria-label="Default authority"><span class="t-sub">code <code>gst</code> · never changes</span></div></td><td data-label="Period · budget"><div class="pb-cell"><select><option>Month</option></select><select><option>Outside budget</option></select></div></td><td class="c" data-label="Active"><input type="checkbox" checked></td><td data-label=""><span class="btn small outline">Save</span></td></tr>
+                  <tr><td class="t-lead" data-label="Category"><div class="cat-cell"><input value="EPF — provident fund" aria-label="Name"><input value="EPFO" aria-label="Default authority"><span class="t-sub">code <code>epf</code> · never changes</span></div></td><td data-label="Period · budget"><div class="pb-cell"><select><option>Month</option></select><select><option>Counts on project heads (split)</option></select></div></td><td class="c" data-label="Active"><input type="checkbox" checked></td><td data-label=""><span class="btn small outline">Save</span></td></tr>
+                  <tr><td class="t-lead" data-label="Category"><div class="cat-cell"><input value="ESI — employees' state insurance" aria-label="Name"><input value="ESIC" aria-label="Default authority"><span class="t-sub">code <code>esi</code> · never changes</span></div></td><td data-label="Period · budget"><div class="pb-cell"><select><option>Month</option></select><select><option>Counts on project heads (split)</option></select></div></td><td class="c" data-label="Active"><input type="checkbox" checked></td><td data-label=""><span class="btn small outline">Save</span></td></tr>
+                  <tr><td class="t-lead" data-label="Category"><div class="cat-cell"><input value="Professional tax" aria-label="Name"><input value="State commercial taxes" aria-label="Default authority"><span class="t-sub">code <code>pt</code> · never changes</span></div></td><td data-label="Period · budget"><div class="pb-cell"><select><option>Month</option></select><select><option>Counts on project heads (split)</option></select></div></td><td class="c" data-label="Active"><input type="checkbox" checked></td><td data-label=""><span class="btn small outline">Save</span></td></tr>
+                  <tr><td class="t-lead" data-label="Category"><div class="cat-cell"><input value="Income tax (company)" aria-label="Name"><input value="Income Tax Department" aria-label="Default authority"><span class="t-sub">code <code>income_tax</code> · never changes</span></div></td><td data-label="Period · budget"><div class="pb-cell"><select><option>Quarter</option><option>Financial year</option></select><select><option>Outside budget</option></select></div></td><td class="c" data-label="Active"><input type="checkbox" checked></td><td data-label=""><span class="btn small outline">Save</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="hint" style="margin:0">Codes never change. <b>Counts on project heads (split)</b>: every request needs project lines that add up to the amount, and each line counts as spend on its head. <b>Outside budget</b>: no project lines, never counts as spend. Only TDS and TCS appear in the comparison.</p>
+          </fieldset>
+        </div>
+      </div>
+    </div>
+    <div class="frame-m">
+      <div class="mtop"><span class="back">‹</span><span class="ttl">Configuration<small>Statutory categories</small></span></div>
+      <div class="mbody">
+        <div class="table-wrap">
+          <table class="t-cards">
+            <tbody>
+              <tr><td class="t-lead" data-label="">EPF — provident fund <code style="float:right">epf</code></td><td data-label="Period">Month</td><td data-label="Budget">Counts on project heads (split)</td><td data-label="Authority">EPFO</td><td data-label="Active"><input type="checkbox" checked style="width:17px"></td><td data-label=""><span class="btn small outline">Edit</span></td></tr>
+              <tr><td class="t-lead" data-label="">TDS — tax deducted at source <code style="float:right">tds</code></td><td data-label="Period">Month</td><td data-label="Budget">Outside budget</td><td data-label="Authority">Income Tax Department</td><td data-label="Active"><input type="checkbox" checked style="width:17px"></td><td data-label=""><span class="btn small outline">Edit</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grp">H2 · Roles &amp; permissions: the new "Accounts Manager" starter role <span>users_roles.html · permmap.go · editable, not hard-wired</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/roles?role=accounts-manager</span></div>
+      <div class="fbody nos">
+        <div class="fmain">
+          <div class="segmented" style="margin-bottom:12px"><a>Administrator</a><a>Manager</a><a>Accounts</a><a class="is-active">Accounts Manager <span class="n">custom</span></a><a>Employee</a></div>
+          <div class="card" style="margin-bottom:12px">
+            <div class="card-head"><h2>Accounts Manager</h2><span class="pill good">1 user</span><span class="btn small outline">Delete role</span></div>
+            <div class="card-body"><div class="form-grid">
+              <div class="field span-4"><label>Role name</label><input value="Accounts Manager"></div>
+              <div class="field span-8"><label>Description</label><input value="Reviews every approved request, sets deductions, assigns who pays, raises statutory payments."></div>
+            </div></div>
+          </div>
+          <div class="table-wrap">
+            <table class="perm-table">
+              <thead><tr><th>Page</th><th class="c">View</th><th class="c">Create</th><th class="c">Edit</th><th class="c">Approve</th><th class="c">Process</th><th class="c">Cancel</th><th class="c">Export</th></tr></thead>
+              <tbody>
+                <tr><td class="perm-row-head">Payment requests</td><td class="c"><input type="checkbox" checked></td><td class="c"><input type="checkbox" checked></td><td class="c"><input type="checkbox" checked></td><td class="c"><span class="muted">—</span></td><td class="c"><span class="muted">—</span></td><td class="c"><input type="checkbox" checked></td><td class="c"><input type="checkbox" checked></td></tr>
+                <tr class="perm-new"><td class="perm-row-head">Accounts review <span class="new-tag">New</span></td><td class="c"><input type="checkbox" checked></td><td class="c"><span class="muted">—</span></td><td class="c"><span class="muted">—</span></td><td class="c"><input type="checkbox" checked></td><td class="c"><span class="muted">—</span></td><td class="c"><span class="muted">—</span></td><td class="c"><span class="muted">—</span></td></tr>
+                <tr><td class="perm-row-head">Payments</td><td class="c"><input type="checkbox" checked></td><td class="c"><input type="checkbox" checked></td><td class="c"><span class="muted">—</span></td><td class="c"><span class="muted">—</span></td><td class="c"><input type="checkbox" checked></td><td class="c"><span class="muted">—</span></td><td class="c"><input type="checkbox" checked></td></tr>
+                <tr><td class="perm-row-head">Reservations</td><td class="c"><span class="muted">—</span></td><td class="c"><input type="checkbox" checked></td><td class="c"><input type="checkbox" checked></td><td class="c"><span class="muted">—</span></td><td class="c"><span class="muted">—</span></td><td class="c"><input type="checkbox" checked></td><td class="c"><span class="muted">—</span></td></tr>
+                <tr class="perm-new"><td class="perm-row-head">Statutory categories <span class="new-tag">New</span></td><td class="c"><input type="checkbox" checked></td><td class="c"><input type="checkbox" checked></td><td class="c"><input type="checkbox" checked></td><td class="c"><span class="muted">—</span></td><td class="c"><span class="muted">—</span></td><td class="c"><span class="muted">—</span></td><td class="c"><span class="muted">—</span></td></tr>
+                <tr><td colspan="8"><details open><summary class="small" style="font-weight:700">Advanced — every permission behind these rows</summary>
+                  <div class="row" style="flex-wrap:wrap;gap:6px 16px;margin-top:8px">
+                    <label class="checkline"><input type="checkbox" checked> Accounts review: approve and assign</label>
+                    <label class="checkline"><input type="checkbox" checked> Accounts review: send back</label>
+                    <label class="checkline"><input type="checkbox" checked> Reservations: assign</label>
+                    <label class="checkline"><input type="checkbox" checked> Reservations: reassign</label>
+                    <label class="checkline"><input type="checkbox" checked> Reservations: release</label>
+                    <label class="checkline"><input type="checkbox" checked> Requests: raise statutory payments</label>
+                    <label class="checkline"><input type="checkbox" checked> Payments: pay on verbal approval</label>
+                  </div></details></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="cap">The migration creates the role with everything the Accounts role has, plus the rows above. Admin gets every new permission. Plain Accounts gets none of them.</p>
+        </div>
+      </div>
+    </div>
+    <div class="frame-m">
+      <div class="mtop"><span class="back">‹</span><span class="ttl">Roles &amp; permissions<small>Accounts Manager</small></span></div>
+      <div class="mbody stack-8">
+        <div class="segmented"><a>Accounts</a><a class="is-active">Accounts Manager <span class="n">custom</span></a><a>Employee</a></div>
+        <div class="card" style="padding:10px 12px"><b>Accounts review</b> <span class="new-tag">New</span>
+          <div class="stack-8" style="margin-top:8px">
+            <label class="checkline"><input type="checkbox" checked> View the review list</label>
+            <label class="checkline"><input type="checkbox" checked> Approve and assign</label>
+            <label class="checkline"><input type="checkbox" checked> Send back</label>
+          </div>
+        </div>
+        <div class="card" style="padding:10px 12px"><b>Statutory payments</b> <span class="new-tag">New</span>
+          <div class="stack-8" style="margin-top:8px">
+            <label class="checkline"><input type="checkbox" checked> Raise statutory payments</label>
+            <label class="checkline"><input type="checkbox" checked> Manage statutory categories</label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- I ═══════════════════════════════════════════════════════ -->
+  <div class="grp" id="i">I · New request: type picker for the Accounts Manager <span>request_form.html · request_new_type · card shown only with request:create_statutory</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/requests/new</span></div>
+      <div class="fbody nos">
+        <div class="fmain">
+          <section class="page-banner"><div><div class="eyebrow">New request · step 1 of 2</div><h1>What are you asking to be paid?</h1><p class="sub">Pick a type. The form only asks for what that type needs. Nothing is saved until you submit.</p></div></section>
+          <div class="type-grid">
+            <a class="type-card"><span class="tc-ico">▤</span><b>Vendor invoice payment</b><p>You have an invoice from a vendor and it needs paying.</p><span class="tc-tag pill neutral no-dot">Needs invoice number and date</span></a>
+            <a class="type-card"><span class="tc-ico">◷</span><b>Vendor advance</b><p>Money to a vendor before any invoice exists — a deposit against an order.</p><span class="tc-tag pill neutral no-dot">Needs a reason for the advance</span></a>
+            <a class="type-card"><span class="tc-ico">↺</span><b>Reimbursement</b><p>You already spent your own money for the company and want it back.</p><span class="tc-tag pill neutral no-dot">Paid to you · needs the expense date</span></a>
+            <a class="type-card"><span class="tc-ico">₹</span><b>Employee advance</b><p>Money to you up front for organisation spending you are about to make.</p><span class="tc-tag pill recoverable">Paid to you · usually recoverable</span></a>
+            <a class="type-card"><span class="tc-ico">⇄</span><b>Deposit or guarantee</b><p>EMD, PBG, ICD or a security deposit — money paid to another company or authority that comes back.</p><span class="tc-tag pill recoverable">Paid to the counterparty · always recoverable</span></a>
+            <a class="type-card is-new" href="#f"><span class="nb new-tag">New</span><span class="tc-ico">§</span><b>Statutory payment</b><p>TDS, TCS, GST, EPF, ESI, professional tax or income tax owed to the government.</p><span class="tc-tag pill statutory no-dot">Paid to the authority · needs category and period</span></a>
+          </div>
+          <p class="cap">Everyone else sees the first five cards only, exactly as today.</p>
+        </div>
+      </div>
+    </div>
+    <div class="frame-m">
+      <div class="mtop"><span class="back">‹</span><span class="ttl">New request<small>Step 1 of 2</small></span></div>
+      <div class="mbody">
+        <div class="type-grid">
+          <a class="type-card"><span class="tc-ico">▤</span><b>Vendor invoice payment</b><p>You have an invoice from a vendor.</p></a>
+          <a class="type-card"><span class="tc-ico">◷</span><b>Vendor advance</b><p>Money to a vendor before any invoice.</p></a>
+          <a class="type-card"><span class="tc-ico">↺</span><b>Reimbursement</b><p>You spent your own money.</p></a>
+          <a class="type-card"><span class="tc-ico">₹</span><b>Employee advance</b><p>Money to you up front.</p></a>
+          <a class="type-card"><span class="tc-ico">⇄</span><b>Deposit or guarantee</b><p>EMD, PBG, ICD, security deposit.</p></a>
+          <a class="type-card is-new" href="#f"><span class="tc-ico">§</span><b>Statutory payment</b><p>TDS, GST, EPF, ESI and other dues.</p><span class="tc-tag pill statutory no-dot">Accounts Manager only</span></a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4 ─────────────────────────────────────────────────────────── -->
+<section id="wording">
+  <h2>4. Wording</h2>
+  <p class="lead">Exact text for the build. <i>Italic</i> parts are filled in. History lines always start with the actor's name.</p>
+  <div class="table-wrap">
+    <table class="words">
+      <tbody>
+        <tr><td>Nav item, page title</td><td><q>Accounts review</q> (badge = waiting count) · page sub <q>Approved by management, waiting for your check, deductions and assignment.</q></td></tr>
+        <tr><td>Status pills</td><td><q>Accounts review</q> · <q>With Accounts — assigned to <i>Lakshmi Iyer</i> by <i>Priya Nair</i></q> (to the assignee: <q>Assigned to you by <i>Priya Nair</i></q>) · kept for old rows: <q>With Accounts — taken by <i>X</i></q></td></tr>
+        <tr><td>Waiting line</td><td>Others see <q>Waiting on the Accounts Manager</q>; the Accounts Manager sees <q>Waiting on you · approved by <i>R. Kumar</i> <i>2 days</i> ago</q></td></tr>
+        <tr><td>Review panel</td><td>Card <q>Check before you approve</q> · fieldset <q>Deductions</q> · columns <q>Kind</q>, <q>Section</q>, <q>Rate %</q>, <q>Amount</q>, <q>Note</q> · kinds <q>TDS</q>, <q>TCS</q>, <q>GST</q>, <q>Other</q> · button <q>＋ Add a deduction</q> · hint <q>TDS, TCS, GST or other. Amounts can't be negative.</q></td></tr>
+        <tr><td>Vendor suggestion</td><td><q>Suggested from the vendor master: <i>194C</i> at <i>2%</i> of <i>₹1,00,000</i>. Change it if this invoice is different.</q></td></tr>
+        <tr><td>Net summary</td><td><q>Approved (gross)</q> · one row per deduction <q><i>TDS 194C</i> at <i>2%</i></q> (no section: <q><i>GST</i></q>; no rate: no "at") · <q>Net to transfer</q> · under it <q>The request completes at <i>₹1,00,000</i>. The budget counts <i>₹1,00,000</i>.</q></td></tr>
+        <tr><td>Assignee picker</td><td>Label <q>Assign to</q> · each row <q><i>2</i> open</q>, stale <q><i>1</i> open over a day</q> · self row <q>You</q> · hint <q>Only active people who can record payments are listed.</q> · note label <q>Note to <i>Lakshmi</i></q> (optional)</td></tr>
+        <tr><td>Buttons</td><td><q>Approve &amp; assign to <i>Lakshmi</i></q> (before a choice: <q>Approve &amp; assign</q>, disabled) · <q>Send back</q></td></tr>
+        <tr><td>Errors (review)</td><td><q>Net to transfer must be more than ₹0</q> + <q>The deductions add up to <i>₹1,00,000</i>, the whole approved amount. Correct the amount to approve.</q> · negative: <q>A deduction can't be negative.</q> · no assignee: <q>Choose who will pay it.</q> · concurrency: <q>Already decided by <i>Priya Nair</i>. Nothing was saved.</q> · own request: <q>You raised or approved this request, so another Accounts Manager or an admin must review it.</q></td></tr>
+        <tr><td>Send-back window</td><td>Title <q>Send back to <i>R. Kumar</i>?</q> · field <q>What needs fixing</q> (required) · empty: <q>Write what needs fixing. <i>R. Kumar</i> and <i>Sneha Pillai</i> will read it.</q> · body <q>It goes back to Awaiting approval with <i>R. Kumar</i>, and <i>Sneha Pillai</i> is told. The deductions you entered are kept as a draft for the next review.</q></td></tr>
+        <tr><td>Queue tab</td><td><q>Assigned to me</q> · column <q>Net to transfer</q> with sub <q>of <i>₹1,00,000</i> · <i>TDS ₹2,000</i></q> or <q>no deductions</q> · column <q>Assigned by</q></td></tr>
+        <tr><td>Payment entry</td><td>Bar <q>Assigned to you by <i>Priya Nair</i></q> · card <q>What to transfer</q> · <q>Deductions set by</q> <q>you can't change them</q> · field <q>Net to transfer</q>, <q>Amount sent to the bank</q> · match <q>Matches the net to transfer</q> + <q>The request will complete at <i>₹1,00,000</i> (<i>₹98,000</i> bank + <i>₹2,000</i> TDS).</q> · link <q>Amount must differ? Release back to Accounts review with a reason, and <i>Priya Nair</i> will change the deductions.</q> · over net: <q><i>₹99,000</i> is more than the net to transfer of <i>₹98,000</i>.</q></td></tr>
+        <tr><td>Confirm window</td><td>Outcome row <q>Completed at <i>₹1,00,000</i></q> / <q><i>₹98,000</i> bank + <i>₹2,000</i> TDS</q> · <q>Nothing is short, so no reason is needed.</q> · replaces today's <q>Deductions such as TDS or retention were handled outside this system.</q></td></tr>
+        <tr><td>History lines</td><td>
+          <q><i>R. Kumar</i> approved it for <i>₹1,00,000</i></q> + body <q>Now waiting for Accounts review.</q><br>
+          <q><i>Priya Nair</i> approved it for payment with <i>TDS ₹2,000 (194C)</i> and assigned it to <i>Lakshmi Iyer</i></q> (several: <q>with TDS ₹2,000 (194C) and GST ₹1,800</q>; none: <q>approved it for payment and assigned it to …</q>; self: <q>… and assigned it to themselves</q>)<br>
+          <q><i>Priya Nair</i> sent it back to <i>R. Kumar</i>: <i>comment</i></q><br>
+          <q><i>Lakshmi Iyer</i> released it back to Accounts review: <i>reason</i></q><br>
+          <q><i>Lakshmi Iyer</i> recorded <i>₹98,000</i> paid to the bank and completed it at <i>₹1,00,000</i> (<i>₹98,000</i> bank + <i>₹2,000</i> TDS)</q><br>
+          <q><i>Priya Nair</i> approved the verbal pay-out with … and assigned it to …</q> (CR-01 urgent)</td></tr>
+        <tr><td>Notifications</td><td><code>accounts_review_needed</code> → Accounts Managers: <q><i>PR-2026-000141</i> (<i>₹1,00,000</i>, <i>Sundaram Electricals</i>) was approved by <i>R. Kumar</i> and is waiting for Accounts review.</q> · <code>request_assigned</code> → assignee: <q><i>Priya Nair</i> assigned <i>PR-2026-000141</i> to you. Net to transfer <i>₹98,000</i>. Note: <i>…</i></q> · send-back → approver and requester: <q><i>Priya Nair</i> sent <i>PR-2026-000141</i> back to <i>R. Kumar</i>: <i>comment</i></q></td></tr>
+        <tr><td>Statutory form</td><td>Title <q>Statutory payment</q> · fields <q>Category</q>, <q>Period</q> (hint <q>The month the tax belongs to, not the month you pay.</q>), <q>Due by</q>, <q>Paid to (authority)</q>, <q>Challan or reference</q> (hint <q>Left empty, it takes the bank reference after payment.</q>), <q>Amount</q>, <q>Of which interest or penalty</q> · outside budget: <q>Outside the budget</q> + <q><i>TDS</i> is not charged to a project. Each vendor payment already counted it at the full amount.</q></td></tr>
+        <tr><td>Split lines</td><td>Fieldset <q>Split across projects</q> · button <q>＋ Add project</q> · total <q>Lines total <i>₹2,34,000</i> of <i>₹2,46,000</i></q> + <q><i>₹12,000</i> not split yet</q> · error <q>The project lines add up to <i>₹2,34,000</i></q> + <q>They must equal the amount, <i>₹2,46,000</i>. Add <i>₹12,000</i> to a line, or add another project.</q> · penalty over amount: <q>Interest or penalty can't be more than the amount.</q> · duplicate: <q><i>TDS</i> for <i>October 2026</i> was already raised as <i>PR-2026-000149</i>. Give a reason to raise it again.</q></td></tr>
+        <tr><td>Reports</td><td>Tab <q>Statutory</q> · views <q>Register</q>, <q>TDS/TCS comparison</q> · statuses <q>Paid on time</q>, <q>Paid late</q>, <q>Due</q>, <q>Overdue</q> · columns <q>Deducted on payments</q>, <q>Paid to govt (excl. penalty)</q>, <q>Difference</q>, <q>Interest / penalty</q> · difference sub <q>more deducted</q> / <q>more paid</q> · <q>Not due yet</q> · banner <q>For reporting only</q> · buttons <q>Export register CSV</q>, <q>Export comparison CSV</q></td></tr>
+        <tr><td>Configuration and roles</td><td>Fieldset <q>Statutory categories</q> · budget options <q>Counts on project heads (split)</q>, <q>Outside budget</q> · period options <q>Month</q>, <q>Quarter</q>, <q>Financial year</q> · role <q>Accounts Manager</q> · permissions <q>Accounts review: approve and assign</q>, <q>Accounts review: send back</q>, <q>Reservations: assign</q>, <q>Requests: raise statutory payments</q></td></tr>
+        <tr><td>Admin dashboard warning</td><td><q><i>3</i> requests are waiting for Accounts review, but no active user can review them.</q> + <q>Give someone the Accounts Manager role, or review them yourself.</q></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 5 ─────────────────────────────────────────────────────────── -->
+<section id="notes">
+  <h2>5. Notes for the build</h2>
+  <p class="lead">Visual and small behavioural points the spec leaves open, with the decision taken here. Change any of them before the build starts if you disagree.</p>
+  <div class="dec">
+    <div><span class="no">N1</span><div><b>New pill <code>.pill.review</code></b><p>Terracotta "approved" colours with a dashed border, so it reads as approved-but-not-yet-handed-over and never as plain Approved (in-flight rows keep that pill).</p></div></div>
+    <div><span class="no">N2</span><div><b>Net to transfer is a new <code>.compare</code> row kind</b><p><code>.cmp-row.ded</code> for each deduction and <code>.cmp-row.net</code> for the net, which is the largest number on the review, queue card, payment entry and request page. The same block is reused everywhere so the figures always read the same way. <code>.net.is-bad</code> when net ≤ ₹0.</p></div></div>
+    <div><span class="no">N3</span><div><b>Rate fills the amount, amount wins</b><p>Typing a rate suggests amount = gross × rate, rounded to the rupee. The amount stays editable and is what is stored. Changing the amount afterwards does not change the rate.</p></div></div>
+    <div><span class="no">N4</span><div><b>The approve button is disabled until valid</b><p>Disabled (with the reason shown) while net ≤ ₹0, an amount is negative or no one is chosen. The store still checks everything inside the write transaction.</p></div></div>
+    <div><span class="no">N5</span><div><b>Picker order and no default choice</b><p>Colleagues by fewest open requests, then "You" last. Nobody is pre-selected, so the Accounts Manager makes a conscious choice; the button then names the person. Deactivated users and anyone without <code>payment:process</code> are left out entirely (spec §8), with a one-line hint, not shown greyed out.</p></div></div>
+    <div><span class="no">N6</span><div><b>"Open" count and stale warning</b><p>Open = requests in <code>processing</code> held by that person. "Over a day" uses the existing 24-hour stale rule. The bar turns amber at 5 or more open or any stale.</p></div></div>
+    <div><span class="no">N7</span><div><b>Send back is a window, not inline</b><p>It uses the existing sheet pattern with a required comment, like Return for correction.</p></div></div>
+    <div><span class="no">N8</span><div><b>Queue tabs</b><p>"Assigned to me" becomes the first and default tab for Accounts users. "Approved, unclaimed" shows only while it has rows (in-flight requests from before go-live). The "Urgent · verbal approval" queue tab is no longer shown to plain Accounts (C11); urgent verbal requests appear at the top of Accounts review.</p></div></div>
+    <div><span class="no">N9</span><div><b>Bank amount rules on payment entry</b><p>More than the net is refused. Less than the net is today's installment path, and the deductions stay with this first payment (C14). Anything else goes through "Release back to Accounts review".</p></div></div>
+    <div><span class="no">N10</span><div><b>Statutory requests in lists</b><p>A teal <code>.pill.statutory</code> "Statutory · <i>TDS</i> · <i>Oct 2026</i>" replaces the project/head part of the card meta. Outside-budget ones say "Outside the budget". Split ones say "<i>3</i> projects".</p></div></div>
+    <div><span class="no">N11</span><div><b>Due date pre-fill</b><p>The category master has no due-day column in the spec, so "Due by" starts empty and is required. (A later small addition could pre-fill it: TDS 7th, EPF/ESI 15th, GST 20th.)</p></div></div>
+    <div><span class="no">N12</span><div><b>Comparison difference styling</b><p>Amber chip (<code>.gap</code>), never red, and the biggest tile of the month (<code>.metric.hero</code>). Zero shows as a plain green ₹0. Months whose due date hasn't passed show "Not due yet" instead of a difference.</p></div></div>
+    <div><span class="no">N13</span><div><b>Register status rules</b><p>Paid on time = paid on or before the due date; Paid late = after it; Due = unpaid, due date today or later; Overdue = unpaid and past due. Overdue sorts first on phones.</p></div></div>
+    <div><span class="no">N14</span><div><b>Roles screen label</b><p>The new role is not a system role, so today's screen tags it "custom". That is kept as-is (it is editable and deletable like any custom role).</p></div></div>
+    <div><span class="no">N15</span><div><b>The picker has 6 cards, not 8</b><p>Production has 5 request types today (vendor invoice, vendor advance, reimbursement, employee advance, deposit or guarantee). This change adds only Statutory payment. "Other expense" is parked (spec §2), so the Accounts Manager sees 6 cards and everyone else 5.</p></div></div>
+    <div><span class="no">N16</span><div><b>Phones</b><p>Review and payment screens keep the main action in a sticky footer. Tables restack with the existing <code>t-cards</code> rule. Deduction and split lines turn into small stacked cards. Nothing scrolls sideways at 390 px.</p></div></div>
+  </div>
+</section>
+
+</div>
+</body>
+</html>
