@@ -36,3 +36,6 @@ output/
 # Private operational and security-review material
 /docs/deployment/
 /security-review/
+
+# Local load-test and scratch output (tools/loadtest, scripts/loadtest.sh)
+.work/
