@@ -990,6 +990,14 @@
       const banner = document.getElementById("diff-banner");
       const text = document.getElementById("diff-text");
       if (!paid || !banner || !text) continue;
+      // With deductions (CR-03/05) the source is the net to transfer and
+      // carries its own wording; the note under the banner follows the match.
+      const words = {
+        match: source.getAttribute("data-diff-match") || "Matches the approved amount exactly",
+        less: source.getAttribute("data-diff-less") || "less than approved",
+        more: source.getAttribute("data-diff-more") || "more than approved — not allowed",
+      };
+      const note = document.getElementById("diff-note");
       source.setAttribute("data-diff-bound", "1");
 
       const sync = () => {
@@ -1001,14 +1009,15 @@
         banner.hidden = false;
         const diff = approved - BigInt(value.paise);
         banner.className = `banner ${diff === 0n ? "good" : diff > 0n ? "warn" : "bad"}`;
+        if (note) note.textContent = note.getAttribute(diff === 0n ? "data-match-note" : "data-other-note");
         if (diff === 0n) {
-          text.textContent = "Matches the approved amount exactly";
+          text.textContent = words.match;
         } else {
           const absolute = diff < 0n ? -diff : diff;
           const rupees = indianGroup(`${(absolute / 100n).toString()}.${(absolute % 100n).toString().padStart(2, "0")}`);
           text.textContent = diff > 0n
-            ? `₹${rupees} less than approved`
-            : `₹${rupees} more than approved — not allowed`;
+            ? `₹${rupees} ${words.less}`
+            : `₹${rupees} ${words.more}`;
         }
       };
 

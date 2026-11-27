@@ -259,7 +259,7 @@
 {{/* The payment outcome for the person who raised it: approved beside paid, with
      the difference named. A settled shortfall is agreed and an unsettled one is
      still owed, and the two must never read the same. */}}
-{{if .Payment.ID}}
+{{if .PayDeductions}}{{template "request_deductions_block" .}}{{else if .Payment.ID}}
 <div class="section-head"><h2>Payment outcome</h2></div>
 <div class="compare" style="margin-bottom:14px">
   <div class="cmp-row"><span class="l">Approved</span><span class="v">{{money (approvedOf .Request2)}}</span></div>
