@@ -131,6 +131,20 @@ func TestReleasingAVerbalReservationSendsNoReleaseNotice(t *testing.T) {
 	}
 }
 
+// The release form of an unpaid verbal reservation says where the request
+// really goes (back to awaiting approval), not "Back to Approved".
+func TestReleaseFormOfAVerbalReservationSaysAwaitingApproval(t *testing.T) {
+	f := newVerbalPayFixture(t)
+	s := f.s
+	s.login(f.accountant.Email, verbalAccountantPassword)
+	resp := s.postForm(fmt.Sprintf("/requests/%d/pay-verbal", f.id), url.Values{"checked": {"on"}})
+	requireStatus(t, resp, http.StatusSeeOther)
+	resp.Body.Close()
+	form := s.get(fmt.Sprintf("/requests/%d/reservation", f.id))
+	mustContain(t, "release form", form, "Back to Awaiting approval")
+	mustNotContain(t, "release form", form, "Back to Approved")
+}
+
 func TestPayVerbalSheetAsksForTheVerbalApprovalWhenNoneWasRecorded(t *testing.T) {
 	f := newVerbalPayFixture(t)
 	s := f.s

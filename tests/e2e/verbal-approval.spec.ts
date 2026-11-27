@@ -193,8 +193,8 @@ test.describe('CR-01 · paid on verbal approval', () => {
     await approvalCard.getByRole('link', { name: 'Record approval' }).click();
     await expect(approver).toHaveURL(new RegExp(`/requests/${req.id}$`));
     await expect(approver.locator('.banner.warn')).toContainText('on your verbal approval');
+    // Record approval joins the approver's normal bar; nothing to decide is offered.
     const bar = approver.locator('.action-bar');
-    await expect(bar.locator('button, a')).toHaveCount(1);
     await expect(bar.getByRole('button', { name: 'Record approval' })).toBeVisible();
     await expect(approver.getByRole('button', { name: /^Approve / })).toHaveCount(0);
     await expect(approver.getByRole('button', { name: 'Return for correction' })).toHaveCount(0);

@@ -452,7 +452,7 @@
       {{if .Perms.Can "reservation" "release"}}
       <label>
         <input type="radio" name="action" value="release" checked>
-        <span><b>Release it</b><small>Back to Approved — awaiting payment. Anyone in Accounts can pick it up.</small></span>
+        <span><b>Release it</b><small>{{if and .Request2.PaidOnVerbal (not .Request2.ApprovalRecordedAt) (eq .Request2.PaidAmount 0)}}Back to Awaiting approval — it is still urgent, and Accounts can pay it on the verbal approval again.{{else}}Back to Approved — awaiting payment. Anyone in Accounts can pick it up.{{end}}</small></span>
       </label>
       {{end}}
       {{if .Perms.Can "reservation" "reassign"}}

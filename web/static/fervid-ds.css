@@ -3807,6 +3807,8 @@ td .t-sub {
   .d-only { display: none !important; }
 
   .banner { flex-wrap: wrap; }
+  /* The text keeps its place beside the icon; only .b-actions wraps below. */
+  .banner > div { flex: 1 1 0; }
 
   .banner .b-actions {
     width: 100%;
