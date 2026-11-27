@@ -171,7 +171,7 @@ export default page({
 
     section('The administrator role'),
     prose(
-      'Admin is the widest role there is. It holds every one of the 66 permissions the product ' +
+      'Admin is the widest role there is. It holds every one of the 67 permissions the product ' +
       'defines and the `all` scope on both requests and payments, which makes it a strict superset ' +
       'of the other three. That is why an administrator reaches every screen, and why you cannot ' +
       'reproduce a colleague’s missing button on your own account — see ' +

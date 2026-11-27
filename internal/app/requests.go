@@ -1286,12 +1286,19 @@ func (a *App) requestsExport(w http.ResponseWriter, r *http.Request) {
 		if req.ApprovedAmount != nil {
 			approved = csvAmount(*req.ApprovedAmount)
 		}
-		rows = append(rows, []string{csvText(req.Number), requestStatusText(csvText(req.Status)), typeLabel(req.Type), csvText(req.ShortTitle),
+		firstPaid := "" // only a recorded verbal approval needs it, for the gap
+		if req.PaidOnVerbal && req.ApprovalRecordedAt != nil {
+			if firstPaid, err = a.firstPaidOn(r.Context(), req.ID); err != nil {
+				a.respondStoreError(w, r, err)
+				return
+			}
+		}
+		rows = append(rows, append([]string{csvText(req.Number), requestStatusText(csvText(req.Status)), typeLabel(req.Type), csvText(req.ShortTitle),
 			csvAmount(req.Amount), approved, csvText(req.Vendor), csvText(req.RequesterName), csvText(req.ManagerName),
-			req.CreatedAt.Format(time.DateOnly)})
+			req.CreatedAt.Format(time.DateOnly)}, verbalCSVCells(req, firstPaid)...))
 	}
 	a.sendCSV(w, r, "requests.csv",
-		[]string{"Number", "Status", "Type", "Title", "Amount", "Approved amount", "Payee", "Requester", "Approver", "Created"}, rows)
+		append([]string{"Number", "Status", "Type", "Title", "Amount", "Approved amount", "Payee", "Requester", "Approver", "Created"}, verbalCSVHeader...), rows)
 }
 
 // optionalID returns nil for an id of 0 or less, else a pointer to id.

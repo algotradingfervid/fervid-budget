@@ -136,6 +136,7 @@
          so the pill checks for an active hold first and says "On hold" rather
          than "Approved, awaiting payment". */}}
     {{if activeHold .Request2}}<span class="pill hold">On hold</span>{{else}}{{$p := statusPill .Request2 .User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>{{end}}
+    {{template "verbal_pill" .Request2}}
     {{$w := waitingOn .Request2 .User.ID}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>
   </div>
 </div>

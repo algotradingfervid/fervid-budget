@@ -67,6 +67,10 @@
     <option value="voided" {{select .Status "voided"}}>Removed / voided</option>
     <option value="all" {{select .Status "all"}}>All</option>
   </select></label>
+  <label>Show<select name="show">
+    <option value="" {{select .Show ""}}>All payments</option>
+    <option value="verbal" {{select .Show "verbal"}}>Paid on verbal approval</option>
+  </select></label>
   <label class="search-label">Search<input name="q" value="{{.Query}}" placeholder="Project, head, payee, invoice..."></label>
   <button>Filter</button><a class="btn outline" href="/payments">Reset</a>
 </form>
@@ -95,7 +99,7 @@
           <td data-label="Mode">{{paymentMode .PaymentMode}}</td>
           <td data-label="Reference"><span><span class="nowrap">{{.InvoiceNo}}</span>{{if .ReferenceNo}}<br><small>{{.ReferenceNo}}</small>{{end}}</span></td>
           <td data-label="Entered by">{{.EnteredByName}}</td>
-          <td data-label="Status">{{if voided .}}<span class="pill bad">Removed</span>{{else}}<span class="pill good">Active</span>{{end}}</td>
+          <td data-label="Status">{{if voided .}}<span class="pill bad">Removed</span>{{else}}<span class="pill good">Active</span>{{end}}{{template "verbal_ledger_pill" .}}</td>
           <td class="actions-cell" data-label="Actions"><span><a class="btn small" href="/payments/{{.ID}}">View</a>{{if and ($.Perms.Can "payment" "edit") (not .RequestID) (not $.Locked) (not (voided .))}}<a class="btn small outline" href="/payments/{{.ID}}/edit">Edit</a>{{if $.Perms.Can "payment" "void"}}
                 <details class="inline-danger">
                   <summary>Remove</summary>
@@ -191,9 +195,10 @@
 </div>
 
 <div class="card">
-  <div class="card-head"><h2>Payment</h2><span class="pill neutral no-dot">Read-only</span></div>
+  <div class="card-head"><h2>Payment</h2>{{template "verbal_pill" .Request2}}<span class="pill neutral no-dot">Read-only</span></div>
   <dl class="dl">
     <div><dt>Paid on</dt><dd>{{dateLong .Payment.PaidOn}}</dd></div>
+    {{template "verbal_payment_rows" (dict "Req" .Request2 "FirstPaidOn" .Payment.RequestFirstPaidOn)}}
     <div><dt>Mode</dt><dd>{{paymentMode .Payment.PaymentMode}}</dd></div>
     {{if .Payment.ReferenceNo}}<div><dt>Reference</dt><dd class="num">{{.Payment.ReferenceNo}}</dd></div>{{end}}
     <div><dt>Recorded by</dt><dd>{{.Payment.EnteredByName}} at {{date .Payment.CreatedAt}}</dd></div>

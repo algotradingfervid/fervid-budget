@@ -19,6 +19,7 @@
   </span>
   <span class="rc-foot">
     {{$p := statusPill $r .ViewerID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>
+    {{template "verbal_pill" $r}}
     <span class="waiting {{$w.Class}}">{{$w.Text}}</span>
   </span>
 </a>

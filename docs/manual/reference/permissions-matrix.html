@@ -110,17 +110,17 @@
 <p class="crumb"><a href="../index.html">Manual</a> <span>/</span> Reference</p>
 <header class="page-head"><h1>The permission matrix</h1><p class="lede">Which of the four built-in roles may do what, taken from the running system.</p></header>
 <p>Nothing in this product decides anything by looking at a role name. Every screen, every button and every route asks the same question — does this person hold this permission — and the answer comes from the roles their account carries. A permission is a pair: a resource and an action, written here as <code>request:withdraw</code>.</p>
-<p>There are 21 resources and 66 permissions between them. Four roles ship with the product, and this is what each of them holds.</p>
+<p>There are 21 resources and 67 permissions between them. Four roles ship with the product, and this is what each of them holds.</p>
 <div class="table-wrap"><table><caption>The four built-in roles, as they stand in this system today. Both the descriptions and the counts are read from the live data.</caption><thead><tr><th scope="col">Role</th><th scope="col">What it is for</th><th scope="col">Permissions held</th><th scope="col">People holding it</th></tr></thead><tbody>
-<tr><td>Requester</td><td>Raise and manage your own payment requests.</td><td>9 of 66</td><td>30</td></tr>
-<tr><td>Manager</td><td>Review and decide on payment requests.</td><td>11 of 66</td><td>12</td></tr>
-<tr><td>Accounts</td><td>Process approved requests and record payments.</td><td>19 of 66</td><td>10</td></tr>
-<tr><td>Admin</td><td>Full administrative access.</td><td>All 66</td><td>4</td></tr>
+<tr><td>Requester</td><td>Raise and manage your own payment requests.</td><td>9 of 67</td><td>30</td></tr>
+<tr><td>Manager</td><td>Review and decide on payment requests.</td><td>11 of 67</td><td>12</td></tr>
+<tr><td>Accounts</td><td>Process approved requests and record payments.</td><td>20 of 67</td><td>10</td></tr>
+<tr><td>Admin</td><td>Full administrative access.</td><td>All 67</td><td>4</td></tr>
 </tbody></table></div>
 <aside class="callout callout-note"><p>A person can hold more than one role, and their permissions are the union of all of them. These four are only the ones the product ships with — an administrator can create others, so your organisation may have roles this page does not name.</p></aside>
 <h2 id="the-matrix">The matrix</h2>
 <p>Read a row as &quot;may this role take this action on this thing&quot;. A tick is a grant that exists in the database right now.</p>
-<div class="table-wrap"><table><caption>All 66 permissions against the four built-in roles.</caption><thead><tr><th scope="col">Resource</th><th scope="col">Action</th><th scope="col">Requester</th><th scope="col">Manager</th><th scope="col">Accounts</th><th scope="col">Admin</th></tr></thead><tbody>
+<div class="table-wrap"><table><caption>All 67 permissions against the four built-in roles.</caption><thead><tr><th scope="col">Resource</th><th scope="col">Action</th><th scope="col">Requester</th><th scope="col">Manager</th><th scope="col">Accounts</th><th scope="col">Admin</th></tr></thead><tbody>
 <tr><td><code>approval</code></td><td><code>accept_partial</code></td><td>—</td><td>✓</td><td>—</td><td>✓</td></tr>
 <tr><td><code>approval</code></td><td><code>approve</code></td><td>—</td><td>✓</td><td>—</td><td>✓</td></tr>
 <tr><td><code>approval</code></td><td><code>cancel</code></td><td>—</td><td>✓</td><td>—</td><td>✓</td></tr>
@@ -150,6 +150,7 @@
 <tr><td><code>payment</code></td><td><code>edit</code></td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
 <tr><td><code>payment</code></td><td><code>hold</code></td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
 <tr><td><code>payment</code></td><td><code>mark_partial</code></td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
+<tr><td><code>payment</code></td><td><code>pay_verbal</code></td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
 <tr><td><code>payment</code></td><td><code>process</code></td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
 <tr><td><code>payment</code></td><td><code>settle</code></td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
 <tr><td><code>payment</code></td><td><code>view</code></td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
@@ -188,7 +189,7 @@
 <tr><td><code>vendor_bank</code></td><td><code>edit</code></td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
 <tr><td><code>vendor_bank</code></td><td><code>view</code></td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
 </tbody></table></div>
-<p>The roles screen does not draw all 66 rows. It groups them into nine pages and seven action columns, so one tick there can stand for several permissions at once — the <strong>Approve</strong> cell on the Payment requests row covers five <code>approval</code> actions together (approve, reject, return, reassign and accept_partial), while the sixth, <code>approval:cancel</code>, sits in the <strong>Cancel</strong> cell with <code>request:withdraw</code> and <code>request:cancel</code>. Every row carries an Advanced disclosure listing its individual permissions, which is where you go when you need one of them and not the rest.</p>
+<p>The roles screen does not draw all 67 rows. It groups them into nine pages and seven action columns, so one tick there can stand for several permissions at once — the <strong>Approve</strong> cell on the Payment requests row covers five <code>approval</code> actions together (approve, reject, return, reassign and accept_partial), while the sixth, <code>approval:cancel</code>, sits in the <strong>Cancel</strong> cell with <code>request:withdraw</code> and <code>request:cancel</code>. Every row carries an Advanced disclosure listing its individual permissions, which is where you go when you need one of them and not the rest.</p>
 <figure class="shot">
   <button class="shot-btn" type="button" data-full="../assets/shots/admin/roles.png" aria-label="Enlarge: The roles screen with the Accounts role open. On the right, **Records it can see** is the data scope for that row.">
     <img src="../assets/shots/admin/roles.png" alt="The permission matrix: what each role may do, and how much data it may see." loading="lazy" width="1440">
@@ -230,7 +231,7 @@
 <p>The accounts role adds <strong>Accounts queue</strong>, <strong>Recoverables</strong> and <strong>Payments ledger</strong>, and keeps the variance grid and reports. It cannot reach the approvals queue — no approval permission at all — nor budgets, monthly plans, the masters or administration. It can export reports and the recoverables list, but not the variance grid.</p>
 <aside class="callout callout-warning"><p><code>reservation:reassign</code> is an administrator permission. An accountant can release a claim they hold themselves, but taking one off a colleague is not theirs to do. Somebody who opens the release screen for a colleague's claim is told &quot;Only the person holding this reservation can release it.&quot;; a release sent from a page that went out of date while the claim changed hands is refused with &quot;Only the assignee may release this request&quot;.</p></aside>
 <h3 id="admin">Admin</h3>
-<p>The administrator holds all 66 permissions and reaches every screen. The full menu is what that looks like.</p>
+<p>The administrator holds all 67 permissions and reaches every screen. The full menu is what that looks like.</p>
 <figure class="shot">
   <button class="shot-btn" type="button" data-full="../assets/shots/shared/sidebar-admin.png" aria-label="Enlarge: An administrator’s sidebar, here on the Configuration screen: Requests, Payments, Budget, Reports, Masters and Admin, every group present.">
     <img src="../assets/shots/shared/sidebar-admin.png" alt="The sidebar as an administrator sees it, with every section the product has." loading="lazy" width="1440">
@@ -242,7 +243,7 @@
 <dl class="faq"><dt>My colleague can open a screen I cannot.</dt><dd><p>That is roles, not a fault. Each screen is tied to a permission, and your menu lists only what your roles carry. Ask an administrator if you need one added.</p></dd>
 <dt>I opened a request URL a colleague sent me and got &quot;not found&quot;, but they can see it.</dt><dd><p>Your data scope does not reach it. A Requester's scope is <code>own</code>, so anything raised by somebody else answers 404 whether or not it exists. See <a href="../reference/error-messages.html">Messages and refusals</a>.</p></dd>
 <dt>Can an approver approve their own request?</dt><dd><p>Never, whatever roles they hold. Their own name is structurally absent from the approver list on the form, and the store refuses the decision even if a request somehow reached that state.</p></dd>
-<dt>Why does the roles screen show fewer rows than this page?</dt><dd><p>It groups the 66 permissions into nine pages and seven columns so the common case is one tick. Open the Advanced disclosure on a row to see and set its individual permissions.</p></dd></dl>
+<dt>Why does the roles screen show fewer rows than this page?</dt><dd><p>It groups the 67 permissions into nine pages and seven columns so the common case is one tick. Open the Advanced disclosure on a row to see and set its individual permissions.</p></dd></dl>
 <nav class="pager" aria-label="Within this section"><a class="pager-prev" href="../reference/statuses-and-badges.html"><span>Previous</span>Statuses and badges</a><a class="pager-next" href="../reference/error-messages.html"><span>Next</span>Messages and refusals</a></nav>
 </div>
 </main>

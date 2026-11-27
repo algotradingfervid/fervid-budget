@@ -170,6 +170,13 @@ type Payment struct {
 	// request). A "recoverable" payment has no head, so a screen reads this to
 	// name it rather than print an empty "Project / Head".
 	Treatment string
+	// The linked request's verbal-approval facts (CR-01), read so the ledger
+	// and CSV need no request per row: whether Accounts paid on a verbal
+	// approval, when the approver recorded it, and the request's earliest
+	// payment day that is not voided ("" with no request).
+	PaidOnVerbal       bool
+	ApprovalRecordedAt *time.Time
+	RequestFirstPaidOn string
 }
 
 // Attachment is a file stored against a ledger payment.
@@ -440,6 +447,9 @@ type PaymentListOptions struct {
 	// ExcludeRecoverable leaves out payments that settle a recoverable request.
 	// The variance grid sets it: a recoverable is a deposit, not budget spend.
 	ExcludeRecoverable bool
+	// PaidOnVerbal keeps only payments whose request was paid on a verbal
+	// approval: the ledger's "Paid on verbal approval" filter.
+	PaidOnVerbal bool
 }
 
 // Request is one payment request with the names its screens show joined in.
