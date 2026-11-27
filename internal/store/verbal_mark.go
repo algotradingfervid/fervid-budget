@@ -109,18 +109,15 @@ func markUrgentSummary(actor User, before Request, reason string, v *VerbalAppro
 	}
 	b.WriteString(".")
 	if v != nil {
-		day := v.On
-		if t, err := time.Parse(time.DateOnly, v.On); err == nil {
-			day = t.Format("2 Jan 2006")
-		}
-		fmt.Fprintf(&b, " Verbal approval from %s %s, %s.", before.ManagerName, markUrgentHow(v.How), day)
+		fmt.Fprintf(&b, " Verbal approval from %s %s, %s.", before.ManagerName, VerbalHowPhrase(v.How), longDay(v.On))
 	}
 	return b.String()
 }
 
-// markUrgentHow is how a verbal approval was given, as it reads after the
-// approver's name: "by phone", "in person" or "by message".
-func markUrgentHow(how string) string {
+// VerbalHowPhrase is how a verbal approval was given, as it reads after the
+// approver's name: "by phone", "in person" or "by message". Audit summaries
+// and screens (the "verbalHow" template function) both use it.
+func VerbalHowPhrase(how string) string {
 	switch how {
 	case "phone":
 		return "by phone"

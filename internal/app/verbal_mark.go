@@ -35,9 +35,6 @@ type markUrgentSheet struct {
 // markUrgentHow is one option of the "How" select.
 type markUrgentHow struct{ Value, Label string }
 
-// markUrgentHowLabels label store.VerbalHows, in the same order.
-var markUrgentHowLabels = map[string]string{"phone": "Phone call", "in_person": "In person", "message": "Message"}
-
 // markUrgentSheetFor returns the window for req as the reader may use it, or
 // nil when they may not: they must have raised it, hold request:edit, the
 // request must be pending and the urgency policy not "disabled". The store
@@ -71,7 +68,7 @@ func (a *App) markUrgentSheetFor(r *http.Request, req store.Request) (*markUrgen
 		sheet.On = sheet.Today
 	}
 	for _, how := range store.VerbalHows {
-		sheet.Hows = append(sheet.Hows, markUrgentHow{Value: how, Label: markUrgentHowLabels[how]})
+		sheet.Hows = append(sheet.Hows, markUrgentHow{Value: how, Label: verbalHowTexts[how]})
 	}
 	return sheet, nil
 }

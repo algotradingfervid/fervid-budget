@@ -96,7 +96,7 @@ func TestVerbalLedgerPill(t *testing.T) {
 
 func TestVerbalApprovalText(t *testing.T) {
 	req := store.Request{ManagerName: "Kavita Rao", VerbalHow: "phone", VerbalOn: "2026-11-18"}
-	if got, want := verbalApprovalText(req), "Kavita Rao · Phone call · 18 Nov 2026"; got != want {
+	if got, want := verbalApprovalText(req), "Kavita Rao · Phone call · 18 November 2026"; got != want {
 		t.Errorf("verbalApprovalText = %q, want %q", got, want)
 	}
 	if got := verbalApprovalText(store.Request{ManagerName: "Kavita Rao"}); got != "" {
@@ -175,7 +175,7 @@ func TestVerbalApprovalShowsOnRequestPageHistoryAndPaymentDetail(t *testing.T) {
 	detail := s.get(fmt.Sprintf("/payments/%d", f.payID))
 	mustContain(t, "payment detail before recording", detail,
 		`<span class="pill verbal no-dot">Paid on verbal approval</span>`,
-		"<dt>Verbal approval</dt>", "Phone call · 18 Sep 2026",
+		"<dt>Verbal approval</dt>", "Phone call · 18 September 2026",
 		"<dt>Verbal approval recorded by</dt><dd>Arun Mehta · checked by Priya Nair</dd>",
 		"<dt>Approval recorded</dt><dd>To be recorded</dd>",
 		"Away at Pune audit; approved on call 10:40.")

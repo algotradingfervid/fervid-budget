@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // staleVerbalFixture is a pending urgent request with a verbal approval the
@@ -203,6 +204,25 @@ func TestPaidEarlierOnVerbalApprovalAuditsTheVerbalColumns(t *testing.T) {
 	}
 	if !strings.Contains(before, `"paid_on_verbal":0`) {
 		t.Errorf("audit before %s lacks paid_on_verbal 0", before)
+	}
+}
+
+func TestVerbalHowPhrase(t *testing.T) {
+	for how, want := range map[string]string{"phone": "by phone", "in_person": "in person", "message": "by message", "": ""} {
+		if got := VerbalHowPhrase(how); got != want {
+			t.Errorf("VerbalHowPhrase(%q) = %q, want %q", how, got, want)
+		}
+	}
+	// The audit line of a paid-earlier verbal approval reads like every other.
+	if got, want := payVerbalLabel(VerbalApproval{How: "in_person", On: "2026-11-18"}), "in person, 18 Nov 2026"; got != want {
+		t.Errorf("payVerbalLabel = %q, want %q", got, want)
+	}
+}
+
+func TestApprovalGapDaysIsExportedInLocalDays(t *testing.T) {
+	recorded := time.Date(2026, 11, 21, 10, 0, 0, 0, time.Local)
+	if got, err := ApprovalGapDays(recorded, "2026-11-18"); err != nil || got != 3 {
+		t.Fatalf("ApprovalGapDays = %d, %v; want 3", got, err)
 	}
 }
 

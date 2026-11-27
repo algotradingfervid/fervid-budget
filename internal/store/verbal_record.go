@@ -109,6 +109,13 @@ func approvalGapDays(now time.Time, loc *time.Location, firstPaidOn string) (int
 	return max(days, 0), nil
 }
 
+// ApprovalGapDays is approvalGapDays on the server's local clock: the local
+// calendar days from firstPaidOn to the day recorded falls on, 0 when the
+// payment is dated later. Screens and the export use it for the gap.
+func ApprovalGapDays(recorded time.Time, firstPaidOn string) (int, error) {
+	return approvalGapDays(recorded, time.Local, firstPaidOn)
+}
+
 // gapDaysText is the tail of "Recorded … after payment".
 func gapDaysText(days int) string {
 	switch days {
@@ -121,7 +128,7 @@ func gapDaysText(days int) string {
 }
 
 // longDay writes a YYYY-MM-DD day as "18 Nov 2026"; anything else is returned
-// as it is.
+// as it is. It is the one day format of the verbal-approval audit summaries.
 func longDay(day string) string {
 	t, err := time.Parse(time.DateOnly, day)
 	if err != nil {

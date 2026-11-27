@@ -117,6 +117,7 @@ func templateFuncs() template.FuncMap {
 
 		// Paid on verbal approval (CR-01): verbal_display.go.
 		"verbalApproval":   verbalApprovalText,
+		"verbalHow":        store.VerbalHowPhrase,
 		"approvalRecorded": approvalRecordedText,
 		"verbalLedgerPill": verbalLedgerPill,
 		// Configuration. The screen renders this table, so adding a section

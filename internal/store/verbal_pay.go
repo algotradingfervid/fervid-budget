@@ -8,7 +8,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -127,11 +126,7 @@ func verbalApprovalForPayment(v VerbalApproval, submittedAt sql.NullTime, now ti
 // payVerbalLabel reads a validated verbal approval for an audit summary:
 // "by phone, 18 Nov 2026".
 func payVerbalLabel(v VerbalApproval) string {
-	day := v.On
-	if t, err := time.Parse("2006-01-02", v.On); err == nil {
-		day = t.Format("2 Jan 2006")
-	}
-	return "by " + strings.ReplaceAll(v.How, "_", " ") + ", " + day
+	return VerbalHowPhrase(v.How) + ", " + longDay(v.On)
 }
 
 // releaseVerbalReservationTx sends a processing request that was taken on a
