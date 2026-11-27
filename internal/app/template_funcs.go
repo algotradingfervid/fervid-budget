@@ -113,6 +113,11 @@ func templateFuncs() template.FuncMap {
 		"roleAuditChanges":   roleAuditChanges,
 		"vendorAuditChanges": vendorAuditChanges,
 		"approverAvailable":  approverAvailable,
+
+		// Paid on verbal approval (CR-01): verbal_display.go.
+		"verbalApproval":   verbalApprovalText,
+		"approvalRecorded": approvalRecordedText,
+		"verbalLedgerPill": verbalLedgerPill,
 		// Configuration. The screen renders this table, so adding a section
 		// means appending to it and nothing else.
 		"configSections": func() []ConfigSection { return configSections },

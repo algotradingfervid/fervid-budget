@@ -27,6 +27,8 @@ func TestAuditActionLabelsAndClasses(t *testing.T) {
 		"export": {"Exported", "neutral"}, "login": {"Logged in", "neutral"},
 		"logout": {"Logged out", "neutral"}, "login_failed": {"Login failed", "bad"},
 		"view": {"Viewed", "neutral"}, "": {"", "neutral"}, "no_such_action": {"no_such_action", "neutral"},
+		"mark_urgent": {"Marked urgent", "warn"}, "reserve_verbal": {"Reserved on verbal approval", "info"},
+		"record_approval": {"Approval recorded", "good"},
 	}
 	for action, w := range want {
 		if got := actionText(action); got != w[0] {
@@ -48,9 +50,9 @@ func TestAuditFilterOptionsOrder(t *testing.T) {
 	}
 	wantActions := []string{
 		"create", "update", "delete", "attach", "comment",
-		"submit", "approve", "return", "reject", "withdraw", "reraise",
-		"cancel_request", "cancel", "approval_reassign",
-		"process", "release", "reassign", "hold", "unhold",
+		"submit", "approve", "record_approval", "return", "reject", "withdraw", "reraise",
+		"mark_urgent", "cancel_request", "cancel", "approval_reassign",
+		"process", "reserve_verbal", "release", "reassign", "hold", "unhold",
 		"settle", "mark_partial", "accept_partial", "concern", "remind",
 		"recovery", "void", "lock", "unlock", "settings", "export",
 		"login", "logout", "login_failed",

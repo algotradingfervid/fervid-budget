@@ -2069,6 +2069,9 @@ td.actions-cell > span { display: flex; flex-wrap: wrap; gap: 6px; align-items: 
 .pill.bad        { color: var(--bad);     background: var(--bad-soft);   border-color: var(--bad-line); }
 .pill.info       { color: var(--info);    background: var(--info-soft);  border-color: var(--info-line); }
 .pill.warn       { color: var(--warn);    background: var(--warn-soft);  border-color: var(--warn-line); }
+/* Paid on verbal approval (CR-01); paidwait: the approver has yet to record it. */
+.pill.verbal     { color: var(--warn);    background: var(--warn-soft);  border-color: var(--warn-line); }
+.pill.paidwait   { color: var(--info);    background: var(--info-soft);  border-color: var(--info-line); }
 
 /* Variance-grid tones. The grid writes the head's status straight into the
    class, so these names come from the Go code (statusForView), not from here.

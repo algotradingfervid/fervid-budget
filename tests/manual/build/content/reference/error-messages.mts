@@ -181,7 +181,9 @@ export default page({
 
     note(`A payment against a request also cannot be dated before the day the request was approved:
        "payment date cannot precede approval". Money paid before anybody approved the spend is not a
-       payment against that approval.`),
+       payment against that approval. An urgent request that Accounts paid on the approver’s verbal
+       approval is checked against the day of that verbal approval instead, so it can be paid before
+       the approver records the approval in the app.`),
 
     section(`Expired forms`),
 

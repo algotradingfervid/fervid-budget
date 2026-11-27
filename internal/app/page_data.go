@@ -40,6 +40,7 @@ type PageData struct {
 	Month    string
 	Status   string
 	Query    string
+	Show     string // the payment ledger's "Show" filter: "" or "verbal" (CR-01)
 	Grid     store.GridData
 	Projects []store.Project
 	// AllProjects is every project, retired ones included. Projects is the

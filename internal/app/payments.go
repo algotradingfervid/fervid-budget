@@ -41,9 +41,13 @@ func (a *App) payments(w http.ResponseWriter, r *http.Request) {
 	month := validMonthOrCurrent(r.URL.Query().Get("month"))
 	status := queryDefault(r, "status", "active")
 	q := r.URL.Query().Get("q")
+	show := ""
+	if r.URL.Query().Get("show") == "verbal" {
+		show = "verbal"
+	}
 	u := auth.CurrentUser(r)
 	payments, err := a.st.ListPayments(r.Context(), store.PaymentListOptions{
-		Month: month, Status: status, Query: q,
+		Month: month, Status: status, Query: q, PaidOnVerbal: show == "verbal",
 		Scope: a.auth.Scope(u, "payment"), ViewerID: u.ID,
 	})
 	if err != nil {
@@ -56,7 +60,7 @@ func (a *App) payments(w http.ResponseWriter, r *http.Request) {
 			total += payment.Amount
 		}
 	}
-	a.render(w, r, "payments", PageData{Title: "Payments", Month: month, Status: status, Query: q, Payments: payments, PaymentTotal: total, Locked: a.st.IsLocked(r.Context(), month)})
+	a.render(w, r, "payments", PageData{Title: "Payments", Month: month, Status: status, Query: q, Show: show, Payments: payments, PaymentTotal: total, Locked: a.st.IsLocked(r.Context(), month)})
 }
 
 // paymentCreate records a payment against a request the caller has reserved

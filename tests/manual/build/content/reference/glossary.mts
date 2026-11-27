@@ -127,7 +127,7 @@ export default page({
     table(
       [`Term`, `What it means here`],
       [
-        [`Permission`, `A pair of a resource and an action, written \`request:withdraw\`. There are 66 of them. Every screen, control and route is gated on one, and nothing in the product decides anything by looking at a role name.`],
+        [`Permission`, `A pair of a resource and an action, written \`request:withdraw\`. There are 67 of them. Every screen, control and route is gated on one, and nothing in the product decides anything by looking at a role name.`],
         [`Role`, `A named bundle of permissions and data scopes. Roles are data, not code: an administrator can create them, copy them and change them. Four ship with the product, and a person may hold more than one.`],
         [`Data scope`, `Which records a permission reaches. \`own\` means only what you raised, \`assigned\` means where you are the requester or the approver, \`all\` means everything, and no scope at all means nothing. Only requests and payments are scoped.`],
         [`Default approver`, `The approver pre-selected on a person’s request form. An administrator sets it in the **Edit** panel of that person's user record, and — depending on configuration — they may or may not be allowed to choose somebody else.`],

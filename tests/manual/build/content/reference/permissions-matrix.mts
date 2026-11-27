@@ -13,16 +13,16 @@ export default page({
        written here as \`request:withdraw\`.`,
     ),
     prose(
-      `There are 21 resources and 66 permissions between them. Four roles ship with the product, and
+      `There are 21 resources and 67 permissions between them. Four roles ship with the product, and
        this is what each of them holds.`,
     ),
     table(
       ['Role', 'What it is for', 'Permissions held', 'People holding it'],
       [
-        ['Requester', 'Raise and manage your own payment requests.', '9 of 66', '30'],
-        ['Manager', 'Review and decide on payment requests.', '11 of 66', '12'],
-        ['Accounts', 'Process approved requests and record payments.', '19 of 66', '10'],
-        ['Admin', 'Full administrative access.', 'All 66', '4'],
+        ['Requester', 'Raise and manage your own payment requests.', '9 of 67', '30'],
+        ['Manager', 'Review and decide on payment requests.', '11 of 67', '12'],
+        ['Accounts', 'Process approved requests and record payments.', '20 of 67', '10'],
+        ['Admin', 'Full administrative access.', 'All 67', '4'],
       ],
       'The four built-in roles, as they stand in this system today. Both the descriptions and the counts are read from the live data.',
     ),
@@ -69,6 +69,7 @@ export default page({
         ['`payment`', '`edit`', '—', '—', '✓', '✓'],
         ['`payment`', '`hold`', '—', '—', '✓', '✓'],
         ['`payment`', '`mark_partial`', '—', '—', '✓', '✓'],
+        ['`payment`', '`pay_verbal`', '—', '—', '✓', '✓'],
         ['`payment`', '`process`', '—', '—', '✓', '✓'],
         ['`payment`', '`settle`', '—', '—', '✓', '✓'],
         ['`payment`', '`view`', '—', '—', '✓', '✓'],
@@ -107,10 +108,10 @@ export default page({
         ['`vendor_bank`', '`edit`', '—', '—', '—', '✓'],
         ['`vendor_bank`', '`view`', '—', '—', '—', '✓'],
       ],
-      'All 66 permissions against the four built-in roles.',
+      'All 67 permissions against the four built-in roles.',
     ),
     prose(
-      `The roles screen does not draw all 66 rows. It groups them into nine pages and seven action
+      `The roles screen does not draw all 67 rows. It groups them into nine pages and seven action
        columns, so one tick there can stand for several permissions at once — the **Approve** cell on
        the Payment requests row covers five \`approval\` actions together (approve, reject, return,
        reassign and accept_partial), while the sixth, \`approval:cancel\`, sits in the **Cancel** cell
@@ -223,7 +224,7 @@ export default page({
 
     subsection('Admin'),
     prose(
-      `The administrator holds all 66 permissions and reaches every screen. The full menu is what that
+      `The administrator holds all 67 permissions and reaches every screen. The full menu is what that
        looks like.`,
     ),
     shot(
@@ -265,7 +266,7 @@ export default page({
       },
       {
         q: 'Why does the roles screen show fewer rows than this page?',
-        a: `It groups the 66 permissions into nine pages and seven columns so the common case is one
+        a: `It groups the 67 permissions into nine pages and seven columns so the common case is one
             tick. Open the Advanced disclosure on a row to see and set its individual permissions.`,
       },
     ]),

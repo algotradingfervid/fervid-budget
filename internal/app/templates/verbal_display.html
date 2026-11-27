@@ -1,0 +1,18 @@
+{{/* Paid on verbal approval (CR-01): the pieces the request, payment and ledger
+     screens include. The words come from verbal_display.go. */}}
+
+{{/* The "Paid on verbal approval" pill, for a request (store.Request). */}}
+{{define "verbal_pill"}}{{if .PaidOnVerbal}}<span class="pill verbal no-dot">Paid on verbal approval</span>{{end}}{{end}}
+
+{{/* The payment detail's verbal-approval rows, inside its <dl>. Takes
+     (dict "Req" <store.Request> "FirstPaidOn" <the request's first payment day>). */}}
+{{define "verbal_payment_rows"}}{{with .Req}}{{if .VerbalHow}}
+    <div><dt>Verbal approval</dt><dd>{{verbalApproval .}}</dd></div>
+    <div><dt>Verbal approval recorded by</dt><dd>{{.VerbalRecordedByName}}{{if .VerbalCheckedByName}} · checked by {{.VerbalCheckedByName}}{{end}}</dd></div>
+    {{if .VerbalNote}}<div style="grid-column:1/-1"><dt>Verbal approval note</dt><dd>{{.VerbalNote}}</dd></div>{{end}}
+{{end}}{{if .PaidOnVerbal}}
+    <div><dt>Approval recorded</dt><dd>{{approvalRecorded .ApprovalRecordedAt $.FirstPaidOn}}</dd></div>
+{{end}}{{end}}{{end}}
+
+{{/* The pill on a ledger row (store.Payment) paid on a verbal approval. */}}
+{{define "verbal_ledger_pill"}}{{if .PaidOnVerbal}} {{$v := verbalLedgerPill .}}<span class="pill {{$v.Class}} no-dot">{{$v.Text}}</span>{{end}}{{end}}

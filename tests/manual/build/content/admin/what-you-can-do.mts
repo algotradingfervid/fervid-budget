@@ -7,7 +7,7 @@ export default page({
   summary: 'The administrator reaches every screen in the product. Here is the map.',
   blocks: [
     prose(
-      `The administrator role holds every permission the product defines — all 66 of them, and the
+      `The administrator role holds every permission the product defines — all 67 of them, and the
        widest data scope on both requests and payments. It is a strict superset of the other three
        built-in roles, so anything a requester, an approver or the accounts team can reach, you can
        reach as well.

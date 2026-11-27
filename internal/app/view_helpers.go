@@ -134,12 +134,16 @@ func requestStatusText(status string) string {
 // Pill is a status pill: its CSS class and its text.
 type Pill struct{ Class, Text string }
 
-// statusPill is the pill for a request. Two cases need more than the status:
+// statusPill is the pill for a request. Three cases need more than the status:
+// money paid on a verbal approval the approver has not yet recorded reads
+// "Paid · approval to be recorded" (CR-01),
 // a reserved request names who has it ("With Accounts — taken by you"), and a
 // partial review with an open concern reads "Partial — under discussion".
 // Every screen showing a request's pill uses this.
 func statusPill(req store.Request, viewerID int64) Pill {
 	switch {
+	case req.ApprovalToRecord() && req.PaidAmount > 0:
+		return Pill{Class: "paidwait", Text: "Paid · approval to be recorded"}
 	case req.Status == "processing" && req.ProcessingByName != "":
 		holder := req.ProcessingByName
 		if req.ProcessingBy != nil && *req.ProcessingBy == viewerID {
@@ -214,11 +218,11 @@ func amountValue(paise int64) string {
 // (the thread on the request page).
 func threadDot(e store.ThreadEntry) string {
 	switch e.Action {
-	case "submit", "reraise", "unhold":
+	case "submit", "reraise", "unhold", "reserve_verbal":
 		return "brand"
-	case "approve":
+	case "approve", "record_approval":
 		return "ok"
-	case "return", "cancel_request", "cancel_decline", "hold":
+	case "return", "cancel_request", "cancel_decline", "hold", "mark_urgent":
 		return "warn"
 	case "reject", "cancel", "withdraw":
 		return "bad"
@@ -239,8 +243,10 @@ func threadGlyph(e store.ThreadEntry) string {
 	switch e.Action {
 	case "submit", "reraise":
 		return "＋"
-	case "approve":
+	case "approve", "record_approval":
 		return "✓"
+	case "mark_urgent":
+		return "!"
 	case "return":
 		return "↩"
 	case "reject", "withdraw":
@@ -249,7 +255,7 @@ func threadGlyph(e store.ThreadEntry) string {
 		return "✎"
 	case "cancel", "cancel_request", "cancel_decline", "hold":
 		return "⏸"
-	case "unhold":
+	case "unhold", "reserve_verbal":
 		return "◷"
 	default:
 		return "·"
