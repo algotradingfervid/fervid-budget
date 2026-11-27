@@ -1712,6 +1712,20 @@ pre {
   flex: 0 0 auto;
 }
 
+/* The verbal-approval section of the Mark as urgent window (verbal_mark.html). */
+.verbal-box {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-sm);
+}
+
+.verbal-box .checkline {
+  align-items: flex-start;
+}
+
 .budget-editor {
   overflow-x: auto;
 }

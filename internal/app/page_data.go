@@ -133,6 +133,9 @@ type PageData struct {
 	// worked out once so the button and the sheet agree with the route.
 	CanReassignApprover bool
 	NewUser             newUserForm
+	// MarkUrgent is the requester's "Mark as urgent" window (verbal_mark.go);
+	// nil when the reader may not use it on this request.
+	MarkUrgent *markUrgentSheet
 
 	// Vendor master. Vendor.Bank is nil for a caller without vendor_bank:view:
 	// the store does not even read the bank columns for them.
