@@ -10,8 +10,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
+
+	"fervidbudget/internal/money"
 )
 
 // SettingAccountsReview is the app setting that turns Accounts review on
@@ -37,9 +40,31 @@ type Deduction struct {
 // deductionKinds are the kinds a Deduction may have.
 var deductionKinds = map[string]bool{"tds": true, "tcs": true, "gst": true, "other": true}
 
+// MsgLineTooLarge refuses a deduction or split line above money.MaxAmount,
+// the cap on any one financial entry.
+const MsgLineTooLarge = "No single line can be more than ₹100 crore."
+
+// addLine adds one line's amount to a running total of lines, refusing a line
+// above money.MaxAmount and a total that would overflow int64. Without these,
+// lines near MaxInt64 wrap the total round to a small number that passes the
+// "adds up" and "leaves something to transfer" checks.
+func addLine(total, amount int64) (int64, error) {
+	if amount > money.MaxAmount {
+		return 0, fmt.Errorf("%w: %s", ErrValidation, MsgLineTooLarge)
+	}
+	// Backstop: with every line capped at MaxAmount it would take some 92
+	// million lines to overflow, so real input never reaches this. It stays
+	// so the sum is safe on its own, whatever the cap becomes.
+	if amount > 0 && total > math.MaxInt64-amount {
+		return 0, fmt.Errorf("%w: The lines add up to more than the app can hold.", ErrValidation)
+	}
+	return total + amount, nil
+}
+
 // ValidateDeductions checks deduction lines against the gross amount they are
-// withheld from: every kind is known, every amount is above zero, and the
-// lines leave something to transfer. An empty list is valid.
+// withheld from: every kind is known, every amount is above zero and within
+// the entry cap, and the lines leave something to transfer. An empty list is
+// valid.
 func ValidateDeductions(gross int64, ds []Deduction) error {
 	var total int64
 	for _, d := range ds {
@@ -49,7 +74,10 @@ func ValidateDeductions(gross int64, ds []Deduction) error {
 		if d.Amount <= 0 {
 			return fmt.Errorf("%w: Each deduction needs an amount above zero.", ErrValidation)
 		}
-		total += d.Amount
+		var err error
+		if total, err = addLine(total, d.Amount); err != nil {
+			return err
+		}
 	}
 	if len(ds) > 0 && total >= gross {
 		return fmt.Errorf("%w: The deductions leave nothing to transfer.", ErrValidation)

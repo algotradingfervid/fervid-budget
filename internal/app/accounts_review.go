@@ -327,9 +327,11 @@ func (a *App) savedOrSuggestedLines(r *http.Request, req store.Request) ([]Revie
 }
 
 // vendorTDS is the TDS section and rate on the request's vendor, when both are
-// on file and the rate is a positive number.
+// on file and the rate is a positive number. It offers nothing once a payment
+// exists: the deductions are then locked (C14), and the store would refuse a
+// suggested line as a change to them.
 func (a *App) vendorTDS(r *http.Request, req store.Request) (section, rate string, ok bool) {
-	if req.VendorID == nil {
+	if req.VendorID == nil || req.PaidAmount > 0 {
 		return "", "", false
 	}
 	v, err := a.st.Vendor(r.Context(), *req.VendorID, a.auth.Permissions(auth.CurrentUser(r)))
@@ -453,11 +455,12 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 	d := store.AccountsDecision{AssigneeID: parseID(r.FormValue("assignee_id")), Deductions: ds, Note: r.FormValue("note"), Revision: r.FormValue("revision")}
 	verbal := verbalReviewable(req)
 	if err == nil {
+		mayAssign := a.auth.Can(u, "reservation", "assign")
 		if verbal {
 			err = a.st.PayOnVerbalAndAssign(r.Context(), u, req.ID, r.FormValue("checked") == "on", nil, d,
-				a.auth.Can(u, "payment", "pay_verbal") && a.auth.Can(u, "accounts_review", "approve"))
+				a.auth.Can(u, "payment", "pay_verbal") && a.auth.Can(u, "accounts_review", "approve") && mayAssign)
 		} else {
-			err = a.st.AccountsApprove(r.Context(), u, req.ID, d, a.auth.Can(u, "accounts_review", "approve"))
+			err = a.st.AccountsApprove(r.Context(), u, req.ID, d, a.auth.Can(u, "accounts_review", "approve") && mayAssign)
 		}
 	}
 	if err != nil {

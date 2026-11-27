@@ -825,7 +825,7 @@ func (s *Store) ContinuePartial(ctx context.Context, actor User, id int64, note 
 	} else if on == "1" {
 		to = "accounts_review"
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?,processing_by=NULL,processing_at=NULL,assigned_by=NULL,concern_open=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='partial_review'`, to, id)
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?,processing_by=NULL,processing_at=NULL,assigned_by=NULL,assign_note='',concern_open=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='partial_review'`, to, id)
 	if err != nil {
 		return err
 	}

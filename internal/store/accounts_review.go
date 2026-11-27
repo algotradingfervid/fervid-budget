@@ -45,8 +45,9 @@ var ErrOwnReview = fmt.Errorf("%w: You raised or approved this request, so anoth
 const MsgNetNotPositive = "Net to transfer must be more than ₹0."
 
 // CleanDeductions trims the lines, lower-cases their kinds and checks them
-// against the gross amount: no negative amount, something left to transfer,
-// and ValidateDeductions' rules. It returns the cleaned lines.
+// against the gross amount: no negative amount, no line above the entry cap,
+// something left to transfer, and ValidateDeductions' rules. It returns the
+// cleaned lines.
 func CleanDeductions(gross int64, ds []Deduction) ([]Deduction, error) {
 	out := make([]Deduction, 0, len(ds))
 	var total int64
@@ -58,7 +59,10 @@ func CleanDeductions(gross int64, ds []Deduction) ([]Deduction, error) {
 		if d.Amount < 0 {
 			return nil, fmt.Errorf("%w: A deduction can't be negative.", ErrValidation)
 		}
-		total += d.Amount
+		var err error
+		if total, err = addLine(total, d.Amount); err != nil {
+			return nil, err
+		}
 		out = append(out, d)
 	}
 	if len(out) > 0 && total >= gross {
@@ -121,25 +125,30 @@ func upperFirstASCII(s string) string {
 // requireReviewerTx loads the request inside tx and checks the actor may
 // review it now: they can see it, hold accounts_review:<action>, and neither
 // raised nor approved it (a statutory request the actor raised is the
-// exception: management approved it).
-func requireReviewerTx(ctx context.Context, tx *sql.Tx, actor User, id int64, action string) (Request, error) {
+// exception: management approved it). It returns the actor's permissions as
+// read inside tx.
+func requireReviewerTx(ctx context.Context, tx *sql.Tx, actor User, id int64, action string) (Request, PermissionSet, error) {
 	req, ps, err := requestVisibleTx(ctx, tx, actor.ID, id)
 	if err != nil {
-		return req, err
+		return req, nil, err
 	}
 	if !ps.Can("accounts_review", action) {
-		return req, fmt.Errorf("%w: reviewing requests needs the Accounts review permission", ErrForbidden)
+		return req, nil, fmt.Errorf("%w: reviewing requests needs the Accounts review permission", ErrForbidden)
 	}
 	if req.Status != "accounts_review" {
-		return req, alreadyDecided(req)
+		return req, nil, alreadyDecided(req)
 	}
 	approver := req.ManagerID == actor.ID || (req.ApprovedBy != nil && *req.ApprovedBy == actor.ID)
 	raised := req.RequesterID == actor.ID && req.Type != "statutory"
 	if approver || raised {
-		return req, ErrOwnReview
+		return req, nil, ErrOwnReview
 	}
-	return req, nil
+	return req, ps, nil
 }
+
+// errNoAssignGrant refuses an approval that would assign the request without
+// reservation:assign, the grant for handing out payment work.
+var errNoAssignGrant = fmt.Errorf("%w: assigning a request for payment needs the Reservations: assign permission", ErrForbidden)
 
 // assigneeTx checks, inside tx, that the person a request is assigned to is
 // active and may record payments, and returns their name.
@@ -169,11 +178,16 @@ func assigneeTx(ctx context.Context, tx *sql.Tx, assigneeID int64) (string, erro
 }
 
 // saveDeductionsTx replaces a request's deduction lines, or, once a payment
-// exists, refuses any change to them (C14).
+// exists, refuses any change to them (C14). On a locked request, posting no
+// lines leaves the saved ones as they are: they already travelled on the
+// first payment, and a later review only reassigns.
 func saveDeductionsTx(ctx context.Context, tx *sql.Tx, requestID int64, ds []Deduction) error {
 	locked, err := deductionsLockedTx(ctx, tx, requestID)
 	if err != nil {
 		return err
+	}
+	if locked && len(ds) == 0 {
+		return nil
 	}
 	if locked {
 		current, err := queryDeductions(ctx, tx, `SELECT kind,section,rate,note,amount FROM request_deductions WHERE request_id=? ORDER BY sort_order,id`, requestID)
@@ -213,19 +227,23 @@ func decisionPhrase(actor User, assigneeID int64, assigneeName string, ds []Dedu
 // AccountsApprove is the Accounts Manager approving a request in Accounts
 // review for payment: it saves the deductions and assigns the request to one
 // person, who then records the payment. authorized is the handler-resolved
-// accounts_review:approve grant; it is checked again inside the transaction.
+// accounts_review:approve and reservation:assign grants together; both are
+// checked again inside the transaction.
 func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d AccountsDecision, authorized bool) error {
 	if !authorized {
-		return fmt.Errorf("%w: approving for payment needs the Accounts review permission", ErrForbidden)
+		return fmt.Errorf("%w: approving for payment needs the Accounts review and Reservations: assign permissions", ErrForbidden)
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	before, err := requireReviewerTx(ctx, tx, actor, id, "approve")
+	before, ps, err := requireReviewerTx(ctx, tx, actor, id, "approve")
 	if err != nil {
 		return err
+	}
+	if !ps.Can("reservation", "assign") {
+		return errNoAssignGrant
 	}
 	if err := requireRevision(ctx, tx, before, d.Revision, "this request changed while you were reviewing it. Nothing was saved. Look at it again before approving"); err != nil {
 		return err
@@ -266,8 +284,11 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 
 // AccountsSendBack is the Accounts Manager sending a request in Accounts
 // review back to its approver with a comment of at least 10 characters. It
-// returns to 'pending' with the same approver and without its approval; the
-// deductions stay on it as a draft for the next review. authorized is the
+// returns to 'pending' with the same approver and without its approval, and
+// its deduction lines are dropped: whatever the approver changes, the next
+// review starts again from the vendor suggestion. Once money has gone out it
+// is refused, because a request with a payment cannot go back to awaiting
+// approval; it is released or reassigned instead. authorized is the
 // handler-resolved accounts_review:return grant.
 func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comment, revision string, authorized bool) error {
 	if !authorized {
@@ -282,11 +303,19 @@ func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comm
 		return err
 	}
 	defer tx.Rollback()
-	before, err := requireReviewerTx(ctx, tx, actor, id, "return")
+	before, _, err := requireReviewerTx(ctx, tx, actor, id, "return")
 	if err != nil {
 		return err
 	}
 	if err := requireRevision(ctx, tx, before, revision, "this request changed while you were reviewing it. Nothing was saved. Look at it again before sending it back"); err != nil {
+		return err
+	}
+	if paid, err := deductionsLockedTx(ctx, tx, id); err != nil {
+		return err
+	} else if paid {
+		return fmt.Errorf("%w: Money has already gone out on this request. Release or reassign it instead of sending it back.", ErrValidation)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM request_deductions WHERE request_id=?`, id); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='pending', approved_amount=NULL, approved_by=NULL, approved_at=NULL,
@@ -325,6 +354,9 @@ func (s *Store) PayOnVerbalAndAssign(ctx context.Context, actor User, id int64, 
 func verbalDecisionTx(ctx context.Context, tx *sql.Tx, actor User, req Request, ps PermissionSet, d AccountsDecision) (string, error) {
 	if !ps.Can("accounts_review", "approve") {
 		return "", fmt.Errorf("%w: paying on a verbal approval needs the Accounts review permission", ErrForbidden)
+	}
+	if !ps.Can("reservation", "assign") {
+		return "", errNoAssignGrant
 	}
 	name, err := assigneeTx(ctx, tx, d.AssigneeID)
 	if err != nil {

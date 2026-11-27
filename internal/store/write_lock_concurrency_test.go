@@ -90,7 +90,7 @@ func TestReleaseAndReassignRaceHasOneWinner(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			reassignErr = s.ReassignReservation(ctx, mgr, id, successor.ID, "handing over", true)
+			reassignErr = s.ReassignReservation(ctx, mgr, id, successor.ID, "handing over", true, false)
 		}()
 		close(start)
 		wg.Wait()
