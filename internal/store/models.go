@@ -181,6 +181,11 @@ type Payment struct {
 	// other deductions (CR-03/05). Amount stays the settled (gross) amount, so
 	// every sum over payments is unchanged; BankAmount is what left the bank.
 	DeductionsTotal int64
+	// SplitTotal is set only on a head- or project-filtered list (the report
+	// drill-down) for a split statutory payment: Amount, Head and Project are
+	// then that head's or project's share, and SplitTotal is the whole bank
+	// payment, for the "share of ₹X split payment" marker. It is 0 otherwise.
+	SplitTotal int64
 }
 
 // BankAmount is the money that actually left the bank: the settled amount

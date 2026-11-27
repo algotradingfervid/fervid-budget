@@ -508,11 +508,14 @@ var accountsManagerNewGrants = []Grant{
 }
 
 // accountsManagerExtraGrants are what the Accounts Manager role holds on top
-// of a copy of the system Accounts role's grants.
+// of a copy of the system Accounts role's grants. The Accounts role cannot
+// raise requests, so the request grants let the Accounts Manager raise, edit,
+// withdraw and re-raise its statutory payments without a second role.
 var accountsManagerExtraGrants = []Grant{
 	{"accounts_review", "approve"}, {"accounts_review", "return"},
 	{"reservation", "assign"}, {"reservation", "reassign"}, {"reservation", "release"},
 	{"request", "create_statutory"}, {"statutory_category", "view"},
+	{"request", "create"}, {"request", "edit"}, {"request", "withdraw"}, {"request", "reraise"},
 	{"payment", "pay_verbal"},
 }
 

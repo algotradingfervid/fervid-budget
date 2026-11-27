@@ -55,7 +55,7 @@
       <input type="hidden" name="bucket" value="{{.Bucket}}">
       <div class="field"><label for="fs-ty">Type</label><select id="fs-ty" name="type">
         <option value="">Any type</option>
-        {{range requestTypes}}<option value="{{.Key}}" {{select $.TypeFilter .Key}}>{{.Label}}</option>{{end}}
+        {{range requestTypeFilters}}<option value="{{.Key}}" {{select $.TypeFilter .Key}}>{{.Label}}</option>{{end}}
       </select></div>
       <div class="field"><label for="fs-tr">Treatment</label><select id="fs-tr" name="treatment">
         <option value="">Any</option>
@@ -107,7 +107,7 @@
   <div class="field search"><label for="q">Search</label><input id="q" name="q" value="{{.Query}}" placeholder="Number, payee, requester, invoice, purpose…"></div>
   <div class="field"><label for="ty">Type</label><select id="ty" name="type">
     <option value="">Any type</option>
-    {{range requestTypes}}<option value="{{.Key}}" {{select $.TypeFilter .Key}}>{{.Label}}</option>{{end}}
+    {{range requestTypeFilters}}<option value="{{.Key}}" {{select $.TypeFilter .Key}}>{{.Label}}</option>{{end}}
   </select></div>
   <div class="field"><label for="tr">Treatment</label><select id="tr" name="treatment">
     <option value="">Any</option>

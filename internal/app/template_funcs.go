@@ -88,6 +88,11 @@ func templateFuncs() template.FuncMap {
 		"amountValue":  amountValue,
 		"dateLong":     formatLongDate,
 		"requestTypes": func() []requestTypeOption { return requestTypeOptions },
+		// The list filters offer every type, including Statutory payment,
+		// whose chooser card only some users see.
+		"requestTypeFilters": func() []requestTypeOption {
+			return append(append([]requestTypeOption(nil), requestTypeOptions...), requestTypeOption{Key: "statutory", Label: requestTypeLabels["statutory"]})
+		},
 		"requestTabs":  func() []requestTab { return requestTabs },
 		"approvalTabs": func() []approvalTab { return approvalTabs },
 		"threadDot":    threadDot,

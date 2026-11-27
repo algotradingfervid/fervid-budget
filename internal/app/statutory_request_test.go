@@ -26,13 +26,10 @@ func newStatutoryFixture(t *testing.T) statutoryFixture {
 	t.Helper()
 	s := newAppTestServer(t)
 	f := statutoryFixture{s: s}
-	// The seeded Accounts Manager role copies the Accounts role, which cannot
-	// raise requests (request:create); the senior accountant also holds
-	// Requester, as every person who raises requests does.
+	// The Accounts Manager holds only the seeded Accounts Manager role: v22
+	// gives it request:create/edit/withdraw/reraise so it can raise statutory
+	// payments on its own.
 	f.am = s.seedRoleUser("priya@example.test", "Priya Nair", statAMPassword, "Accounts Manager")
-	if err := s.st.SetUserRoles(s.ctx, s.admin(), f.am.ID, []int64{s.roleID(t, "Accounts Manager"), s.roleID(t, "Requester")}); err != nil {
-		t.Fatal(err)
-	}
 	f.approver = seedSecondApprover(t, s)
 	_, f.hqHead = s.seedHead("HQ")
 	f.hqProject = projectOf(t, s, f.hqHead)
@@ -174,6 +171,28 @@ func TestStatutoryCreateAndListMeta(t *testing.T) {
 		"Outside the budget", `<span class="pill statutory no-dot">Statutory · EPF · Oct 2026</span>`, "Split across projects")
 }
 
+// A user holding only the seeded Accounts Manager role opens the statutory
+// form and submits a TDS statutory payment (no Requester role needed).
+func TestAccountsManagerRoleAloneRaisesStatutory(t *testing.T) {
+	f := newStatutoryFixture(t)
+	roles, err := f.s.st.UserRoles(f.s.ctx, f.am.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(roles) != 1 || roles[0].Name != "Accounts Manager" {
+		t.Fatalf("the Accounts Manager holds roles %+v, want only Accounts Manager", roles)
+	}
+	requireStatus(t, f.s.request(http.MethodGet, "/requests/new?type=statutory", nil, ""), http.StatusOK)
+	id := createdID(t, f.s.postForm("/requests", f.tdsForm()))
+	req, err := f.s.st.Request(f.s.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Type != "statutory" || req.Status != "pending" || req.RequesterID != f.am.ID {
+		t.Fatalf("stored request: type=%q status=%q requester=%d", req.Type, req.Status, req.RequesterID)
+	}
+}
+
 func TestStatutorySplitMismatchShowsBanner(t *testing.T) {
 	f := newStatutoryFixture(t)
 	resp := f.s.postForm("/requests", f.epfForm("68,000", "1,66,000"))
@@ -226,4 +245,21 @@ func TestStatutoryEditRoundTripsSplits(t *testing.T) {
 	if len(splits) != 2 || splits[0].Amount != 10000000 || splits[1].Amount != 14600000 {
 		t.Fatalf("splits after edit: %+v", splits)
 	}
+}
+
+// Both Type filters on the request list (desktop toolbar and phone sheet)
+// offer "Statutory payment", and choosing it keeps it selected and lists the
+// statutory request.
+func TestRequestListTypeFilterOffersStatutory(t *testing.T) {
+	f := newStatutoryFixture(t)
+	tdsID := createdID(t, f.s.postForm("/requests", f.tdsForm()))
+	tds, err := f.s.st.Request(f.s.ctx, tdsID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(f.s.get("/requests?scope=all&bucket=all"), `<option value="statutory" >Statutory payment</option>`); n != 2 {
+		t.Fatalf("the request list offers Statutory payment in %d type filters, want 2", n)
+	}
+	page := f.s.get("/requests?scope=all&bucket=all&type=statutory")
+	mustContain(t, "the filtered list", page, `<option value="statutory" selected>Statutory payment</option>`, tds.Number)
 }

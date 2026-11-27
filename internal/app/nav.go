@@ -212,6 +212,11 @@ const (
 // activeNavKey marks the nav item that owns the current path. The longest
 // matching href wins, so /payments/42/edit still highlights the ledger.
 func activeNavKey(path string) string {
+	// The review panel (/requests/{id}/accounts-review) sits under the
+	// request's URL but is part of the Accounts review page.
+	if strings.HasPrefix(path, "/requests/") && strings.HasSuffix(path, "/accounts-review") {
+		path = "/accounts-review"
+	}
 	active := ""
 	matched := 0
 	for _, group := range navSpec {

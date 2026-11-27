@@ -81,12 +81,9 @@
         <th>Date</th>
         <th>Project / Head</th>
         <th class="num">Amount</th>
-        <th class="num">Bank</th>
-        <th class="num">Deductions</th>
+        <th class="num">Bank · deductions</th>
         <th>Payee</th>
-        <th>Mode</th>
         <th>Reference</th>
-        <th>Entered by</th>
         <th>Status</th>
         <th>Actions</th>
       </tr>
@@ -97,13 +94,10 @@
           <td class="t-lead" data-label="Date">{{.PaidOn}}</td>
           <td data-label="Project / Head"><a href="/payments/{{.ID}}">{{if eq .Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span>{{else}}{{.Project}} / {{.Head}}{{end}}</a></td>
           <td class="num" data-label="Amount">{{money .Amount}}</td>
-          <td class="num" data-label="Bank">{{money .BankAmount}}</td>
-          <td class="num" data-label="Deductions">{{if .DeductionsTotal}}{{money .DeductionsTotal}}{{else}}—{{end}}</td>
+          <td class="num" data-label="Bank · deductions">{{money .BankAmount}}{{if .DeductionsTotal}}<span class="t-sub">less {{money .DeductionsTotal}}</span>{{end}}</td>
           <td data-label="Payee">{{.VendorPayee}}</td>
-          <td data-label="Mode">{{paymentMode .PaymentMode}}</td>
-          <td data-label="Reference"><span><span class="nowrap">{{.InvoiceNo}}</span>{{if .ReferenceNo}}<br><small>{{.ReferenceNo}}</small>{{end}}</span></td>
-          <td data-label="Entered by">{{.EnteredByName}}</td>
-          <td data-label="Status">{{if voided .}}<span class="pill bad">Removed</span>{{else}}<span class="pill good">Active</span>{{end}}{{template "verbal_ledger_pill" .}}</td>
+          <td data-label="Reference"><span><span class="nowrap">{{.InvoiceNo}}</span><br><small>{{paymentMode .PaymentMode}}{{if .ReferenceNo}} · {{.ReferenceNo}}{{end}}</small></span></td>
+          <td data-label="Status">{{if voided .}}<span class="pill bad">Removed</span>{{else}}<span class="pill good">Active</span>{{end}}{{template "verbal_ledger_pill" .}}<span class="t-sub">by {{.EnteredByName}}</span></td>
           <td class="actions-cell" data-label="Actions"><span><a class="btn small" href="/payments/{{.ID}}">View</a>{{if and ($.Perms.Can "payment" "edit") (not .RequestID) (not $.Locked) (not (voided .))}}<a class="btn small outline" href="/payments/{{.ID}}/edit">Edit</a>{{if $.Perms.Can "payment" "void"}}
                 <details class="inline-danger">
                   <summary>Remove</summary>
@@ -115,7 +109,7 @@
         </tr>
       {{else}}
         <tr>
-          <td colspan="11" class="empty" data-label="">No payments match these filters. <a href="/payments/new">Record a payment</a></td>
+          <td colspan="8" class="empty" data-label="">No payments match these filters. <a href="/payments/new">Record a payment</a></td>
         </tr>
       {{end}}
     </tbody>

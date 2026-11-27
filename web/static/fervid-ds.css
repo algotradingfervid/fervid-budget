@@ -1738,6 +1738,13 @@ pre {
   margin-left: 28px;
 }
 
+/* The register has nine columns; at 1280 px beside the sidebar the default
+   220px action column pushed Actions out of view. View and Edit share a line
+   and Remove wraps under them. */
+.payments-table td.actions-cell {
+  min-width: 150px;
+}
+
 .payments-table tr.is-voided td {
   color: var(--muted);
   background: #f8f5ef;
