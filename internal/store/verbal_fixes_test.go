@@ -104,6 +104,24 @@ func TestPayOnVerbalApprovalRefusesTheApprover(t *testing.T) {
 	}
 }
 
+func TestPayOnVerbalApprovalRefusesALockedMonth(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	acc, requester, mgrID, headID := seedRequestParty(t, s)
+	id := seedUrgentPending(t, s, 1, requester.ID, mgrID, headID, requestRow{
+		"needed_by": "2026-10-15", "verbal_how": "phone", "verbal_on": localDay(3), "verbal_recorded_by": requester.ID,
+	})
+	if err := s.LockMonth(ctx, acc, "2026-10", "closed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PayOnVerbalApproval(ctx, acc, id, true, nil, true); !errors.Is(err, ErrLockedMonth) {
+		t.Fatalf("pay on verbal in a locked month: err = %v, want ErrLockedMonth", err)
+	}
+	if got := requestStatus(t, s, id); got != "pending" {
+		t.Fatalf("status = %q after the refusal", got)
+	}
+}
+
 func TestApprovalToRecordIsFalseWhenCancelled(t *testing.T) {
 	r := Request{PaidOnVerbal: true, Status: "processing"}
 	if !r.ApprovalToRecord() {

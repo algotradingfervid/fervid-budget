@@ -52,6 +52,16 @@ func (s *Store) PayOnVerbalApproval(ctx context.Context, actor User, id int64, c
 	if !req.Urgent {
 		return fmt.Errorf("%w: only an urgent request can be paid on a verbal approval", ErrForbidden)
 	}
+	// The stand-in is an approval, so it obeys ApproveRequest's month lock.
+	if len(req.NeededBy) >= 7 {
+		locked, err := isLocked(ctx, tx, req.NeededBy[:7])
+		if err != nil {
+			return err
+		}
+		if locked {
+			return ErrLockedMonth
+		}
+	}
 	how, on, note := req.VerbalHow, req.VerbalOn, req.VerbalNote
 	var recordedBy any // NULL stays NULL
 	if req.VerbalRecordedBy != nil {
