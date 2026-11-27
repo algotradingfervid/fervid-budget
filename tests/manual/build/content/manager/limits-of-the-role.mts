@@ -122,7 +122,7 @@ export default page({
       ],
     ),
     prose(
-      `[The permission matrix](page:reference/permissions-matrix) sets out all four built-in roles
+      `[The permission matrix](page:reference/permissions-matrix) sets out all five built-in roles
        side by side, and [Messages and refusals](page:reference/error-messages) explains what the
        product says when it will not do something.`,
     ),

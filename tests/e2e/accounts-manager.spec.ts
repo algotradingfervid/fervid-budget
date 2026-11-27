@@ -207,10 +207,9 @@ test.describe.serial('CR-03/05 · Accounts review, deductions and statutory paym
     manager = await createUser(adminPage, 'Manju', runId, [/^Manager/]);
     colleague = await createUser(adminPage, 'Lakshmi', runId, [/^Accounts —/]);
     requester = await createUser(adminPage, 'Ravi', runId, [/^Requester/]);
-    // TODO(fix1): an Accounts Manager holding only that role gets 403 on
-    // /requests/new (the role has request:create_statutory but not
-    // request:create). Until that is fixed they need the Requester role too.
-    am = await createUser(adminPage, 'Priya', runId, [/^Accounts Manager/, /^Requester/]);
+    // The Accounts Manager role alone — no Requester role — must be enough to
+    // raise the statutory request later in this walk.
+    am = await createUser(adminPage, 'Priya', runId, [/^Accounts Manager/]);
 
     await adminPage.goto(`/users?q=${encodeURIComponent(am.email)}`);
     await expect(adminPage.locator('body')).toContainText('Accounts Manager');

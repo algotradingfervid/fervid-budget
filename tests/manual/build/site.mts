@@ -413,7 +413,7 @@ export const SITE: PageDecl[] = [
     section: 'reference',
     slug: 'permissions-matrix',
     title: 'The permission matrix',
-    summary: 'Which of the four built-in roles may do what, taken from the running system.',
+    summary: 'Which of the five built-in roles may do what, taken from the running system.',
   },
   {
     section: 'reference',

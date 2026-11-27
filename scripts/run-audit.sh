@@ -83,17 +83,38 @@ for entry in "${selected[@]}"; do
 done
 wait
 
+# Playwright ends a run with one counts line per outcome ("  3 failed",
+# "  1 flaky", "  40 passed (1.2m)" ...). Read each outcome's own line — the
+# last one in the log — rather than whichever line happens to come last, which
+# used to show only the passed count next to a failing run.
+count() {
+  grep -aE "^ +[0-9]+ $2( \(.*\))?\$" "$1" 2>/dev/null | tail -1 | awk '{print $1}'
+}
+
 fail=0
-printf '%-7s %-6s %s\n' AREA PORT RESULT
-printf '%-7s %-6s %s\n' ------- ------ ------
+printf '%-7s %-6s %-7s %6s %6s %6s %6s %s\n' AREA PORT RESULT PASSED FAILED FLAKY SKIPPED NOTE
+printf '%-7s %-6s %-7s %6s %6s %6s %6s %s\n' ------- ------ ------- ------ ------ ------ ------- ----
 for entry in "${selected[@]}"; do
   IFS=':' read -r key port spec <<<"$entry"
+  log="$LOGDIR/$key.log"
   status="$(cat "$LOGDIR/$key.status" 2>/dev/null || echo '?')"
-  # The counts line is the last one mentioning passed/failed/skipped.
-  summary="$(grep -aE '[0-9]+ (passed|failed|skipped|flaky)' "$LOGDIR/$key.log" 2>/dev/null | tail -1 | sed 's/^ *//')"
-  [ -z "$summary" ] && summary='(no summary — see log)'
-  printf '%-7s %-6s %s\n' "$key" "$port" "$summary"
-  [ "$status" != "0" ] && fail=1
+  passed="$(count "$log" passed)"
+  failed="$(count "$log" failed)"
+  flaky="$(count "$log" flaky)"
+  skipped="$(count "$log" skipped)"
+  notrun="$(count "$log" 'did not run')"
+  note=''
+  [ -n "$notrun" ] && note="$notrun did not run"
+  [ -z "$passed$failed$flaky$skipped$notrun" ] && note='no counts in log — see log'
+  if [ "$status" = "0" ] && [ -z "$failed" ]; then
+    result=ok
+  else
+    result=FAILED
+    fail=1
+    [ "$status" != "0" ] && note="${note:+$note; }exit $status"
+  fi
+  printf '%-7s %-6s %-7s %6s %6s %6s %6s %s\n' "$key" "$port" "$result" \
+    "${passed:-0}" "${failed:-0}" "${flaky:-0}" "${skipped:-0}" "$note"
 done
 
 echo
