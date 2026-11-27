@@ -188,6 +188,7 @@ type PageData struct {
 	// reader does not.
 	Linkable    store.LinkableSet
 	Tab         string
+	PayVerbal   store.VerbalApproval // the pay-on-verbal window's typed fields (CR-01)
 	RecentPaid  []PaidRequestRow
 	Settlement  SettlementPreview
 	ReserveMine bool

@@ -1,0 +1,139 @@
+// verbal_pay.go is Accounts paying an urgent request on the approver's verbal
+// approval (CR-01 B3): a stand-in approval plus the paid_on_verbal flag, after
+// which the request follows the ordinary processing → payment path.
+
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// PayOnVerbalApproval reserves a pending urgent request for actor to pay on
+// the approver's verbal approval. In one guarded UPDATE it moves the request
+// to 'processing' held by actor, approves the requested amount on behalf of
+// the assigned approver, and sets paid_on_verbal with actor as the person who
+// checked the verbal approval. The approver records the real approval later.
+//
+// authorized is the handler-resolved payment:pay_verbal grant; the store fails
+// closed without it. checked is the "I've checked this verbal approval" tick.
+// v is the verbal approval Accounts was given; it is required, and recorded
+// with actor as its recorder, only when the requester recorded none, and
+// ignored otherwise.
+func (s *Store) PayOnVerbalApproval(ctx context.Context, actor User, id int64, checked bool, v *VerbalApproval, authorized bool) error {
+	if !authorized {
+		return fmt.Errorf("%w: paying on a verbal approval needs the pay-on-verbal-approval permission", ErrForbidden)
+	}
+	if !checked {
+		return fmt.Errorf("%w: tick \"I've checked this verbal approval\" before paying", ErrValidation)
+	}
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// The scope check and the read under the write lock in one step.
+	req, _, err := requestVisibleTx(ctx, tx, actor.ID, id)
+	if err != nil {
+		return err
+	}
+	if req.RequesterID == actor.ID {
+		return fmt.Errorf("%w: you cannot pay a request you raised yourself", ErrForbidden)
+	}
+	if req.Status != "pending" {
+		return fmt.Errorf("%w: only a request awaiting approval can be paid on a verbal approval", ErrForbidden)
+	}
+	if !req.Urgent {
+		return fmt.Errorf("%w: only an urgent request can be paid on a verbal approval", ErrForbidden)
+	}
+	how, on, note := req.VerbalHow, req.VerbalOn, req.VerbalNote
+	var recordedBy any // NULL stays NULL
+	if req.VerbalRecordedBy != nil {
+		recordedBy = *req.VerbalRecordedBy
+	}
+	if req.VerbalOn == "" {
+		if v == nil {
+			return fmt.Errorf("%w: no verbal approval was recorded; enter how and when %s approved it", ErrValidation, req.ManagerName)
+		}
+		submitted := ""
+		if req.SubmittedAt != nil {
+			submitted = req.SubmittedAt.In(time.Local).Format("2006-01-02")
+		}
+		checkedV, err := validateVerbalApproval(*v, submitted, time.Now().Format("2006-01-02"))
+		if err != nil {
+			return err
+		}
+		how, on, note, recordedBy = checkedV.How, checkedV.On, checkedV.Note, actor.ID
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET
+		status='processing', processing_by=?, processing_at=CURRENT_TIMESTAMP,
+		approved_amount=amount, approved_by=manager_id, approved_at=CURRENT_TIMESTAMP,
+		paid_on_verbal=1, verbal_checked_by=?,
+		verbal_how=?, verbal_on=?, verbal_note=?, verbal_recorded_by=?,
+		updated_at=CURRENT_TIMESTAMP
+		WHERE id=? AND status='pending' AND urgent=1 AND processing_by IS NULL`,
+		actor.ID, actor.ID, how, on, note, recordedBy, id)
+	if err != nil {
+		return classify(err)
+	}
+	if err := affectedOne(res); err != nil {
+		return err
+	}
+	summary := actor.Name + " took the request to pay on " + req.ManagerName + "'s verbal approval"
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "reserve_verbal", "payment_request", &id, summary).withChange(
+		map[string]any{"status": "pending"},
+		map[string]any{"status": "processing", "processing_by": actor.ID, "approved_amount": req.Amount, "approved_by": req.ManagerID,
+			"paid_on_verbal": 1, "verbal_checked_by": actor.ID, "verbal_how": how, "verbal_on": on, "verbal_recorded_by": recordedBy})); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// verbalApprovalForPayment validates the verbal approval given with a payment
+// (B4) against the request's submission day and the payment's clock (now, or
+// time.Now when zero), both as server-local days.
+func verbalApprovalForPayment(v VerbalApproval, submittedAt sql.NullTime, now time.Time) (VerbalApproval, error) {
+	if now.IsZero() {
+		now = time.Now()
+	}
+	submitted := ""
+	if submittedAt.Valid {
+		submitted = submittedAt.Time.In(time.Local).Format("2006-01-02")
+	}
+	return validateVerbalApproval(v, submitted, now.Format("2006-01-02"))
+}
+
+// payVerbalLabel reads a validated verbal approval for an audit summary:
+// "by phone, 18 Nov 2026".
+func payVerbalLabel(v VerbalApproval) string {
+	day := v.On
+	if t, err := time.Parse("2006-01-02", v.On); err == nil {
+		day = t.Format("2 Jan 2006")
+	}
+	return "by " + strings.ReplaceAll(v.How, "_", " ") + ", " + day
+}
+
+// releaseVerbalReservationTx sends a processing request that was taken on a
+// verbal approval, and has no payment and no recorded approval, back to
+// 'pending'. It clears the stand-in approval and the check; a verbal approval
+// the requester recorded is kept, one Accounts entered is cleared with it. It
+// reports false, changing nothing, for any other request.
+func releaseVerbalReservationTx(ctx context.Context, tx *sql.Tx, id int64) (bool, error) {
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='pending', processing_by=NULL, processing_at=NULL,
+		approved_amount=NULL, approved_by=NULL, approved_at=NULL, paid_on_verbal=0, verbal_checked_by=NULL,
+		verbal_how=CASE WHEN verbal_recorded_by=requester_id THEN verbal_how ELSE '' END,
+		verbal_on=CASE WHEN verbal_recorded_by=requester_id THEN verbal_on ELSE NULL END,
+		verbal_note=CASE WHEN verbal_recorded_by=requester_id THEN verbal_note ELSE '' END,
+		verbal_recorded_by=CASE WHEN verbal_recorded_by=requester_id THEN verbal_recorded_by ELSE NULL END,
+		updated_at=CURRENT_TIMESTAMP
+		WHERE id=? AND status='processing' AND paid_on_verbal=1 AND approval_recorded_at IS NULL
+		AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.request_id=payment_requests.id AND p.voided_at IS NULL)`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}

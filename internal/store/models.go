@@ -418,6 +418,12 @@ type PaymentInput struct {
 	// day (server local time) is refused, because money cannot have left the
 	// bank in the future. Zero means time.Now(). Tests set it to pin the day.
 	Now time.Time
+	// Verbal is "Paid earlier on verbal approval" (CR-01 B4): an urgent
+	// request approved in the app whose money went out earlier on a verbal
+	// approval. VerbalAuthorized is the handler-resolved payment:pay_verbal
+	// grant; the store refuses Verbal without it.
+	Verbal           *VerbalApproval
+	VerbalAuthorized bool
 }
 
 // PaymentListOptions filters the payment ledger.
@@ -609,7 +615,7 @@ const StaleReservation = 24 * time.Hour
 type LinkableOptions struct {
 	Scope    string // the viewer's request data scope (ScopeOwn | ScopeAssigned | ScopeAll), from auth.Scope
 	ViewerID int64
-	Status   string // "" (picker pool, including unavailable) | "approved" (unclaimed, not held) | "processing" | "hold" | "partial_review" | "paid"
+	Status   string // "" (picker pool, including unavailable) | "approved" (unclaimed, not held) | "processing" | "hold" | "partial_review" | "paid" | "verbal" (pending urgent)
 	Query    string
 	Limit    int
 	Now      time.Time // injected clock; zero means time.Now()
@@ -628,6 +634,7 @@ type LinkableCounts struct {
 	ReservedByOthers  int
 	StaleReservations int
 	ApprovedAmount    int64
+	Verbal            int // pending and urgent: the "Urgent · verbal approval" tab
 }
 
 // LinkableSet splits what the caller may act on from what they may only see.

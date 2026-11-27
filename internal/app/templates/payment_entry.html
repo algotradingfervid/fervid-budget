@@ -26,6 +26,7 @@
   <span class="rb-meta">since {{hhmm .Request2.ProcessingAt}} · nobody else can process this request</span>
   {{if .Perms.Can "reservation" "release"}}<span class="rb-actions"><a class="btn small outline" href="/requests/{{.Request2.ID}}/reservation">Release</a></span>{{end}}
 </div>
+{{template "verbal_pay_banner" .}}
 
 <div class="card" style="margin-bottom:14px">
   <div class="card-head"><h2>What was approved</h2><a class="small" href="/requests/{{.Request2.ID}}">Open the request →</a></div>
@@ -102,6 +103,7 @@
     </div>
   </fieldset>
 
+  {{template "verbal_pay_earlier" .}}
   <fieldset>
     <legend>Proof and notes</legend>
     <div class="form-grid">

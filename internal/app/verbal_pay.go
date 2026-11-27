@@ -1,0 +1,70 @@
+package app
+
+// Paying an urgent request on the approver's verbal approval (CR-01 B3, B4):
+// the confirm window opened from the queue's "Urgent · verbal approval" tab,
+// and the "Paid earlier on verbal approval" fields of the payment entry.
+
+import (
+	"fmt"
+	"net/http"
+
+	"fervidbudget/internal/auth"
+	"fervidbudget/internal/notify"
+	"fervidbudget/internal/store"
+)
+
+// payVerbalForm shows the confirm window (GET /requests/{id}/pay-verbal):
+// the recorded verbal approval and the required tick, or the how/date/note
+// fields when the requester recorded none.
+func (a *App) payVerbalForm(w http.ResponseWriter, r *http.Request) {
+	req, ok := a.loadViewableRequest(w, r)
+	if !ok {
+		return
+	}
+	a.renderPayVerbal(w, r, http.StatusOK, req, store.VerbalApproval{}, "")
+}
+
+// payVerbal takes the request to pay on the verbal approval (POST
+// /requests/{id}/pay-verbal) and opens the payment entry for it, as taking an
+// approved request from the queue does. The approver and the requester are
+// told the approval still has to be recorded in the app.
+func (a *App) payVerbal(w http.ResponseWriter, r *http.Request) {
+	req, ok := a.loadViewableRequest(w, r)
+	if !ok {
+		return
+	}
+	u := auth.CurrentUser(r)
+	typed := store.VerbalApproval{How: r.FormValue("verbal_how"), On: r.FormValue("verbal_on"), Note: r.FormValue("verbal_note")}
+	var v *store.VerbalApproval
+	if typed != (store.VerbalApproval{}) {
+		v = &typed
+	}
+	err := a.st.PayOnVerbalApproval(r.Context(), u, req.ID, r.FormValue("checked") == "on", v, a.auth.Can(u, "payment", "pay_verbal"))
+	if err != nil {
+		if status, ok := userError(err); ok {
+			a.renderPayVerbal(w, r, status, req, typed, friendly(err))
+			return
+		}
+		a.respondStoreError(w, r, err)
+		return
+	}
+	a.fire(r, notify.EventApprovalToRecord, req.ID)
+	http.Redirect(w, r, fmt.Sprintf("/payments/new?request=%d", req.ID), http.StatusSeeOther)
+}
+
+func (a *App) renderPayVerbal(w http.ResponseWriter, r *http.Request, status int, req store.Request, typed store.VerbalApproval, errMsg string) {
+	a.renderStatus(w, r, status, "verbal_pay", PageData{
+		Title: "Pay on verbal approval · " + req.Number, Request2: req, PayVerbal: typed, Error: errMsg,
+	})
+}
+
+// paidEarlierOnVerbal reads the payment entry's "Paid earlier on verbal
+// approval" fields (B4) into in. The store refuses them on a request that is
+// not urgent, and without the grant passed here.
+func (a *App) paidEarlierOnVerbal(r *http.Request, in *store.PaymentInput) {
+	if r.FormValue("verbal_paid_earlier") != "on" {
+		return
+	}
+	in.Verbal = &store.VerbalApproval{How: r.FormValue("verbal_how"), On: r.FormValue("verbal_on"), Note: r.FormValue("verbal_note")}
+	in.VerbalAuthorized = a.auth.Can(auth.CurrentUser(r), "payment", "pay_verbal")
+}
