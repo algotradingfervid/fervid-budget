@@ -362,6 +362,20 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 		return 0, fmt.Errorf("%w: another payment was recorded after this form opened; reopen the payment form to use the current balance", ErrValidation)
 	}
 	remaining := ceiling - previouslyPaid
+	// CR-03/05: the form's amount is what went to the bank. The first live
+	// payment also carries the request's deductions, and settles at bank plus
+	// deductions (C14, C16).
+	bank := in.Amount
+	deductions, err := firstPaymentDeductionsTx(ctx, tx, requestID)
+	if err != nil {
+		return 0, err
+	}
+	if dedTotal := DeductionsTotal(deductions); dedTotal > 0 {
+		if net := remaining - dedTotal; bank > net {
+			return 0, fmt.Errorf("%w: %s is more than the net to transfer of %s.", ErrValidation, money.FormatPaise(bank), money.FormatPaise(net))
+		}
+		in.Amount = bank + dedTotal
+	}
 	if in.Amount < remaining && settlement == "settled" && partialReason == "" {
 		return 0, fmt.Errorf("%w: explain the deduction or agreed adjustment before closing a short payment", ErrValidation)
 	}
@@ -401,6 +415,11 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if err != nil {
 		return 0, err
 	}
+	if len(deductions) > 0 {
+		if _, err := s.copyDeductionsToPaymentTx(ctx, tx, requestID, id); err != nil {
+			return 0, err
+		}
+	}
 	newStatus := "completed"
 	if settlement == "partial" {
 		newStatus = "partial_review"
@@ -421,6 +440,7 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	after.RequestID = &requestID
 	after.Settlement = storedSettlement
 	after.PartialReason = partialReason
+	after.DeductionsTotal = DeductionsTotal(deductions)
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "create", "payment", &id, "Recorded payment "+money.FormatPaise(in.Amount)).withChange(nil, after)); err != nil {
 		return 0, err
 	}
@@ -430,6 +450,9 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	}
 	if settlement == "installment" {
 		reqAction, reqSummary = "installment", actor.Name+" recorded an installment; "+money.FormatPaise(remaining-in.Amount)+" remains approved for payment"
+	}
+	if len(deductions) > 0 {
+		reqSummary = deductionsSettleSummary(actor, settlement, bank, previouslyPaid+in.Amount, remaining-in.Amount, deductions, partialReason)
 	}
 	auditAfter["status"], auditAfter["payment_id"] = newStatus, id
 	if err := recordAuditTx(ctx, tx, auditBy(actor, reqAction, "payment_request", &requestID, reqSummary+verbalNote).withChange(auditBefore, auditAfter)); err != nil {

@@ -326,6 +326,12 @@ func (a *App) paymentEntry(w http.ResponseWriter, r *http.Request, linkedID int6
 			InvoiceNo:   req.InvoiceNo,
 		},
 	}
+	if data.PayDeductions, err = a.pendingDeductionsView(r, req); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	} else if data.PayDeductions != nil {
+		data.Payment.Amount = data.PayDeductions.Net
+	}
 	if r.Method == http.MethodPost {
 		data.PaymentAmount = r.FormValue("amount")
 		data.Payment.Amount, _ = money.ParsePaise(data.PaymentAmount)
@@ -439,9 +445,14 @@ func (a *App) renderSettlement(w http.ResponseWriter, r *http.Request, status in
 		name = "settlement_sheet"
 		p.Fragment = true
 	}
+	ded, err := a.settlementDeductions(r, req, &p)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.renderStatus(w, r, status, name, PageData{
 		Title: "Confirm the payment", Request2: a.withHolderName(r, req), Settlement: p, Error: errMsg,
-		ReserveMine: heldByCaller(req, auth.CurrentUser(r).ID),
+		ReserveMine: heldByCaller(req, auth.CurrentUser(r).ID), PayDeductions: ded,
 	})
 }
 

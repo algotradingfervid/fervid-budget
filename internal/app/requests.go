@@ -641,6 +641,9 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 	if data.MarkUrgent, err = a.markUrgentSheetFor(r, req); err != nil {
 		return PageData{}, err
 	}
+	if data.PayDeductions, err = a.requestDetailDeductions(r, req); err != nil {
+		return PageData{}, err
+	}
 	// Most requests have no payment yet; that is not an error.
 	pay, perr := a.st.PaymentForRequest(r.Context(), req.ID)
 	switch {

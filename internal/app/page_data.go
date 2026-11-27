@@ -56,6 +56,7 @@ type PageData struct {
 	PaymentAmount        string
 	SubmissionKey        string
 	RequestPayments      []store.Payment
+	PayDeductions        *DeductionsView // CR-03/05: deductions on payments (deductions.go)
 	RequestFieldErrors   map[string]string
 	RequestClearHref     string
 	RequestProjectID     int64

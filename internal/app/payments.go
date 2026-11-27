@@ -195,8 +195,13 @@ func (a *App) paymentDetail(w http.ResponseWriter, r *http.Request) {
 			a.respondStoreError(w, r, aerr)
 			return
 		}
+		ded, derr := a.paymentDeductionsView(r, p)
+		if derr != nil {
+			a.respondStoreError(w, r, derr)
+			return
+		}
 		a.render(w, r, "payment_detail", PageData{
-			Title: "Payment · " + req.Number, Payment: p, Request2: req,
+			Title: "Payment · " + req.Number, Payment: p, Request2: req, PayDeductions: ded,
 			Attachments: atts, RequestAtts: reqAtts, Audit: trail, Outcome: a.takePaymentOutcome(w, r, p.ID),
 		})
 		return

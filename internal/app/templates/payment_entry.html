@@ -22,12 +22,13 @@
 
 <div class="reserve-bar">
   <span class="rb-dot" aria-hidden="true"></span>
-  <b>Reserved by you</b>
+  <b>{{if .Request2.AssignedBy}}Assigned to you by {{.Request2.AssignedByName}}{{else}}Reserved by you{{end}}</b>
   <span class="rb-meta">since {{hhmm .Request2.ProcessingAt}} · nobody else can process this request</span>
   {{if .Perms.Can "reservation" "release"}}<span class="rb-actions"><a class="btn small outline" href="/requests/{{.Request2.ID}}/reservation">Release</a></span>{{end}}
 </div>
 {{template "verbal_pay_banner" .}}
 
+{{if .PayDeductions}}{{template "payment_what_to_transfer" .}}{{else}}
 <div class="card" style="margin-bottom:14px">
   <div class="card-head"><h2>What was approved</h2><a class="small" href="/requests/{{.Request2.ID}}">Open the request →</a></div>
   <dl class="dl">
@@ -41,6 +42,7 @@
     <div style="grid-column:1/-1"><dt>Purpose</dt><dd>{{.Request2.Purpose}}</dd></div>
   </dl>
 </div>
+{{end}}
 
 <form method="post" action="/payments" enctype="multipart/form-data" data-payment-entry>
   <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -65,6 +67,7 @@
   <fieldset>
     <legend>Payment</legend>
     <div class="form-grid">
+      {{if .PayDeductions}}{{template "deductions_amount_fields" .}}{{else}}
       <div class="field span-6">
         <label for="approved">Remaining approved balance</label>
         <input id="approved" value="{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}" readonly
@@ -83,6 +86,7 @@
             <p>You will be asked whether this settles the obligation in full or leaves a balance due.</p></div>
         </div>
       </div>
+      {{end}}
       {{/* Warns about a locked month before the form is filled in, not after
            submit. It sits directly above "Paid on", the field that decides it,
            at every width; changing the date asks GET /payments/lock-status and
@@ -138,7 +142,7 @@
   <div class="action-bar">
     <span class="ab-note d-only">Nothing is saved until you confirm on the next step.</span>
     <span class="row-end"></span>
-    {{if .Perms.Can "reservation" "release"}}<a class="btn outline" href="/requests/{{.Request2.ID}}/reservation">Cancel and release</a>{{end}}
+    {{if .Perms.Can "reservation" "release"}}<a class="btn outline" href="/requests/{{.Request2.ID}}/reservation">{{if .PayDeductions}}Release back to review{{else}}Cancel and release{{end}}</a>{{end}}
     {{if .Perms.Can "payment" "settle"}}<button class="btn primary" type="submit"
             formaction="/requests/{{.Request2.ID}}/settlement-preview" formmethod="post" formenctype="application/x-www-form-urlencoded"
             hx-post="/requests/{{.Request2.ID}}/settlement-preview"
@@ -184,6 +188,7 @@
           </div>
         </div>
       {{end}}
+      {{if .PayDeductions}}{{template "settlement_deductions_compare" .}}{{else}}
       <div class="compare">
         <div class="cmp-row"><span class="l">Remaining before this payment</span><span class="v">{{money .Settlement.Approved}}</span></div>
         <div class="cmp-row"><span class="l">Actually paid</span><span class="v">{{money .Settlement.Paid}}</span></div>
@@ -195,7 +200,9 @@
         </div>
         {{end}}
       </div>
+      {{end}}
 
+      {{if and .PayDeductions .Settlement.Match .ReserveMine}}<input type="hidden" name="settlement" value="settled">{{else}}
       <fieldset style="border:0;padding:0;margin:0;min-width:0" {{if not .ReserveMine}}disabled{{end}}>
       <div>
         <span class="flabel" style="margin-bottom:6px">{{if not .ReserveMine}}Your previous settlement choices (not saved).{{else if .Settlement.Match}}This matches the approved amount. Confirm to close the request.{{else if lt .Settlement.Difference 0}}Reduce the payment amount to the remaining approved balance.{{else}}Choose what happens to the remaining balance.{{end}}</span>
@@ -203,7 +210,7 @@
           {{if gt .Settlement.Difference 0}}<label><input type="radio" name="settlement" value="installment" required {{if eq .Settlement.Settlement "installment"}}checked{{end}}><span><b>Installment — pay the balance later</b><small>{{money .Settlement.Difference}} remains approved on this request. Record the next payment here.</small></span><span class="outcome warn">Keep payable</span></label>{{end}}
           <label>
             <input type="radio" name="settlement" value="settled" required {{if eq .Settlement.Settlement "settled"}}checked{{end}}>
-            <span><b>Fully settled</b><small>The obligation is discharged. Deductions such as TDS or retention were handled outside this system.</small></span>
+            <span><b>Fully settled</b><small>{{if .PayDeductions}}Completed at {{money .PayDeductions.Outcome}} ({{.PayDeductions.Breakdown}}).{{else}}The obligation is discharged. Deductions such as TDS or retention were handled outside this system.{{end}}</small></span>
             <span class="outcome good">Completed</span>
           </label>
           <label>
@@ -222,11 +229,12 @@
       </div>
 
       </fieldset>
+      {{end}}
       {{if .ReserveMine}}<div class="banner info" style="margin:0">
         <span class="b-ico" aria-hidden="true">i</span>
         <div>
           <b>Confirming saves the payment</b>
-          <p>It cannot be edited or cancelled afterwards. Choose an installment to keep the remaining approved balance payable.</p>
+          <p>It cannot be edited or cancelled afterwards.{{if not (and .PayDeductions .Settlement.Match)}} Choose an installment to keep the remaining approved balance payable.{{end}}</p>
         </div>
       </div>
       {{end}}

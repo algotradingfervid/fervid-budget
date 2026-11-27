@@ -1,0 +1,109 @@
+{{/* Deductions on payments (CR-03/05, mock-up screens D and E). Each block
+     reads .PayDeductions (app.DeductionsView), which is nil when the request
+     carries no deductions; the including screens then show what they always
+     did. Amounts are paise; the ₹ of a .money-wrap sits in .cur, so its input
+     uses amountValue. */}}
+
+{{/* Payment entry: "What to transfer", in place of "What was approved". */}}
+{{define "payment_what_to_transfer"}}{{$d := .PayDeductions}}
+<div class="card" style="margin-bottom:14px">
+  <div class="card-head"><h2>What to transfer</h2><a class="small" href="/requests/{{.Request2.ID}}">Open the request →</a></div>
+  <div class="ded-transfer">
+    <dl class="dl">
+      <div><dt>Payee</dt><dd>{{.Request2.Vendor}}</dd></div>
+      <div><dt>Charge to</dt><dd>{{if eq .Request2.Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span> Not charged to a budget{{if .Request2.Project}} · {{.Request2.Project}}{{end}}{{else}}{{.Request2.Project}} / {{.Request2.Head}}{{end}}</dd></div>
+      <div><dt>Deductions set by</dt><dd>{{if $d.SetBy}}{{$d.SetBy}}{{if $d.SetOn}} · {{$d.SetOn}}{{end}} {{end}}<span class="muted small">· you can't change them</span></dd></div>
+    </dl>
+    <div class="ded-transfer-figures">{{template "deductions_net_compare" $d}}</div>
+  </div>
+</div>
+{{end}}
+
+{{/* Approved (gross) → one row per deduction → Net to transfer. Dot is the
+     DeductionsView. */}}
+{{define "deductions_net_compare"}}
+<div class="compare">
+  <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">{{money .Gross}}</span></div>
+  {{range .Lines}}<div class="cmp-row ded"><span class="l">{{.Label}}</span><span class="v">− {{money .Amount}}</span></div>
+  {{end}}<div class="cmp-row net{{if le .Net 0}} is-bad{{end}}"><span class="l">Net to transfer</span><span class="v">{{money .Net}}</span></div>
+</div>
+{{end}}
+
+{{/* Payment entry: the net (read-only), the bank amount and the comparison
+     banner, in place of "Remaining approved balance" and "Amount actually
+     paid". The data-diff-* texts let fervid-app.js word the live banner
+     against the net. */}}
+{{define "deductions_amount_fields"}}{{$d := .PayDeductions}}
+      <div class="field span-6">
+        <label for="net">Net to transfer</label>
+        <input id="net" value="{{money $d.Net}}" readonly data-approved="{{$d.Net}}"
+               data-diff-match="Matches the net to transfer" data-diff-less="less than the net to transfer" data-diff-more="more than the net to transfer — not allowed">
+        <span class="hint">Approved amount less the deductions {{if $d.SetBy}}{{$d.SetBy}}{{else}}Accounts review{{end}} set.</span>
+      </div>
+      <div class="field span-6 money-field">
+        <label for="amount">Amount sent to the bank <span class="req" aria-hidden="true">*</span></label>
+        <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="amount" name="amount" inputmode="decimal" value="{{if .PaymentAmount}}{{.PaymentAmount}}{{else}}{{amountValue .Payment.Amount}}{{end}}" required></span>
+        <span class="in-words">{{inWords .Payment.Amount}}</span>
+      </div>
+      <div class="field span-12">
+        <div class="banner good" id="diff-banner" style="margin:0">
+          <span class="b-ico" aria-hidden="true">✓</span>
+          <div><b id="diff-text">Matches the net to transfer</b>
+            <p id="diff-note" data-match-note="The request will complete at {{money $d.Gross}} ({{$d.Breakdown}})." data-other-note="You will be asked whether this settles the obligation in full or leaves a balance due.">The request will complete at {{money $d.Gross}} ({{$d.Breakdown}}).</p></div>
+        </div>
+      </div>
+      {{if .Perms.Can "reservation" "release"}}<div class="field span-12"><p class="hint" style="margin:0">Amount must differ? <a href="/requests/{{.Request2.ID}}/reservation">Release back to Accounts review</a> with a reason, and {{if $d.SetBy}}{{$d.SetBy}}{{else}}the Accounts Manager{{end}} will change the deductions.</p></div>{{end}}
+{{end}}
+
+{{/* The confirm window's figures when the payment carries deductions. */}}
+{{define "settlement_deductions_compare"}}{{$d := .PayDeductions}}
+      <div class="compare">
+        <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">{{money $d.Gross}}</span></div>
+        <div class="cmp-row"><span class="l">Sent to the bank{{with index .Settlement.Fields "paid_on"}} · {{dateLong .}}{{end}}</span><span class="v">{{money .Settlement.Paid}}</span></div>
+        {{range $d.Lines}}<div class="cmp-row ded"><span class="l">{{.Label}}{{if $d.SetBy}}<small>set by {{$d.SetBy}}</small>{{end}}</span><span class="v">{{money .Amount}}</span></div>
+        {{end}}{{if .Settlement.Match}}
+        <div class="cmp-row match"><span class="l">Outcome</span><span class="v">Completed at {{money $d.Gross}}<small>{{$d.Breakdown}}</small></span></div>
+        {{else if lt .Settlement.Difference 0}}
+        <div class="cmp-row diff"><span class="l">Difference</span><span class="v">{{money .Settlement.Paid}} is more than the net to transfer of {{money $d.Net}} ⚠</span></div>
+        {{else}}
+        <div class="cmp-row diff"><span class="l">Difference</span><span class="v">{{money .Settlement.Difference}} less than the net to transfer ⚠</span></div>
+        {{end}}
+      </div>
+      {{if .Settlement.Match}}<p class="hint" style="margin:0">Nothing is short, so no reason is needed.</p>{{end}}
+{{end}}
+
+{{/* The request page's deductions block: what the assignee will transfer
+     before payment, and the payment outcome afterwards. */}}
+{{define "request_deductions_block"}}{{$d := .PayDeductions}}{{$r := .Request2}}
+<section class="card" id="deductions-outcome" style="margin:14px 0">
+  {{if $d.Pending}}
+  <div class="card-head"><h2>What to transfer</h2></div>
+  <div style="padding:12px">{{template "deductions_net_compare" $d}}</div>
+  {{else}}
+  <div class="card-head"><h2>Payment outcome</h2>{{if and (eq $r.Status "completed") (eq $r.PaidAmount $d.Gross)}}<span class="pill completed no-dot">Settled in full</span>{{end}}</div>
+  <div style="padding:12px" class="stack-12">
+    <div class="compare">
+      <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">{{money $d.Gross}}</span></div>
+      {{range $d.Lines}}<div class="cmp-row ded"><span class="l">{{.Label}}{{if $d.SetBy}}<small>set by {{$d.SetBy}} in Accounts review{{if $d.SetOn}}, {{$d.SetOn}}{{end}}</small>{{end}}</span><span class="v">{{money .Amount}}</span></div>
+      {{end}}<div class="cmp-row"><span class="l">Sent to the bank{{if $d.Month}}<br><small>{{dateLong $d.Payment.PaidOn}} · {{paymentMode $d.Payment.PaymentMode}} · {{$d.Payment.ReferenceNo}}</small>{{end}}</span><span class="v">{{money $d.Bank}}</span></div>
+      {{if eq $r.Status "completed"}}
+      <div class="cmp-row match"><span class="l">Settled</span><span class="v">{{money $r.PaidAmount}}</span></div>
+      {{else if eq $r.Status "completed_partial"}}
+      <div class="cmp-row"><span class="l">Balance written off · shortfall accepted by {{$r.ManagerName}}</span><span class="v">{{money (sub $d.Gross $r.PaidAmount)}}</span></div>
+      {{else}}
+      <div class="cmp-row diff"><span class="l">Still owed to the payee{{if eq $r.Status "partial_review"}} · awaiting manager decision{{else}} · remaining approved balance{{end}}</span><span class="v">{{money (sub $d.Gross $r.PaidAmount)}}</span></div>
+      {{end}}
+    </div>
+    {{if and $d.Month (ne $r.Treatment "recoverable")}}<p class="hint" style="margin:0">Counts as {{money $r.PaidAmount}} on {{$r.Project}} / {{$r.Head}} in {{$d.Month}}.</p>{{end}}
+    {{if .Payment.PartialReason}}<div class="banner warn" style="margin:0"><span class="b-ico" aria-hidden="true">i</span><div><b>{{.Payment.EnteredByName}} provided this settlement reason</b><p>{{.Payment.PartialReason}}</p></div></div>{{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}
+
+{{/* A payment's own page: the deductions it carried and what left the bank,
+     as rows of its .compare. */}}
+{{define "payment_deductions_summary"}}{{with .PayDeductions}}
+  {{range .Lines}}<div class="cmp-row ded"><span class="l">{{.Label}}</span><span class="v">{{money .Amount}}</span></div>
+  {{end}}<div class="cmp-row"><span class="l">Sent to the bank</span><span class="v">{{money .Bank}}</span></div>
+{{end}}{{end}}
