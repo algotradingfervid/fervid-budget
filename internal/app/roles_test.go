@@ -68,8 +68,8 @@ func TestRolesSaveHonoursAnUntickedAdvancedBoxUnderATickedCell(t *testing.T) {
 	if approveCell == "" || !strings.Contains(approveCell, `data-partial`) {
 		t.Fatalf("the mobile Approve cell renders as %q, want marked data-partial", approveCell)
 	}
-	if !strings.Contains(body, `<b>Payment requests</b><span class="n">2 of 15</span>`) {
-		t.Fatalf("the mobile badge does not count the row's two grants out of its fifteen: %s",
+	if !strings.Contains(body, `<b>Payment requests</b><span class="n">2 of 16</span>`) {
+		t.Fatalf("the mobile badge does not count the row's two grants out of its sixteen: %s",
 			regexp.MustCompile(`<b>Payment requests</b><span class="n">[^<]*</span>`).FindString(body))
 	}
 }

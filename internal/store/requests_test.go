@@ -230,9 +230,13 @@ func TestCanTransition(t *testing.T) {
 		{"pending", "rejected"}: true, {"pending", "withdrawn"}: true,
 		{"approved", "cancellation_requested"}: true, {"approved", "cancelled"}: true,
 		{"cancellation_requested", "cancelled"}: true, {"cancellation_requested", "approved"}: true,
+		// CR-03/05: Accounts review.
+		{"pending", "accounts_review"}: true,
+		{"accounts_review", "pending"}: true, {"accounts_review", "cancellation_requested"}: true,
+		{"accounts_review", "cancelled"}: true, {"cancellation_requested", "accounts_review"}: true,
 	}
 	all := []string{"draft", "pending", "returned", "rejected", "withdrawn", "approved",
-		"cancellation_requested", "cancelled"}
+		"cancellation_requested", "cancelled", "accounts_review"}
 	for _, from := range all {
 		for _, to := range all {
 			want := legal[[2]string{from, to}]

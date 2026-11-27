@@ -56,6 +56,10 @@ type migration struct {
 //	v20 budget lines
 //	v21 verbal approval: payment_requests verbal columns, payment:pay_verbal
 //	    for Accounts and Admin, two notification rules
+//	v22 accounts review and statutory payments: review, assignment and
+//	    statutory columns, deduction / split / statutory category tables,
+//	    the accounts_review_enabled setting (off), new grants for Admin, the
+//	    Accounts Manager role, three notification rules
 var migrations = []migration{
 	{
 		Version: 1,
@@ -381,6 +385,171 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 19, Name: "session_revocation", Up: upSessionRevocation},
 	{Version: 20, Name: "budget_lines", Up: upBudgetLines},
 	{Version: 21, Name: "verbal_approval", Up: upVerbalApproval},
+	{Version: 22, Name: "accounts_manager_statutory", Up: upAccountsManagerStatutory},
+}
+
+// upAccountsManagerStatutory is migration v22 (CR-03/05, Accounts review and
+// statutory payments). It is additive only and safe to re-run:
+//
+//   - the review, assignment, statutory and pre-cancel columns on
+//     payment_requests, and payments.deductions_total;
+//   - the deduction, split and statutory category tables, the categories
+//     seeded by code;
+//   - the accounts_review_enabled setting, off ("0") unless already set;
+//   - every new action for the system Admin role;
+//   - the editable "Accounts Manager" role, created only when no role of
+//     that name exists, so an administrator's later edits survive a re-run;
+//   - the three notification rules after v21's.
+func upAccountsManagerStatutory(tx *sql.Tx) error {
+	for _, c := range []struct{ table, col, def string }{
+		{"payment_requests", "accounts_reviewed_by", "INTEGER REFERENCES users(id)"},
+		{"payment_requests", "accounts_reviewed_at", "TEXT"},
+		{"payment_requests", "assigned_by", "INTEGER REFERENCES users(id)"},
+		{"payment_requests", "assign_note", "TEXT NOT NULL DEFAULT ''"},
+		{"payment_requests", "statutory_category", "TEXT NOT NULL DEFAULT ''"},
+		{"payment_requests", "statutory_period", "TEXT NOT NULL DEFAULT ''"},
+		{"payment_requests", "challan_ref", "TEXT NOT NULL DEFAULT ''"},
+		{"payment_requests", "penalty_amount", "INTEGER NOT NULL DEFAULT 0"},
+		// The status a request left when its requester asked for cancellation
+		// ('approved' or 'accounts_review'), so a declined cancellation
+		// returns it there. '' on older rows means 'approved'.
+		{"payment_requests", "pre_cancel_status", "TEXT NOT NULL DEFAULT ''"},
+		{"payments", "deductions_total", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		if err := addColumnIfMissing(tx, c.table, c.col, c.def); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`
+CREATE TABLE IF NOT EXISTS request_deductions (
+  id INTEGER PRIMARY KEY,
+  request_id INTEGER NOT NULL REFERENCES payment_requests(id),
+  kind TEXT NOT NULL,
+  section TEXT NOT NULL DEFAULT '',
+  rate TEXT NOT NULL DEFAULT '',
+  amount INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_request_deductions_request ON request_deductions(request_id);
+
+CREATE TABLE IF NOT EXISTS payment_deductions (
+  id INTEGER PRIMARY KEY,
+  payment_id INTEGER NOT NULL REFERENCES payments(id),
+  kind TEXT NOT NULL,
+  section TEXT NOT NULL DEFAULT '',
+  rate TEXT NOT NULL DEFAULT '',
+  amount INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_payment_deductions_payment ON payment_deductions(payment_id);
+
+CREATE TABLE IF NOT EXISTS request_splits (
+  id INTEGER PRIMARY KEY,
+  request_id INTEGER NOT NULL REFERENCES payment_requests(id),
+  project_id INTEGER NOT NULL REFERENCES projects(id),
+  head_id INTEGER NOT NULL REFERENCES heads(id),
+  amount INTEGER NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_request_splits_request ON request_splits(request_id);
+
+CREATE TABLE IF NOT EXISTS payment_splits (
+  id INTEGER PRIMARY KEY,
+  payment_id INTEGER NOT NULL REFERENCES payments(id),
+  head_id INTEGER NOT NULL REFERENCES heads(id),
+  amount INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_payment_splits_payment ON payment_splits(payment_id);
+CREATE INDEX IF NOT EXISTS idx_payment_splits_head ON payment_splits(head_id);
+
+CREATE TABLE IF NOT EXISTS statutory_categories (
+  id INTEGER PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  period_kind TEXT NOT NULL,
+  budget_scope TEXT NOT NULL,
+  default_authority TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_requests_statutory ON payment_requests(type, statutory_category, statutory_period);
+
+INSERT INTO app_settings(key,value) VALUES('accounts_review_enabled','0') ON CONFLICT(key) DO NOTHING;`); err != nil {
+		return err
+	}
+	for i, c := range statutoryCategorySeed {
+		if _, err := tx.Exec(`INSERT INTO statutory_categories(code,name,period_kind,budget_scope,default_authority,active,sort_order)
+			VALUES(?,?,?,?,?,1,?) ON CONFLICT(code) DO NOTHING`,
+			c.Code, c.Name, c.PeriodKind, c.BudgetScope, c.DefaultAuthority, (i+1)*10); err != nil {
+			return err
+		}
+	}
+	for _, g := range accountsManagerNewGrants {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO role_permissions(role_id,resource,action)
+			SELECT id,?,? FROM roles WHERE is_system=1 AND lower(name)='admin'`, g.Resource, g.Action); err != nil {
+			return err
+		}
+	}
+	if err := createAccountsManagerRole(tx); err != nil {
+		return err
+	}
+	return upAccountsManagerNotificationEvents(tx)
+}
+
+// accountsManagerNewGrants are the actions v22 adds to the vocabulary; the
+// system Admin role is given every one.
+var accountsManagerNewGrants = []Grant{
+	{"accounts_review", "approve"}, {"accounts_review", "return"},
+	{"reservation", "assign"}, {"request", "create_statutory"},
+	{"statutory_category", "view"}, {"statutory_category", "edit"},
+}
+
+// accountsManagerExtraGrants are what the Accounts Manager role holds on top
+// of a copy of the system Accounts role's grants.
+var accountsManagerExtraGrants = []Grant{
+	{"accounts_review", "approve"}, {"accounts_review", "return"},
+	{"reservation", "assign"}, {"reservation", "reassign"}, {"reservation", "release"},
+	{"request", "create_statutory"}, {"statutory_category", "view"},
+	{"payment", "pay_verbal"},
+}
+
+// createAccountsManagerRole creates the editable "Accounts Manager" starter
+// role: the system Accounts role's grants and data scopes as they stand now,
+// plus accountsManagerExtraGrants. It does nothing when a role of that name
+// already exists, so it never undoes an administrator's edits.
+func createAccountsManagerRole(tx *sql.Tx) error {
+	var n int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM roles WHERE lower(name)='accounts manager'`).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	res, err := tx.Exec(`INSERT INTO roles(name,description,is_system) VALUES('Accounts Manager',?,0)`,
+		"Review approved requests, record deductions and assign them to Accounts; raise statutory payments.")
+	if err != nil {
+		return err
+	}
+	roleID, err := res.LastInsertId()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO role_permissions(role_id,resource,action)
+		SELECT ?,rp.resource,rp.action FROM role_permissions rp JOIN roles r ON r.id=rp.role_id
+		WHERE r.is_system=1 AND lower(r.name)='accounts'`, roleID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO role_data_scope(role_id,resource,scope)
+		SELECT ?,ds.resource,ds.scope FROM role_data_scope ds JOIN roles r ON r.id=ds.role_id
+		WHERE r.is_system=1 AND lower(r.name)='accounts'`, roleID); err != nil {
+		return err
+	}
+	for _, g := range accountsManagerExtraGrants {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO role_permissions(role_id,resource,action) VALUES(?,?,?)`, roleID, g.Resource, g.Action); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // upVerbalApproval is migration v21 (CR-01, paid on verbal approval). It adds

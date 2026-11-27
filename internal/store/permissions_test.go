@@ -85,6 +85,10 @@ func TestPermissionVocabularyIsCanonical(t *testing.T) {
 		{"request", "cancel"}, {"approval", "cancel"},
 		// CR-01: paying an urgent request on a verbal approval.
 		{"payment", "pay_verbal"},
+		// CR-03/05: Accounts review, assignment and statutory payments.
+		{"accounts_review", "approve"}, {"accounts_review", "return"},
+		{"reservation", "assign"}, {"request", "create_statutory"},
+		{"statutory_category", "view"}, {"statutory_category", "edit"},
 	} {
 		if !ValidGrant(g.Resource, g.Action) {
 			t.Fatalf("canonical grant %s:%s is missing from the vocabulary", g.Resource, g.Action)
@@ -106,7 +110,7 @@ func TestPermissionVocabularyIsCanonical(t *testing.T) {
 			t.Fatalf("resource %q must not be data-scoped", res)
 		}
 	}
-	if want := 67; countGrants() != want {
+	if want := 73; countGrants() != want {
 		t.Fatalf("vocabulary holds %d (resource, action) pairs, want %d", countGrants(), want)
 	}
 }
