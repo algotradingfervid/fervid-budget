@@ -53,6 +53,12 @@ test.describe('CR-02 · requester name on request cards', () => {
       await expect(row.locator('.who')).toContainText(employee.name);
       await expect(row.locator('.who-i')).toHaveText('T' + runId.replace(/[^a-z0-9]/gi, '').charAt(0).toUpperCase());
     }
+    // On the dashboard the name sits in the row's small line at its size; only
+    // the row title takes the larger bold style.
+    const dashRow = page.locator(`.a-list a[href="/requests/${id}"]`).first();
+    const fontSize = (sel: string) => dashRow.locator(sel).first().evaluate((el) => getComputedStyle(el).fontSize);
+    expect(await fontSize('.al-main > b')).toBe('13px');
+    expect(await fontSize('.who b')).toBe(await fontSize('.al-main small'));
     await page.goto('/approvals');
     await page.locator(`a.req-card[href="/requests/${id}"]`).scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${SHOTS}/approvals-desktop.png` });

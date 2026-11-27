@@ -1,8 +1,9 @@
 {{/* Payment request lists. "request_card" draws one request; "request_filter_sheet"
      is the phone filter sheet; "requests" is the requests list (own or all);
      "approvals" is the manager's queue of requests waiting on them. */}}
-{{/* One request as a card. Shared by the list, the approvals queue and the
-     duplicate warning, so all three describe a request the same way.
+{{/* One request as a card. Shared by the list and the approvals queue, so
+     both describe a request the same way. (The duplicate warning on the
+     request form draws its own card, in request_form.html.)
 
      It is called through the "card" function rather than with a bare dot: a
      {{template}} inside a {{range}} rebinds dot to the request, and the viewer
@@ -32,9 +33,9 @@
      request will not be answered). Takes (dict "Req" request "ViewerID" id). */}}
 {{define "requester_who"}}{{$r := .Req}}
 {{- if eq $r.RequesterID .ViewerID -}}
-<span class="who is-you"><span class="who-i" aria-hidden="true">Y</span><b>You</b></span>
+<span class="who is-you"><span class="who-i" aria-hidden="true">Y</span><span class="sr-only">Raised by </span><b>You</b></span>
 {{- else -}}
-<span class="who{{if not $r.RequesterActive}} is-inactive{{end}}"><span class="who-i" aria-hidden="true">{{initials $r.RequesterName}}</span><b>{{$r.RequesterName}}</b>{{if not $r.RequesterActive}} <span class="who-tag">inactive</span>{{end}}</span>
+<span class="who{{if $r.RequesterInactive}} is-inactive{{end}}"><span class="who-i" aria-hidden="true">{{initials $r.RequesterName}}</span><span class="sr-only">Raised by </span><b>{{$r.RequesterName}}</b>{{if $r.RequesterInactive}} <span class="who-tag">inactive</span>{{end}}</span>
 {{- end -}}
 <span class="who-sep" aria-hidden="true">·</span>
 {{end}}

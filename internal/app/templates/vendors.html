@@ -272,7 +272,7 @@
         {{range .Requests}}
           <tr>
             <td data-label="Request"><a href="/requests/{{.ID}}?return_to=/vendors/{{$.Vendor.ID}}/requests">{{.Number}}</a></td>
-            <td data-label="Requester">{{.RequesterName}}</td>
+            <td data-label="Requester">{{.RequesterName}}{{if .RequesterInactive}} <span class="who-tag">inactive</span>{{end}}</td>
             <td data-label="Purpose">{{.Purpose}}</td>
             <td data-label="Amount">{{money .Amount}}</td>
             <td data-label="Status">{{.Status}}</td>
