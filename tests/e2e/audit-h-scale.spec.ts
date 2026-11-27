@@ -59,7 +59,7 @@ test.describe('area H — the UI at data volume', () => {
   }) => {
     await adminPage.setViewportSize({ width: 1440, height: 900 });
 
-    // The seeded four plus eight more. Eight is not a stress test — it is one
+    // The seeded five (four system roles and the Accounts Manager) plus eight more. Eight is not a stress test — it is one
     // role per department, which is the arrangement the whole feature exists for.
     await createRoles(adminPage, runId, 8);
 
@@ -69,7 +69,7 @@ test.describe('area H — the UI at data volume', () => {
     const overflow = await sidewaysOverflow(adminPage);
     expect(
       overflow,
-      `/roles must not scroll sideways at 1440px with 12 roles (ux.spec.ts forbids it), but it overflows by ${overflow}px`
+      `/roles must not scroll sideways at 1440px with 13 roles (ux.spec.ts forbids it), but it overflows by ${overflow}px`
     ).toBe(0);
   });
 
@@ -100,7 +100,7 @@ test.describe('area H — the UI at data volume', () => {
    * or widening the page.
    *
    * Roles accumulate across the tests in this file (one worker, one server), so
-   * the count here is the seeded four plus everything the preceding tests
+   * the count here is the seeded five plus everything the preceding tests
    * created — which makes this the harder of the two cases.
    */
   test('TC-H-003 — at 390px the page does not scroll sideways once several roles exist', async ({

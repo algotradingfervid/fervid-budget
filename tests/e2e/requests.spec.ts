@@ -101,8 +101,10 @@ test.describe('raising a request', () => {
 
     // Step 1 — the chooser. Picking a type is a navigation, so the card is a link.
     await adminPage.goto('/requests/new');
-    // Five types: the deposit or guarantee has a card of its own.
-    await expect(adminPage.locator('.type-grid .type-card')).toHaveCount(5);
+    // Six types for an admin: the deposit or guarantee has a card of its own,
+    // and the Statutory payment card (CR-03/05) is shown to request:create_statutory
+    // holders — the Accounts Manager and an admin.
+    await expect(adminPage.locator('.type-grid .type-card')).toHaveCount(6);
     problems.push(...(await qualityProblems(adminPage, '/requests/new')));
 
     await adminPage.getByRole('link', { name: /Vendor invoice payment/ }).click();

@@ -22,7 +22,7 @@ test('CR-01 · paid on verbal approval, end to end', async ({ page, browser }) =
   await login(adminPage, admin.email, admin.password);
   const arun = await createUser(adminPage, 'Arun', runId, [/^Requester/]);
   const kavita = await createUser(adminPage, 'Kavita', runId, [/^Manager/]);
-  const priya = await createUser(adminPage, 'Priya', runId, [/^Accounts/]);
+  const priya = await createUser(adminPage, 'Priya', runId, [/^Accounts —/]);
   await adminContext.close();
 
   // 1 · Employee raises a normal request.
