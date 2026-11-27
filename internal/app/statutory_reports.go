@@ -151,7 +151,7 @@ func (a *App) statutoryReport(w http.ResponseWriter, r *http.Request) {
 	if v.View == "register" {
 		v.ExportURL = "/reports/statutory.csv?" + q.Encode()
 	}
-	a.render(w, r, "statutory_report", PageData{Title: "Reports", Statutory: &v})
+	a.render(w, r, "statutory_report", PageData{Title: "Reports", StatutoryReport: &v})
 }
 
 // fillStatRegister loads the register rows for the filters and the tiles,
@@ -341,7 +341,7 @@ func (a *App) statutoryDeductions(w http.ResponseWriter, r *http.Request) {
 	}
 	line.Open = true
 	v := StatutoryReportView{View: "comparison", From: from, To: to, Comparison: []statComparisonLine{line}}
-	a.renderPartial(w, r, "statutory_comparison_rows", PageData{Statutory: &v})
+	a.renderPartial(w, r, "statutory_comparison_rows", PageData{StatutoryReport: &v})
 }
 
 // exportStatutoryRegister downloads the register for the page's filters. The

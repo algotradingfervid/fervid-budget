@@ -3,7 +3,7 @@
      only. */}}
 {{define "statutory_report"}}
 {{template "top" .}}
-{{with .Statutory}}
+{{with .StatutoryReport}}
 <section class="page-banner">
   <div>
     <div class="eyebrow">Analysis</div>
@@ -20,7 +20,7 @@
   <label>From<input type="month" name="from" value="{{.From}}"></label>
   <label>To<input type="month" name="to" value="{{.To}}"></label>
   {{if eq .View "register"}}
-    <label>Category<select name="category"><option value="">All categories</option>{{range .Categories}}<option value="{{.Code}}" {{select .Code $.Statutory.Category}}>{{.Name}}</option>{{end}}</select></label>
+    <label>Category<select name="category"><option value="">All categories</option>{{range .Categories}}<option value="{{.Code}}" {{select .Code $.StatutoryReport.Category}}>{{.Name}}</option>{{end}}</select></label>
     <label>Status<select name="status"><option value="">All statuses</option><option value="overdue" {{select "overdue" .Status}}>Overdue</option><option value="due" {{select "due" .Status}}>Due</option><option value="paid_late" {{select "paid_late" .Status}}>Paid late</option><option value="paid_on_time" {{select "paid_on_time" .Status}}>Paid on time</option></select></label>
   {{end}}
   <button>Run</button>
@@ -86,7 +86,7 @@
 
 {{/* The htmx drill-down answer: the opened comparison row and its drill-down
      row, replacing the closed row. */}}
-{{define "statutory_comparison_rows"}}{{range .Statutory.Comparison}}{{template "statutory_comparison_row" .}}{{end}}{{end}}
+{{define "statutory_comparison_rows"}}{{range .StatutoryReport.Comparison}}{{template "statutory_comparison_row" .}}{{end}}{{end}}
 
 {{/* One comparison row (a statComparisonLine), and its drill-down when open. */}}
 {{define "statutory_comparison_row"}}

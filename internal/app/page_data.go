@@ -71,7 +71,7 @@ type PageData struct {
 	MonthPlans           []store.MonthPlan
 	Audit                []store.AuditEntry
 	Reports              []store.ReportRow
-	Statutory            *StatutoryReportView // Reports → Statutory (CR-03/05)
+	StatutoryReport      *StatutoryReportView // Reports → Statutory (CR-03/05)
 	Summary              ReportSummary
 	Backups              []string
 	BackupRows           []BackupRow
