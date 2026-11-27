@@ -202,7 +202,7 @@ Today Accounts pays an urgent request on verbal approval straight from `pending`
 | The Accounts Manager is also the requester or the approver | The store refuses the review for that request. Another Accounts Manager or an admin must act. A statutory request the Accounts Manager raised is fine to review, because management approved it. |
 | The assignee is deactivated, or holds no `payment:process` | They are not offered in the picker, and the store refuses inside the transaction. Deactivating a user who holds assigned requests lists those requests with a prompt to reassign them. |
 | The assignee is away | The 24-hour stale reminder goes to the assignee and to the Accounts Managers, who reassign manually. Nothing moves automatically. |
-| Deductions entered, then the request is sent back and re-approved | The deductions stay as a draft on the request, and the Accounts Manager confirms them again in the next review. |
+| Deductions entered, then the request is sent back and re-approved | Send-back deletes the deductions (R3), so the next review starts again from the vendor suggestion. |
 | A void after payment | The payment's deductions are voided with it, and the budget and comparison drop both. |
 | A penalty paid on a statutory request | Counted in the payment and in the budget for employee-related types. The register shows the penalty separately. |
 | The period was already paid, and an arrears top-up follows | The duplicate warning appears and can be overridden with a reason. |
@@ -240,4 +240,4 @@ About 12–14 developer days: review stage and assignment (3), deductions on req
 | R8 | **Verbal pay-out:** with review on, `/requests/{id}/pay-verbal` redirects to the review page. |
 | R9 | **Roles screen:** it keeps T0's cell placement, with no new matrix rows. |
 | R10 | **Display formats:** money uses the app's standard format (₹1,00,000.00), and dates use the app's date helpers. |
-| R11 | **Amount limits:** deduction and split lines are capped at 100 crore each, and their totals are checked for overflow. |
+| R11 | **Amount limits:** deduction and split lines are capped at `money.MaxAmount` (100 crore = 100,000,000,000 paise) each, and their totals are checked for overflow. |
