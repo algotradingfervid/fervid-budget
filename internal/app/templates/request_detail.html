@@ -154,7 +154,7 @@
 {{/* Not shown while the request is on hold: the hold banner below is the only
      banner in that state, and this one would wrongly say the approver is
      deciding when Accounts is holding it. */}}
-{{if and (eq .Request2.RequesterID .User.ID) (eq .Request2.Status "approved") (not (activeHold .Request2))}}
+{{if and (eq .Request2.RequesterID .User.ID) .Request2.AwaitingPayment (not (activeHold .Request2))}}
 <div class="banner locked">
   <span class="b-ico" aria-hidden="true">🔒</span>
   <div>
@@ -331,7 +331,7 @@
   {{if and $mine (eq .Request2.Status "pending") (.Perms.Can "request" "withdraw")}}
     <form method="post" action="/requests/{{.Request2.ID}}/withdraw"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn outline" type="submit">Withdraw</button></form>
   {{end}}
-  {{if and $mine (or (eq .Request2.Status "approved") (eq .Request2.Status "accounts_review")) (eq .Request2.PaidAmount 0) (.Perms.Can "request" "cancel")}}
+  {{if and $mine .Request2.AwaitingPayment (eq .Request2.PaidAmount 0) (.Perms.Can "request" "cancel")}}
     <a class="btn outline" href="/requests/{{.Request2.ID}}/cancel">Request cancellation</a>
   {{end}}
   {{if and $mine (eq .Request2.Status "rejected") (.Perms.Can "request" "reraise")}}
@@ -342,7 +342,7 @@
     {{if .Perms.Can "approval" "return"}}<button class="btn outline" type="button" data-open="return-sheet">Return for correction</button>{{end}}
     {{if .Perms.Can "approval" "approve"}}<button class="btn primary" type="button" data-open="approve-sheet">Approve {{money .Request2.Amount}}</button>{{end}}
   {{end}}
-  {{if and $mineToDecide (eq .Request2.Status "approved") (eq .Request2.PaidAmount 0) (.Perms.Can "approval" "cancel")}}
+  {{if and $mineToDecide .Request2.AwaitingPayment (eq .Request2.PaidAmount 0) (.Perms.Can "approval" "cancel")}}
     <a class="btn danger outline" href="/requests/{{.Request2.ID}}/cancellation">Cancel with reason</a>
   {{end}}
   {{if and (eq .Request2.Status "cancellation_requested") $mineToDecide (.Perms.Can "approval" "cancel")}}
@@ -673,12 +673,12 @@
 {{template "request_thread" .}}
 
 <div class="action-bar">
-  <span class="ab-note d-only">{{if eq .Request2.Status "cancellation_requested"}}Declining sends it back to Accounts to pay as approved.{{else}}Cancelling closes the request permanently.{{end}}</span>
+  <span class="ab-note d-only">{{if eq .Request2.Status "cancellation_requested"}}{{if eq .Request2.PreCancelStatus "accounts_review"}}Declining sends it back to Accounts review.{{else}}Declining sends it back to Accounts to pay as approved.{{end}}{{else}}Cancelling closes the request permanently.{{end}}</span>
   <span class="row-end"></span>
   {{if eq .Request2.Status "cancellation_requested"}}
     <button class="btn outline" type="button" data-open="decline-sheet">Decline — keep it live</button>
     <button class="btn danger" type="button" data-open="accept-sheet">Cancel the request</button>
-  {{else if eq .Request2.Status "approved"}}
+  {{else if .Request2.AwaitingPayment}}
     <button class="btn danger" type="button" data-open="outright-sheet">Cancel with reason</button>
   {{else}}
     <a class="btn outline" href="/requests/{{.Request2.ID}}">Back to the request</a>
@@ -722,7 +722,7 @@
     <div class="sh-head">
       <div>
         <h2>Decline the cancellation</h2>
-        <p class="sh-sub">The request returns to Approved — awaiting payment.</p>
+        <p class="sh-sub">The request returns to {{if eq .Request2.PreCancelStatus "accounts_review"}}Accounts review{{else}}Approved — awaiting payment{{end}}.</p>
       </div>
       <button class="sh-close" type="button" data-close="decline-sheet" aria-label="Close">✕</button>
     </div>
@@ -734,7 +734,7 @@
     {{template "sheet_foot" (dict "ID" "decline-sheet" "Back" "Back" "Tone" "primary" "Submit" "Decline and unfreeze")}}
   </form>
 </div>
-{{else if eq .Request2.Status "approved"}}
+{{else if .Request2.AwaitingPayment}}
 <div class="overlay" id="outright-sheet" hidden>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/cancel">
     <input type="hidden" name="csrf" value="{{.CSRF}}">

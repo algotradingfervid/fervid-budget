@@ -176,8 +176,8 @@ type OpenRequest struct {
 }
 
 // headOpenStatuses are the states in which a request still needs its head to be
-// active: every state that can still end in a payment.
-const headOpenStatuses = `'pending','returned','approved','cancellation_requested','processing','partial_review'`
+// active: every state that can still end in a payment (openStatuses), as SQL.
+var headOpenStatuses = "'" + strings.Join(openStatuses, "','") + "'"
 
 // approverOpenStatuses are the states in which a request waits on its approver,
 // or will again once its requester resubmits it.

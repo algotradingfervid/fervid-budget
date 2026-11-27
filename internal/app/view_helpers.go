@@ -141,15 +141,15 @@ type Pill struct{ Class, Text string }
 
 // statusPill is the pill for a request. Three cases need more than the status:
 // money paid on a verbal approval the approver has not yet recorded reads
-// "Paid · approval to be recorded" (CR-01) while it is approved, processing or
-// completed; any other status keeps its own pill,
+// "Paid · approval to be recorded" (CR-01) while it is approved (or in Accounts
+// review), processing or completed; any other status keeps its own pill,
 // a reserved request names who has it ("With Accounts — taken by you"), and a
 // partial review with an open concern reads "Partial — under discussion".
 // Every screen showing a request's pill uses this.
 func statusPill(req store.Request, viewerID int64) Pill {
 	switch {
 	case req.ApprovalToRecord() && req.PaidAmount > 0 &&
-		(req.Status == "approved" || req.Status == "processing" || req.Status == "completed"):
+		(req.AwaitingPayment() || req.Status == "processing" || req.Status == "completed"):
 		return Pill{Class: "paidwait", Text: "Paid · approval to be recorded"}
 	case req.Status == "processing" && req.ProcessingByName != "":
 		holder := req.ProcessingByName

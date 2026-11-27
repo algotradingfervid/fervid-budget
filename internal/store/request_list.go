@@ -10,10 +10,15 @@ import (
 	"strings"
 )
 
+// openStatuses are the states from which a request can still end in a
+// payment: the Open tab, the vendor list's open count and the deactivate-head
+// warning all use this one set.
+var openStatuses = []string{"pending", "returned", "approved", "accounts_review", "cancellation_requested", "processing", "partial_review"}
+
 // requestBuckets are the status groups behind the list screen's tabs. The
 // "needs-me" tab depends on the viewer and is built in requestWhere instead.
 var requestBuckets = map[string][]string{
-	"open":   {"pending", "returned", "approved", "cancellation_requested", "processing", "partial_review"},
+	"open":   openStatuses,
 	"closed": {"rejected", "withdrawn", "cancelled", "completed", "completed_partial"},
 }
 

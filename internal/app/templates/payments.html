@@ -133,8 +133,8 @@
 <div class="banner good">
   <span class="b-ico" aria-hidden="true">✓</span>
   <div>
-    <b>Payment saved. The request is {{if eq .Request2.Status "partial_review"}}with the manager{{else if eq .Request2.Status "approved"}}still payable for the remaining balance{{else}}completed{{end}}.</b>
-    <p>{{if ne .Request2.Status "approved"}}The payment is recorded against this request. {{else}}The remaining balance stays on the same approval. {{end}}This payment can no longer be edited or cancelled.</p>
+    <b>Payment saved. The request is {{if eq .Request2.Status "partial_review"}}with the manager{{else if .Request2.AwaitingPayment}}still payable for the remaining balance{{else}}completed{{end}}.</b>
+    <p>{{if eq .Request2.Status "accounts_review"}}The remaining balance goes back to the Accounts Manager for review. {{else if not .Request2.AwaitingPayment}}The payment is recorded against this request. {{else}}The remaining balance stays on the same approval. {{end}}This payment can no longer be edited or cancelled.</p>
   </div>
 </div>
 {{else if eq .Outcome "duplicate"}}
