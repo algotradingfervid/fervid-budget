@@ -68,6 +68,7 @@
       <a href="/requests/{{.ID}}">
         <span class="al-main"><b>{{.Number}} · {{.ShortTitle}}</b>
           <small>
+            {{template "requester_who" (dict "Req" . "ViewerID" $.User.ID)}}
             {{if .Urgent}}<span class="pill urgent">Urgent</span> {{end}}
             {{$p := statusPill . $.User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>
             {{$w := waitingOn . $.User.ID}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>

@@ -491,19 +491,23 @@ type Request struct {
 	AttachmentExceptionReason string
 	RequesterID               int64
 	RequesterName             string
-	ManagerID                 int64
-	ManagerName               string
-	ApprovedAmount            *int64
-	ApprovedBy                *int64
-	ApprovedByName            string
-	ApprovedAt                *time.Time
-	DecisionReason            string
-	CancelReason              string
-	OnHold                    bool
-	HoldReason                string
-	ProcessingBy              *int64
-	ProcessingAt              *time.Time
-	ProcessingByName          string // joined name of the reserver; "" when unreserved
+	// RequesterInactive is true once the requester's account is deactivated;
+	// lists mark the name so nobody waits on a reply that will not come. The
+	// zero value (a Request built without the database) shows no mark.
+	RequesterInactive bool
+	ManagerID         int64
+	ManagerName       string
+	ApprovedAmount    *int64
+	ApprovedBy        *int64
+	ApprovedByName    string
+	ApprovedAt        *time.Time
+	DecisionReason    string
+	CancelReason      string
+	OnHold            bool
+	HoldReason        string
+	ProcessingBy      *int64
+	ProcessingAt      *time.Time
+	ProcessingByName  string // joined name of the reserver; "" when unreserved
 	// ConcernOpen is set by RaiseConcern and cleared when the accountant who
 	// holds the request answers in the conversation. It is a flag, not a status
 	// (the request stays 'partial_review'), exactly as on_hold is a flag on

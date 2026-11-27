@@ -1,8 +1,9 @@
 {{/* Payment request lists. "request_card" draws one request; "request_filter_sheet"
      is the phone filter sheet; "requests" is the requests list (own or all);
      "approvals" is the manager's queue of requests waiting on them. */}}
-{{/* One request as a card. Shared by the list, the approvals queue and the
-     duplicate warning, so all three describe a request the same way.
+{{/* One request as a card. Shared by the list and the approvals queue, so
+     both describe a request the same way. (The duplicate warning on the
+     request form draws its own card, in request_form.html.)
 
      It is called through the "card" function rather than with a bare dot: a
      {{template}} inside a {{range}} rebinds dot to the request, and the viewer
@@ -13,6 +14,7 @@
   <span class="rc-top"><span class="rc-no">{{$r.Number}}</span><span class="rc-amt">{{money $r.Amount}}</span></span>
   <span class="rc-title">{{$r.ShortTitle}}</span>
   <span class="rc-meta">
+    {{template "requester_who" (dict "Req" $r "ViewerID" .ViewerID)}}
     {{if $r.Urgent}}<span class="pill urgent">Urgent</span> {{end}}
     {{if eq $r.Treatment "recoverable"}}<span class="pill recoverable">Recoverable{{if $r.RecoverableCategory}} · {{recoverable $r.RecoverableCategory}}{{end}}</span> {{end}}
     {{typeLabel $r.Type}}{{if $r.Project}} · {{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{end}}{{if $r.InvoiceNo}} · invoice {{$r.InvoiceNo}}{{end}}
@@ -23,6 +25,19 @@
     <span class="waiting {{$w.Class}}">{{$w.Text}}</span>
   </span>
 </a>
+{{end}}
+
+{{/* CR-02: who raised a request, as the first item of every list row: an
+     initials circle and the name, "You" for the viewer's own request, and an
+     "inactive" tag once the requester's account is deactivated (a returned
+     request will not be answered). Takes (dict "Req" request "ViewerID" id). */}}
+{{define "requester_who"}}{{$r := .Req}}
+{{- if eq $r.RequesterID .ViewerID -}}
+<span class="who is-you"><span class="who-i" aria-hidden="true">Y</span><span class="sr-only">Raised by </span><b>You</b></span>
+{{- else -}}
+<span class="who{{if $r.RequesterInactive}} is-inactive{{end}}"><span class="who-i" aria-hidden="true">{{initials $r.RequesterName}}</span><span class="sr-only">Raised by </span><b>{{$r.RequesterName}}</b>{{if $r.RequesterInactive}} <span class="who-tag">inactive</span>{{end}}</span>
+{{- end -}}
+<span class="who-sep" aria-hidden="true">·</span>
 {{end}}
 
 {{/* The mobile filter sheet. It is a plain GET form, so the filters a phone
@@ -89,7 +104,7 @@
 <form class="toolbar" method="get" action="/requests">
   <input type="hidden" name="vendor_id" value="{{.RequestVendorID}}"><input type="hidden" name="project_id" value="{{.RequestProjectID}}"><input type="hidden" name="scope" value="{{.Scope}}">
   <input type="hidden" name="bucket" value="{{.Bucket}}">
-  <div class="field search"><label for="q">Search</label><input id="q" name="q" value="{{.Query}}" placeholder="Number, payee, invoice, purpose…"></div>
+  <div class="field search"><label for="q">Search</label><input id="q" name="q" value="{{.Query}}" placeholder="Number, payee, requester, invoice, purpose…"></div>
   <div class="field"><label for="ty">Type</label><select id="ty" name="type">
     <option value="">Any type</option>
     {{range requestTypes}}<option value="{{.Key}}" {{select $.TypeFilter .Key}}>{{.Label}}</option>{{end}}
@@ -106,7 +121,7 @@
 <form class="m-filters" method="get" action="/requests">
   <input type="hidden" name="vendor_id" value="{{.RequestVendorID}}"><input type="hidden" name="project_id" value="{{.RequestProjectID}}"><input type="hidden" name="scope" value="{{.Scope}}">
   <input type="hidden" name="bucket" value="{{.Bucket}}">
-  <input type="hidden" name="type" value="{{.TypeFilter}}"><input type="hidden" name="treatment" value="{{.Treatment}}"><span class="m-search"><input name="q" value="{{.Query}}" placeholder="Search requests…" aria-label="Search requests"></span>
+  <input type="hidden" name="type" value="{{.TypeFilter}}"><input type="hidden" name="treatment" value="{{.Treatment}}"><span class="m-search"><input name="q" value="{{.Query}}" placeholder="Search name, number, payee…" aria-label="Search requests"></span>
   <button class="btn filter-btn" type="button" data-open="filter-sheet">Filters</button>
 </form>
 
