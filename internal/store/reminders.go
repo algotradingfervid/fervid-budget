@@ -96,7 +96,8 @@ func (s *Store) ReminderThresholds(ctx context.Context) (ReminderThresholds, err
 //
 // It also covers a request paid on a verbal approval the approver has not yet
 // recorded (CR-01), whatever its status; its wait runs from when Accounts took
-// it to pay (processing_at).
+// it to pay, which is the stand-in approval's approved_at. processing_at would
+// not do: an installment sends the request back to 'approved' and clears it.
 func (s *Store) RequestsPendingReminder(ctx context.Context, now time.Time, th ReminderThresholds) ([]Request, error) {
 	th = th.withDefaults()
 	firstDue := now.UTC().AddDate(0, 0, -th.PendingAfterDays)
@@ -105,7 +106,7 @@ func (s *Store) RequestsPendingReminder(ctx context.Context, now time.Time, th R
 		WHERE COALESCE(r.on_hold,0)=0
 		  AND ((r.status='pending' AND r.submitted_at IS NOT NULL AND r.submitted_at <= ?)
 		    OR (r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'
-		        AND r.processing_at IS NOT NULL AND r.processing_at <= ?))
+		        AND r.approved_at IS NOT NULL AND r.approved_at <= ?))
 		  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ?)
 		ORDER BY r.submitted_at, r.id`, firstDue, firstDue, repeatDue)
 	if err != nil {

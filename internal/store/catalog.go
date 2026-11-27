@@ -197,9 +197,11 @@ func (s *Store) OpenRequestsForHead(ctx context.Context, headID int64) ([]OpenRe
 }
 
 // RequestsAwaitingApprover lists the requests that deactivating the user would
-// leave with nobody able to decide them.
+// leave with nobody able to decide them, including a verbal approval they have
+// still to record (CR-01), whatever its status.
 func (s *Store) RequestsAwaitingApprover(ctx context.Context, userID int64) ([]OpenRequest, error) {
-	return s.openRequests(ctx, `manager_id=? AND status IN (`+approverOpenStatuses+`)`, userID)
+	return s.openRequests(ctx, `manager_id=? AND (status IN (`+approverOpenStatuses+`)
+		OR (paid_on_verbal=1 AND approval_recorded_at IS NULL AND status<>'cancelled'))`, userID)
 }
 
 // openRequests lists requests matching where (one ? for arg), oldest first.
