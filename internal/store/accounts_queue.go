@@ -299,7 +299,7 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	in.VendorPayee = displayPayee
 	in.InvoiceNo = invoiceNo
 	// Validated on this transaction, not the pool (see rowQuerier).
-	if err := validatePaymentTx(ctx, tx, in, treatment == "recoverable"); err != nil {
+	if err := validateRequestPaymentTx(ctx, tx, in, requestID, treatment); err != nil {
 		return 0, err
 	}
 	// B4 (CR-01): an urgent request approved in the app whose money went out
@@ -399,6 +399,9 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
+		return 0, err
+	}
+	if err := writePaymentSplitsTx(ctx, tx, requestID, id, in.Amount); err != nil {
 		return 0, err
 	}
 	newStatus := "completed"

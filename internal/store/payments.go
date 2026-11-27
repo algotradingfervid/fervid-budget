@@ -273,12 +273,13 @@ func (s *Store) ListPayments(ctx context.Context, opts PaymentListOptions) ([]Pa
 		args = append(args, opts.Month)
 	}
 	if opts.ProjectID > 0 {
-		where = append(where, `h.project_id=?`)
-		args = append(args, opts.ProjectID)
+		// A split statutory payment belongs to every project its lines charge.
+		where = append(where, `(h.project_id=? OR EXISTS(SELECT 1 FROM payment_splits ps JOIN heads sh ON sh.id=ps.head_id WHERE ps.payment_id=py.id AND sh.project_id=?))`)
+		args = append(args, opts.ProjectID, opts.ProjectID)
 	}
 	if opts.HeadID > 0 {
-		where = append(where, `py.head_id=?`)
-		args = append(args, opts.HeadID)
+		where = append(where, `(py.head_id=? OR EXISTS(SELECT 1 FROM payment_splits ps WHERE ps.payment_id=py.id AND ps.head_id=?))`)
+		args = append(args, opts.HeadID, opts.HeadID)
 	}
 	// The same COALESCE Grid uses, so a payment with no request stays in, as it
 	// counts as spend there.
