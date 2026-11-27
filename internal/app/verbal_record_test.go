@@ -71,11 +71,11 @@ func TestRecordApprovalFromTheRequestPage(t *testing.T) {
 		"Away at Pune audit till 21 Nov",
 		"Test Admin checked it and paid.",
 		`data-open="record-approval-sheet"`, `id="record-approval-sheet"`,
-		`action="/requests/`+fmt.Sprint(id)+`/record-approval"`,
-		"Only this action is offered for a request paid on your verbal approval.")
-	// The action bar offers Record approval and nothing else.
-	bar := between(t, page, `<div class="action-bar">`, `</div>`)
-	mustNotContain(t, "approver's action bar", bar, "View the payment", "Reassign approval")
+		`action="/requests/`+fmt.Sprint(id)+`/record-approval"`)
+	// Record approval joins the approver's usual action bar rather than
+	// replacing it: reassigning the approval is still offered.
+	bar := between(t, page, `<div class="action-bar">`, `<div class="overlay"`)
+	mustContain(t, "approver's action bar", bar, `data-open="record-approval-sheet"`, "Reassign approval")
 
 	resp := s.postForm(path+"/record-approval", url.Values{"note": {"Confirmed on my return."}})
 	requireStatus(t, resp, http.StatusSeeOther)
@@ -90,6 +90,30 @@ func TestRecordApprovalFromTheRequestPage(t *testing.T) {
 
 	// A second post is refused: there is nothing left to record.
 	requireStatus(t, s.postForm(path+"/record-approval", url.Values{}), http.StatusBadRequest)
+}
+
+// A verbal request in partial review still needs the approver's partial
+// decision: Record approval is added beside it, and the pill says partial
+// review, not "Paid · approval to be recorded".
+func TestRecordApprovalKeepsThePartialReviewDecision(t *testing.T) {
+	s := newAppTestServer(t)
+	id, _, _ := verbalRecordFixture(t, s, 30, "2026-11-18")
+	if _, err := s.st.DB().ExecContext(s.ctx, `UPDATE payment_requests SET status='partial_review' WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	s.login("kavita@example.test", "ApproverPass123")
+	page := s.get(fmt.Sprintf("/requests/%d", id))
+	bar := between(t, page, `<div class="action-bar">`, `<div class="overlay"`)
+	mustContain(t, "approver's action bar in partial review", bar, "Decide the partial payment", `data-open="record-approval-sheet"`)
+	mustContain(t, "page", page, `id="record-approval-sheet"`)
+	mustNotContain(t, "partial review pill", page, "Paid · approval to be recorded")
+
+	// On the Approvals page the verbal card is the "To approve" tab's; the
+	// partial review tab shows the ordinary card.
+	mustContain(t, "to-approve tab", s.get("/approvals?bucket=to-approve"), "on your verbal approval. Record your approval.")
+	partial := s.get("/approvals?bucket=partial-review")
+	mustContain(t, "partial review tab", partial, requestNumber(30))
+	mustNotContain(t, "partial review tab", partial, "Record your approval.")
 }
 
 func TestRecordApprovalBeforePaymentBanner(t *testing.T) {

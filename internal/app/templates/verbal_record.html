@@ -1,6 +1,7 @@
 {{/* CR-01 · the approver records an approval Accounts already paid on
-     (spec rule B5). "verbal_record_banner" and "verbal_record_actions" are
-     included by request_detail; "verbal_record_card" by the approvals queue. */}}
+     (spec rule B5). "verbal_record_banner", "verbal_record_button" and
+     "verbal_record_sheet" are included by request_detail; "verbal_record_card"
+     by the approvals queue's "To approve" tab. */}}
 
 {{/* How the verbal approval was given, as "by phone" / "in person" / "by message". */}}
 {{define "verbal_record_how"}}{{if eq . "phone"}}by phone{{else if eq . "in_person"}}in person{{else if eq . "message"}}by message{{end}}{{end}}
@@ -20,16 +21,17 @@
 </div>
 {{end}}{{end}}
 
-{{/* The approver's action bar while their approval is to be recorded: Record
-     approval is the only action, and its confirmation sheet (mock F). */}}
-{{define "verbal_record_actions"}}
+{{/* Record approval, added to the approver's usual action bar while their
+     approval is to be recorded, so the bar's other actions (a partial review,
+     a cancellation decision, the payment, reassigning) stay. */}}
+{{define "verbal_record_button"}}{{if and (eq .Request2.ManagerID .User.ID) .Request2.ApprovalToRecord (.Perms.Can "approval" "approve")}}
+    <button class="btn approve" type="button" data-open="record-approval-sheet">Record approval</button>
+{{end}}{{end}}
+
+{{/* Record approval's confirmation sheet (mock F), outside the action bar. */}}
+{{define "verbal_record_sheet"}}
 {{$paidOn := firstPaidOn .RequestPayments}}
-<div class="action-bar">
-  <span class="ab-note d-only">Only this action is offered for a request paid on your verbal approval.</span>
-  <span class="row-end"></span>
-  {{if .Perms.Can "approval" "approve"}}<button class="btn approve" type="button" data-open="record-approval-sheet">Record approval</button>{{end}}
-</div>
-{{if .Perms.Can "approval" "approve"}}
+{{if and (eq .Request2.ManagerID .User.ID) .Request2.ApprovalToRecord (.Perms.Can "approval" "approve")}}
 <div class="overlay" id="record-approval-sheet" hidden>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/record-approval">
     <input type="hidden" name="csrf" value="{{.CSRF}}">

@@ -46,6 +46,13 @@ func TestStatusPillWhileApprovalIsToBeRecorded(t *testing.T) {
 		{"nothing paid yet", store.Request{Status: "processing", PaidOnVerbal: true}, Pill{"processing", "With Accounts"}},
 		{"recorded", store.Request{Status: "completed", PaidOnVerbal: true, PaidAmount: 100, ApprovalRecordedAt: recorded}, Pill{"completed", "Completed"}},
 		{"ordinary", store.Request{Status: "completed", PaidAmount: 100}, Pill{"completed", "Completed"}},
+		// Only approved, processing and completed read as paid; a status that
+		// says more keeps its own pill (the "Paid on verbal approval" pill
+		// still shows beside it).
+		{"partial review, to be recorded", store.Request{Status: "partial_review", PaidOnVerbal: true, PaidAmount: 100},
+			Pill{pillClass("partial_review"), requestStatusText("partial_review")}},
+		{"completed partial, to be recorded", store.Request{Status: "completed_partial", PaidOnVerbal: true, PaidAmount: 100},
+			Pill{pillClass("completed_partial"), requestStatusText("completed_partial")}},
 	} {
 		if got := statusPill(tc.req, 1); got != tc.want {
 			t.Errorf("%s: statusPill = %+v, want %+v", tc.name, got, tc.want)
