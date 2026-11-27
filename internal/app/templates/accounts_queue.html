@@ -47,14 +47,14 @@
      desktop form. */}}
 <form class="toolbar" method="get" action="/accounts-queue">
   <input type="hidden" name="tab" value="{{.Tab}}">
-  <div class="field search"><label for="queue-q">Search</label><input id="queue-q" name="q" value="{{.Query}}" placeholder="Number, payee, project, head or amount…"></div>
+  <div class="field search"><label for="queue-q">Search</label><input id="queue-q" name="q" value="{{.Query}}" placeholder="Number, payee, requester, project, head or amount…"></div>
   <span class="row-end"></span>
   <button class="btn">Search</button>
 </form>
 
 <form class="m-filters" method="get" action="/accounts-queue">
   <input type="hidden" name="tab" value="{{.Tab}}">
-  <span class="m-search"><input name="q" value="{{.Query}}" placeholder="Number, payee, project…" aria-label="Search the payment queue"></span>
+  <span class="m-search"><input name="q" value="{{.Query}}" placeholder="Number, payee, requester…" aria-label="Search the payment queue"></span>
   <button class="btn filter-btn" type="submit">Search</button>
 </form>
 

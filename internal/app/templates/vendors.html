@@ -267,17 +267,18 @@
 {{if eq .VendorTab "requests"}}
   <div class="table-wrap">
     <table class="t-cards">
-      <thead><tr><th>Request</th><th>Purpose</th><th>Amount</th><th>Status</th></tr></thead>
+      <thead><tr><th>Request</th><th>Requester</th><th>Purpose</th><th>Amount</th><th>Status</th></tr></thead>
       <tbody>
         {{range .Requests}}
           <tr>
             <td data-label="Request"><a href="/requests/{{.ID}}?return_to=/vendors/{{$.Vendor.ID}}/requests">{{.Number}}</a></td>
+            <td data-label="Requester">{{.RequesterName}}</td>
             <td data-label="Purpose">{{.Purpose}}</td>
             <td data-label="Amount">{{money .Amount}}</td>
             <td data-label="Status">{{.Status}}</td>
           </tr>
         {{else}}
-          <tr><td colspan="4" data-label="">No requests for this vendor within your access.</td></tr>
+          <tr><td colspan="5" data-label="">No requests for this vendor within your access.</td></tr>
         {{end}}
       </tbody>
     </table>

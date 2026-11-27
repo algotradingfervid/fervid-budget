@@ -723,7 +723,7 @@
       <a class="req-card" href="/requests/{{.ID}}">
         <span class="rc-top"><span class="rc-no">{{.Number}}</span><span class="rc-amt">{{money .Amount}}</span></span>
         <span class="rc-title">{{.ShortTitle}}</span>
-        <span class="rc-meta">{{.Vendor}}{{if .InvoiceNo}} · invoice {{.InvoiceNo}}{{end}} · raised {{date .CreatedAt}}</span>
+        <span class="rc-meta">{{template "requester_who" (dict "Req" . "ViewerID" $.User.ID)}}{{.Vendor}}{{if .InvoiceNo}} · invoice {{.InvoiceNo}}{{end}} · raised {{date .CreatedAt}}</span>
         <span class="rc-foot">
           {{$p := statusPill . $.User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>
           {{$w := waitingOn . $.User.ID}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>

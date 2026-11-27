@@ -2708,6 +2708,25 @@ legend {
 
 .req-card .rc-meta > * { min-width: 0; max-width: 100%; }
 
+/* CR-02: who raised the request, first on every list row. The circle keeps the
+   name findable when the line wraps on a phone. */
+.who { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--ink); }
+.who b { font-weight: 720; overflow-wrap: anywhere; }
+.who .who-i {
+  flex: none; display: inline-grid; place-items: center;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: var(--surface-3); color: var(--ink-2);
+  font-size: 9px; font-weight: 800; letter-spacing: .02em;
+}
+.who.is-you .who-i { background: var(--brand); color: #fff; }
+.who.is-inactive { color: var(--muted); }
+.who.is-inactive .who-i { opacity: .6; }
+.who .who-tag {
+  padding: 0 6px; border: 1px solid var(--line-2); border-radius: var(--r-pill);
+  color: var(--muted); font-size: 10.5px; font-weight: 700;
+}
+.who-sep { color: var(--muted-2); }
+
 .req-card .rc-foot {
   display: flex;
   flex-wrap: wrap;

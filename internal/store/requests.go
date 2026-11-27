@@ -94,7 +94,7 @@ const requestSelect = `SELECT r.id,r.number,r.status,r.treatment,r.type,r.recove
  r.invoice_no,COALESCE(r.invoice_date,''),COALESCE(r.expense_date,''),r.advance_reason,
  r.counterparty,COALESCE(r.expected_return_date,''),r.repayment_notes,
  r.urgent,r.urgency_reason,r.attachment_exception_reason,
- r.requester_id,COALESCE(ru.name,''),r.manager_id,COALESCE(mu.name,''),
+ r.requester_id,COALESCE(ru.name,''),ru.active,r.manager_id,COALESCE(mu.name,''),
  r.approved_amount,r.approved_by,COALESCE(au.name,''),r.approved_at,
  r.decision_reason,r.cancel_reason,r.on_hold,r.hold_reason,r.processing_by,COALESCE(pu.name,''),r.processing_at,r.concern_open,
  r.verbal_how,COALESCE(r.verbal_on,''),r.verbal_note,r.verbal_recorded_by,COALESCE(vru.name,''),
@@ -118,7 +118,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 	var r Request
 	var catID, projID, headID, vendorID, approvedAmt, approvedBy, processingBy, verbalRecordedBy, verbalCheckedBy sql.NullInt64
 	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt sql.NullTime
-	var urgent, onHold, concernOpen, paidOnVerbal int
+	var urgent, onHold, concernOpen, paidOnVerbal, requesterActive int
 	err := sc.Scan(&r.ID, &r.Number, &r.Status, &r.Treatment, &r.Type, &r.RecoverableCategory, &catID,
 		&projID, &r.Project, &headID, &r.Head,
 		&vendorID, &r.Vendor, &r.VendorGSTIN, &r.VendorPayee, &r.ShortTitle,
@@ -126,7 +126,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 		&r.InvoiceNo, &r.InvoiceDate, &r.ExpenseDate, &r.AdvanceReason,
 		&r.Counterparty, &r.ExpectedReturnDate, &r.RepaymentNotes,
 		&urgent, &r.UrgencyReason, &r.AttachmentExceptionReason,
-		&r.RequesterID, &r.RequesterName, &r.ManagerID, &r.ManagerName,
+		&r.RequesterID, &r.RequesterName, &requesterActive, &r.ManagerID, &r.ManagerName,
 		&approvedAmt, &approvedBy, &r.ApprovedByName, &approvedAt,
 		&r.DecisionReason, &r.CancelReason, &onHold, &r.HoldReason, &processingBy, &r.ProcessingByName, &processingAt, &concernOpen,
 		&r.VerbalHow, &r.VerbalOn, &r.VerbalNote, &verbalRecordedBy, &r.VerbalRecordedByName,
@@ -139,6 +139,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 		return r, err
 	}
 	r.Urgent = urgent == 1
+	r.RequesterActive = requesterActive == 1
 	r.OnHold = onHold == 1
 	r.ConcernOpen = concernOpen == 1
 	r.PaidOnVerbal = paidOnVerbal == 1
