@@ -861,7 +861,7 @@ func TestAdvComparisonMonthAcrossTimezones(t *testing.T) {
 			if gridActual(t, f.s, "2026-10", f.headID) != 10000000 || gridActual(t, f.s, "2026-11", f.headID) != 10000000 {
 				t.Fatalf("zone %s: grid October %d November %d", zone, gridActual(t, f.s, "2026-10", f.headID), gridActual(t, f.s, "2026-11", f.headID))
 			}
-			det, err := f.s.DeductionDetail(ctx, "2026-11", "tds")
+			det, err := f.s.DeductionDetail(ctx, "2026-11", "tds", allPayments)
 			if err != nil || len(det) != 1 || det[0].PaidOn != "2026-11-01" {
 				t.Fatalf("zone %s: November detail %+v %v", zone, det, err)
 			}
@@ -904,7 +904,7 @@ func TestAdvStatutoryPeriodsInReports(t *testing.T) {
 		}
 	}
 	reg := func(from, to string) []int64 {
-		rows, err := p.s.StatutoryRegister(ctx, from, to, "income_tax", 0)
+		rows, err := p.s.StatutoryRegister(ctx, from, to, "income_tax", 0, allPayments)
 		if err != nil {
 			t.Fatal(err)
 		}

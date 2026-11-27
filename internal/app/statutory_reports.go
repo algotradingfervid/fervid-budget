@@ -29,9 +29,13 @@ type StatutoryReportView struct {
 	RegisterURL, ComparisonURL, ExportURL string
 	MonthlyURL, ProjectsURL, HeadsURL     string
 
-	// The register.
+	// The register. Total, PenaltyTotal and ShownLabel cover every request
+	// that matches the filters; Rows only those the reader's payment access
+	// reaches, and RowNote says why any are held back.
 	Rows                []statRegisterLine
 	Total, PenaltyTotal int64
+	ShownLabel          string // "4 shown", or "1 of 4 shown"
+	RowNote             string
 	DueMonthLabel       string // "Due in November"
 	DueCount            int
 	DueAmount           int64
@@ -65,11 +69,14 @@ type statComparisonLine struct {
 }
 
 // statDrill is the drill-down under a comparison row: the deductions grouped
-// by vendor, section and project, and the total per project.
+// by vendor, section and project, and the total per project. Note says why
+// payments are held back when the reader's payment access does not reach
+// them all.
 type statDrill struct {
 	Title     string
 	Groups    []statDrillGroup
 	ByProject string // "Headquarters ₹75,000.00 · Ridge Metro ₹50,400.00"
+	Note      string
 }
 
 type statDrillGroup struct {
@@ -77,6 +84,29 @@ type statDrillGroup struct {
 	Payments                 int
 	Amount                   int64
 	Lines                    []store.DeductionDetailRow
+}
+
+// The notes shown where individual payments are held back from a report
+// reader (R5): one for a reader without payment:view, one for a reader whose
+// payment data scope leaves some out.
+const (
+	statNoPaymentAccess = "Individual payments need payment access."
+	statOutsideScope    = "Payments outside your payment access are counted in the totals but not listed."
+)
+
+// statPaymentAccess is what the reader may see of the individual payments
+// behind the statutory report. The aggregate report permission does not
+// grant permission to individual payments, so the totals use report:view and
+// every row uses payment:view and the payment data scope, as the ledger does.
+func (a *App) statPaymentAccess(r *http.Request) store.PaymentAccess {
+	u := auth.CurrentUser(r)
+	return store.PaymentAccess{View: a.auth.Can(u, "payment", "view"), Scope: a.auth.Scope(u, "payment"), ViewerID: u.ID}
+}
+
+// fullPaymentAccess reports whether access reaches every payment, so that
+// lists naming individual requests may be shown in full.
+func fullPaymentAccess(access store.PaymentAccess) bool {
+	return access.View && access.Scope == store.ScopeAll
 }
 
 // statStates are the register states, their labels and pills (N13).
@@ -156,22 +186,39 @@ func (a *App) statutoryReport(w http.ResponseWriter, r *http.Request) {
 
 // fillStatRegister loads the register rows for the filters and the tiles,
 // which always cover every live statutory request: due this month, overdue,
-// and paid late and penalties this financial year.
+// and paid late and penalties this financial year. The totals and tiles count
+// every request; only the rows the reader's payment access reaches are drawn.
 func (a *App) fillStatRegister(r *http.Request, v *StatutoryReportView) error {
-	rows, err := a.st.StatutoryRegister(r.Context(), v.From, v.To, v.Category, 0)
+	access := a.statPaymentAccess(r)
+	rows, err := a.st.StatutoryRegister(r.Context(), v.From, v.To, v.Category, 0, access)
 	if err != nil {
 		return err
 	}
+	matched := 0
 	for _, row := range rows {
 		if v.Status != "" && row.State != v.Status {
 			continue
 		}
-		v.Rows = append(v.Rows, statRegisterLineOf(row))
+		matched++
 		v.Total += row.Amount
 		v.PenaltyTotal += row.Penalty
+		if row.Listed {
+			v.Rows = append(v.Rows, statRegisterLineOf(row))
+		}
+	}
+	v.ShownLabel = fmt.Sprintf("%d shown", len(v.Rows))
+	if len(v.Rows) < matched {
+		v.ShownLabel = fmt.Sprintf("%d of %d shown", len(v.Rows), matched)
+	}
+	switch {
+	case !access.View:
+		v.RowNote = statNoPaymentAccess
+	case len(v.Rows) < matched:
+		v.RowNote = statOutsideScope
 	}
 
-	all, err := a.st.StatutoryRegister(r.Context(), "", "", "", 0)
+	// The tiles are aggregates only, so they need no payment access.
+	all, err := a.st.StatutoryRegister(r.Context(), "", "", "", 0, store.PaymentAccess{})
 	if err != nil {
 		return err
 	}
@@ -225,10 +272,15 @@ func (a *App) fillStatComparison(r *http.Request, v *StatutoryReportView, open s
 		return err
 	}
 	today := time.Now().Format("2006-01-02")
+	full := fullPaymentAccess(a.statPaymentAccess(r))
 	for _, row := range rows {
+		if !full {
+			// PaidBy names the individual statutory requests behind a total.
+			row.PaidBy = ""
+		}
 		line := a.statComparisonLineOf(row, v.From, v.To, today)
 		if line.Key == open {
-			if line.Drill, err = a.statDrillFor(r, row.Period, row.Kind); err != nil {
+			if line.Drill, err = a.statDrillFor(r, row); err != nil {
 				return err
 			}
 			line.Open = true
@@ -263,19 +315,24 @@ func (a *App) statComparisonLineOf(row store.ComparisonRow, from, to, today stri
 		DrillURL: "/reports/statutory/deductions?" + drill.Encode()}
 }
 
-// statDrillFor groups one month's deductions of one kind by vendor, section
-// and project.
-func (a *App) statDrillFor(r *http.Request, period, kind string) (*statDrill, error) {
-	lines, err := a.st.DeductionDetail(r.Context(), period, kind)
+// statDrillFor groups the deductions behind comparison row c by vendor,
+// section and project. The lines are individual payments, so only those the
+// reader's payment access reaches are grouped; the row's own totals still
+// count them all.
+func (a *App) statDrillFor(r *http.Request, c store.ComparisonRow) (*statDrill, error) {
+	access := a.statPaymentAccess(r)
+	lines, err := a.st.DeductionDetail(r.Context(), c.Period, c.Kind, access)
 	if err != nil {
 		return nil, err
 	}
-	month, _ := time.Parse("2006-01", period)
-	d := &statDrill{Title: strings.ToUpper(kind) + " deducted in " + month.Format("January 2006") + ", by vendor and project"}
+	month, _ := time.Parse("2006-01", c.Period)
+	d := &statDrill{Title: strings.ToUpper(c.Kind) + " deducted in " + month.Format("January 2006") + ", by vendor and project"}
 	index := map[string]int{}
 	projects := map[string]int64{}
 	var projectOrder []string
+	var listed int64
 	for _, l := range lines {
+		listed += l.Amount
 		section := l.Section
 		if l.Rate != "" && section != "" {
 			section += " · " + l.Rate + "%"
@@ -311,6 +368,12 @@ func (a *App) statDrillFor(r *http.Request, period, kind string) (*statDrill, er
 		parts = append(parts, name+" "+money.FormatPaise(projects[p]))
 	}
 	d.ByProject = strings.Join(parts, " · ")
+	switch {
+	case !access.View:
+		d.Note = statNoPaymentAccess
+	case listed < c.Deducted:
+		d.Note = statOutsideScope
+	}
 	return d, nil
 }
 
@@ -335,7 +398,7 @@ func (a *App) statutoryDeductions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	line := a.statComparisonLineOf(row, from, to, time.Now().Format("2006-01-02"))
-	if line.Drill, err = a.statDrillFor(r, period, kind); err != nil {
+	if line.Drill, err = a.statDrillFor(r, row); err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
@@ -345,11 +408,18 @@ func (a *App) statutoryDeductions(w http.ResponseWriter, r *http.Request) {
 }
 
 // exportStatutoryRegister downloads the register for the page's filters. The
-// export is audited.
+// export is audited. Every line of it is an individual statutory payment, so
+// it needs payment:view as well as report:export, and holds only the rows the
+// reader's payment data scope reaches (R5).
 func (a *App) exportStatutoryRegister(w http.ResponseWriter, r *http.Request) {
+	access := a.statPaymentAccess(r)
+	if !access.View {
+		a.respondError(w, r, http.StatusForbidden, "Exporting the statutory register needs payment access.", nil)
+		return
+	}
 	from, to := statReportRange(r)
 	category, status := r.URL.Query().Get("category"), r.URL.Query().Get("status")
-	rows, err := a.st.StatutoryRegister(r.Context(), from, to, category, 0)
+	rows, err := a.st.StatutoryRegister(r.Context(), from, to, category, 0, access)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -358,7 +428,7 @@ func (a *App) exportStatutoryRegister(w http.ResponseWriter, r *http.Request) {
 	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export", EntityType: "report", Summary: "Exported statutory register " + from + " to " + to})
 	cells := make([][]string, 0, len(rows))
 	for _, row := range rows {
-		if status != "" && row.State != status {
+		if !row.Listed || (status != "" && row.State != status) {
 			continue
 		}
 		projects := row.Projects
@@ -373,7 +443,8 @@ func (a *App) exportStatutoryRegister(w http.ResponseWriter, r *http.Request) {
 }
 
 // exportStatutoryComparison downloads the TDS/TCS comparison for the range.
-// The export is audited.
+// The export is audited. It holds monthly totals only, no individual
+// payment, so report:export is enough.
 func (a *App) exportStatutoryComparison(w http.ResponseWriter, r *http.Request) {
 	from, to := statReportRange(r)
 	rows, err := a.st.DeductionComparison(r.Context(), from, to)
