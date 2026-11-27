@@ -103,12 +103,6 @@ func (a *App) statPaymentAccess(r *http.Request) store.PaymentAccess {
 	return store.PaymentAccess{View: a.auth.Can(u, "payment", "view"), Scope: a.auth.Scope(u, "payment"), ViewerID: u.ID}
 }
 
-// fullPaymentAccess reports whether access reaches every payment, so that
-// lists naming individual requests may be shown in full.
-func fullPaymentAccess(access store.PaymentAccess) bool {
-	return access.View && access.Scope == store.ScopeAll
-}
-
 // statStates are the register states, their labels and pills (N13).
 var statStates = map[string][2]string{
 	"paid_on_time": {"Paid on time", "good"},
@@ -267,17 +261,13 @@ func statRegisterLineOf(row store.StatutoryRow) statRegisterLine {
 // fillStatComparison loads the comparison rows, opens the one named by open
 // ("YYYY-MM-kind") and picks the hero tiles: the newest TDS month that is due.
 func (a *App) fillStatComparison(r *http.Request, v *StatutoryReportView, open string) error {
-	rows, err := a.st.DeductionComparison(r.Context(), v.From, v.To)
+	// The access narrows only PaidBy, the requests named under the totals.
+	rows, err := a.st.DeductionComparison(r.Context(), v.From, v.To, a.statPaymentAccess(r))
 	if err != nil {
 		return err
 	}
 	today := time.Now().Format("2006-01-02")
-	full := fullPaymentAccess(a.statPaymentAccess(r))
 	for _, row := range rows {
-		if !full {
-			// PaidBy names the individual statutory requests behind a total.
-			row.PaidBy = ""
-		}
 		line := a.statComparisonLineOf(row, v.From, v.To, today)
 		if line.Key == open {
 			if line.Drill, err = a.statDrillFor(r, row); err != nil {
@@ -386,7 +376,7 @@ func (a *App) statutoryDeductions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from, to := statReportRange(r)
-	rows, err := a.st.DeductionComparison(r.Context(), period, period)
+	rows, err := a.st.DeductionComparison(r.Context(), period, period, a.statPaymentAccess(r))
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -447,7 +437,9 @@ func (a *App) exportStatutoryRegister(w http.ResponseWriter, r *http.Request) {
 // payment, so report:export is enough.
 func (a *App) exportStatutoryComparison(w http.ResponseWriter, r *http.Request) {
 	from, to := statReportRange(r)
-	rows, err := a.st.DeductionComparison(r.Context(), from, to)
+	// The CSV has no "paid by" column, so it reads the totals with no
+	// payment access at all.
+	rows, err := a.st.DeductionComparison(r.Context(), from, to, store.PaymentAccess{})
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return

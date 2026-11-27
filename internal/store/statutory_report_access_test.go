@@ -71,6 +71,80 @@ func TestStatutoryRegisterRowsFollowPaymentAccess(t *testing.T) {
 	}
 }
 
+// R5: a listed row's paid date and bank reference come from the payments the
+// reader's scope reaches, never from a payment someone else entered. The
+// row's state still follows the request as a whole.
+func TestScopedRegisterRowShowsOnlyInScopePayments(t *testing.T) {
+	p := newStRepParty(t)
+	id := p.statutory(t, "completed", "tds", "2026-10", "2026-11-07", 2000, 0, "")
+	enteredBy(t, p.s, p.payment(t, id, 0, "2026-10-01", 1000, 0, "REF-MINE", false), p.requester.ID)
+	p.payment(t, id, 0, "2026-10-05", 1000, 0, "REF-THEIRS", false) // entered by the manager
+
+	cases := []struct {
+		name        string
+		access      PaymentAccess
+		paidOn, ref string
+	}{
+		// Positive control: full access sees the settling payment.
+		{"payment view over everything", allPayments, "2026-10-05", "REF-THEIRS"},
+		{"own scope", PaymentAccess{View: true, Scope: ScopeOwn, ViewerID: p.requester.ID}, "2026-10-01", "REF-MINE"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rows, err := p.s.StatutoryRegister(t.Context(), "", "", "", 0, c.access)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || !rows[0].Listed {
+				t.Fatalf("rows = %+v, want the one listed row", rows)
+			}
+			r := rows[0]
+			if r.PaidOn != c.paidOn || r.Reference != c.ref || r.State != "paid_on_time" {
+				t.Fatalf("paid %q ref %q state %s, want paid %q ref %q, paid_on_time", r.PaidOn, r.Reference, r.State, c.paidOn, c.ref)
+			}
+		})
+	}
+}
+
+// R5: the comparison's "paid by" names only the statutory requests the
+// reader's payment scope reaches; the paid total still counts them all.
+func TestComparisonPaidByFollowsPaymentAccess(t *testing.T) {
+	p := newStRepParty(t)
+	mine := p.statutory(t, "completed", "tds", "2026-10", "2026-11-07", 1000, 0, "")
+	enteredBy(t, p.s, p.payment(t, mine, 0, "2026-11-05", 1000, 0, "", false), p.requester.ID)
+	theirs := p.statutory(t, "completed", "tds", "2026-10", "2026-11-07", 3000, 0, "")
+	p.payment(t, theirs, 0, "2026-11-06", 3000, 0, "", false)
+	number := func(id int64) string {
+		var n string
+		if err := p.s.DB().QueryRow(`SELECT number FROM payment_requests WHERE id=?`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	cases := []struct {
+		name   string
+		access PaymentAccess
+		paidBy string
+	}{
+		{"payment view over everything", allPayments, number(mine) + ", " + number(theirs)},
+		{"own scope", PaymentAccess{View: true, Scope: ScopeOwn, ViewerID: p.requester.ID}, number(mine)},
+		{"no payment view", PaymentAccess{Scope: ScopeAll}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rows, err := p.s.DeductionComparison(t.Context(), "2026-10", "2026-10", c.access)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := comparisonByKey(rows)["2026-10/tds"]
+			if got.Paid != 4000 || got.PaidBy != c.paidBy {
+				t.Fatalf("paid %d by %q, want 4000 by %q", got.Paid, got.PaidBy, c.paidBy)
+			}
+		})
+	}
+}
+
 // R5: the deduction drill-down lists individual payments, so it follows the
 // viewer's payment access the same way the ledger does.
 func TestDeductionDetailFollowsPaymentAccess(t *testing.T) {

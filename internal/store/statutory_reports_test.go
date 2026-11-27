@@ -129,7 +129,7 @@ func TestDeductionComparisonByPeriod(t *testing.T) {
 	tds := p.statutory(t, "completed", "tds", "2026-10", "2026-11-07", 14010000, 0, "")
 	p.payment(t, tds, 0, "2026-11-06", 14010000, 0, "ITNS281-0611", false)
 
-	rows, err := p.s.DeductionComparison(t.Context(), "2026-09", "2026-11")
+	rows, err := p.s.DeductionComparison(t.Context(), "2026-09", "2026-11", allPayments)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestDeductionComparisonByPeriod(t *testing.T) {
 		t.Fatalf("row order = %q", order)
 	}
 	// The range is honoured.
-	rows, err = p.s.DeductionComparison(t.Context(), "2026-11", "2026-11")
+	rows, err = p.s.DeductionComparison(t.Context(), "2026-11", "2026-11", allPayments)
 	if err != nil || len(rows) != 1 || rows[0].Period != "2026-11" {
 		t.Fatalf("November only = %+v, %v", rows, err)
 	}
@@ -176,7 +176,7 @@ func TestComparisonExcludesPenalty(t *testing.T) {
 	tds := p.statutory(t, "completed", "tds", "2026-09", "2026-10-07", 13265000, 145000, "")
 	p.payment(t, tds, 0, "2026-10-09", 13265000, 0, "ITNS281-0910", false)
 
-	rows, err := p.s.DeductionComparison(t.Context(), "2026-09", "2026-09")
+	rows, err := p.s.DeductionComparison(t.Context(), "2026-09", "2026-09", allPayments)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestComparisonIgnoresVoided(t *testing.T) {
 	tds := p.statutory(t, "processing", "tds", "2026-10", "2026-11-07", 1000000, 0, "")
 	p.payment(t, tds, 0, "2026-11-05", 1000000, 0, "VOIDED", true)
 
-	rows, err := p.s.DeductionComparison(t.Context(), "2026-10", "2026-10")
+	rows, err := p.s.DeductionComparison(t.Context(), "2026-10", "2026-10", allPayments)
 	if err != nil {
 		t.Fatal(err)
 	}

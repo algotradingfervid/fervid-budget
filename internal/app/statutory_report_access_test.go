@@ -83,6 +83,27 @@ func TestStatutoryReportRowsNeedPaymentView(t *testing.T) {
 	})
 }
 
+// R5, positive control at the HTTP layer: an own-scope reader sees the row of
+// the statutory payment they entered, with its reference, and the
+// comparison names that request as the payer.
+func TestStatutoryReportOwnScopeSeesOwnRow(t *testing.T) {
+	s := newAppTestServer(t)
+	seedStatutoryReportData(t, s)
+	c := statReportViewer(t, s, "ownrow@example.test", "Report and own payments", store.ScopeOwn, reportView, paymentView)
+	// The October TDS payment (PR-2026-000903) becomes theirs.
+	if _, err := s.st.DB().ExecContext(s.ctx, `UPDATE payments SET entered_by=(SELECT id FROM users WHERE email='ownrow@example.test')
+		WHERE request_id=(SELECT id FROM payment_requests WHERE number='PR-2026-000903')`); err != nil {
+		t.Fatal(err)
+	}
+
+	page := c.get("/reports/statutory?from=2026-04&to=2026-11")
+	mustContain(t, "register", page, "PR-2026-000903", "ITNS281", "paid 5 Nov", "1 of 2 shown", "outside your payment access")
+	mustNotContain(t, "register", page, "PR-2026-000904")
+
+	cmp := c.get("/reports/statutory?view=comparison&from=2026-04&to=2026-11")
+	mustContain(t, "comparison", cmp, `<span class="metric-foot">PR-2026-000903</span>`)
+}
+
 // R5: the register CSV is nothing but individual rows, so without
 // payment:view it is refused; the comparison CSV holds only monthly totals
 // and stays with report:export.

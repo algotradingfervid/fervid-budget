@@ -78,6 +78,10 @@ const statutoryUnlisted = `('rejected','withdrawn','cancelled')`
 // that is every row, paid or not. A narrower scope lists a request only once
 // one of its live payments is inside the scope: until then there is no
 // payment of the reader's to show.
+//
+// The row's state follows every live payment on the request, but a listed
+// row's paid date and bank reference come only from the payments access
+// reaches, so a scoped reader never sees a reference someone else entered.
 func (s *Store) StatutoryRegister(ctx context.Context, from, to, category string, projectID int64, access PaymentAccess) ([]StatutoryRow, error) {
 	listed, args := `1`, []any(nil)
 	if !access.View || access.Scope != ScopeAll {
@@ -85,10 +89,13 @@ func (s *Store) StatutoryRegister(ctx context.Context, from, to, category string
 		listed = `EXISTS(SELECT 1 FROM payments lp WHERE lp.request_id=r.id AND lp.voided_at IS NULL AND ` + pred + `)`
 		args = predArgs
 	}
+	inScope, inScopeArgs := paymentAccessSQL("py", access)
+	args = append(append(args, inScopeArgs...), inScopeArgs...)
 	q := `SELECT ` + listed + `,r.id,r.number,r.statutory_category,COALESCE(c.name,r.statutory_category),r.statutory_period,r.vendor_payee,
 		COALESCE(r.needed_by,''),r.challan_ref,COALESCE(r.approved_amount,r.amount),r.penalty_amount,r.status,
 		COALESCE((SELECT MAX(py.paid_on) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL),''),
-		COALESCE((SELECT py.reference_no FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL
+		COALESCE((SELECT MAX(py.paid_on) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL AND ` + inScope + `),''),
+		COALESCE((SELECT py.reference_no FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL AND ` + inScope + `
 			ORDER BY py.paid_on DESC,py.id DESC LIMIT 1),'')
 		FROM payment_requests r LEFT JOIN statutory_categories c ON c.code=r.statutory_category
 		WHERE r.type='statutory' AND r.status NOT IN ` + statutoryUnlisted
@@ -109,21 +116,29 @@ func (s *Store) StatutoryRegister(ctx context.Context, from, to, category string
 	var out []StatutoryRow
 	for rows.Next() {
 		var r StatutoryRow
-		var status, lastPaid, lastRef string
+		var status, lastPaid, ownPaid, ownRef string
 		if err := rows.Scan(&r.Listed, &r.RequestID, &r.Number, &r.Category, &r.CategoryName, &r.Period, &r.Authority,
-			&r.DueOn, &r.Reference, &r.Amount, &r.Penalty, &status, &lastPaid, &lastRef); err != nil {
+			&r.DueOn, &r.Reference, &r.Amount, &r.Penalty, &status, &lastPaid, &ownPaid, &ownRef); err != nil {
 			return nil, err
 		}
 		if end := periodEndMonth(r.Period); (from != "" && end < from) || (to != "" && end > to) {
 			continue
 		}
-		if status == "completed" || status == "completed_partial" {
+		settled := status == "completed" || status == "completed_partial"
+		if settled {
 			r.PaidOn = lastPaid
 		}
-		if r.Reference == "" {
-			r.Reference = lastRef
-		}
+		// The state is the request's own, judged on its settling payment;
+		// the tiles count it whoever entered that payment.
 		r.State = statutoryState(r.DueOn, r.PaidOn, today)
+		if r.Listed {
+			if settled {
+				r.PaidOn = ownPaid
+			}
+			if r.Reference == "" {
+				r.Reference = ownRef
+			}
+		}
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
@@ -251,7 +266,11 @@ type ComparisonRow struct {
 // month by month from fromMonth to toMonth ("YYYY-MM", inclusive). Voided
 // payments count on neither side. Only months with something deducted or
 // paid have a row, newest first, TDS before TCS (D8, D9, C9, C10).
-func (s *Store) DeductionComparison(ctx context.Context, fromMonth, toMonth string) ([]ComparisonRow, error) {
+//
+// The totals are aggregates and count every payment. PaidBy names individual
+// statutory requests, so it lists only those with a live payment that access
+// reaches (R5).
+func (s *Store) DeductionComparison(ctx context.Context, fromMonth, toMonth string, access PaymentAccess) ([]ComparisonRow, error) {
 	byKey := map[string]*ComparisonRow{}
 	row := func(period, kind string) *ComparisonRow {
 		key := period + "/" + kind
@@ -283,12 +302,14 @@ func (s *Store) DeductionComparison(ctx context.Context, fromMonth, toMonth stri
 		return nil, err
 	}
 
+	inScope, inScopeArgs := paymentAccessSQL("py", access)
 	paid, err := s.db.QueryContext(ctx, `SELECT r.number,r.statutory_category,r.statutory_period,r.penalty_amount,COALESCE(r.needed_by,''),
-		(SELECT COALESCE(SUM(py.amount),0) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL)
+		(SELECT COALESCE(SUM(py.amount),0) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL),
+		EXISTS(SELECT 1 FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL AND `+inScope+`)
 		FROM payment_requests r
 		WHERE r.type='statutory' AND r.statutory_category IN ('tds','tcs') AND r.status NOT IN `+statutoryUnlisted+`
 		  AND r.statutory_period BETWEEN ? AND ?
-		ORDER BY r.number`, fromMonth, toMonth)
+		ORDER BY r.number`, append(inScopeArgs, fromMonth, toMonth)...)
 	if err != nil {
 		return nil, err
 	}
@@ -297,7 +318,8 @@ func (s *Store) DeductionComparison(ctx context.Context, fromMonth, toMonth stri
 	for paid.Next() {
 		var number, kind, period, due string
 		var penalty, amount int64
-		if err := paid.Scan(&number, &kind, &period, &penalty, &due, &amount); err != nil {
+		var listed bool
+		if err := paid.Scan(&number, &kind, &period, &penalty, &due, &amount, &listed); err != nil {
 			return nil, err
 		}
 		key := period + "/" + kind
@@ -311,6 +333,9 @@ func (s *Store) DeductionComparison(ctx context.Context, fromMonth, toMonth stri
 		penalty = min(penalty, amount)
 		r.Paid += amount - penalty
 		r.Penalty += penalty
+		if !listed {
+			continue
+		}
 		if r.PaidBy != "" {
 			r.PaidBy += ", "
 		}
