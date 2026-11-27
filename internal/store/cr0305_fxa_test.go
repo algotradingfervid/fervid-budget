@@ -72,6 +72,40 @@ func TestFxaInstallmentLeavesProcessingClean(t *testing.T) {
 	}
 }
 
+// An installment's history line says where the balance went: back to
+// Accounts review while the switch is on, "remains approved for payment" as
+// today while it is off. Both the plain line and the one for a payment that
+// carried deductions.
+func TestFxaInstallmentHistoryWording(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		for _, ds := range [][]Deduction{nil, reviewTDS2000} {
+			f := newReviewFixture(t)
+			f.enable(t, true)
+			id := f.inReview(t, nil)
+			if err := f.s.AccountsApprove(t.Context(), f.am, id, AccountsDecision{AssigneeID: f.acc1.ID, Deductions: ds, Revision: f.revision(t, id)}, true); err != nil {
+				t.Fatal(err)
+			}
+			f.enable(t, on)
+			if _, err := f.s.RecordPaymentForRequest(t.Context(), f.acc1, id, PaymentInput{PaidOn: todayISO(), Amount: 4000000, PaymentMode: "neft", ReferenceNo: "UTR-W1"}, "installment", "", nil); err != nil {
+				t.Fatal(err)
+			}
+			// ₹1,00,000 approved; ₹40,000 bank plus any ₹2,000 TDS settled.
+			left := "₹60,000.00"
+			if len(ds) > 0 {
+				left = "₹58,000.00"
+			}
+			want := left + " remains approved for payment"
+			if on {
+				want = left + " remains, back to Accounts review"
+			}
+			sum := lastAuditSummary(t, f.s, id, "installment")
+			if !strings.HasPrefix(sum, "Lakshmi Iyer recorded ") || !strings.HasSuffix(sum, want) {
+				t.Errorf("switch on=%v, deductions=%d: summary %q, want it to end %q", on, len(ds), sum, want)
+			}
+		}
+	}
+}
+
 // R1: a settled payment is not "leaving processing" for another round: the
 // request completes and keeps who paid it.
 func TestFxaSettledPaymentKeepsItsHolder(t *testing.T) {

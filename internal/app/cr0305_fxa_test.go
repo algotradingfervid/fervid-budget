@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"testing"
 	"time"
 
@@ -115,6 +116,55 @@ func TestFxaReassignWithAssignGrantOnly(t *testing.T) {
 	resp = s.postForm(fmt.Sprintf("/requests/%d/reassign", self), form)
 	requireStatus(t, resp, http.StatusForbidden)
 	resp.Body.Close()
+}
+
+// An installment with Accounts review on sends the balance back to the
+// Accounts Managers, who are told (accounts_review_needed); the plain
+// Accounts group is not. With the switch off nobody gets that event.
+func TestFxaInstallmentBackToReviewNotifiesAccountsManagers(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		f := newReviewAppFixture(t)
+		s := f.s
+		req, err := s.st.Request(s.ctx, f.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev, err := s.st.RequestEditRevision(s.ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.st.AccountsApprove(s.ctx, f.am, f.id, store.AccountsDecision{AssigneeID: f.acc.ID, Revision: rev}, true); err != nil {
+			t.Fatal(err)
+		}
+		if !on {
+			if err := s.st.SetAppSetting(s.ctx, s.admin(), store.SettingAccountsReview, "0"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.login(f.acc.Email, accPassword)
+		entry := s.get(fmt.Sprintf("/payments/new?request=%d", f.id))
+		key := regexp.MustCompile(`name="submission_key" value="([^"]+)"`).FindStringSubmatch(entry)
+		if len(key) != 2 {
+			t.Fatal("payment entry has no submission key")
+		}
+		resp := s.postPayment(url.Values{"request_id": {fmt.Sprint(f.id)}, "amount": {"40000"}, "paid_on": {time.Now().Format("2006-01-02")},
+			"payment_mode": {"neft"}, "reference_no": {"UTR-FXA-I1"}, "settlement": {"installment"}, "submission_key": {key[1]}})
+		requireStatus(t, resp, http.StatusSeeOther)
+		resp.Body.Close()
+		want, wantAM := "approved", 0
+		if on {
+			want, wantAM = "accounts_review", 1
+		}
+		if got := requestStatusApp(t, s, f.id); got != want {
+			t.Fatalf("switch on=%v: status %q, want %q", on, got, want)
+		}
+		if n := countEvent(t, s, f.am.ID, "accounts_review_needed"); n != wantAM {
+			t.Errorf("switch on=%v: Accounts Manager got %d accounts_review_needed, want %d: %v", on, n, wantAM, notificationTitles(t, s, f.am.ID))
+		}
+		if n := countEvent(t, s, f.acc.ID, "accounts_review_needed"); n != 0 {
+			t.Errorf("switch on=%v: plain Accounts got %d accounts_review_needed, want 0", on, n)
+		}
+	}
 }
 
 // seedApprovedFor plants an approved request in f's project, approved before

@@ -504,10 +504,10 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 		reqAction, reqSummary = "mark_partial", actor.Name+" recorded a partial settlement: "+partialReason
 	}
 	if settlement == "installment" {
-		reqAction, reqSummary = "installment", actor.Name+" recorded an installment; "+money.FormatPaise(remaining-in.Amount)+" remains approved for payment"
+		reqAction, reqSummary = "installment", actor.Name+" recorded an installment; "+installmentRemains(remaining-in.Amount, newStatus)
 	}
 	if len(deductions) > 0 {
-		reqSummary = deductionsSettleSummary(actor, settlement, bank, previouslyPaid+in.Amount, remaining-in.Amount, deductions, partialReason)
+		reqSummary = deductionsSettleSummary(actor, settlement, bank, previouslyPaid+in.Amount, remaining-in.Amount, newStatus, deductions, partialReason)
 	}
 	auditAfter["status"], auditAfter["payment_id"] = newStatus, id
 	if err := recordAuditTx(ctx, tx, auditBy(actor, reqAction, "payment_request", &requestID, reqSummary+verbalNote).withChange(auditBefore, auditAfter)); err != nil {

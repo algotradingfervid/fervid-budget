@@ -111,10 +111,16 @@ func (a *App) paymentCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	// A settled payment tells the requester the request is closed; a partial
 	// one asks the approver to accept the shortfall.
-	if settlement == "settled" {
+	// An installment that sent the balance back to Accounts review (switch
+	// on) tells the Accounts Managers, as a manager's approval does; the
+	// helper fires only when the request is in review.
+	switch settlement {
+	case "settled":
 		a.fire(r, notify.EventPaymentSettled, linkedID)
-	} else if settlement == "partial" {
+	case "partial":
 		a.fire(r, notify.EventPaymentPartialReview, linkedID)
+	case "installment":
+		a.fireAccountsReviewNeeded(r, linkedID)
 	}
 	a.redirectToPayment(w, r, payID, "saved")
 }

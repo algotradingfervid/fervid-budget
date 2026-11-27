@@ -87,17 +87,29 @@ func BankPlusDeductions(bank int64, ds []Deduction) string {
 	return strings.Join(parts, " + ")
 }
 
+// installmentRemains ends an installment's history line with the balance and
+// where it went: back to the Accounts Manager while Accounts review is on
+// ("₹58,000.00 remains, back to Accounts review"), else still approved for
+// any accountant to pay.
+func installmentRemains(left int64, status string) string {
+	if status == "accounts_review" {
+		return money.FormatPaise(left) + " remains, back to Accounts review"
+	}
+	return money.FormatPaise(left) + " remains approved for payment"
+}
+
 // deductionsSettleSummary is the request's history line for a payment that
 // carried deductions, in the mock-up's words, for example "Lakshmi Iyer
 // recorded ₹98,000.00 paid to the bank and completed it at ₹1,00,000.00
 // (₹98,000.00 bank + ₹2,000.00 TDS)". settled is the request's total paid
-// after this payment and left what stays approved after an installment.
-func deductionsSettleSummary(actor User, settlement string, bank, settled, left int64, ds []Deduction, partialReason string) string {
+// after this payment, left what stays to pay after an installment and status
+// the request's status after it.
+func deductionsSettleSummary(actor User, settlement string, bank, settled, left int64, status string, ds []Deduction, partialReason string) string {
 	head := actor.Name + " recorded " + money.FormatPaise(bank) + " paid to the bank"
 	parts := " (" + BankPlusDeductions(bank, ds) + ")"
 	switch settlement {
 	case "installment":
-		return head + parts + "; " + money.FormatPaise(left) + " remains approved for payment"
+		return head + parts + "; " + installmentRemains(left, status)
 	case "partial":
 		return head + parts + " and recorded a partial settlement: " + partialReason
 	}
