@@ -1,68 +1,21 @@
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect, admin, createUser, login, today } from '../e2e/fixtures';
+import { Narrator, pause, scrollTo, signOut } from './narration';
 
 /**
  * A narrated screen recording of CR-01 · Paid on verbal approval, for showing
  * the client. One browser window, one video: the employee, Accounts and the
- * approver sign in one after another. Run with
- *   npx playwright test -c tests/demo/playwright.demo.config.ts
- * The video lands in output/playwright/demo/.
+ * approver sign in one after another. Record and build it as tests/demo/README.md
+ * describes; the narration lands in output/playwright/demo/cr-01-verbal-approval/.
  */
 
-const pause = (page: Page, ms = 1600) => page.waitForTimeout(ms);
-
-// Narration: each caption is also spoken (macOS `say`), the page waits for the
-// sentence to finish, and the clip's start time is logged so a later ffmpeg
-// step can lay the voice track under the video.
-const VOICE_DIR = path.resolve('output/playwright/demo/narration');
-const t0 = { at: 0 };
 const runId = Date.now().toString(36).slice(-4);
-const cues: { at: number; file: string; dur: number }[] = [];
-function speak(text: string): { file: string; dur: number } {
-  fs.mkdirSync(VOICE_DIR, { recursive: true });
-  const file = path.join(VOICE_DIR, `cue-${String(cues.length).padStart(2, '0')}.aiff`);
-  execFileSync('say', ['-v', process.env.DEMO_VOICE ?? 'Aman', '-r', '172', '-o', file, text]);
-  const info = execFileSync('afinfo', [file]).toString();
-  const dur = Number(/estimated duration: ([\d.]+)/.exec(info)?.[1] ?? '3');
-  return { file, dur };
-}
-
-/** A caption bar pinned to the top of the page, so the video explains itself. */
-async function caption(page: Page, step: string, text: string) {
-  await page.evaluate(
-    ([s, t]) => {
-      document.getElementById('demo-caption')?.remove();
-      const bar = document.createElement('div');
-      bar.id = 'demo-caption';
-      bar.style.cssText =
-        'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99999;max-width:900px;' +
-        'background:rgba(24,22,20,.92);color:#fff;font:600 16px/1.4 system-ui,sans-serif;padding:12px 18px;' +
-        'border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.3);pointer-events:none';
-      bar.innerHTML = `<span style="color:#f0b45a;margin-right:8px">${s}</span>${t}`;
-      document.body.appendChild(bar);
-    },
-    [step, text]
-  );
-  const clip = speak(text.replace(/[“”]/g, '').split(` ${runId}`).join(''));
-  cues.push({ at: (Date.now() - t0.at) / 1000, ...clip });
-  await pause(page, Math.round(clip.dur * 1000) + 700);
-}
-
-async function signOut(page: Page) {
-  await page.context().clearCookies();
-}
-
-async function scrollTo(page: Page, selector: string) {
-  await page.locator(selector).first().scrollIntoViewIfNeeded();
-  await pause(page, 900);
-}
+const narrator = new Narrator('cr-01-verbal-approval', runId);
+const caption = (page: Page, step: string, text: string) => narrator.caption(page, step, text);
 
 test('CR-01 · paid on verbal approval, end to end', async ({ page, browser }) => {
   test.setTimeout(420_000);
-  t0.at = Date.now();
+  narrator.start();
   // People for the story, made by the admin in an unrecorded window.
   const adminContext = await browser.newContext();
   const adminPage = await adminContext.newPage();
@@ -166,5 +119,5 @@ test('CR-01 · paid on verbal approval, end to end', async ({ page, browser }) =
   await page.goto(paymentPath);
   await caption(page, '7 / 7', 'Payment detail: verbal approver, how, who recorded and checked it, and when the approval was recorded.');
   await pause(page, 1500);
-  fs.writeFileSync(path.join(VOICE_DIR, 'cues.json'), JSON.stringify({ bodyMs: Date.now() - t0.at, cues }, null, 2));
+  narrator.save();
 });
