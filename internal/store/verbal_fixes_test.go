@@ -37,6 +37,17 @@ func assertNoVerbal(t *testing.T, s *Store, id int64) {
 	}
 }
 
+func TestApprovalToRecordIsFalseWhenCancelled(t *testing.T) {
+	r := Request{PaidOnVerbal: true, Status: "processing"}
+	if !r.ApprovalToRecord() {
+		t.Fatal("processing: ApprovalToRecord() = false, want true")
+	}
+	r.Status = "cancelled"
+	if r.ApprovalToRecord() {
+		t.Fatal("cancelled: ApprovalToRecord() = true, want false")
+	}
+}
+
 func TestReturnClearsTheVerbalApproval(t *testing.T) {
 	s, _, manager, _, id := staleVerbalFixture(t)
 	if err := s.ReturnRequest(context.Background(), manager, id, "Fix the invoice"); err != nil {

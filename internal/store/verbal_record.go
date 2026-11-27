@@ -38,11 +38,11 @@ func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note s
 	if before.PaidOnVerbal && before.ApprovalRecordedAt != nil {
 		return fmt.Errorf("%w: your approval of this request is already recorded", ErrValidation)
 	}
-	if !before.ApprovalToRecord() {
-		return fmt.Errorf("%w: there is no verbal approval waiting to be recorded on this request", ErrValidation)
-	}
 	if before.Status == "cancelled" {
 		return fmt.Errorf("%w: %s cannot have an approval recorded", ErrValidation, statusPhrase(before.Status))
+	}
+	if !before.ApprovalToRecord() {
+		return fmt.Errorf("%w: there is no verbal approval waiting to be recorded on this request", ErrValidation)
 	}
 	var firstPaidOn sql.NullString
 	if err := tx.QueryRowContext(ctx, `SELECT MIN(paid_on) FROM payments WHERE request_id=? AND voided_at IS NULL`, id).Scan(&firstPaidOn); err != nil {
@@ -158,5 +158,5 @@ func (s *Store) FirstPaidOn(ctx context.Context, ids []int64) (map[int64]string,
 // the status. Screens use it to withhold the control where the POST would
 // refuse.
 func ReassignableRequest(r Request) bool {
-	return reassignableStatuses[r.Status] || (r.ApprovalToRecord() && r.Status != "cancelled")
+	return reassignableStatuses[r.Status] || r.ApprovalToRecord()
 }
