@@ -204,7 +204,7 @@ func TestStatutorySplitMismatchShowsBanner(t *testing.T) {
 		"<b>The project lines add up to ₹2,34,000.00</b>",
 		"They must equal the amount, ₹2,46,000.00. Add ₹12,000.00 to a line, or add another project.",
 		`split-total is-bad`, "Lines total ₹2,34,000.00 of ₹2,46,000.00", "₹12,000.00 not split yet",
-		`value="1,66,000"`)
+		`value="1,66,000.00"`)
 }
 
 func TestStatutoryDuplicateAsksForReason(t *testing.T) {

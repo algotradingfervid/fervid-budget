@@ -19,6 +19,10 @@
   </div>
 </section>
 
+{{/* N8: with Accounts review on, nothing reaches an open pool, so the
+     "unclaimed / reserved by" tiles would contradict the tabs (mock-up C
+     has none). */}}
+{{if not .AccountsReview.Enabled}}
 <div class="metric-strip">
   <div class="metric">
     <span class="metric-label">Approved, unclaimed</span><span class="metric-value">{{.Linkable.Counts.Approved}}</span><span class="metric-foot">{{money .Linkable.Counts.ApprovedAmount}}</span>
@@ -31,6 +35,7 @@
   </div>
   <div class="metric"><span class="metric-label">On hold</span><span class="metric-value">{{.Linkable.Counts.Hold}}</span><span class="metric-foot">Waiting on the requester</span></div>
 </div>
+{{end}}
 
 <div class="segmented" style="margin-bottom:12px">
   {{$counts := .Linkable.Counts}}

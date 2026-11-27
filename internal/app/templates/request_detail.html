@@ -19,7 +19,7 @@
     <span class="tl-dot {{threadDot .}}" aria-hidden="true">{{threadGlyph .}}</span>
     <div class="tl-head"><b>{{if eq .Kind "comment"}}{{.ActorName}}{{else}}{{.Title}}{{end}}</b><time>{{date .CreatedAt}}</time></div>
     <div class="tl-body">
-      {{with .Body}}<p>{{.}}</p>{{end}}
+      {{if eq .Kind "event"}}{{range bodyLines .Body}}<p>{{.}}</p>{{end}}{{else}}{{with .Body}}<p>{{.}}</p>{{end}}{{end}}
       {{if eq .Kind "attachment"}}<span class="tl-file">📎 {{.FileName}} · {{fileSize .FileSize}}</span>{{end}}
       {{if .Changes}}
         <div class="tl-change">
@@ -129,7 +129,7 @@
     <span class="rh-amt">{{money .Request2.Amount}}</span>
   </div>
   <h1>{{.Request2.ShortTitle}}</h1>
-  <p class="rh-meta">{{typeLabel .Request2.Type}}{{if .Request2.Project}} · {{.Request2.Project}}{{if .Request2.Head}} / {{.Request2.Head}}{{end}}{{end}} · raised by {{.Request2.RequesterName}} on {{date .Request2.CreatedAt}}</p>
+  <p class="rh-meta">{{typeLabel .Request2.Type}}{{if .Request2.Project}} · {{.Request2.Project}}{{if .Request2.Head}} / {{.Request2.Head}}{{end}}{{end}} · raised by {{.Request2.RequesterName}} on {{dayLong .Request2.CreatedAt}}</p>
   <div class="rh-status">
     {{if .Request2.Urgent}}<span class="pill urgent">Urgent</span>{{end}}
     {{/* A hold leaves the status "approved" (the queue simply skips held requests),

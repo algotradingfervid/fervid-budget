@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -95,7 +96,7 @@ func waitingOn(req store.Request, viewerID int64) Waiting {
 // Every other status is its own class name.
 var pillClasses = map[string]string{
 	"pending":                "awaiting",
-	"accounts_review":        "review",
+	"accounts_review":        "review no-dot", // the mock-up draws it without a dot everywhere
 	"cancellation_requested": "cancelreq",
 	"withdrawn":              "cancelled",
 	"partial_review":         "partial",
@@ -223,6 +224,20 @@ func formatLongDate(iso string) string {
 	return t.Format("2 January 2006")
 }
 
+// dayLong is a stored timestamp's local day as formatLongDate writes a day,
+// "27 November 2026", for a time.Time or *time.Time; nil shows as "".
+func dayLong(t any) string {
+	switch v := t.(type) {
+	case time.Time:
+		return v.Local().Format("2 January 2006")
+	case *time.Time:
+		if v != nil {
+			return v.Local().Format("2 January 2006")
+		}
+	}
+	return ""
+}
+
 // amountValue formats paise for a money input box, without the ₹ sign (the
 // box shows its own). Zero or less gives an empty box.
 func amountValue(paise int64) string {
@@ -238,9 +253,9 @@ func threadDot(e store.ThreadEntry) string {
 	switch e.Action {
 	case "submit", "reraise", "unhold", "reserve_verbal":
 		return "brand"
-	case "approve", "record_approval":
+	case "approve", "record_approval", "accounts_approve", "settle":
 		return "ok"
-	case "return", "cancel_request", "cancel_decline", "hold", "mark_urgent":
+	case "return", "accounts_return", "cancel_request", "cancel_decline", "hold", "mark_urgent":
 		return "warn"
 	case "reject", "cancel", "withdraw":
 		return "bad"
@@ -261,11 +276,13 @@ func threadGlyph(e store.ThreadEntry) string {
 	switch e.Action {
 	case "submit", "reraise":
 		return "＋"
-	case "approve", "record_approval":
+	case "approve", "record_approval", "accounts_approve":
 		return "✓"
+	case "settle": // "recorded ₹98,000.00 paid to the bank" (mock-up E)
+		return "₹"
 	case "mark_urgent":
 		return "!"
-	case "return":
+	case "return", "accounts_return":
 		return "↩"
 	case "reject", "withdraw":
 		return "✕"
@@ -430,6 +447,21 @@ func trailAction(e store.AuditEntry) string {
 // note on the entry is appended.
 func trailBody(e store.AuditEntry) string {
 	body := e.Summary
+	// A payment that carried deductions (CR-03/05) records its settled gross;
+	// the trail says what went to the bank and what that settled.
+	if e.EntityType == "payment" && e.Action == "create" {
+		var after struct{ Amount, DeductionsTotal int64 }
+		if json.Unmarshal([]byte(e.AfterJSON), &after) == nil && after.DeductionsTotal > 0 {
+			return "Recorded payment " + money.FormatPaise(after.Amount-after.DeductionsTotal) + " to the bank (settles " + money.FormatPaise(after.Amount) + ")"
+		}
+	}
+	if e.Action == "approve" {
+		if title, then := approvalTitle(body); then != "" {
+			body = title + ". " + then
+		} else {
+			body = title
+		}
+	}
 	if e.ActorName != "" {
 		rest := strings.TrimPrefix(body, e.ActorName+" ")
 		if rest != body && rest != "" {

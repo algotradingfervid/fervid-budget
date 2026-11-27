@@ -213,7 +213,7 @@ func (a *App) renderRecoverableDetail(w http.ResponseWriter, r *http.Request, in
 		return
 	}
 	// The same history thread as the request page.
-	thread, err := a.st.RequestThread(r.Context(), req.ID)
+	thread, err := a.requestThread(r.Context(), req.ID)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return

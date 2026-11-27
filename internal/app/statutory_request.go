@@ -129,7 +129,9 @@ func (a *App) statutoryFields(w http.ResponseWriter, r *http.Request) {
 		VendorPayee: r.FormValue("vendor_payee"), NeededBy: r.FormValue("needed_by")}
 	in.Amount, _ = money.ParsePaise(r.FormValue("amount"))
 	readStatutoryFields(r, &in)
-	rows := splitRowsFromForm(r.Form)
+	// Lines still empty are kept, so "＋ Add project" always adds one and a
+	// re-draw never drops a line the person is about to fill in.
+	rows := editorSplitRows(r.Form)
 	switch r.FormValue("split_op") {
 	case "add":
 		rows = append(rows, statutorySplitRow{})
@@ -185,6 +187,14 @@ func readStatutoryFields(r *http.Request, in *store.RequestInput) error {
 // splitRowsFromForm reads the split editor's lines in order, dropping lines
 // left completely empty.
 func splitRowsFromForm(form url.Values) []statutorySplitRow {
+	return slices.DeleteFunc(editorSplitRows(form), func(row statutorySplitRow) bool {
+		return row.ProjectID == 0 && row.HeadID == 0 && row.Amount == ""
+	})
+}
+
+// editorSplitRows reads every line of the split editor in order, empty ones
+// too: re-drawing the form keeps a line the person has not filled in yet.
+func editorSplitRows(form url.Values) []statutorySplitRow {
 	projects, heads, amounts := form["split_project_id"], form["split_head_id"], form["split_amount"]
 	n := max(len(projects), len(heads), len(amounts))
 	var out []statutorySplitRow
@@ -195,11 +205,7 @@ func splitRowsFromForm(form url.Values) []statutorySplitRow {
 		return ""
 	}
 	for i := 0; i < n; i++ {
-		row := statutorySplitRow{ProjectID: parseID(at(projects, i)), HeadID: parseID(at(heads, i)), Amount: at(amounts, i)}
-		if row.ProjectID == 0 && row.HeadID == 0 && row.Amount == "" {
-			continue
-		}
-		out = append(out, row)
+		out = append(out, statutorySplitRow{ProjectID: parseID(at(projects, i)), HeadID: parseID(at(heads, i)), Amount: at(amounts, i)})
 	}
 	return out
 }
@@ -270,6 +276,9 @@ func (a *App) statutoryPageData(r *http.Request, title string, in store.RequestI
 			}
 			if amount, err := money.ParsePaise(rows[i].Amount); err == nil {
 				f.LinesTotal += amount
+				if amount > 0 {
+					rows[i].Amount = amountValue(amount) // "100000" comes back as "1,00,000.00"
+				}
 			}
 		}
 		f.Splits = rows

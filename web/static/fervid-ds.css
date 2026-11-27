@@ -4443,6 +4443,8 @@ tr.drill > td { padding: 0 11px 12px; background: var(--surface-2); }
 .drill-box h4 { margin: 0 0 8px; font-size: 13px; }
 .drill-box table { font-size: 12.5px; }
 .drill-box tbody td { padding: 7px 9px; }
+/* The drill-down's Payments count is a plain disclosure, not a boxed field. */
+.st-pays { border: 0; border-radius: 0; background: transparent; }
 .st-pays > summary { display: list-item; list-style-position: inside; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; cursor: pointer; font-weight: 700; }
 .st-pays ul { margin: 6px 0 0; padding: 0; list-style: none; text-align: left; font-size: 12px; white-space: nowrap; }
 .cap { font-size: 12px; color: var(--muted); margin: 8px 0 0; max-width: 100ch; }
@@ -4494,7 +4496,7 @@ tr.drill > td { padding: 0 11px 12px; background: var(--surface-2); }
 .review-actions { margin-top: 0; }
 .wait-long { color: var(--warn); }
 .net-big { display: block; font-size: 16px; }
-td .net-big ~ .btn { margin-top: 6px; }
+td .net-big ~ .btn { margin-top: 6px; font-family: var(--font-ui); }
 
 /* The deduction lines editor. */
 .ded-head, .ded-row { display: grid; grid-template-columns: 92px 80px 62px minmax(100px, 1fr) 32px; gap: 8px; align-items: center; }
@@ -4538,3 +4540,24 @@ td .net-big ~ .btn { margin-top: 6px; }
   .ded-row .c-amt { grid-column: 2 / span 2; }
   .ded-row .c-note { grid-column: 1 / -1; }
 }
+
+/* CR-03/05 · UI review fixes. The review's Approve button is the mock-up's
+   solid green; disabled it is plainly grey, never a paler green. */
+.review-actions .btn.approve { background: var(--ok); border-color: var(--ok); color: #fff; }
+.review-actions .btn.approve:hover { background: #0b4f30; border-color: #0b4f30; }
+.review-actions .btn.approve[disabled] { background: var(--surface-2); border-color: var(--line-2); color: var(--muted); opacity: 1; }
+/* "Check before you approve": the duplicate check closes the card. */
+.review-check .check-dup { margin: 0; border-radius: 0; border-width: 1px 0 0 3px; }
+.review-check > summary { justify-content: flex-start; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.review-check > summary .m-only { font-weight: 600; }
+/* A request card's meta line flows as text, not as a wrapping flex row: in a
+   flex row the "·" after the requester was an item of its own and was left
+   alone at a line end whenever the next item wrapped. As text, a no-break
+   space glues it to the next word (requester_who emits no space after it),
+   so the line can break before the "·" but never just after it. */
+.req-card .rc-meta { display: block; }
+.req-card .rc-meta .who, .req-card .rc-meta .pill { vertical-align: middle; }
+.req-card .rc-meta .who-sep { margin-left: 5px; }
+.req-card .rc-meta .who-sep::after { content: "\00a0"; }
+/* A queue card's note from the Accounts Manager. */
+.req-card .rc-note { color: var(--ink-2); }

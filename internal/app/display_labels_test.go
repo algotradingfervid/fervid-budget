@@ -52,6 +52,7 @@ func TestAuditFilterOptionsOrder(t *testing.T) {
 		"create", "update", "delete", "attach", "comment",
 		"submit", "approve", "record_approval", "return", "reject", "withdraw", "reraise",
 		"mark_urgent", "cancel_request", "cancel", "approval_reassign",
+		"accounts_approve", "accounts_return", "cancel_decline", "continue_payment",
 		"process", "reserve_verbal", "release", "reassign", "hold", "unhold",
 		"settle", "mark_partial", "accept_partial", "concern", "remind",
 		"recovery", "void", "lock", "unlock", "settings", "export",

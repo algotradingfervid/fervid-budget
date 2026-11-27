@@ -30,7 +30,15 @@ type AccountsReviewView struct {
 	Total                       int64
 	VerbalCount                 int
 	OldestWait, OldestNumber    string
+	OldestLong                  bool // the oldest has waited over a day: amber
 	AssignedOpen, AssignedStale int
+
+	// "Check before you approve" on the review page (screen B).
+	PayeeNote  string // "Bank details on file · TDS 194C at 2% on file"
+	BudgetLeft string // "₹2,10,000.00 left in November"
+	DupChecked bool   // a vendor invoice, so duplicates were looked for
+	Duplicates []store.Request
+	CheckCount int // rows of the check list, for the phone's summary line
 
 	// The review page (screens B and B2).
 	Verbal      bool // a pending urgent request on a verbal approval
@@ -167,7 +175,7 @@ func (a *App) accountsReviewList(w http.ResponseWriter, r *http.Request) {
 			oldest, view.OldestNumber = t, req.Number
 		}
 	}
-	view.OldestWait, _ = waitedText(oldest)
+	view.OldestWait, view.OldestLong = waitedText(oldest)
 	cands, err := a.st.AssigneeCandidates(r.Context())
 	if err != nil {
 		a.respondStoreError(w, r, err)
@@ -233,6 +241,10 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 		return
 	}
 	view.Candidates = a.assigneeOptions(r, u, req, cands)
+	if err := a.reviewChecks(r, u, req, &view); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	if edit != nil {
 		edit(&view)
 	}
@@ -291,6 +303,65 @@ func (a *App) assigneeOptions(r *http.Request, u store.User, req store.Request, 
 		out = append(out, *you)
 	}
 	return out
+}
+
+// reviewChecks fills "Check before you approve" (mock-up B): the payee's bank
+// details and TDS on file, what is left of the head's budget this month, and
+// whether another request has the same vendor and invoice number.
+func (a *App) reviewChecks(r *http.Request, u store.User, req store.Request, v *AccountsReviewView) error {
+	ctx := r.Context()
+	v.CheckCount = 3 // approved, payee, charge to
+	if req.InvoiceNo != "" {
+		v.CheckCount++
+	}
+	if v.Verbal {
+		v.CheckCount++
+	}
+	if req.VendorID != nil {
+		var notes []string
+		if vendor, err := a.st.Vendor(ctx, *req.VendorID, a.auth.Permissions(u)); err == nil && vendor.Bank != nil {
+			if vendor.Bank.AccountNumber != "" || vendor.Bank.UPIID != "" {
+				notes = append(notes, "Bank details on file")
+			} else {
+				notes = append(notes, "No bank details on file")
+			}
+		}
+		if section, rate, ok := a.vendorTDS(r, req); ok {
+			notes = append(notes, "TDS "+section+" at "+rate+"% on file")
+		}
+		v.PayeeNote = strings.Join(notes, " · ")
+	}
+	// The head's budget figures are the variance grid's, so only a reader who
+	// may open the grid sees them.
+	if req.HeadID != nil && req.Treatment != "recoverable" && a.auth.Can(u, "grid", "view") {
+		budget, actual, err := a.st.HeadMonthFigures(ctx, *req.HeadID, currentMonth())
+		if err != nil {
+			return err
+		}
+		month := time.Now().Format("January")
+		switch left := budget - actual; {
+		case budget == 0:
+			v.BudgetLeft = "No budget set for " + month
+		case left < 0:
+			v.BudgetLeft = money.FormatPaise(-left) + " over the budget in " + month
+		default:
+			v.BudgetLeft = money.FormatPaise(left) + " left in " + month
+		}
+	}
+	if req.Type == "vendor_invoice" && req.VendorID != nil && req.InvoiceNo != "" {
+		v.DupChecked = true
+		dups, err := a.st.DuplicateInvoices(ctx, store.RequestInput{VendorID: *req.VendorID, InvoiceNo: req.InvoiceNo, InvoiceDate: req.InvoiceDate},
+			store.RequestListOptions{Scope: a.auth.Scope(u, "request"), ViewerID: u.ID})
+		if err != nil {
+			return err
+		}
+		for _, d := range dups {
+			if d.ID != req.ID {
+				v.Duplicates = append(v.Duplicates, d)
+			}
+		}
+	}
+	return nil
 }
 
 // typedAmount is an amount as the form shows it: "2,000", or "2,000.50".

@@ -16,7 +16,7 @@ func TestAccountsReviewStatusLabelAndPill(t *testing.T) {
 		req  store.Request
 		want Pill
 	}{
-		{"in review", store.Request{Status: "accounts_review"}, Pill{Class: "review", Text: "Accounts review"}},
+		{"in review", store.Request{Status: "accounts_review"}, Pill{Class: "review no-dot", Text: "Accounts review"}},
 		{"assigned", store.Request{Status: "processing", ProcessingBy: id(5), ProcessingByName: "Lakshmi Iyer", AssignedBy: id(7), AssignedByName: "Priya Nair"},
 			Pill{Class: "processing", Text: "With Accounts — assigned to Lakshmi Iyer by Priya Nair"}},
 		{"assigned to the viewer", store.Request{Status: "processing", ProcessingBy: id(1), ProcessingByName: "Lakshmi Iyer", AssignedBy: id(7), AssignedByName: "Priya Nair"},

@@ -15,14 +15,18 @@
     <div class="eyebrow">Accounts Manager</div>
     <h1>Accounts review</h1>
     <p class="sub">Approved by management, waiting for your check, deductions and assignment.</p>
+    <p class="sub m-only">{{len $v.Rows}} waiting · {{money $v.Total}}{{if $v.VerbalCount}} · {{$v.VerbalCount}} urgent{{end}}</p>
   </div>
 </section>
 {{if not $v.Enabled}}<div class="banner info"><span class="b-ico" aria-hidden="true">i</span><div><b>Accounts review is switched off</b><p>New approvals go straight to Accounts. Requests already waiting here can still be reviewed.</p></div></div>{{end}}
 
-<div class="metric-strip">
+{{/* Phones skip the tiles (mock-up A): the banner line above says the same
+     in one row, so the requests start above the fold. "Oldest" turns amber
+     only once the wait passes a day. */}}
+<div class="metric-strip d-only">
   <div class="metric"><span class="metric-label">Waiting review</span><span class="metric-value">{{len $v.Rows}}</span><span class="metric-foot">{{money $v.Total}}</span></div>
   <div class="metric{{if $v.VerbalCount}} bad{{end}}"><span class="metric-label">Urgent · verbal</span><span class="metric-value">{{$v.VerbalCount}}</span><span class="metric-foot">shown first</span></div>
-  <div class="metric{{if $v.OldestNumber}} warn{{end}}"><span class="metric-label">Oldest</span><span class="metric-value">{{if $v.OldestWait}}{{$v.OldestWait}}{{else}}—{{end}}</span><span class="metric-foot">{{if $v.OldestNumber}}{{$v.OldestNumber}}{{else}}Nothing waiting{{end}}</span></div>
+  <div class="metric{{if $v.OldestLong}} warn{{end}}"><span class="metric-label">Oldest</span><span class="metric-value">{{if $v.OldestWait}}{{$v.OldestWait}}{{else}}—{{end}}</span><span class="metric-foot">{{if $v.OldestNumber}}{{$v.OldestNumber}}{{else}}Nothing waiting{{end}}</span></div>
   <div class="metric"><span class="metric-label">Assigned, not paid</span><span class="metric-value">{{$v.AssignedOpen}}</span><span class="metric-foot">{{if $v.AssignedStale}}{{$v.AssignedStale}} open over a day{{else}}All recent{{end}}</span></div>
 </div>
 
@@ -32,7 +36,26 @@
   <button class="btn">Search</button>
 </form>
 
-<div class="table-wrap">
+<form class="m-filters" method="get" action="/accounts-review">
+  <span class="m-search"><input name="q" value="{{.Query}}" placeholder="Number, payee, requester…" aria-label="Search Accounts review"></span>
+  <button class="btn filter-btn" type="submit">Search</button>
+</form>
+
+{{/* Phones: one request card each, amount top right (mock-up A). */}}
+<div class="req-list m-only">
+  {{range $v.Rows}}{{$r := .Req}}
+  <a class="req-card{{if or $r.Urgent .Verbal}} is-urgent{{end}}{{if eq $r.RequesterID $.User.ID}} is-mine{{end}}" href="/requests/{{$r.ID}}/accounts-review">
+    <span class="rc-top"><span class="rc-no">{{$r.Number}}</span><span class="rc-amt">{{money (approvedOf $r)}}</span></span>
+    <span class="rc-title">{{$r.ShortTitle}}</span>
+    <span class="rc-meta">{{template "requester_who" (dict "Req" $r "ViewerID" $.User.ID)}}{{if $r.Urgent}}<span class="pill urgent">Urgent</span> {{end}}{{with .Statutory}}<span class="pill statutory no-dot">{{.}}</span> {{end}}{{$r.Vendor}} · {{if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else if eq $r.Type "statutory"}}Outside the budget{{else}}—{{end}}</span>
+    <span class="rc-foot">{{if .Verbal}}<span class="pill verbal no-dot">Verbal approval · {{$r.ManagerName}} {{verbalHow $r.VerbalHow}}</span><span class="waiting you">You · {{.Waited}}</span>{{else}}<span class="pill review no-dot">Accounts review</span><span class="waiting you">Approved by {{$r.ManagerName}} · {{if .LongWait}}<b class="wait-long">{{.Waited}}</b>{{else}}{{.Waited}}{{end}}</span>{{end}}</span>
+  </a>
+  {{else}}
+  <p class="empty">Nothing is waiting for Accounts review.</p>
+  {{end}}
+</div>
+
+<div class="table-wrap d-only">
   <table class="t-cards">
     <thead><tr><th>Request</th><th>Payee · charge to</th><th class="num">Amount</th><th>Approver · waited</th><th class="c">Action</th></tr></thead>
     <tbody>
@@ -41,7 +64,7 @@
         <td class="t-lead" data-label="Request"><a href="/requests/{{$r.ID}}/accounts-review">{{$r.Number}}</a>{{if $r.Urgent}} <span class="pill urgent">Urgent</span>{{end}}{{if .Verbal}} <span class="pill verbal no-dot">Verbal approval</span>{{end}}{{with .Statutory}} <span class="pill statutory no-dot">{{.}}</span>{{end}}<span class="t-sub">{{template "requester_who" (dict "Req" $r "ViewerID" $.User.ID)}} {{$r.ShortTitle}}</span></td>
         <td data-label="Payee">{{$r.Vendor}}<span class="t-sub">{{if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else if eq $r.Type "statutory"}}Outside the budget{{else}}—{{end}}</span></td>
         <td class="num" data-label="Amount">{{money (approvedOf $r)}}</td>
-        <td data-label="Approver">{{$r.ManagerName}}<span class="t-sub">{{if .Verbal}}{{verbalHow $r.VerbalHow}}, {{dateLong $r.VerbalOn}}{{else if $r.ApprovedAt}}{{datep $r.ApprovedAt}}{{end}} · waited {{if .LongWait}}<b class="wait-long">{{.Waited}}</b>{{else}}{{.Waited}}{{end}}</span></td>
+        <td data-label="Approver">{{$r.ManagerName}}<span class="t-sub">{{if .Verbal}}{{verbalHow $r.VerbalHow}}, {{dateLong $r.VerbalOn}}{{else if $r.ApprovedAt}}{{dayLong $r.ApprovedAt}}{{end}} · waited {{if .LongWait}}<b class="wait-long">{{.Waited}}</b>{{else}}{{.Waited}}{{end}}</span></td>
         <td class="c" data-label=""><a class="btn small{{if .Verbal}} primary{{end}}" href="/requests/{{$r.ID}}/accounts-review">Review</a></td>
       </tr>
       {{else}}
@@ -63,7 +86,7 @@
 <div class="req-head">
   <div class="rh-top"><span class="rh-no">{{$r.Number}}</span><span class="rh-amt">{{money $v.Gross}}</span></div>
   <h1>{{$r.ShortTitle}}</h1>
-  <p class="rh-meta">{{typeLabel $r.Type}}{{if $r.Project}} · {{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{end}} · raised by {{$r.RequesterName}} on {{date $r.CreatedAt}}</p>
+  <p class="rh-meta">{{typeLabel $r.Type}}{{if $r.Project}} · {{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{end}} · raised by {{$r.RequesterName}} on {{dayLong $r.CreatedAt}}</p>
   <div class="rh-status">
     {{if $r.Urgent}}<span class="pill urgent">Urgent</span>{{end}}
     {{if $v.Verbal}}<span class="pill verbal no-dot">Verbal approval</span>{{else}}<span class="pill review no-dot">Accounts review</span>{{end}}
@@ -76,15 +99,22 @@
   <input type="hidden" name="revision" value="{{.RequestRevision}}">
   <div class="review-grid">
     <div class="stack-12">
-      <details class="card review-check" open>
-        <summary class="card-head"><h2>Check before you approve</h2></summary>
+      {{/* Open on desktop; fervid-app.js closes it on phones, where the
+           summary line says how many checks there are (mock-up B). */}}
+      <details class="card review-check" open data-collapse-phone>
+        <summary class="card-head"><h2>Check before you approve</h2><span class="muted small m-only">· {{$v.CheckCount}} checks{{if $v.DupChecked}}, {{if $v.Duplicates}}a possible duplicate{{else}}no duplicate{{end}}{{end}}</span></summary>
         <dl class="dl">
-          <div><dt>Approved</dt><dd>{{money $v.Gross}}{{if $r.ApprovedAt}} by {{$r.ManagerName}} · {{datep $r.ApprovedAt}}{{end}}<br><span class="muted small">Requested {{money $r.Amount}}</span></dd></div>
-          <div><dt>Payee</dt><dd>{{$r.Vendor}}{{with $v.Suggestion}}<br><span class="muted small">TDS on file</span>{{end}}</dd></div>
+          <div><dt>Approved</dt><dd>{{money $v.Gross}}{{if $r.ApprovedAt}} by {{$r.ManagerName}} · {{dayLong $r.ApprovedAt}}{{end}}<br><span class="muted small">Requested {{money $r.Amount}}</span></dd></div>
+          <div><dt>Payee</dt><dd>{{$r.Vendor}}{{with $v.PayeeNote}}<br><span class="muted small">{{.}}</span>{{end}}</dd></div>
           {{if $r.InvoiceNo}}<div><dt>Invoice</dt><dd>{{$r.InvoiceNo}}{{if $r.InvoiceDate}} · {{dateLong $r.InvoiceDate}}{{end}}<br><span class="muted small">{{len .RequestAtts}} {{plural (len .RequestAtts) "file" "files"}} attached</span></dd></div>{{end}}
-          <div><dt>Charge to</dt><dd>{{if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else}}Outside the budget{{end}}</dd></div>
+          <div><dt>Charge to</dt><dd>{{if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else}}Outside the budget{{end}}{{with $v.BudgetLeft}}<br><span class="muted small">{{.}}</span>{{end}}</dd></div>
           {{if $v.Verbal}}<div><dt>Verbal approval</dt><dd>{{verbalApproval $r}}</dd></div>{{end}}
         </dl>
+        {{if $v.DupChecked}}{{if $v.Duplicates}}
+        <div class="banner warn check-dup"><span class="b-ico" aria-hidden="true">!</span><div>Another request has this vendor and invoice number: {{range $i, $d := $v.Duplicates}}{{if $i}}, {{end}}<a href="/requests/{{$d.ID}}">{{$d.Number}}</a>{{end}}. Check it before you approve.</div></div>
+        {{else}}
+        <div class="banner good check-dup"><span class="b-ico" aria-hidden="true">✓</span><div>No other request with this vendor and invoice number.</div></div>
+        {{end}}{{end}}
       </details>
 
       <fieldset>
@@ -92,7 +122,9 @@
         <div class="ded-head" aria-hidden="true"><span>Kind</span><span>Section</span><span>Rate %</span><span class="r">Amount</span><span></span></div>
         <div id="ded-rows">{{template "deduction_row" .}}</div>
         {{with $v.Suggestion}}<div class="ded-hint"><span aria-hidden="true">i</span>{{.}}</div>{{end}}
-        {{with $v.LineError}}<p class="field-error-message" role="alert">{{.}}</p>{{end}}
+        {{/* B2: the per-line hint. The server fills it on a refusal and
+             fervid-app.js keeps it live while the net is ₹0 or less. */}}
+        <p class="field-error-message" role="alert" data-line-hint{{if not $v.LineError}} hidden{{end}}>{{$v.LineError}}</p>
         <div class="row ded-add"><button class="btn small outline" type="button" hx-get="/requests/{{$r.ID}}/deductions/row" hx-target="#ded-rows" hx-swap="beforeend">＋ Add a deduction</button><span class="hint">TDS, TCS, GST or other. Amounts can't be negative.</span></div>
       </fieldset>
     </div>
@@ -168,7 +200,21 @@
 {{define "accounts_assigned_sub"}}{{.Linkable.Counts.ReservedByMe}} assigned to you · {{money .AccountsReview.AssignedTotal}} to transfer{{end}}
 
 {{define "accounts_assigned_queue"}}
-<div class="table-wrap">
+{{/* Phones: one card each with the net top right (mock-up C). */}}
+<div class="req-list m-only">
+  {{range .AccountsReview.Assigned}}{{$r := .Req}}
+  <a class="req-card is-mine{{if $r.Urgent}} is-urgent{{end}}" href="{{if stale $r.ProcessingAt}}/requests/{{$r.ID}}/reservation/stale{{else}}/payments/new?request={{$r.ID}}{{end}}">
+    <span class="rc-top"><span class="rc-no">{{$r.Number}}</span><span class="rc-amt">{{money .Net}}</span></span>
+    <span class="rc-title">{{$r.ShortTitle}}</span>
+    <span class="rc-meta">{{template "requester_who" (dict "Req" $r "ViewerID" $.User.ID)}}{{if $r.Urgent}}<span class="pill urgent">Urgent</span> {{end}}{{if eq $r.Type "statutory"}}<span class="pill statutory no-dot">{{statutoryPill $r}}</span> {{end}}{{$r.Vendor}} · {{if .Deductions}}net of {{.Deductions}} · approved {{money (approvedOf $r)}}{{else}}no deductions{{end}}</span>
+    {{with $r.AssignNote}}<span class="rc-meta rc-note">“{{.}}”{{with $r.AssignedByName}} — {{.}}{{end}}</span>{{end}}
+    <span class="rc-foot">{{$p := statusPill $r $.User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span><span class="btn small primary">Record payment</span></span>
+  </a>
+  {{else}}
+  <p class="empty">Nothing is assigned to you right now.</p>
+  {{end}}
+</div>
+<div class="table-wrap d-only">
   <table class="t-cards">
     <thead><tr><th>Request</th><th>Payee</th><th>Assigned by</th><th class="num">Net to transfer</th></tr></thead>
     <tbody>
@@ -176,7 +222,7 @@
       <tr>
         <td class="t-lead" data-label="Request"><a href="/requests/{{$r.ID}}">{{$r.Number}}</a>{{if $r.Urgent}} <span class="pill urgent">Urgent</span>{{end}}<span class="t-sub">{{template "requester_who" (dict "Req" $r "ViewerID" $.User.ID)}} {{$r.ShortTitle}}</span></td>
         <td data-label="Payee">{{$r.Vendor}}<span class="t-sub">{{if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else}}Outside the budget{{end}}</span></td>
-        <td data-label="Assigned by">{{if $r.AssignedByName}}{{$r.AssignedByName}}{{else}}Taken by you{{end}}{{if $r.ProcessingAt}} · {{datep $r.ProcessingAt}}{{end}}{{with $r.AssignNote}}<span class="t-sub">“{{.}}”</span>{{end}}</td>
+        <td data-label="Assigned by">{{if $r.AssignedByName}}{{$r.AssignedByName}}{{else}}Taken by you{{end}}{{if $r.ProcessingAt}} · {{dayLong $r.ProcessingAt}}{{end}}{{with $r.AssignNote}}<span class="t-sub">“{{.}}”</span>{{end}}</td>
         <td class="num" data-label="Net to transfer"><b class="net-big">{{money .Net}}</b><span class="t-sub">{{if .Deductions}}of {{money (sub (approvedOf $r) $r.PaidAmount)}} · {{.Deductions}}{{else}}no deductions{{end}}</span><a class="btn small primary" href="{{if stale $r.ProcessingAt}}/requests/{{$r.ID}}/reservation/stale{{else}}/payments/new?request={{$r.ID}}{{end}}">Record payment</a></td>
       </tr>
       {{else}}
