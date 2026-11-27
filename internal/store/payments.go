@@ -327,7 +327,47 @@ func (s *Store) ListPayments(ctx context.Context, opts PaymentListOptions) ([]Pa
 		}
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if opts.HeadID > 0 || opts.ProjectID > 0 {
+		if err := s.applySplitShares(ctx, out, opts.HeadID, opts.ProjectID); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// applySplitShares narrows each split payment in a head- or project-filtered
+// list to the share its payment_splits lines charge that head or project, as
+// the grid does: Amount becomes the share, Head and Project name what it
+// charged (the head is blank when several heads of the project share it), and
+// SplitTotal keeps the whole payment. The deductions belong to the whole bank
+// payment, so a share carries none. Payments without splits are untouched.
+func (s *Store) applySplitShares(ctx context.Context, payments []Payment, headID, projectID int64) error {
+	for i := range payments {
+		p := &payments[i]
+		var lines, heads int
+		var share, hid, pid int64
+		var head, project string
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(DISTINCT ps.head_id),COALESCE(SUM(ps.amount),0),
+			COALESCE(MIN(ps.head_id),0),COALESCE(MIN(h.name),''),COALESCE(MIN(h.project_id),0),COALESCE(MIN(pj.name),'')
+			FROM payment_splits ps JOIN heads h ON h.id=ps.head_id JOIN projects pj ON pj.id=h.project_id
+			WHERE ps.payment_id=? AND (?=0 OR ps.head_id=?) AND (?=0 OR h.project_id=?)`,
+			p.ID, headID, headID, projectID, projectID).Scan(&lines, &heads, &share, &hid, &head, &pid, &project); err != nil {
+			return err
+		}
+		if lines == 0 {
+			continue
+		}
+		if heads > 1 {
+			hid, head = 0, ""
+		}
+		p.SplitTotal, p.Amount, p.DeductionsTotal = p.Amount, share, 0
+		p.HeadID, p.Head, p.ProjectID, p.Project = hid, head, pid, project
+	}
+	return nil
 }
 
 // AddAttachment adds a file to a ledger payment. The payment must be writable

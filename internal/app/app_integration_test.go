@@ -535,6 +535,11 @@ func TestShellActiveKeyTracksTheRequestPath(t *testing.T) {
 		{path: "/payments/42/edit", want: "payments"},
 		{path: "/reports/monthly", want: "reports"},
 		{path: "/backups", want: "backups"},
+		{path: "/requests/42", want: "requests-list"},
+		{path: "/accounts-review", want: "accounts-review"},
+		// The review panel lives under /requests/{id}, but it belongs to the
+		// Accounts review page.
+		{path: "/requests/42/accounts-review", want: "accounts-review"},
 		{path: "/login", want: ""},
 	} {
 		if got := activeNavKey(testCase.path); got != testCase.want {

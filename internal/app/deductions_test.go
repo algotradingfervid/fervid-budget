@@ -92,8 +92,13 @@ func TestPaymentWithDeductionsShownAfterPayment(t *testing.T) {
 		`<span class="l">Sent to the bank</span><span class="v">₹98,000.00</span>`)
 
 	register := s.get("/payments?month=" + currentMonthForTest())
-	mustContain(t, "payments register", register, "<th class=\"num\">Bank</th>", "<th class=\"num\">Deductions</th>",
-		`data-label="Bank">₹98,000.00`, `data-label="Deductions">₹2,000.00`)
+	// Bank and deductions share one cell and the mode sits under the
+	// reference and who entered it under the status, so the register fits
+	// 1280 px with Actions in view.
+	mustContain(t, "payments register", register, `<th class="num">Bank · deductions</th>`,
+		`data-label="Bank · deductions">₹98,000.00<span class="t-sub">less ₹2,000.00</span>`,
+		`<small>Bank transfer · N309261105004217</small>`, `<span class="t-sub">by `)
+	mustNotContain(t, "payments register", register, "<th>Mode</th>", `<th class="num">Deductions</th>`, "<th>Entered by</th>")
 }
 
 // Before payment, the request page shows what the assignee will transfer.

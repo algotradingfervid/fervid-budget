@@ -376,6 +376,7 @@ func TestAccountsManagerRoleHasAccountsGrantsPlusReview(t *testing.T) {
 		{"accounts_review", "approve"}, {"accounts_review", "return"},
 		{"reservation", "assign"}, {"reservation", "reassign"}, {"reservation", "release"},
 		{"request", "create_statutory"}, {"statutory_category", "view"},
+		{"request", "create"}, {"request", "edit"}, {"request", "withdraw"}, {"request", "reraise"},
 		{"payment", "pay_verbal"},
 	}
 	want := map[string]bool{}
