@@ -156,11 +156,13 @@ func (a *App) routes(mux *http.ServeMux) {
 	// taking it over, which are different permissions, so the page needs only a
 	// session and reservationForm checks the one that fits the caller. Each POST
 	// has its own gate. Reassigning takes reservation:reassign, or
-	// reservation:assign for work the Accounts Manager assigned, so
-	// requestReassign checks the grant itself.
+	// reservation:assign for work the Accounts Manager assigned: the route
+	// gate (outside withCSRF, like every write) refuses a caller holding
+	// neither, and requestReassign checks which one fits this request.
 	signedIn("GET /requests/{id}/reservation", a.reservationForm)
 	write("POST /requests/{id}/release", "reservation", "release", a.requestRelease)
-	signedInForm("POST /requests/{id}/reassign", a.requestReassign)
+	mux.Handle("POST /requests/{id}/reassign", a.requireAnyOf("reservation", []string{"reassign", "assign"},
+		http.HandlerFunc(a.withCSRF(a.requestReassign))))
 	// The "reserved a long time ago" prompt; each choice on it is gated again.
 	read("GET /requests/{id}/reservation/stale", "payment", "process", a.requestStale)
 	// One permission, payment:hold, both puts a request on hold and takes it off.
