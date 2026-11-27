@@ -519,6 +519,7 @@ type Request struct {
 	ApprovedAt        *time.Time
 	DecisionReason    string
 	CancelReason      string
+	PreCancelStatus   string // where a declined cancellation returns it: 'accounts_review', or 'approved' ('' on older rows)
 	OnHold            bool
 	HoldReason        string
 	ProcessingBy      *int64

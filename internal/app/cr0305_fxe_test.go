@@ -161,3 +161,28 @@ func TestFxeInstallmentReceiptWithAccountsReview(t *testing.T) {
 		mustNotContain(t, what, body, unwanted)
 	}
 }
+
+// The approver's cancellation screen says where a declined cancellation goes:
+// back to Accounts review when it was asked from there, else today's copy
+// (pre_cancel_status 'approved', or ” on rows from before the column).
+func TestFxeCancellationDeclineCopyFollowsPreCancelStatus(t *testing.T) {
+	f := newReviewAppFixture(t)
+	f.s.login("kavita@example.test", fxeApproverPassword)
+	approvedCopy := []string{"Declining sends it back to Accounts to pay as approved.", "The request returns to Approved — awaiting payment."}
+	reviewCopy := []string{"Declining sends it back to Accounts review.", "The request returns to Accounts review."}
+	for _, tc := range []struct {
+		pre            string
+		want, unwanted []string
+	}{
+		{"approved", approvedCopy, reviewCopy},
+		{"", approvedCopy, reviewCopy},
+		{"accounts_review", reviewCopy, approvedCopy},
+	} {
+		if _, err := f.s.st.DB().Exec(`UPDATE payment_requests SET status='cancellation_requested', pre_cancel_status=?, cancel_reason='Order dropped' WHERE id=?`, tc.pre, f.id); err != nil {
+			t.Fatal(err)
+		}
+		page := f.s.get(fmt.Sprintf("/requests/%d/cancellation", f.id))
+		mustContain(t, "pre_cancel_status="+tc.pre, page, tc.want...)
+		mustNotContain(t, "pre_cancel_status="+tc.pre, page, tc.unwanted...)
+	}
+}

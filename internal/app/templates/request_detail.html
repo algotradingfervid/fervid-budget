@@ -673,7 +673,7 @@
 {{template "request_thread" .}}
 
 <div class="action-bar">
-  <span class="ab-note d-only">{{if eq .Request2.Status "cancellation_requested"}}Declining sends it back to Accounts to pay as approved.{{else}}Cancelling closes the request permanently.{{end}}</span>
+  <span class="ab-note d-only">{{if eq .Request2.Status "cancellation_requested"}}{{if eq .Request2.PreCancelStatus "accounts_review"}}Declining sends it back to Accounts review.{{else}}Declining sends it back to Accounts to pay as approved.{{end}}{{else}}Cancelling closes the request permanently.{{end}}</span>
   <span class="row-end"></span>
   {{if eq .Request2.Status "cancellation_requested"}}
     <button class="btn outline" type="button" data-open="decline-sheet">Decline — keep it live</button>
@@ -722,7 +722,7 @@
     <div class="sh-head">
       <div>
         <h2>Decline the cancellation</h2>
-        <p class="sh-sub">The request returns to Approved — awaiting payment.</p>
+        <p class="sh-sub">The request returns to {{if eq .Request2.PreCancelStatus "accounts_review"}}Accounts review{{else}}Approved — awaiting payment{{end}}.</p>
       </div>
       <button class="sh-close" type="button" data-close="decline-sheet" aria-label="Close">✕</button>
     </div>

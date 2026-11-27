@@ -105,6 +105,25 @@ func TestFxeApproverDeactivationSkipsAccountsReview(t *testing.T) {
 	}
 }
 
+// A request read back after a cancellation was asked carries the status the
+// cancellation was asked from, so screens can say where a decline returns it.
+func TestFxeRequestReadsPreCancelStatus(t *testing.T) {
+	f := newReviewFixture(t)
+	for _, status := range []string{"accounts_review", "approved"} {
+		id := f.inReview(t, requestRow{"status": status})
+		if err := f.s.RequestCancellation(t.Context(), f.requester, id, "Order dropped"); err != nil {
+			t.Fatal(err)
+		}
+		req, err := f.s.Request(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if req.Status != "cancellation_requested" || req.PreCancelStatus != status {
+			t.Errorf("after asking to cancel from %s: status %q PreCancelStatus %q", status, req.Status, req.PreCancelStatus)
+		}
+	}
+}
+
 // A requester cannot withdraw a request in Accounts review (as with an
 // approved one), and the refusal reads as plain words.
 func TestFxeWithdrawRefusalNamesAccountsReview(t *testing.T) {
