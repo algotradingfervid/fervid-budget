@@ -148,6 +148,7 @@
 {{define "request_detail"}}
 {{template "top" .}}
 {{template "request_head" .}}
+{{template "verbal_record_banner" .}}
 
 {{/* Not shown while the request is on hold: the hold banner below is the only
      banner in that state, and this one would wrongly say the approver is
@@ -313,6 +314,7 @@
 
 {{$mine := eq .Request2.RequesterID .User.ID}}{{$mineToDecide := eq .Request2.ManagerID .User.ID}}
 {{$mayHold := .Perms.Can "payment" "hold"}}{{$held := activeHold .Request2}}
+{{if and $mineToDecide .Request2.ApprovalToRecord}}{{template "verbal_record_actions" .}}{{else}}
 <div class="action-bar">
   {{/* The hold note joins this action bar; the screen only ever has one bar. */}}
   {{if $held}}{{if $mayHold}}<span class="ab-note d-only">Releasing returns it to Approved — awaiting payment.</span>{{else}}<span class="ab-note d-only">Only Accounts can take this off hold.</span>{{end}}{{end}}
@@ -376,6 +378,7 @@
     <button class="btn outline" type="button" data-open="reassign-approver-sheet">Reassign approval</button>
   {{end}}
 </div>
+{{end}}
 
 {{if and .CanReassignApprover .Approvers}}
 <div class="overlay" id="reassign-approver-sheet" hidden>

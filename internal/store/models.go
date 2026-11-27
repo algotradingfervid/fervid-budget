@@ -590,6 +590,10 @@ type RequestListOptions struct {
 	Status       string   // "" or "all" = any status; otherwise exact status
 	Statuses     []string // optional explicit set; wins over Status when non-empty
 	Bucket       string   // "" | "open" | "closed" | "needs-me" | "all"
+	// OrApprovalToRecord widens Statuses to also match requests paid on a
+	// verbal approval the approver has not yet recorded, whatever their
+	// status: the approvals queue's "To approve" tab.
+	OrApprovalToRecord bool
 	// ConcernOpen narrows to partial reviews whose concern Accounts has not
 	// yet answered — the accountant's "concerns to answer" list.
 	ConcernOpen bool

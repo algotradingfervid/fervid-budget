@@ -656,7 +656,7 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 // act). Other managers may not, or they could take and approve each other's
 // requests. The detail page and the route both use this.
 func (a *App) mayReassignApprover(u store.User, req store.Request) bool {
-	if !a.auth.Can(u, "approval", "reassign") || !store.Reassignable(req.Status) {
+	if !a.auth.Can(u, "approval", "reassign") || !store.ReassignableRequest(req) {
 		return false
 	}
 	return req.ManagerID == u.ID || a.auth.Can(u, "user", "edit")
@@ -1241,7 +1241,7 @@ func (a *App) approvals(w http.ResponseWriter, r *http.Request) {
 	var list []store.Request
 	for _, tab := range approvalTabs {
 		opts := store.RequestListOptions{Scope: a.auth.Scope(u, "request"), ViewerID: u.ID,
-			RoutedToViewer: true, Statuses: tab.Statuses, Query: query}
+			RoutedToViewer: true, Statuses: tab.Statuses, OrApprovalToRecord: tab.Key == "to-approve", Query: query}
 		n, err := a.st.CountRequests(r.Context(), opts)
 		if err != nil {
 			a.respondStoreError(w, r, err)
@@ -1256,8 +1256,13 @@ func (a *App) approvals(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	paidOn, err := a.verbalPaidOn(r.Context(), list)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.render(w, r, "approvals", PageData{Title: "Approvals", Requests: list, Bucket: bucket,
-		Counts: counts, Query: query})
+		Counts: counts, Query: query, VerbalPaidOn: paidOn})
 }
 
 // knownApprovalTab reports whether key names one of approvalTabs.
