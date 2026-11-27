@@ -167,6 +167,42 @@ func TestFxaInstallmentBackToReviewNotifiesAccountsManagers(t *testing.T) {
 	}
 }
 
+// R4: the approve-and-assign handler resolves reservation:assign itself and
+// refuses before the store's transaction. The message is the handler-flag
+// refusal, not the in-transaction one, so the test fails if the handler
+// stops passing the grant.
+func TestFxaApproveHandlerNeedsAssignGrant(t *testing.T) {
+	f := newReviewAppFixture(t)
+	s := f.s
+	roleID, err := s.st.CreateRole(s.ctx, s.admin(), "Reviewer", "reviews but may not assign")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var amRole int64
+	if err := s.st.DB().QueryRow(`SELECT id FROM roles WHERE name='Accounts Manager'`).Scan(&amRole); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.st.DB().Exec(`INSERT INTO role_permissions(role_id,resource,action) SELECT ?, resource, action FROM role_permissions
+		WHERE role_id=? AND NOT (resource='reservation' AND action='assign')`, roleID, amRole); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.st.DB().Exec(`INSERT INTO role_data_scope SELECT ?, resource, scope FROM role_data_scope WHERE role_id=?`, roleID, amRole); err != nil {
+		t.Fatal(err)
+	}
+	reviewer := s.seedRoleUser("rita@example.test", "Rita Reviewer", amPassword, "Reviewer")
+	s.login(reviewer.Email, amPassword)
+	body := responseBody(t, s.postForm(f.path("accounts-approve"), f.approveForm(t, "2,000")))
+	mustContain(t, "handler refusal", body, "Approving for payment needs the Accounts review and Reservations: assign permissions")
+	if got := requestStatusApp(t, s, f.id); got != "accounts_review" {
+		t.Fatalf("status = %q, want accounts_review", got)
+	}
+	// Control: the Accounts Manager role holds the grant.
+	s.login(f.am.Email, amPassword)
+	resp := s.postForm(f.path("accounts-approve"), f.approveForm(t, "2,000"))
+	requireStatus(t, resp, http.StatusSeeOther)
+	resp.Body.Close()
+}
+
 // seedApprovedFor plants an approved request in f's project, approved before
 // Accounts review existed.
 func seedApprovedFor(t *testing.T, s *appTestServer, f reviewAppFixture, n int) int64 {

@@ -163,7 +163,8 @@ func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason
 // the request to the open queue: status stays 'processing' and only
 // processing_by moves, so no third party can slip in between. mayReassign and
 // mayAssign are the handler-resolved reservation:reassign and
-// reservation:assign grants; the store fails closed without the one it needs.
+// reservation:assign grants; the store reads them again inside the
+// transaction and fails closed without the one it needs.
 // reason is required and is shown in the request's history.
 //
 // Work the Accounts Manager assigned (assigned_by set, CR-03/05) is handing
@@ -196,7 +197,16 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 	if status != "processing" || !processingBy.Valid {
 		return fmt.Errorf("%w: only a reserved request can be reassigned", ErrForbidden)
 	}
-	if !assignedBy.Valid && !mayReassign {
+	// The handler's flags may be stale (a grant removed after the form
+	// loaded), so the grants are read again on this transaction and both must
+	// agree, as AccountsApprove does.
+	ps, err := effectivePermissionsQ(ctx, tx, actor.ID)
+	if err != nil {
+		return err
+	}
+	mayReassign = mayReassign && ps.Can("reservation", "reassign")
+	mayAssign = mayAssign && ps.Can("reservation", "assign")
+	if !mayReassign && (!assignedBy.Valid || !mayAssign) {
 		return fmt.Errorf("%w: reassigning someone else's reservation needs the reassign permission", ErrForbidden)
 	}
 	if paidOnVerbal == 1 && toUserID == requesterID {

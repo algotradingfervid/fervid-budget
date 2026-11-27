@@ -305,6 +305,51 @@ func TestFxaReassignAssignedWork(t *testing.T) {
 	}
 }
 
+// ReassignReservation reads the actor's grants inside the transaction: a
+// grant removed between the form loading and the POST is refused even though
+// the handler's (stale) flags still say yes.
+func TestFxaReassignRereadsGrantsInTx(t *testing.T) {
+	f := newReviewFixture(t)
+	f.enable(t, true)
+	roleID, err := f.s.CreateRole(t.Context(), f.admin, "Deputy", "Accounts Manager stand-in")
+	if err != nil {
+		t.Fatal(err)
+	}
+	amRole := roleIDNamed(t, f.s, "Accounts Manager")
+	if _, err := f.s.DB().Exec(`INSERT INTO role_permissions(role_id,resource,action) SELECT ?, resource, action FROM role_permissions WHERE role_id=?`, roleID, amRole); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.DB().Exec(`INSERT INTO role_data_scope SELECT ?, resource, scope FROM role_data_scope WHERE role_id=?`, roleID, amRole); err != nil {
+		t.Fatal(err)
+	}
+	deputy := withRole(t, f.s, f.admin, "dev@example.com", "Dev Deputy", "Deputy")
+	first, second := f.fxaAssignedWithNote(t), f.fxaAssignedWithNote(t)
+	// Control: with both grants held, the deputy hands it on.
+	if err := f.s.ReassignReservation(t.Context(), deputy, first, f.acc2.ID, "Lakshmi is on leave", true, true); err != nil {
+		t.Fatalf("reassign with the grants held: %v", err)
+	}
+	if _, err := f.s.DB().Exec(`DELETE FROM role_permissions WHERE role_id=? AND resource='reservation' AND action IN ('reassign','assign')`, roleID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.ReassignReservation(t.Context(), deputy, second, f.acc2.ID, "Lakshmi is on leave", true, true); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("reassign after the grants were removed = %v, want ErrForbidden", err)
+	}
+	if _, holder, _, _ := fxaHolder(t, f.s, second); holder == nil || *holder != f.acc1.ID {
+		t.Fatalf("refused reassign moved the holder to %v", holder)
+	}
+}
+
+// addLine's total-overflow guard is a backstop the per-line cap makes
+// unreachable from real input, so it is exercised directly.
+func TestFxaAddLineOverflowBackstop(t *testing.T) {
+	if got, err := addLine(math.MaxInt64-10, 10); err != nil || got != math.MaxInt64 {
+		t.Fatalf("a total that just fits = %d, %v", got, err)
+	}
+	if _, err := addLine(math.MaxInt64-5, 10); !errors.Is(err, ErrValidation) {
+		t.Fatalf("a total that overflows = %v, want ErrValidation", err)
+	}
+}
+
 // R7: once a payment exists, a later review may post no deductions at all;
 // the lines that travelled on the first payment stay. A changed line is
 // still refused.
