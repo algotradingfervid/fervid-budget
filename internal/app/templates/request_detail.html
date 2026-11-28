@@ -137,7 +137,7 @@
          than "Approved, awaiting payment". */}}
     {{if activeHold .Request2}}<span class="pill hold">On hold</span>{{else}}{{$p := statusPill .Request2 .User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>{{end}}
     {{template "verbal_pill" .Request2}}
-    {{$w := waitingOn .Request2 .User.ID}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>
+    {{$w := waitingOn .Request2 .User.ID .Perms}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>
   </div>
 </div>
 {{end}}
@@ -159,8 +159,10 @@
   <span class="b-ico" aria-hidden="true">🔒</span>
   <div>
     <b>Approved requests are locked</b>
-    <p>You can no longer edit this. If it should not be paid, ask for it to be cancelled — payment
-      freezes while your approver decides.</p>
+    {{/* It names only what the action bar below offers (R1-13): the same test
+         as the Request cancellation button. */}}
+    <p>You can no longer edit this.{{if gt .Request2.PaidAmount 0}} Part of it has already been paid, so it can no longer be cancelled.{{else if .Perms.Can "request" "cancel"}} If it should not be paid, ask for it to be cancelled — payment
+      freezes while your approver decides.{{end}}</p>
   </div>
 </div>
 {{end}}
@@ -290,7 +292,7 @@
 
 {{if .RequestPayments}}
   <div class="card" id="payment-history">
-    <div class="card-head"><h2>Payment history</h2><span>{{len .RequestPayments}} linked payments</span></div>
+    <div class="card-head"><h2>Payment history</h2><span>{{len .RequestPayments}} {{plural (len .RequestPayments) "linked payment" "linked payments"}}</span></div>
     <ul>
       {{range .RequestPayments}}
         <li>{{if $.Perms.Can "payment" "view"}}<a href="/payments/{{.ID}}">PAY-{{.ID}}</a>{{else}}PAY-{{.ID}}{{end}} · {{dateLong .PaidOn}} · {{money .Amount}} · {{.ReferenceNo}}</li>
@@ -554,6 +556,7 @@
       </div>
     </div>
   </fieldset>
+{{template "duplicate_override" .}}
 
   <div class="action-bar">
     <span class="ab-note d-only">Saving keeps it with you; resubmitting sends it back to {{.Request2.ManagerName}}.</span>
@@ -572,7 +575,6 @@
     <button class="btn primary" type="submit" name="submit_action" value="resubmit">Resubmit for approval</button>
     {{end}}
   </div>
-{{template "duplicate_override" .}}
 </form>
 
 {{template "request_thread" .}}

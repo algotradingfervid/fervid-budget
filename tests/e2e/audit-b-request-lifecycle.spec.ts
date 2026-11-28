@@ -283,8 +283,10 @@ function message(probe: Probe): string {
 function expectRefused(probe: Probe, needle: string | RegExp, what: string) {
   expect(probe.status, `${what}: expected 400, got ${probe.outcome} — ${message(probe)}`).toBe(400);
   const text = message(probe);
+  // The banner shows the rule as a sentence, so its first letter is a capital;
+  // the check is on the words, not their case.
   if (typeof needle === 'string') {
-    expect(text, `${what}: the refusal must say why`).toContain(needle);
+    expect(text.toLowerCase(), `${what}: the refusal must say why`).toContain(needle.toLowerCase());
   } else {
     expect(text, `${what}: the refusal must say why`).toMatch(needle);
   }
@@ -1066,8 +1068,8 @@ it.describe('B · the required, forced and optional matrix', () => {
   it('TC-B-091 — a refused recoverable-type submit names the rule that refused it', async ({ world }) => {
     const probe = await raise(world.requester.page, validBody(world, 'recoverable', { repayment_notes: '' }));
     expect(probe.status, 'it is refused, which is the rule working').toBe(400);
-    expect(message(probe), 'the requester must be told which rule refused them').toContain(
-      'repayment or refund terms are required'
+    expect(message(probe), 'the requester must be told which rule refused them').toMatch(
+      /repayment or refund terms are required/i
     );
     expect(probe.body, 'and the deposit form comes back with the typing still in it').toContain('name="vendor_payee" value="Ridge Metro Rail Corporation"');
     expect(probe.body, 'on its own form, not the chooser').toContain('<h1>Deposit or guarantee</h1>');
@@ -1660,7 +1662,7 @@ it.describe('F · one POST creates, numbers and submits', () => {
       resubmit.status,
       `there is no second submit on a pending request; got ${resubmit.outcome}`
     ).toBe(400);
-    expect(message(resubmit)).toContain('a pending request cannot be submitted');
+    expect(message(resubmit)).toMatch(/a pending request cannot be submitted/i);
   });
 });
 

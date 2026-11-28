@@ -138,7 +138,7 @@ func TestValidationMessagesLoseTheSentinelPrefix(t *testing.T) {
 	if strings.Contains(body, "validation failed") {
 		t.Fatalf("the banner still carries the sentinel: %s", firstLines(body))
 	}
-	if !strings.Contains(body, "project and head name are required") {
+	if !strings.Contains(strings.ToLower(body), "project and head name are required") { // the banner capitalises it
 		t.Fatalf("the banner lost the rule with the sentinel: %s", firstLines(body))
 	}
 }

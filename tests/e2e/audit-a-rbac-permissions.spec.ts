@@ -2081,7 +2081,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     }));
     expect(probe.status, 'a manager_id holding no approval:approve is refused on create').toBe(400);
     expect(
-      probe.body.includes('that person cannot approve requests'),
+      /that person cannot approve requests/i.test(probe.body), // the banner capitalises it
       'and the refusal names the reason, rather than a generic validation failure'
     ).toBe(true);
 
@@ -2102,7 +2102,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     }));
     expect(reroute.status, 'and rerouting an existing request to a non-approver is refused too').toBe(400);
     expect(
-      reroute.body.includes('that person cannot approve requests'),
+      /that person cannot approve requests/i.test(reroute.body), // the banner capitalises it
       'for the same named reason'
     ).toBe(true);
 

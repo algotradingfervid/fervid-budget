@@ -3514,6 +3514,17 @@ td .t-sub {
   font-size: 11.5px;
 }
 
+/* A caption on its own line under a figure, such as "remaining approved"
+   under an amount. */
+.subline {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
 .empty {
   padding: 26px 14px;
   color: var(--muted);
@@ -3988,6 +3999,9 @@ td .t-sub {
   }
 
   table.t-cards tbody td > * { min-width: 0; max-width: 100%; }
+  /* The card cell is a flex row: the caption takes its own line under the
+     figure, right-aligned with it. */
+  table.t-cards tbody td > .subline { flex-basis: 100%; margin-top: -10px; }
   table.t-cards pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
   /* Preserve exact money on narrow detail headers without splitting digits. */

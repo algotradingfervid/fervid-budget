@@ -41,7 +41,7 @@ func TestHTTPErrorStatusContract(t *testing.T) {
 	requireStatus(t, resp, http.StatusBadRequest)
 	// A 400 must carry the sentence naming what was wrong. The internal
 	// `validation failed:` prefix is stripped before a person reads it.
-	if body := responseBody(t, resp); !strings.Contains(body, "project and head name are required") {
+	if body := responseBody(t, resp); !strings.Contains(strings.ToLower(body), "project and head name are required") { // the banner capitalises it
 		t.Fatalf("400 response does not explain what was wrong: %s", body)
 	}
 

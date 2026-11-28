@@ -1046,9 +1046,10 @@
   /* An element with data-follows-select="<select id>" and
      data-follows-text="… {name} …" rewrites its text from the chosen option
      whenever the select changes, so a button reading "Save and notify Mona"
-     does not stay that way after the select is changed to Max. The server
-     renders the right text for the saved value, so the page reads correctly
-     without this. */
+     does not stay that way after the select is changed to Max. The
+     placeholder option ("Choose an approver") names nobody, so {name} then
+     reads "your approver". The server renders the right text for the saved
+     value, so the page reads correctly without this. */
   function initFollowSelects(root) {
     for (const label of root.querySelectorAll("[data-follows-select]")) {
       if (label.dataset.followsBound) continue;
@@ -1060,7 +1061,8 @@
       const sync = () => {
         const option = select.options[select.selectedIndex];
         if (!option) return;
-        label.textContent = text.replace("{name}", option.textContent.trim());
+        const name = option.value === "" ? "your approver" : option.textContent.trim();
+        label.textContent = text.replace("{name}", name);
       };
 
       select.addEventListener("change", sync);
