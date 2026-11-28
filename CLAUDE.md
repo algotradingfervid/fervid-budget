@@ -19,7 +19,7 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
 
 **Data and money**
 - **Totals over capped lists.** Never sum the rows on screen. A list that pages or caps gets its count and total from SQL over the whole filter.
-- **A badge must equal the list it links to.** Count work-queue badges fresh, never from the badge cache.
+- **A badge must equal the list it links to.** Count work-queue badges fresh, never from the badge cache. Compute a badge with the page's own count function, never from a rebuilt status list.
 - **Repeated rules.** Don't rebuild a rule that already has a home:
   - The spend rule (voided, recoverable, splits) lives in `spendRowsSQL`.
   - The "can see this request" rule lives in `store.CanViewRequest` / `a.userSeesRequest`.
@@ -37,6 +37,7 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
 **Time, text and parsing**
 - **Dates shown, exported or used in numbers use the app's local time**, not UTC. Request numbers, CSV dates and the financial year all follow this.
 - **Don't slice strings by byte.** `s[:1]` breaks ₹ and Indian scripts. Decode runes (`utf8.DecodeRuneInString`).
+- **Unrecognised errors refuse.** Only a named, proven-safe error code (checked with `errors.As`, never by matching the text) may let an operation go ahead. A restore once proceeded on a permission error.
 - **Never ignore a parse error** (`n, _ := strconv.Atoi(...)`). Bad input became 0 and was saved.
 - **The shell error banner shows store messages as sentences**, with a capital first letter. Tests that check banner text must match case-insensitively.
 - **Server-rendered amounts must be right with JavaScript off.** Every net or total on a page, including a refused form shown again, must be correct before fervid-app.js runs.
