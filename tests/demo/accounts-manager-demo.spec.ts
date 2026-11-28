@@ -110,8 +110,10 @@ const assignedRow = (page: Page, id: number) =>
 const gridRow = (page: Page, head: string) =>
   page.locator('table.grid tr.head').filter({ has: page.locator('.hname', { hasText: head }) });
 
-async function pickAndAssign(page: Page, who: Person, note = '') {
+/** CR-06: the deductions choice is required; `deduct` when the review adds lines, `none` otherwise. */
+async function pickAndAssign(page: Page, who: Person, deductions: 'deduct' | 'none', note = '') {
   const first = who.name.split(' ')[0];
+  await page.locator(`input[name="deductions"][value="${deductions}"]`).check();
   await page.locator('.picker label.pk', { hasText: who.name }).click();
   if (note) await page.getByLabel(`Note to ${first}`).pressSequentially(note, { delay: 30 });
   await pause(page, 700);
@@ -238,7 +240,7 @@ test('CR-03/05 · Accounts Manager, deductions and statutory payments', async ({
   await scrollTo(page, '.picker');
   await narrator.highlight(page, '.picker');
   await caption(page, '3 / 9', 'She picks who pays it. Each name shows how many requests they hold now, so she chooses Lakshmi, who has none.');
-  await pickAndAssign(page, lakshmi, 'Please transfer before Friday.');
+  await pickAndAssign(page, lakshmi, 'deduct', 'Please transfer before Friday.');
   await expect(page.locator('body')).toContainText(`assigned to ${lakshmi.name}`);
   await caption(page, '3 / 9', 'She adds a note and presses Approve and assign. It leaves her list.');
   await signOut(page);
@@ -327,7 +329,7 @@ test('CR-03/05 · Accounts Manager, deductions and statutory payments', async ({
   await narrator.highlight(page, `tbody tr:has(a[href="/requests/${epfId}/accounts-review"])`);
   await caption(page, '6 / 9', 'It comes back to Priya’s review list like any other payment. She assigns it to Lakshmi.');
   await page.goto(`/requests/${epfId}/accounts-review`);
-  await pickAndAssign(page, lakshmi);
+  await pickAndAssign(page, lakshmi, 'none');
   await signOut(page);
 
   await login(page, lakshmi.email, lakshmi.password);
@@ -363,7 +365,7 @@ test('CR-03/05 · Accounts Manager, deductions and statutory payments', async ({
   // Approved, assigned and paid off camera: the same path as the EPF one.
   await offCamera(browser, anil, p => approveOnSheet(p, tdsId, '1500'));
   await page.goto(`/requests/${tdsId}/accounts-review`);
-  await pickAndAssign(page, lakshmi);
+  await pickAndAssign(page, lakshmi, 'none');
   await offCamera(browser, lakshmi, async p => {
     await p.goto(`/payments/new?request=${tdsId}`);
     await recordPayment(p, 'Amount actually paid', '1500', `TDS${runId.toUpperCase()}0711`);
