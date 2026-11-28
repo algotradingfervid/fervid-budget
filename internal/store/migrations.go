@@ -60,6 +60,8 @@ type migration struct {
 //	    statutory columns, deduction / split / statutory category tables,
 //	    the accounts_review_enabled setting (off), new grants for Admin, the
 //	    Accounts Manager role, three notification rules
+//	v27 the mail outbox (queued email, sent with retry by a background
+//	    worker) and the Accounts review reminder rule
 var migrations = []migration{
 	{
 		Version: 1,
@@ -386,6 +388,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 20, Name: "budget_lines", Up: upBudgetLines},
 	{Version: 21, Name: "verbal_approval", Up: upVerbalApproval},
 	{Version: 22, Name: "accounts_manager_statutory", Up: upAccountsManagerStatutory},
+	{Version: 27, Name: "mail_outbox", Up: upMailOutbox},
 }
 
 // upAccountsManagerStatutory is migration v22 (CR-03/05, Accounts review and

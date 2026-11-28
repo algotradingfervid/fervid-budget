@@ -68,7 +68,7 @@ var configSections = []ConfigSection{
 	// exist and is never read.
 	{Title: "Payments", Fields: []ConfigField{
 		{Key: "payment_modes", Label: "Payment modes offered", Kind: "text", Span: 12,
-			Hint: "Comma separated, in the order the payment form should offer them."},
+			Hint: "Comma separated, in the order the payment form should offer them. Known modes: NEFT, RTGS, Bank transfer, Cheque, UPI, Cash, Card, DD (or Demand draft), Other."},
 	}, Note: "Every payment starts from an approved request. There is no direct-entry path, and no setting that opens one."},
 	// Read by the reminder scheduler through store.ReminderThresholds. A blank
 	// or non-positive value means the default, so reminders cannot be switched
@@ -175,8 +175,8 @@ func (a *App) recoverableCategoryDelete(w http.ResponseWriter, r *http.Request) 
 // configurationSave writes only the keys declared in configSections, so a
 // hand-made POST cannot add other settings. Toggles are always written (an
 // unchecked box posts nothing, which means off); other fields only when
-// posted. A number outside its configNumberRules bounds is refused with 400
-// and nothing is saved.
+// posted. A number outside its configNumberRules bounds, or a payment mode the
+// app cannot record (ADM-05), is refused with 400 and nothing is saved.
 func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 	values := map[string]string{}
 	for _, section := range configSections {
@@ -200,11 +200,31 @@ func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if raw, posted := values["payment_modes"]; posted {
+		if unknown := unknownPaymentModes(raw); len(unknown) > 0 {
+			a.renderConfiguration(w, r, http.StatusBadRequest,
+				"Payment modes offered: "+strings.Join(unknown, ", ")+" is not a payment mode the app can record. Use NEFT, RTGS, Bank transfer, Cheque, UPI, Cash, Card, DD (or Demand draft) or Other.")
+			return
+		}
+	}
 	if err := a.st.SetAppSettings(r.Context(), auth.CurrentUser(r), values); err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/configuration", http.StatusSeeOther)
+}
+
+// unknownPaymentModes lists the entries of a comma-separated "Payment modes
+// offered" value that are not in the store's payment-mode vocabulary, in any
+// spelling it accepts. Blank entries are ignored.
+func unknownPaymentModes(raw string) []string {
+	var unknown []string
+	for _, mode := range strings.Split(raw, ",") {
+		if mode = strings.TrimSpace(mode); mode != "" && !store.IsPaymentMode(mode) {
+			unknown = append(unknown, mode)
+		}
+	}
+	return unknown
 }
 
 // boolSetting stores a checkbox value as "1" (on, 1, true, yes) or "0".

@@ -262,6 +262,10 @@ type PageData struct {
 	NotifSettings []store.NotificationSetting
 	MailCfg       store.MailSettings
 	NotifFields   []string
+	// FailedMailCount is how many emails the mail worker gave up on, and
+	// FailedMail the newest of them, for the rules screen.
+	FailedMailCount int
+	FailedMail      []store.OutboxMail
 
 	// Warnings are cautions shown above a form, each with its own heading
 	// (one form can need two at once). The page draws them, not the shell.

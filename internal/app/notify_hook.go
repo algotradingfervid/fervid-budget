@@ -4,6 +4,7 @@ package app
 // matching in-app and email notifications.
 
 import (
+	"context"
 	"net/http"
 
 	"fervidbudget/internal/notify"
@@ -11,15 +12,21 @@ import (
 
 // fire sends the notifications for event on a request that has already been
 // saved. Failures are logged, never returned: the workflow action itself
-// succeeded, and a mail outage must not make it look as if it failed. The
-// in-app row is written before any email is tried (see notify.Service.Notify),
-// so it survives a mail failure. An urgent request also raises the urgent
-// event when it is submitted, re-raised or approved.
+// succeeded, and a notification problem must not make it look as if it failed.
+// It writes the in-app rows and queues any email (see notify.Service.Notify);
+// it never waits on the mail server. It runs on a context the client cannot
+// cancel, so a user who closes the tab straight after saving still has their
+// notifications written and their email queued (PERF-09). An urgent request
+// also raises the urgent event when it is submitted, re-raised or approved.
 func (a *App) fire(r *http.Request, event string, reqID int64) {
 	if a.notify == nil || reqID == 0 {
 		return
 	}
-	ctx := r.Context()
+	// The workflow transaction has already committed; the email is queued in
+	// a separate one below. A crash between the two loses that one email (the
+	// in-app row may be lost too). Ruling R1-2 accepts this rather than
+	// threading the outbox write through every workflow transaction.
+	ctx := context.WithoutCancel(r.Context())
 	req, err := a.st.Request(ctx, reqID)
 	if err != nil {
 		a.log.WarnContext(ctx, "notification skipped: request unreadable",

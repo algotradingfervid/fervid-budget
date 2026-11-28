@@ -1,7 +1,8 @@
 // This file is the notification service itself: for one event on one request
 // it works out who should be told, writes their in-app notifications, and
-// sends the email when the admin has switched email on for that event. It also
-// renders the admin-editable {{token}} templates used for both.
+// queues the email when the admin has switched email on for that event (the
+// mail worker in outbox.go sends it). It also renders the admin-editable
+// {{token}} templates used for both.
 
 package notify
 
@@ -9,25 +10,31 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/mail"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"fervidbudget/internal/money"
 	"fervidbudget/internal/store"
 )
 
 // Service sends workflow notifications. The application builds one at
-// start-up and shares it with the reminder job, so both use the same mailer.
+// start-up and shares it with the reminder job and the mail worker, so all
+// email goes through the same outbox and mailer.
 type Service struct {
 	st     *store.Store
 	mailer Mailer
+	// wake tells the mail worker an email was queued, so it is sent now
+	// rather than on the worker's next tick.
+	wake chan struct{}
 }
 
-// NewService builds a Service that reads rules and people from st and sends
-// email through mailer.
+// NewService builds a Service that reads rules and people from st, queues
+// email in st's outbox, and sends it through mailer (see MailWorker).
 func NewService(st *store.Store, mailer Mailer) *Service {
-	return &Service{st: st, mailer: mailer}
+	return &Service{st: st, mailer: mailer, wake: make(chan struct{}, 1)}
 }
 
 // RequestView is the flattened request an email template renders from. It
@@ -56,45 +63,52 @@ type RequestView struct {
 
 // Notify writes the in-app rows first — they always fire — and then, only if
 // the event's email channel is switched on, resolves email recipients and
-// sends. A failure to send email never costs the user their in-app record.
+// queues the email. It never waits on the mail server: the mail worker sends
+// the email later, retrying if it fails (ruling R1-2).
 func (s *Service) Notify(ctx context.Context, event string, req store.Request) error {
-	_, err := s.notify(ctx, event, req)
+	_, _, err := s.notify(ctx, event, req)
 	return err
 }
 
 // notify is Notify that also returns the names of the people who got an
-// in-app notification. The reminder job records those names on the request's
-// history; taking them from the delivery itself, rather than resolving the
-// recipients a second time, keeps the history and the delivery in step.
+// in-app notification, and whether an email was queued. The reminder job
+// records both on the request's history; taking them from the delivery
+// itself, rather than resolving the recipients a second time, keeps the
+// history and the delivery in step.
 //
 // Everyone is checked against the request's visibility rules first: Accounts
 // users who may not see the request are dropped, and the requester's,
 // approver's or holder's email address is blanked if that person may not see
 // it. An unknown event (no rule row) is silently ignored.
-func (s *Service) notify(ctx context.Context, event string, req store.Request) ([]string, error) {
+func (s *Service) notify(ctx context.Context, event string, req store.Request) (told []string, emailed bool, err error) {
 	cfg, err := s.st.NotificationSetting(ctx, event)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, nil // unknown event: nothing configured, nothing to deliver
+		return nil, false, nil // unknown event: nothing configured, nothing to deliver
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	app, err := s.st.GetMailSettings(ctx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	view, err := s.newRequestView(ctx, req, app)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	accountUsers, err := s.accountsUsers(ctx, event, cfg)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	accountUsers = s.visibleTo(ctx, accountUsers, req)
 	copies, err := s.accountsManagerCopies(ctx, event, cfg, req)
 	if err != nil {
-		return nil, err
+		return nil, false, err
+	}
+	if len(copies) == 0 {
+		if copies, err = s.reminderStandIns(ctx, event, cfg, req); err != nil {
+			return nil, false, err
+		}
 	}
 	if !s.st.UserCanViewRequest(ctx, req.RequesterID, req) {
 		view.RequesterEmail = ""
@@ -107,37 +121,40 @@ func (s *Service) notify(ctx context.Context, event string, req store.Request) (
 		view.HolderEmail = ""
 	}
 	// 1. In-app, always.
-	told, err := s.writeInApp(ctx, event, cfg, req, view, accountUsers, copies)
+	told, err = s.writeInApp(ctx, event, cfg, req, view, accountUsers, copies)
 	if err != nil {
-		return told, err
+		return told, false, err
 	}
 
 	// 2. Email, only when this event opted in.
 	if !cfg.EmailEnabled {
-		return told, nil
+		return told, false, nil
 	}
 	to, cc := resolveRecipients(event, cfg, app, view, emails(accountUsers))
 	if len(copies) > 0 {
 		to = append(to, dedupe(slices.Concat(to, cc), emails(copies))...)
 	}
 	if len(to) == 0 && len(cc) == 0 {
-		return told, nil
+		return told, false, nil
 	}
 	subject, err := renderTemplate(cfg.SubjectTemplate, view)
 	if err != nil {
-		return told, fmt.Errorf("notification %q subject: %w", event, err)
+		return told, false, fmt.Errorf("notification %q subject: %w", event, err)
 	}
 	body, err := renderTemplate(cfg.BodyTemplate, view)
 	if err != nil {
-		return told, fmt.Errorf("notification %q body: %w", event, err)
+		return told, false, fmt.Errorf("notification %q body: %w", event, err)
 	}
-	return told, s.mailer.Send(ctx, Message{From: formatFrom(app), To: to, Cc: cc, Subject: subject, Body: body})
+	if err := s.enqueue(ctx, event, req, Message{From: formatFrom(app), To: to, Cc: cc, Subject: subject, Body: body}); err != nil {
+		return told, false, err
+	}
+	return told, true, nil
 }
 
 // accountsUsers loads the Accounts group when the rule includes Accounts, and
 // nobody otherwise. The group is everyone who can process payments, except:
-//   - accounts_review_needed: the Accounts Managers, the people who can
-//     review (accounts_review:approve);
+//   - accounts_review_needed and reminder_accounts_review: the Accounts
+//     Managers, the people who can review (accounts_review:approve);
 //   - request_assigned: nobody, so the assignee (the holder, routesToHolder)
 //     is the only Accounts recipient and an unassigned request never falls
 //     back to the whole group.
@@ -146,7 +163,7 @@ func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.Not
 		return nil, nil
 	}
 	switch event {
-	case EventAccountsReviewNeeded:
+	case EventAccountsReviewNeeded, EventReminderAccountsReview:
 		return s.st.UsersWithPermission(ctx, "accounts_review", "approve")
 	case EventRequestAssigned:
 		return nil, nil
@@ -168,6 +185,34 @@ func (s *Service) accountsManagerCopies(ctx context.Context, event string, cfg s
 		return nil, err
 	}
 	return s.visibleTo(ctx, ams, req), nil
+}
+
+// reminderStandIns are the people a reminder goes to in place of the one it is
+// for, when that person may no longer see the request — deactivated, or their
+// grant or scope taken away (ruling R1-3): the other active approvers for a
+// pending-approval reminder, the other active accountants (payment:process)
+// for a stale reservation. Only those who may see the request are returned,
+// and never the requester, who cannot decide their own request. It is nobody
+// for every other event and whenever the person the reminder is for can still
+// act on it.
+func (s *Service) reminderStandIns(ctx context.Context, event string, cfg store.NotificationSetting, req store.Request) ([]store.User, error) {
+	var users []store.User
+	var err error
+	switch {
+	case event == EventReminderPending && cfg.IncludeManager && req.ManagerID != 0 &&
+		!s.st.UserCanViewRequest(ctx, req.ManagerID, req):
+		users, err = s.st.ListApprovers(ctx, req.RequesterID)
+	case event == EventReminderStaleReservation && cfg.IncludeAccounts && req.ProcessingBy != nil &&
+		!s.st.UserCanViewRequest(ctx, *req.ProcessingBy, req):
+		users, err = s.st.UsersWithPermission(ctx, "payment", "process")
+	default:
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	users = slices.DeleteFunc(users, func(u store.User) bool { return u.ID == req.RequesterID })
+	return s.visibleTo(ctx, users, req), nil
 }
 
 // visibleTo keeps the users who may see req.
@@ -575,8 +620,10 @@ func splitList(raw string) []string {
 	return out
 }
 
-// dedupe returns the non-empty addresses of in, lower-cased, in order, without
-// repeats and without any address already in alreadySeen.
+// dedupe returns the valid addresses of in, lower-cased, in order, without
+// repeats and without any address already in alreadySeen. An address that is
+// not a plain name@domain (a typo in an admin-typed list saved before lists
+// were checked) is skipped, so it cannot cost everyone else the email.
 func dedupe(alreadySeen, in []string) []string {
 	seen := map[string]bool{}
 	for _, e := range alreadySeen {
@@ -585,13 +632,19 @@ func dedupe(alreadySeen, in []string) []string {
 	var out []string
 	for _, e := range in {
 		e = strings.ToLower(strings.TrimSpace(e))
-		if e == "" || seen[e] {
+		if e == "" || seen[e] || !validAddress(e) {
 			continue
 		}
 		seen[e] = true
 		out = append(out, e)
 	}
 	return out
+}
+
+// validAddress reports whether e is one bare address, such as name@example.com.
+func validAddress(e string) bool {
+	a, err := mail.ParseAddress(e)
+	return err == nil && a.Name == "" && a.Address == e
 }
 
 // emails returns the users' non-empty email addresses.
@@ -606,10 +659,22 @@ func emails(users []store.User) []string {
 }
 
 // formatFrom builds the From header, "Name <address>" when both are set in
-// the mail settings, otherwise just the address.
+// the mail settings, otherwise just the address. Control characters (a line
+// break would start a new header) and the characters that delimit an address
+// are dropped: the settings screen refuses them, but a value saved before it
+// did must not reach the header.
 func formatFrom(app store.MailSettings) string {
-	name := strings.TrimSpace(app.SMTPFromName)
-	addr := strings.TrimSpace(app.SMTPFromAddr)
+	unsafe := func(r rune) bool { return unicode.IsControl(r) || strings.ContainsRune(`<>"`, r) }
+	clean := func(v string) string {
+		return strings.TrimSpace(strings.Map(func(r rune) rune {
+			if unsafe(r) {
+				return -1
+			}
+			return r
+		}, v))
+	}
+	name := clean(app.SMTPFromName)
+	addr := clean(app.SMTPFromAddr)
 	if name != "" && addr != "" {
 		return fmt.Sprintf("%s <%s>", name, addr)
 	}

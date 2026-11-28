@@ -101,6 +101,10 @@ const (
 
 	EventReminderPending          = "reminder_pending"           // whoever the request is waiting on (by default the approver)
 	EventReminderStaleReservation = "reminder_stale_reservation" // the accountant holding a reservation that has sat too long
+	// EventReminderAccountsReview: a request has waited in Accounts review
+	// past the pending-approval wait (ruling R1-1). Told to the Accounts
+	// Managers (holders of accounts_review:approve).
+	EventReminderAccountsReview = "reminder_accounts_review"
 )
 
 // AllEvents lists every event in the order the admin rules screen shows them,
@@ -117,6 +121,7 @@ var AllEvents = []string{
 	EventApproverReassigned, EventRequestCancelled,
 	EventRequestVerbalApproval, EventApprovalToRecord,
 	EventAccountsReviewNeeded, EventRequestAssigned, EventRequestSentBack,
+	EventReminderAccountsReview,
 }
 
 // reminderLabel names which reminder went out, for the history row
@@ -129,6 +134,8 @@ func reminderLabel(event string) string {
 		return "Pending-approval reminder"
 	case EventReminderStaleReservation:
 		return "Stale-reservation reminder"
+	case EventReminderAccountsReview:
+		return "Accounts-review reminder"
 	default:
 		return "Reminder"
 	}

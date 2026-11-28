@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"log/slog"
 	"mime"
 	"net"
 	"net/mail"
@@ -90,12 +91,15 @@ func (m *SMTPMailer) Send(ctx context.Context, msg Message) error {
 }
 
 // buildRFC822 writes the message headers and body in email wire format.
+// Line breaks are removed from every header value it writes, so no value —
+// the admin's sender name, an address typed on the test-email form — can end
+// its header and start another (INT-03).
 func buildRFC822(msg Message) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "From: %s\r\n", encodeFromHeader(msg.From))
-	fmt.Fprintf(&b, "To: %s\r\n", strings.Join(msg.To, ", "))
+	fmt.Fprintf(&b, "From: %s\r\n", oneLine(encodeFromHeader(msg.From)))
+	fmt.Fprintf(&b, "To: %s\r\n", oneLine(strings.Join(msg.To, ", ")))
 	if len(msg.Cc) > 0 {
-		fmt.Fprintf(&b, "Cc: %s\r\n", strings.Join(msg.Cc, ", "))
+		fmt.Fprintf(&b, "Cc: %s\r\n", oneLine(strings.Join(msg.Cc, ", ")))
 	}
 	// Header text must be ASCII unless the server negotiated SMTPUTF8, which
 	// net/smtp does only when the server offers it — and every default subject
@@ -107,6 +111,11 @@ func buildRFC822(msg Message) string {
 	b.WriteString("Content-Type: text/plain; charset=UTF-8\r\n\r\n")
 	b.WriteString(msg.Body)
 	return b.String()
+}
+
+// oneLine removes carriage returns and line feeds from a header value.
+func oneLine(v string) string {
+	return strings.NewReplacer("\r", "", "\n", "").Replace(v)
 }
 
 // encodeFromHeader encodes a non-ASCII display name ("Fervid Bügets <x@y>") as
@@ -216,6 +225,14 @@ func sendTLSMail(ctx context.Context, host string, port int, auth smtp.Auth, fro
 			return errors.New("SMTP requires verified TLS")
 		}
 	}
+	return deliverSMTP(ctx, client, auth, from, to, msg)
+}
+
+// deliverSMTP signs in (when auth is set) and sends one message over an
+// established, secured SMTP session. A recipient the server refuses is skipped
+// and the message still goes to the rest (INT-04); only when the server
+// refuses every recipient does the send fail.
+func deliverSMTP(ctx context.Context, client *smtp.Client, auth smtp.Auth, from string, to []string, msg []byte) error {
 	if auth != nil {
 		if err := client.Auth(auth); err != nil {
 			return errors.New("SMTP authentication failed")
@@ -224,10 +241,17 @@ func sendTLSMail(ctx context.Context, host string, port int, auth smtp.Auth, fro
 	if err := client.Mail(from); err != nil {
 		return errors.New("SMTP sender refused")
 	}
+	refused := 0
 	for _, recipient := range to {
 		if err := client.Rcpt(recipient); err != nil {
-			return errors.New("SMTP recipient refused")
+			refused++
 		}
+	}
+	if refused == len(to) {
+		return errors.New("SMTP recipient refused")
+	}
+	if refused > 0 {
+		slog.WarnContext(ctx, "SMTP server refused some recipients; sent to the rest", "refused", refused, "recipients", len(to))
 	}
 	w, err := client.Data()
 	if err != nil {

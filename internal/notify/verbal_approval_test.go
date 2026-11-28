@@ -75,7 +75,9 @@ func TestRunRemindersChasesTheHolderOfAnUnpaidVerbalReservation(t *testing.T) {
 		SubjectTemplate: "Still reserved: {{number}}", BodyTemplate: "b"})
 
 	mailer := &fakeMailer{}
-	must(t, NewService(st, mailer).RunReminders(ctx, now))
+	svc := NewService(st, mailer)
+	must(t, svc.RunReminders(ctx, now))
+	deliver(t, svc)
 
 	msgs := mailer.messages()
 	if len(msgs) != 1 || !strings.HasPrefix(msgs[0].Subject, "Still reserved") {

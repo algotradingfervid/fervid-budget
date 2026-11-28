@@ -21,6 +21,10 @@ func (a *App) adminNotifications(w http.ResponseWriter, r *http.Request) {
 	a.renderAdminNotificationsPage(w, r, http.StatusOK, PageData{})
 }
 
+// failedMailShown is how many of the emails given up on the rules screen
+// lists; the count above them covers all of them.
+const failedMailShown = 5
+
 // renderAdminNotificationsPage loads the event rules and mail settings and
 // renders the rules screen with status. pd carries any message (Error or
 // Notice, shown in the layout's flash) or a rejected rule draft to reopen.
@@ -36,6 +40,10 @@ func (a *App) renderAdminNotificationsPage(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	pd.Title, pd.NotifSettings, pd.MailCfg = "Notification rules", settings, mail
+	if pd.FailedMailCount, pd.FailedMail, err = a.st.FailedMail(r.Context(), failedMailShown); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	pd.NotifFields = notify.NotifyFieldNames()
 	a.renderStatus(w, r, status, "admin_notifications", pd)
 }
@@ -59,6 +67,12 @@ func (a *App) adminNotificationsSMTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.st.SetMailSettings(r.Context(), auth.CurrentUser(r), in); err != nil {
+		if storeErrorStatus(err) == http.StatusBadRequest {
+			// A refused value is shown on the rules screen itself, as a refused
+			// rule is, rather than on a bare error page.
+			a.renderAdminNotificationsPage(w, r, http.StatusBadRequest, PageData{Error: friendly(err)})
+			return
+		}
 		a.respondStoreError(w, r, err)
 		return
 	}
