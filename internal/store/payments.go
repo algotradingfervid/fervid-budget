@@ -193,8 +193,11 @@ const paymentSelect = `SELECT py.id,COALESCE(py.head_id,0),COALESCE(h.project_id
 		py.request_id,COALESCE(py.settlement,''),COALESCE(py.partial_reason,''),COALESCE(pr.treatment,''),
 		COALESCE(pr.paid_on_verbal,0),pr.approval_recorded_at,
 		COALESCE((SELECT MIN(fp.paid_on) FROM payments fp WHERE fp.request_id=py.request_id AND fp.voided_at IS NULL),''),
-		py.deductions_total
-		FROM payments py LEFT JOIN heads h ON h.id=py.head_id LEFT JOIN projects p ON p.id=h.project_id JOIN users u ON u.id=py.entered_by LEFT JOIN payment_requests pr ON pr.id=py.request_id`
+		py.deductions_total ` + paymentFrom
+
+// paymentFrom is the FROM clause behind paymentSelect, which the ledger's
+// count and total reuse so they match exactly the rows listed.
+const paymentFrom = `FROM payments py LEFT JOIN heads h ON h.id=py.head_id LEFT JOIN projects p ON p.id=h.project_id JOIN users u ON u.id=py.entered_by LEFT JOIN payment_requests pr ON pr.id=py.request_id`
 
 // scanPayment reads one row selected with paymentSelect. A single-row lookup
 // that finds nothing returns ErrNotFound.
@@ -242,14 +245,48 @@ func paymentFromInput(id int64, actor User, in PaymentInput) Payment {
 	return Payment{ID: id, HeadID: in.HeadID, PaidOn: in.PaidOn, Amount: in.Amount, VendorPayee: in.VendorPayee, PaymentMode: in.PaymentMode, InvoiceNo: in.InvoiceNo, ReferenceNo: in.ReferenceNo, Remarks: in.Remarks, EnteredBy: actor.ID, EnteredByName: actor.Name}
 }
 
-// ListPayments returns ledger payments matching opts, newest payment date
-// first (300 at most when opts.Limit is 0), limited to the viewer's payment
-// data scope.
-func (s *Store) ListPayments(ctx context.Context, opts PaymentListOptions) ([]Payment, error) {
+// paymentLedgerPageSize is how many payments one ledger page shows, and the
+// cap ListPayments applies when opts.Limit is 0.
+const paymentLedgerPageSize = 300
+
+// PaymentPage is one page of the ledger plus what the whole filter matches:
+// the number of payments and the total of those not voided, both counted in
+// SQL so neither depends on which rows are on screen.
+type PaymentPage struct {
+	Payments []Payment
+	Total    int
+	// ActiveTotal sums the whole payment amounts of the matching payments
+	// that are not voided. It is not narrowed to split shares, so a
+	// head- or project-filtered list must not show it.
+	ActiveTotal int64
+	Offset      int
+	Limit       int
+	Truncated   bool
+}
+
+// ListPaymentsPage returns a page of the ledger with the count and active
+// total of everything the filter matches.
+func (s *Store) ListPaymentsPage(ctx context.Context, opts PaymentListOptions) (PaymentPage, error) {
 	if opts.Limit <= 0 {
-		opts.Limit = 300
+		opts.Limit = paymentLedgerPageSize
 	}
-	q := paymentSelect
+	opts.Offset = max(opts.Offset, 0)
+	clause, args := paymentWhere(opts)
+	page := PaymentPage{Offset: opts.Offset, Limit: opts.Limit}
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(CASE WHEN py.voided_at IS NULL THEN py.amount END),0) `+paymentFrom+clause, args...).
+		Scan(&page.Total, &page.ActiveTotal); err != nil {
+		return PaymentPage{}, err
+	}
+	var err error
+	if page.Payments, err = s.ListPayments(ctx, opts); err != nil {
+		return PaymentPage{}, err
+	}
+	page.Truncated = opts.Offset+len(page.Payments) < page.Total
+	return page, nil
+}
+
+// paymentWhere turns the ledger filters into a WHERE clause over paymentFrom.
+func paymentWhere(opts PaymentListOptions) (string, []any) {
 	var where []string
 	var args []any
 	// The payment data scope. "own" narrows the ledger to rows the viewer
@@ -302,14 +339,22 @@ func (s *Store) ListPayments(ctx context.Context, opts PaymentListOptions) ([]Pa
 		needle := "%" + escapeLike(search) + "%"
 		args = append(args, needle, needle, needle, needle, needle, needle)
 	}
-	if len(where) > 0 {
-		q += ` WHERE ` + strings.Join(where, ` AND `)
+	if len(where) == 0 {
+		return "", nil
 	}
-	q += ` ORDER BY py.paid_on DESC, py.created_at DESC LIMIT ? OFFSET ?`
-	if opts.Offset < 0 {
-		opts.Offset = 0
+	return ` WHERE ` + strings.Join(where, ` AND `), args
+}
+
+// ListPayments returns ledger payments matching opts, newest payment date
+// first (paymentLedgerPageSize at most when opts.Limit is 0), limited to the
+// viewer's payment data scope.
+func (s *Store) ListPayments(ctx context.Context, opts PaymentListOptions) ([]Payment, error) {
+	if opts.Limit <= 0 {
+		opts.Limit = paymentLedgerPageSize
 	}
-	args = append(args, opts.Limit, opts.Offset)
+	clause, args := paymentWhere(opts)
+	q := paymentSelect + clause + ` ORDER BY py.paid_on DESC, py.created_at DESC, py.id DESC LIMIT ? OFFSET ?`
+	args = append(args, opts.Limit, max(opts.Offset, 0))
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err

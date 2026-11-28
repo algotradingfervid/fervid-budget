@@ -1116,7 +1116,9 @@ test.describe('TC-E — Recoverables', () => {
   test('TC-E-037 — /recoverables/list.csv reaches the export handler, not the {id} detail handler', async ({ adminPage }) => {
     const resp = await probeGet(adminPage, '/recoverables/list.csv');
     expect(resp.status).toBe(200);
-    expect(resp.body.startsWith('Number,Category,Counterparty,Project,Outstanding,Paid out,Recovered or reconciled,Paid On,Expected Return,Ageing,Status,Requester,Repayment Notes')).toBe(
+    // R1-6: every CSV export starts with a UTF-8 byte-order mark.
+    expect(resp.body.startsWith('\uFEFF'), 'the export starts with a UTF-8 BOM').toBe(true);
+    expect(resp.body.slice(1).startsWith('Number,Category,Counterparty,Project,Outstanding,Paid out,Recovered or reconciled,Paid On,Expected Return,Ageing,Status,Requester,Repayment Notes')).toBe(
       true
     );
   });

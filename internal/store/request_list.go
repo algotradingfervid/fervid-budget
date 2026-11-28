@@ -7,6 +7,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -55,7 +56,7 @@ func requestWhere(opts RequestListOptions) (string, []any) {
 			args = append(args, st)
 		}
 	case len(opts.Statuses) > 0:
-		where = append(where, `r.status IN (`+placeholders(len(opts.Statuses))+`)`)
+		where = append(where, statusFilterSQL(opts.Statuses))
 		for _, st := range opts.Statuses {
 			args = append(args, st)
 		}
@@ -74,12 +75,12 @@ func requestWhere(opts RequestListOptions) (string, []any) {
 		if len(statuses) == 0 {
 			statuses = []string{opts.Bucket}
 		}
-		where = append(where, `r.status IN (`+placeholders(len(statuses))+`)`)
+		where = append(where, statusFilterSQL(statuses))
 		for _, st := range statuses {
 			args = append(args, st)
 		}
 	case opts.Status != "" && opts.Status != "all":
-		where = append(where, `r.status=?`)
+		where = append(where, statusFilterSQL([]string{opts.Status}))
 		args = append(args, opts.Status)
 	}
 	if opts.Type != "" {
@@ -110,6 +111,26 @@ func requestWhere(opts RequestListOptions) (string, []any) {
 		clause = ` WHERE ` + strings.Join(where, ` AND `)
 	}
 	return clause, args
+}
+
+// statusFilterSQL is the predicate keeping requests in one of statuses, with
+// a placeholder per status. Which index serves it matters on a large table:
+// an open status is a small, bounded set, best found through
+// idx_requests_status and then sorted; closed statuses are where every request
+// ends up, so they are most of the table, and sorting all of them for one page
+// is the slow part. For a filter made only of closed statuses the unary + tells
+// SQLite not to use the status index, so the list reads its page in order off
+// idx_requests_list_order and stops after one page. A narrower scope (own,
+// assigned, a vendor) still uses its own, more selective, index.
+func statusFilterSQL(statuses []string) string {
+	column := `+r.status`
+	for _, st := range statuses {
+		if !slices.Contains(requestBuckets["closed"], st) {
+			column = `r.status`
+			break
+		}
+	}
+	return column + ` IN (` + strings.TrimSuffix(strings.Repeat("?,", len(statuses)), ",") + `)`
 }
 
 // RequestsUnlimited asks for every row the filter matches, with no cap at all.
@@ -147,6 +168,10 @@ type RequestPage struct {
 type RequestPageOptions struct {
 	RequestListOptions
 	Offset int
+	// NewestFirst lists the most recently raised requests first instead of
+	// the default "who is holding them up" order. The approver's Decided tab
+	// uses it: a history is read from the latest decision back.
+	NewestFirst bool
 }
 
 // ListRequestsPage returns a window onto the matching requests together with the
@@ -159,7 +184,7 @@ func (s *Store) ListRequestsPage(ctx context.Context, opts RequestPageOptions) (
 	if opts.Offset < 0 {
 		opts.Offset = 0
 	}
-	rows, err := s.listRequestRows(ctx, opts.RequestListOptions, opts.Offset)
+	rows, err := s.listRequestRows(ctx, opts)
 	if err != nil {
 		return RequestPage{}, err
 	}
@@ -176,7 +201,7 @@ func (s *Store) ListRequestsPage(ctx context.Context, opts RequestPageOptions) (
 // this stays for the panels that deliberately show only a head (the dashboard's
 // four rows) and for the queues that pass an explicit Limit.
 func (s *Store) ListRequests(ctx context.Context, opts RequestListOptions) ([]Request, error) {
-	return s.listRequestRows(ctx, opts, 0)
+	return s.listRequestRows(ctx, RequestPageOptions{RequestListOptions: opts})
 }
 
 // effectiveRequestLimit is the row cap for a requested limit: the limit itself,
@@ -188,27 +213,40 @@ func effectiveRequestLimit(limit int) int {
 	return limit
 }
 
-// listRequestRows runs the list query for opts, starting offset rows in and
-// capped at the effective limit (or uncapped for RequestsUnlimited).
-func (s *Store) listRequestRows(ctx context.Context, opts RequestListOptions, offset int) ([]Request, error) {
-	clause, args := requestWhere(opts)
+// requestListQuery builds the list query for opts: the filter, the order,
+// and the window starting Offset rows in, capped at the effective limit (or
+// uncapped for RequestsUnlimited).
+func requestListQuery(opts RequestPageOptions) (string, []any) {
+	clause, args := requestWhere(opts.RequestListOptions)
 	// Urgent first, then oldest first, so the request kept waiting longest is
 	// at the top. Timestamps are only to the second, so id breaks ties in
-	// arrival order.
-	q := requestSelect + clause + ` ORDER BY r.urgent DESC, r.created_at, r.id`
+	// arrival order. idx_requests_list_order (migration v23) holds exactly this
+	// order, so a page reads its rows off the index instead of sorting the
+	// whole table.
+	order := ` ORDER BY r.urgent DESC, r.created_at, r.id`
+	if opts.NewestFirst {
+		order = ` ORDER BY r.created_at DESC, r.id DESC`
+	}
+	q := requestSelect + clause + order
 	switch {
-	case opts.Limit == RequestsUnlimited && offset > 0:
+	case opts.Limit == RequestsUnlimited && opts.Offset > 0:
 		// SQLite has no bare OFFSET: -1 is its "no limit" sentinel.
 		q += ` LIMIT -1 OFFSET ?`
-		args = append(args, offset)
+		args = append(args, opts.Offset)
 	case opts.Limit == RequestsUnlimited:
-	case offset > 0:
+	case opts.Offset > 0:
 		q += ` LIMIT ? OFFSET ?`
-		args = append(args, effectiveRequestLimit(opts.Limit), offset)
+		args = append(args, effectiveRequestLimit(opts.Limit), opts.Offset)
 	default:
 		q += ` LIMIT ?`
 		args = append(args, effectiveRequestLimit(opts.Limit))
 	}
+	return q, args
+}
+
+// listRequestRows runs the list query for opts.
+func (s *Store) listRequestRows(ctx context.Context, opts RequestPageOptions) ([]Request, error) {
+	q, args := requestListQuery(opts)
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -225,15 +263,27 @@ func (s *Store) listRequestRows(ctx context.Context, opts RequestListOptions, of
 	return out, rows.Err()
 }
 
-// CountRequests counts the requests the filter matches, ignoring Limit.
+// CountRequests counts the requests the filter matches, ignoring Limit. Only
+// the search reads the requester's and vendor's names, so the joins are made
+// only when there is a search: without one, the count is read from the
+// payment_requests indexes alone.
 func (s *Store) CountRequests(ctx context.Context, opts RequestListOptions) (int, error) {
-	clause, args := requestWhere(opts)
-	q := `SELECT COUNT(*) FROM payment_requests r
- JOIN users ru ON ru.id=r.requester_id
- LEFT JOIN vendors v ON v.id=r.vendor_id` + clause
+	q, args := requestCountQuery(opts)
 	var n int
 	err := s.db.QueryRowContext(ctx, q, args...).Scan(&n)
 	return n, err
+}
+
+// requestCountQuery builds CountRequests' query for opts.
+func requestCountQuery(opts RequestListOptions) (string, []any) {
+	clause, args := requestWhere(opts)
+	q := `SELECT COUNT(*) FROM payment_requests r`
+	if escapeLike(opts.Query) != "" {
+		q += `
+ JOIN users ru ON ru.id=r.requester_id
+ LEFT JOIN vendors v ON v.id=r.vendor_id`
+	}
+	return q + clause, args
 }
 
 // SimilarRequests reports recent requests that look like the one being raised:
