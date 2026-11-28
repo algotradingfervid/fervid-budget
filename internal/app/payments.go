@@ -208,7 +208,7 @@ func (a *App) paymentDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := auth.CurrentUser(r)
-	if !paymentScopeReaches(a.auth.Scope(u, "payment"), u.ID, p) {
+	if !store.PaymentScopeReaches(a.auth.Scope(u, "payment"), u.ID, p) {
 		a.respondError(w, r, http.StatusNotFound, "The requested record was not found.",
 			fmt.Errorf("payment %d is outside the caller's payment scope", p.ID))
 		return
@@ -352,22 +352,6 @@ func (a *App) paymentVoid(w http.ResponseWriter, r *http.Request) {
 // payment:view and a payment scope that reaches it.
 func (a *App) canReadPayment(r *http.Request, p store.Payment) bool {
 	return a.userReadsPayment(r.Context(), auth.CurrentUser(r), p)
-}
-
-// paymentScopeReaches applies the ledger's payment-scope rule to one payment,
-// so a payment hidden from the ledger cannot be opened by id either: "all"
-// reaches every payment, "own" and "assigned" only payments the viewer
-// entered, and anything else (including no scope, "None" in the role
-// editor) reaches nothing.
-func paymentScopeReaches(scope string, viewerID int64, p store.Payment) bool {
-	switch scope {
-	case store.ScopeAll:
-		return true
-	case "own", "assigned":
-		return p.EnteredBy == viewerID
-	default:
-		return false
-	}
 }
 
 // paymentInput reads the payment form. It refuses (as a validation error) a

@@ -5,9 +5,9 @@ package store
 
 import "context"
 
-// ResetLoginAttempts clears a user's failed-login counter and lock by id.
+// ResetLoginAttempts clears a user's failed-login counter by id.
 func (s *Store) ResetLoginAttempts(ctx context.Context, userID int64) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE users SET attempt_count=0,last_attempt=NULL,locked=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?`, userID)
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET attempt_count=0,last_attempt=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?`, userID)
 	return classify(err)
 }
 

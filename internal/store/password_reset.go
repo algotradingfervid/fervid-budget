@@ -117,7 +117,7 @@ func (s *Store) ConsumePasswordReset(ctx context.Context, tokenHash, passwordHas
 	if n != 1 {
 		return ErrNotFound
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE users SET session_version=session_version+1,password_hash=?,attempt_count=0,last_attempt=NULL,locked=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?`, passwordHash, u.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE users SET session_version=session_version+1,password_hash=?,attempt_count=0,last_attempt=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?`, passwordHash, u.ID); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM password_resets WHERE user_id=?`, u.ID); err != nil {

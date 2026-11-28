@@ -167,5 +167,5 @@ func (a *App) userReadsPayment(ctx context.Context, u store.User, p store.Paymen
 		req, err := a.st.Request(ctx, *p.RequestID)
 		return err == nil && a.userSeesRequest(u, req)
 	}
-	return a.auth.Can(u, "payment", "view") && paymentScopeReaches(a.auth.Scope(u, "payment"), u.ID, p)
+	return a.auth.Can(u, "payment", "view") && store.PaymentScopeReaches(a.auth.Scope(u, "payment"), u.ID, p)
 }

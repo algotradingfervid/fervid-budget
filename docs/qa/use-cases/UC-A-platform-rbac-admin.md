@@ -2843,7 +2843,7 @@ All route registrations: `internal/app/app.go:362-524`.
 **Alternate flows**
 
 - **2.a** A directory not named `backup-…` in the same folder is ignored, as is any file.
-- **5.a** Two backups within the same second → `uniqueBackupPath` disambiguates (`internal/store/backup.go:249`).
+- **5.a** Two backups within the same second → `claimBackupPath` disambiguates (`internal/store/backup.go:426`).
 
 **Exception flows**
 

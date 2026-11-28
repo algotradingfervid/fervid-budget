@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS users (
   active INTEGER NOT NULL DEFAULT 1,
   attempt_count INTEGER NOT NULL DEFAULT 0,
   last_attempt DATETIME,
+  -- locked is unused: the account lockout was replaced by sign-in throttling.
+  -- The column stays, as dropping it would need a migration.
   locked DATETIME,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
