@@ -180,15 +180,16 @@ func vendorNameKey(name string) string { return `lower(trim(` + name + `))` }
 // plus unlinked ones grouped by payee and joined to the vendor of that name.
 // Totalling once and joining keeps the list fast whatever the planner's
 // statistics say; a per-vendor subquery with an OR scanned the whole ledger
-// once per vendor. Both ? are the year.
+// once per vendor. The year is a paid_on range, not substr(paid_on,…), so
+// idx_payments_paid_on serves it: each pair of ? is the year and the next year.
 var vendorPaidCTE = `WITH vendor_paid(vendor_id, amount) AS MATERIALIZED (
 	SELECT vendor_id, SUM(amount) FROM (
 		SELECT py.vendor_id AS vendor_id, py.amount AS amount FROM payments py
-		 WHERE py.vendor_id IS NOT NULL AND py.voided_at IS NULL AND substr(py.paid_on,1,4) = ?
+		 WHERE py.vendor_id IS NOT NULL AND py.voided_at IS NULL AND py.paid_on >= ? AND py.paid_on < ?
 		UNION ALL
 		SELECT nv.id, byname.amount FROM (
 			SELECT ` + paymentPayeeKey + ` AS payee, SUM(py.amount) AS amount FROM payments py
-			 WHERE py.vendor_id IS NULL AND py.voided_at IS NULL AND substr(py.paid_on,1,4) = ?
+			 WHERE py.vendor_id IS NULL AND py.voided_at IS NULL AND py.paid_on >= ? AND py.paid_on < ?
 			 GROUP BY 1) byname
 		JOIN vendors nv ON ` + vendorNameKey("nv.name") + ` = byname.payee)
 	GROUP BY vendor_id) `
@@ -289,16 +290,17 @@ func vendorListQuery(opt VendorListOptions, perms PermissionSet) (string, []any)
 		opt.Limit = 300
 	}
 
-	// Parameters bind in the order the SQL text names them: the year (twice,
-	// in the WITH clause), then the open-status list in the projection, then
+	// Parameters bind in the order the SQL text names them: the year range
+	// (twice, in the WITH clause), then the open-status list in the projection, then
 	// the WHERE parameters.
 	var args []any
 	with, paidProjection, paidJoin, requestProjection := "", ",0", "", ",0"
 	paidVisible, requestVisible := canSeeVendorTotals(perms)
 	if paidVisible {
 		with, paidProjection, paidJoin = vendorPaidCTE, ",COALESCE(vp.amount,0)", ` LEFT JOIN vendor_paid vp ON vp.vendor_id = v.id`
-		year := time.Now().Format("2006")
-		args = append(args, year, year)
+		year := time.Now().Year()
+		from, to := strconv.Itoa(year), strconv.Itoa(year+1)
+		args = append(args, from, to, from, to)
 	}
 	if requestVisible {
 		requestProjection = vendorOpenRequests
@@ -757,15 +759,9 @@ func escapeLike(q string) string {
 // ScopeAll is unrestricted, and any other scope reads no rows.
 func (s *Store) VendorPayments(ctx context.Context, v Vendor, scope string, viewerID int64, limit, offset int) ([]Payment, error) {
 	where := `(py.vendor_id = ? OR (py.vendor_id IS NULL AND ` + paymentPayeeKey + ` = ` + vendorNameKey("?") + `))`
-	args := []any{v.ID, v.Name}
-	switch scope {
-	case ScopeAll:
-	case "own", "assigned":
-		where += ` AND py.entered_by = ?`
-		args = append(args, viewerID)
-	default:
-		where += ` AND 0`
-	}
+	inScope, scopeArgs := paymentScopeSQL("py", scope, viewerID)
+	where += ` AND ` + inScope
+	args := append([]any{v.ID, v.Name}, scopeArgs...)
 	args = append(args, limit, max(offset, 0))
 	rows, err := s.db.QueryContext(ctx, paymentSelect+` WHERE `+where+` ORDER BY py.paid_on DESC, py.created_at DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -316,63 +315,19 @@ func (s *Store) RequireAnotherActiveAdmin(ctx context.Context, userID int64, nex
 	return nil
 }
 
-// LoginLocked reports whether a known account remains temporarily locked.
-func (s *Store) LoginLocked(ctx context.Context, email string) (bool, time.Time, error) {
-	var locked sql.NullTime
-	err := s.db.QueryRowContext(ctx, `SELECT locked FROM users WHERE email=?`, strings.ToLower(strings.TrimSpace(email))).Scan(&locked)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, time.Time{}, ErrNotFound
-	}
-	if err != nil {
-		return false, time.Time{}, err
-	}
-	if !locked.Valid || !locked.Time.After(time.Now()) {
-		return false, time.Time{}, nil
-	}
-	return true, locked.Time, nil
-}
-
-// RecordFailedLogin increments a known user's failure counter and locks the
-// account for fifteen minutes after five consecutive failures. It intentionally
-// returns no signal for unknown email addresses to avoid account enumeration.
-func (s *Store) RecordFailedLogin(ctx context.Context, email string) (time.Time, error) {
-	email = strings.ToLower(strings.TrimSpace(email))
-	tx, err := s.beginWriteTx(ctx)
-	if err != nil {
-		return time.Time{}, err
-	}
-	defer tx.Rollback()
-	var attempts int
-	var previousLock sql.NullTime
-	if err := tx.QueryRowContext(ctx, `SELECT attempt_count,locked FROM users WHERE email=?`, email).Scan(&attempts, &previousLock); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return time.Time{}, nil
-		}
-		return time.Time{}, err
-	}
-	if previousLock.Valid && !previousLock.Time.After(time.Now()) {
-		attempts = 0
-	}
-	attempts++
-	var locked any
-	var until time.Time
-	if attempts >= 5 {
-		until = time.Now().Add(15 * time.Minute).UTC()
-		locked = until
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET attempt_count=?, last_attempt=CURRENT_TIMESTAMP, locked=?, updated_at=CURRENT_TIMESTAMP WHERE email=?`, attempts, locked, email); err != nil {
-		return time.Time{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return time.Time{}, err
-	}
-	return until, nil
+// RecordFailedLogin adds one to a known user's failed sign-in count. Unknown
+// email addresses record nothing and report nothing, to avoid account
+// enumeration. Nothing locks the account: sign-in throttling limits guessing.
+func (s *Store) RecordFailedLogin(ctx context.Context, email string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET attempt_count=attempt_count+1, last_attempt=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE email=?`,
+		strings.ToLower(strings.TrimSpace(email)))
+	return classify(err)
 }
 
 // ResetLoginFailures is the email-oriented companion for login handlers that
 // do not retain a user ID after authentication has succeeded.
 func (s *Store) ResetLoginFailures(ctx context.Context, email string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE users SET attempt_count=0,last_attempt=NULL,locked=NULL,updated_at=CURRENT_TIMESTAMP WHERE email=?`, strings.ToLower(strings.TrimSpace(email)))
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET attempt_count=0,last_attempt=NULL,updated_at=CURRENT_TIMESTAMP WHERE email=?`, strings.ToLower(strings.TrimSpace(email)))
 	return classify(err)
 }
 

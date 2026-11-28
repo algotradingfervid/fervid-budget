@@ -119,33 +119,36 @@ func TestSetBudgetsIsAtomic(t *testing.T) {
 	}
 }
 
-func TestLoginAttemptLockAndReset(t *testing.T) {
+// The lockout was removed (sign-in throttling replaced it): failures are
+// counted and a reset clears the count, but the account is never locked.
+func TestLoginAttemptCountAndReset(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	userID, err := s.CreateUser(ctx, "login@example.com", "Login User", "hash", "admin", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 4; i++ {
-		until, err := s.RecordFailedLogin(ctx, "login@example.com")
-		if err != nil || !until.IsZero() {
-			t.Fatalf("failure %d = %v, %v", i+1, until, err)
+	for i := 0; i < 5; i++ {
+		if err := s.RecordFailedLogin(ctx, "login@example.com"); err != nil {
+			t.Fatalf("failure %d: %v", i+1, err)
 		}
 	}
-	until, err := s.RecordFailedLogin(ctx, "login@example.com")
-	if err != nil || until.Before(time.Now()) {
-		t.Fatalf("fifth failed login lock = %v, %v", until, err)
+	count := func() int {
+		t.Helper()
+		var n int
+		if err := s.DB().QueryRowContext(ctx, `SELECT attempt_count FROM users WHERE id=?`, userID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
 	}
-	locked, gotUntil, err := s.LoginLocked(ctx, "LOGIN@example.com")
-	if err != nil || !locked || gotUntil.IsZero() {
-		t.Fatalf("LoginLocked = %v, %v, %v", locked, gotUntil, err)
+	if got := count(); got != 5 {
+		t.Fatalf("attempt_count = %d, want 5", got)
 	}
 	if err := s.ResetLoginAttempts(ctx, userID); err != nil {
 		t.Fatal(err)
 	}
-	locked, _, err = s.LoginLocked(ctx, "login@example.com")
-	if err != nil || locked {
-		t.Fatalf("LoginLocked after reset = %v, %v", locked, err)
+	if got := count(); got != 0 {
+		t.Fatalf("attempt_count after reset = %d, want 0", got)
 	}
 }
 

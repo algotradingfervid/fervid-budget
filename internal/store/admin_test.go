@@ -36,12 +36,12 @@ func TestRoleAuditContainsNamedBeforeAfterGrantsAndScopes(t *testing.T) {
 		t.Fatalf("missing named diff: %+v", entries)
 	}
 }
-func TestPasswordResetExpiresSingleUseAndUnlocks(t *testing.T) {
+func TestPasswordResetExpiresSingleUseAndClearsFailures(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
 	u := newRoleActor(t, s)
 	now := time.Now()
-	if _, err := s.DB().Exec(`UPDATE users SET attempt_count=5,locked=? WHERE id=?`, now.Add(time.Hour), u.ID); err != nil {
+	if _, err := s.DB().Exec(`UPDATE users SET attempt_count=5 WHERE id=?`, u.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.CreatePasswordReset(ctx, u.ID, "expired", now.Add(-time.Hour)); err != nil {
@@ -78,9 +78,9 @@ func TestPasswordResetExpiresSingleUseAndUnlocks(t *testing.T) {
 	if err != nil || got.PasswordHash != "new-hash" {
 		t.Fatalf("password: %+v %v", got, err)
 	}
-	locked, _, err := s.LoginLocked(ctx, u.Email)
-	if err != nil || locked {
-		t.Fatalf("reset did not unlock: %v %v", locked, err)
+	var attempts int
+	if err := s.DB().QueryRow(`SELECT attempt_count FROM users WHERE id=?`, u.ID).Scan(&attempts); err != nil || attempts != 0 {
+		t.Fatalf("reset did not clear the failed sign-ins: %d %v", attempts, err)
 	}
 }
 func TestPasswordResetThrottleLimitsAndRecovers(t *testing.T) {

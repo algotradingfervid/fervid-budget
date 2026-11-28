@@ -716,25 +716,35 @@ func (a *App) defaultQueueTab(r *http.Request) string {
 }
 
 // accountsQueueReview fills the queue's Accounts review parts: the switch,
-// and the "Assigned to me" rows with their net amounts.
-func (a *App) accountsQueueReview(r *http.Request, data *PageData) {
+// and the "Assigned to me" rows with their net amounts. The tab's total is
+// summed in SQL over everything the reader holds, not over the page's rows
+// (R1-5).
+func (a *App) accountsQueueReview(r *http.Request, data *PageData) error {
 	data.AccountsReview.Enabled = a.reviewEnabled(r)
 	if data.Tab != "mine" {
-		return
+		return nil
 	}
+	u := auth.CurrentUser(r)
+	total, err := a.st.AssignedToTransfer(r.Context(), a.auth.Scope(u, "request"), u.ID)
+	if err != nil {
+		return err
+	}
+	data.AccountsReview.AssignedTotal = total
 	for _, req := range append(append([]store.Request{}, data.Linkable.Available...), data.Linkable.Unavailable...) {
 		// The lines the next payment carries come off what is left to pay,
 		// after an installment too (ruling R1-10).
 		row := AssignedRow{Req: req, Net: approvedOf(req) - req.PaidAmount}
-		if ds, err := a.st.RequestDeductions(r.Context(), req.ID); err == nil {
-			var parts []string
-			for _, d := range ds {
-				parts = append(parts, store.DeductionKindLabel(d.Kind)+" "+money.FormatPaise(d.Amount))
-				row.Net -= d.Amount
-			}
-			row.Deductions = strings.Join(parts, " + ")
+		ds, err := a.st.RequestDeductions(r.Context(), req.ID)
+		if err != nil {
+			return err
 		}
+		var parts []string
+		for _, d := range ds {
+			parts = append(parts, store.DeductionKindLabel(d.Kind)+" "+money.FormatPaise(d.Amount))
+			row.Net -= d.Amount
+		}
+		row.Deductions = strings.Join(parts, " + ")
 		data.AccountsReview.Assigned = append(data.AccountsReview.Assigned, row)
-		data.AccountsReview.AssignedTotal += row.Net
 	}
+	return nil
 }

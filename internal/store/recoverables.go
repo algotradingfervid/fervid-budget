@@ -417,8 +417,9 @@ func (s *Store) RecoverableReport(ctx context.Context, opts RecoverableReportOpt
 		if to < from {
 			from, to = to, from
 		}
-		q += ` AND EXISTS(SELECT 1 FROM payments fp WHERE fp.request_id=pr.id AND fp.voided_at IS NULL AND substr(fp.paid_on,1,7) BETWEEN ? AND ?)`
-		args = append(args, from, to)
+		_, paidBefore := monthBounds(to)
+		q += ` AND EXISTS(SELECT 1 FROM payments fp WHERE fp.request_id=pr.id AND fp.voided_at IS NULL AND fp.paid_on>=? AND fp.paid_on<?)`
+		args = append(args, from, paidBefore)
 	}
 	if opts.CategoryID > 0 {
 		q += ` AND pr.recoverable_category_id=?`
@@ -536,8 +537,9 @@ func (s *Store) RecoverableMetrics(ctx context.Context, asOf time.Time, viewer R
 		}
 	}
 	scope, args := recoverableScope(viewer)
-	args = append([]any{asOf.Format("2006-01")}, args...)
-	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(py.amount),0),COUNT(*) FROM payments py JOIN payment_requests pr ON pr.id=py.request_id WHERE py.voided_at IS NULL AND substr(py.paid_on,1,7)=? AND `+recoverableBaseWhere+scope, args...).Scan(&m.PaidThisMonthAmount, &m.PaidThisMonthCount)
+	from, to := monthBounds(asOf.Format("2006-01"))
+	args = append([]any{from, to}, args...)
+	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(py.amount),0),COUNT(*) FROM payments py JOIN payment_requests pr ON pr.id=py.request_id WHERE py.voided_at IS NULL AND py.paid_on>=? AND py.paid_on<? AND `+recoverableBaseWhere+scope, args...).Scan(&m.PaidThisMonthAmount, &m.PaidThisMonthCount)
 	return m, err
 }
 

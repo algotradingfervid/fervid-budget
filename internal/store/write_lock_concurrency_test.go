@@ -14,8 +14,7 @@ import (
 // the busy handler for that promotion, so the loser failed straight away with
 // "database is locked". These tests race exactly such read-then-write methods.
 
-// Many wrong passwords for one account at the same moment must all be counted:
-// RecordFailedLogin reads the attempt count and then writes it back.
+// Many wrong passwords for one account at the same moment must all be counted.
 func TestConcurrentFailedLoginsAreAllCounted(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
@@ -33,7 +32,7 @@ func TestConcurrentFailedLoginsAreAllCounted(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			_, errs[i] = s.RecordFailedLogin(ctx, email)
+			errs[i] = s.RecordFailedLogin(ctx, email)
 		}(i)
 	}
 	close(start)
@@ -46,15 +45,11 @@ func TestConcurrentFailedLoginsAreAllCounted(t *testing.T) {
 	}
 
 	var count int
-	var locked bool
-	if err := s.DB().QueryRowContext(ctx, `SELECT attempt_count, locked IS NOT NULL FROM users WHERE email=?`, email).Scan(&count, &locked); err != nil {
+	if err := s.DB().QueryRowContext(ctx, `SELECT attempt_count FROM users WHERE email=?`, email).Scan(&count); err != nil {
 		t.Fatalf("read attempt count: %v", err)
 	}
 	if count != attempts {
 		t.Errorf("attempt_count = %d, want %d: a concurrent increment was lost", count, attempts)
-	}
-	if !locked {
-		t.Error("account is not locked after five or more failures")
 	}
 }
 

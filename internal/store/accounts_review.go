@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"fervidbudget/internal/money"
@@ -99,14 +100,18 @@ func alreadyDecided(req Request) error {
 	if req.Status == "processing" && req.AccountsReviewedByName != "" {
 		return fmt.Errorf("%w: Already decided by %s. Nothing was saved.", ErrValidation, req.AccountsReviewedByName)
 	}
-	return fmt.Errorf("%w: %s is not waiting for Accounts review. Nothing was saved.", ErrValidation, upperFirstASCII(statusPhrase(req.Status)))
+	return fmt.Errorf("%w: %s is not waiting for Accounts review. Nothing was saved.", ErrValidation, upperFirst(statusPhrase(req.Status)))
 }
 
-func upperFirstASCII(s string) string {
-	if s == "" {
+// upperFirst capitalises the first character of s. It decodes the first rune,
+// so a phrase that opens with a multi-byte character is never cut in half;
+// one without an upper case, such as ₹, is left as it is.
+func upperFirst(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 || r == utf8.RuneError {
 		return s
 	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 // requireReviewerTx loads the request inside tx and checks the actor may
@@ -448,4 +453,20 @@ func approvedOf(r Request) int64 {
 		return *r.ApprovedAmount
 	}
 	return r.Amount
+}
+
+// AssignedToTransfer is the "to transfer" total on the Assigned to me tab:
+// over every request viewerID holds for payment that their request scope
+// reaches (the set Counts.ReservedByMe counts), the approved amount less the
+// payments already made and the deduction lines the next payment carries. It
+// is summed in SQL over the whole set, never from the rows one page shows.
+func (s *Store) AssignedToTransfer(ctx context.Context, scope string, viewerID int64) (int64, error) {
+	inScope, args := requestScopeSQL("r", scope, viewerID)
+	var total int64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(COALESCE(r.approved_amount,r.amount)
+		- (SELECT COALESCE(SUM(py.amount),0) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL)
+		- (SELECT COALESCE(SUM(d.amount),0) FROM request_deductions d WHERE d.request_id=r.id)),0)
+		FROM payment_requests r WHERE r.status='processing' AND r.processing_by=? AND `+inScope,
+		append([]any{viewerID}, args...)...).Scan(&total)
+	return total, err
 }
