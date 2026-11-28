@@ -429,7 +429,10 @@ func (g *gen) bulk(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	// The limit triggers sum the whole table per row; store.Open re-creates them.
+	// The financial limit triggers check each row and move the table's running
+	// total in financial_totals. The seed drops the INSERT and UPDATE ones for
+	// speed (it deletes nothing, so the DELETE ones stay); store.Open recounts
+	// the totals from the rows and re-creates the triggers.
 	for _, t := range []string{"payments", "payment_requests", "budgets", "budget_lines", "recovery_events"} {
 		for _, op := range []string{"INSERT", "UPDATE"} {
 			if _, err := conn.ExecContext(ctx, fmt.Sprintf(`DROP TRIGGER IF EXISTS security_limit_%s_%s`, t, op)); err != nil {

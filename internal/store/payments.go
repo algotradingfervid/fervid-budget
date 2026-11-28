@@ -287,27 +287,14 @@ func (s *Store) ListPaymentsPage(ctx context.Context, opts PaymentListOptions) (
 
 // paymentWhere turns the ledger filters into a WHERE clause over paymentFrom.
 func paymentWhere(opts PaymentListOptions) (string, []any) {
-	var where []string
-	var args []any
-	// The payment data scope. "own" narrows the ledger to rows the viewer
-	// entered; "assigned" has no routed-to meaning on payments and narrows the
-	// same way rather than widening to everything. Only "all" is unrestricted:
-	// "" (the role editor's "None") and anything else read no rows.
-	switch opts.Scope {
-	case ScopeAll:
-	case "own", "assigned":
-		where = append(where, `py.entered_by=?`)
-		args = append(args, opts.ViewerID)
-	default:
-		where = append(where, `0`)
-	}
-	if opts.VendorID > 0 {
-		where = append(where, `pr.vendor_id=?`)
-		args = append(args, opts.VendorID)
-	}
+	// The payment data scope (paymentScopeReach).
+	scope, args := paymentScopeSQL("py", opts.Scope, opts.ViewerID)
+	where := []string{scope}
 	if validMonth(opts.Month) {
-		where = append(where, `substr(py.paid_on,1,7)=?`)
-		args = append(args, opts.Month)
+		// A date range, not substr(paid_on,…), so idx_payments_paid_on serves it.
+		from, to := monthBounds(opts.Month)
+		where = append(where, `py.paid_on>=? AND py.paid_on<?`)
+		args = append(args, from, to)
 	}
 	if opts.ProjectID > 0 {
 		// A split statutory payment belongs to every project its lines charge.
@@ -338,9 +325,6 @@ func paymentWhere(opts PaymentListOptions) (string, []any) {
 		where = append(where, `(lower(p.name) LIKE ? ESCAPE '\' OR lower(h.name) LIKE ? ESCAPE '\' OR lower(COALESCE(py.vendor_payee,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.invoice_no,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.reference_no,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.remarks,'')) LIKE ? ESCAPE '\')`)
 		needle := "%" + escapeLike(search) + "%"
 		args = append(args, needle, needle, needle, needle, needle, needle)
-	}
-	if len(where) == 0 {
-		return "", nil
 	}
 	return ` WHERE ` + strings.Join(where, ` AND `), args
 }

@@ -44,22 +44,13 @@ type PaymentAccess struct {
 }
 
 // paymentAccessSQL is a predicate over the payments row aliased as alias,
-// with its bound arguments, that holds when access reaches that payment. It
-// is the ledger's scope rule (ListPayments): "all" is unrestricted, "own" and
-// "assigned" keep the payments the reader entered, and anything else, or no
-// payment:view at all, keeps none.
+// with its bound arguments, that holds when access reaches that payment: the
+// payment scope rule (paymentScopeSQL), and none at all without payment:view.
 func paymentAccessSQL(alias string, access PaymentAccess) (string, []any) {
 	if !access.View {
 		return `0`, nil
 	}
-	switch access.Scope {
-	case ScopeAll:
-		return `1`, nil
-	case ScopeOwn, ScopeAssigned:
-		return alias + `.entered_by=?`, []any{access.ViewerID}
-	default:
-		return `0`, nil
-	}
+	return paymentScopeSQL(alias, access.Scope, access.ViewerID)
 }
 
 // statutoryUnlisted are the request statuses the register leaves out: the
@@ -280,10 +271,11 @@ func (s *Store) DeductionComparison(ctx context.Context, fromMonth, toMonth stri
 		return byKey[key]
 	}
 
+	_, paidBefore := monthBounds(toMonth)
 	ded, err := s.db.QueryContext(ctx, `SELECT substr(py.paid_on,1,7),pd.kind,SUM(pd.amount),COUNT(DISTINCT py.id)
 		FROM payment_deductions pd JOIN payments py ON py.id=pd.payment_id
-		WHERE py.voided_at IS NULL AND pd.kind IN ('tds','tcs') AND substr(py.paid_on,1,7) BETWEEN ? AND ?
-		GROUP BY 1,2`, fromMonth, toMonth)
+		WHERE py.voided_at IS NULL AND pd.kind IN ('tds','tcs') AND py.paid_on>=? AND py.paid_on<?
+		GROUP BY 1,2`, fromMonth, paidBefore)
 	if err != nil {
 		return nil, err
 	}
@@ -390,6 +382,7 @@ type DeductionDetailRow struct {
 // (R5); the comparison's totals come from DeductionComparison instead.
 func (s *Store) DeductionDetail(ctx context.Context, period, kind string, access PaymentAccess) ([]DeductionDetailRow, error) {
 	scope, scopeArgs := paymentAccessSQL("py", access)
+	from, to := monthBounds(period)
 	rows, err := s.db.QueryContext(ctx, `SELECT py.id,COALESCE(py.request_id,0),COALESCE(r.number,''),
 		COALESCE(NULLIF(v.name,''),NULLIF(py.vendor_payee,''),NULLIF(r.vendor_payee,''),''),
 		COALESCE(p.name,''),pd.section,pd.rate,py.paid_on,pd.amount
@@ -397,8 +390,8 @@ func (s *Store) DeductionDetail(ctx context.Context, period, kind string, access
 		LEFT JOIN payment_requests r ON r.id=py.request_id
 		LEFT JOIN vendors v ON v.id=COALESCE(py.vendor_id,r.vendor_id)
 		LEFT JOIN heads h ON h.id=py.head_id LEFT JOIN projects p ON p.id=h.project_id
-		WHERE py.voided_at IS NULL AND pd.kind=? AND substr(py.paid_on,1,7)=? AND `+scope+`
-		ORDER BY 4,py.paid_on,py.id,pd.id`, append([]any{kind, period}, scopeArgs...)...)
+		WHERE py.voided_at IS NULL AND pd.kind=? AND py.paid_on>=? AND py.paid_on<? AND `+scope+`
+		ORDER BY 4,py.paid_on,py.id,pd.id`, append([]any{kind, from, to}, scopeArgs...)...)
 	if err != nil {
 		return nil, err
 	}

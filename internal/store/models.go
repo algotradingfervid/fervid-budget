@@ -455,7 +455,6 @@ type PaymentListOptions struct {
 	Month     string
 	ProjectID int64
 	HeadID    int64
-	VendorID  int64
 	Query     string
 	Status    string // "" = not voided | "voided" | "all"
 	Limit     int
@@ -476,6 +475,11 @@ type PaymentListOptions struct {
 }
 
 // Request is one payment request with the names its screens show joined in.
+//
+// A request edit audits Request values as its before and after JSON, so the
+// audit trail is keyed by these Go field names ("VendorID", "InvoiceNo"). The
+// v27 back-fill (upReraiseLink) reads old audit rows by those names: do not
+// add json tags or rename these fields without updating it.
 type Request struct {
 	ID                        int64
 	Number                    string

@@ -214,7 +214,10 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := PageData{Title: "Payment queue", Linkable: set, Tab: tab, Query: query}
-	a.accountsQueueReview(r, &data)
+	if err := a.accountsQueueReview(r, &data); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.render(w, r, "accounts_queue", data)
 }
 

@@ -41,7 +41,7 @@ func TestLoginPageIsSafeAndErrorsAreAnnounced(t *testing.T) {
 	}
 }
 
-func TestLoginLockoutAndFailedAttemptsAreAudited(t *testing.T) {
+func TestSuccessfulLoginClearsFailuresAndFailedAttemptsAreAudited(t *testing.T) {
 	s := newAppTestServer(t)
 	for i := 0; i < 5; i++ {
 		form := url.Values{"email": {s.cfg.AdminEmail}, "password": {"incorrect"}}
@@ -53,9 +53,9 @@ func TestLoginLockoutAndFailedAttemptsAreAudited(t *testing.T) {
 	resp := s.request(http.MethodPost, "/login", strings.NewReader(form.Encode()), "application/x-www-form-urlencoded")
 	requireStatus(t, resp, http.StatusSeeOther)
 	resp.Body.Close()
-	locked, _, err := s.st.LoginLocked(s.ctx, s.cfg.AdminEmail)
-	if err != nil || locked {
-		t.Fatalf("successful login must clear failed attempts: %v, %v", locked, err)
+	var attempts int
+	if err := s.st.DB().QueryRowContext(s.ctx, `SELECT attempt_count FROM users WHERE email=?`, s.cfg.AdminEmail).Scan(&attempts); err != nil || attempts != 0 {
+		t.Fatalf("successful login must clear failed attempts: %d, %v", attempts, err)
 	}
 	admin := s.admin()
 	audit, err := s.st.Audit(s.ctx, "user", admin.ID, 20)

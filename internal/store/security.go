@@ -222,16 +222,15 @@ func protectUserChange(ctx context.Context, tx *sql.Tx, actorID, userID int64, r
 }
 
 // paymentWriteAccess allows the actor to change payment p when their payment
-// data scope is "all", or when it is "own" or "assigned" and they entered the
-// payment themselves. Otherwise it returns ErrNotFound, so a payment the actor
-// may not touch is not even revealed to exist.
+// data scope, read inside tx, reaches it (PaymentScopeReaches). Otherwise it
+// returns ErrNotFound, so a payment the actor may not touch is not even
+// revealed to exist.
 func paymentWriteAccess(ctx context.Context, tx *sql.Tx, actorID int64, p Payment) error {
 	ps, err := effectivePermissionsQ(ctx, tx, actorID)
 	if err != nil {
 		return err
 	}
-	scope := ps.Scope("payment")
-	if scope == ScopeAll || ((scope == "own" || scope == "assigned") && p.EnteredBy == actorID) {
+	if PaymentScopeReaches(ps.Scope("payment"), actorID, p) {
 		return nil
 	}
 	return ErrNotFound

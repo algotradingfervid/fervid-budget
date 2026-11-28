@@ -46,7 +46,7 @@ func (a *App) loginPost(w http.ResponseWriter, r *http.Request) {
 	}
 	passwordOK := auth.CheckPassword(hash, r.FormValue("password"))
 	if err != nil || !u.Active || !passwordOK {
-		if _, failureErr := a.st.RecordFailedLogin(r.Context(), email); failureErr != nil && !errors.Is(failureErr, store.ErrNotFound) {
+		if failureErr := a.st.RecordFailedLogin(r.Context(), email); failureErr != nil {
 			a.log.ErrorContext(r.Context(), "failed to record login attempt", "request_id", requestID(r), "error", failureErr)
 		}
 		var actorID *int64
