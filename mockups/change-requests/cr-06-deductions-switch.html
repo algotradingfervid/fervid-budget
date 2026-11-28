@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>"Deductions applicable" switch on Accounts review · CR-06 · Fervid Budget</title>
+<!-- Explainer chrome (cover, .doc, .grp, .idx-card) comes from the mock-up sheet.
+     Everything inside the device frames is the real design system, loaded second
+     so its rules win: web/static/fervid-ds.css. -->
+<link rel="stylesheet" href="../mockup.css">
+<link rel="stylesheet" href="../../web/static/fervid-ds.css">
+<style>
+  /* ── Explainer page chrome only. No product rule is added here. ── */
+  html, body { background: var(--paper); overflow-x: hidden; }
+  body { padding-top: 0; }
+  .doc { width: min(1680px, 100%); padding: 24px 32px 70px; }
+  @media (max-width: 620px) { .doc { padding: 20px 16px 60px; } .cover { padding: 26px 16px 22px; } .cover h1 { font-size: 26px; } }
+  .doc h3 { font-size: 16px; margin: 18px 0 8px; }
+  .doc .frame-d h1, .doc .frame-m h1 { font-size: 22px; }
+  .doc .frame-m h1 { font-size: 17px; }
+  .doc .frame-d h2, .doc .frame-m h2 { font-size: 14px; margin: 0; }
+  .doc > section > ul, .doc > section > ol { max-width: 92ch; padding-left: 20px; color: var(--ink-2); }
+  .doc li { margin-bottom: 5px; }
+  .doc code { font-family: var(--font-mono); font-size: 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+  .cap { font-size: 12px; color: var(--muted); margin: 8px 0 0; max-width: 110ch; }
+  .new-tag { display: inline-block; padding: 0 6px; border-radius: var(--r-pill); background: var(--brand); color: #fff; font-size: 9.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; vertical-align: middle; }
+  .notes-box { max-width: 110ch; }
+  .notes-box ul { margin: 0; padding: 12px 16px 12px 32px; color: var(--ink-2); font-size: 13.5px; }
+  .notes-box li { margin-bottom: 7px; }
+  .notes-box li:last-child { margin-bottom: 0; }
+  .focus-note { display: inline-block; margin-top: 4px; color: var(--muted); font-size: 11px; font-weight: 700; }
+
+  /* Device frames, as in the CR-03/05 mock-up */
+  .frames { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; margin-top: 10px; }
+  .frame-d { flex: 1 1 900px; min-width: 0; border: 1px solid var(--line-2); border-radius: 10px; overflow: hidden; background: var(--paper); box-shadow: var(--shadow-2); }
+  .frame-d .fbar { display: flex; gap: 6px; align-items: center; padding: 7px 11px; background: #12110f; color: #8f8880; font-family: var(--font-mono); font-size: 11px; }
+  .frame-d .fbar i { width: 9px; height: 9px; border-radius: 50%; background: #3a3531; display: inline-block; flex: none; }
+  .frame-d .fbar span { margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fmain { padding: 18px; min-width: 0; }
+  .frame-d .action-bar, .frame-m .action-bar { position: static; box-shadow: none; }
+
+  /* 390 px phone column: 406 px less the 8 px bezel each side */
+  .frame-m { flex: 0 0 406px; max-width: 100%; min-width: 0; border: 8px solid #12110f; border-radius: 28px; overflow: hidden; background: var(--paper); box-shadow: var(--shadow-2); }
+  .frame-m .mtop { display: flex; align-items: center; gap: 9px; padding: 10px 12px; background: var(--surface); border-bottom: 1px solid var(--line); font-weight: 750; font-size: 14px; min-width: 0; }
+  .frame-m .mtop .back { color: var(--brand-2); font-size: 18px; line-height: 1; }
+  .frame-m .mtop .ttl small { display: block; color: var(--muted); font-size: 11px; font-weight: 600; }
+  .frame-m .mbody { padding: 12px; font-size: 13px; min-width: 0; }
+
+  /* The production phone rules (fervid-ds.css, max-width: 860px) re-scoped to
+     the phone frame, because the frame sits on a wide page. */
+  .frame-m .review-grid { grid-template-columns: minmax(0, 1fr); }
+  .frame-m .d-only { display: none !important; }
+  .frame-m .m-only { display: inline !important; }
+  .frame-m .dl { grid-template-columns: 1fr; }
+  .frame-m .dl > div { border-right: 0; }
+  .frame-m fieldset { padding: 12px; }
+  .frame-m .req-head .rh-amt { font-size: 23px; }
+  .frame-m .ded-head { display: none; }
+  .frame-m .ded-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: var(--r-sm); align-items: end; }
+  .frame-m .ded-row .ml { display: block; margin-bottom: 3px; color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+  .frame-m .ded-row .c-kind { grid-column: 1; } .frame-m .ded-row .c-sec { grid-column: 2; }
+  .frame-m .ded-row .c-x { grid-column: 3; grid-row: 1; }
+  .frame-m .ded-row .c-rate { grid-column: 1; } .frame-m .ded-row .c-amt { grid-column: 2 / span 2; }
+  .frame-m .ded-row .c-note { grid-column: 1 / -1; }
+  .frame-m .review-actions .btn { flex: 1 1 auto; }
+  @media (max-width: 860px) { .frame-m { flex-basis: 100%; } }
+
+  /* Wording and notes tables, as in the CR-03/05 mock-up */
+  .words td:first-child { width: 28%; color: var(--muted); font-weight: 700; font-size: 12.5px; }
+  .words td { vertical-align: top; }
+  .words q { quotes: "“" "”"; font-weight: 650; color: var(--ink); }
+  .dec { display: grid; gap: 8px; margin-top: 10px; }
+  .dec > div { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 10px; padding: 11px 13px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+  .dec .no { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--brand); padding-top: 1px; }
+  .dec b { display: block; font-size: 14px; }
+  .dec p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body data-chrome="none">
+
+<header class="cover">
+  <div class="c-mark"><span class="sq">F</span><span><b>Fervid Budget</b><small>Change request · design mock</small></span></div>
+  <div class="eyebrow">CR-06 · requested 28 Nov 2026 · follows CR-03 + CR-05</div>
+  <h1>Say whether anything is deducted, before entering deductions</h1>
+  <p>The Accounts review screen always opens with a TDS row, so a deduction looks required, even for a TDS payment
+    to the government. A two-option switch now leads the Deductions section. When nothing applies, the rows are hidden
+    and the full amount is transferred. Nothing else on the screen changes.</p>
+  <div class="c-meta">
+    <span>Design only, not built</span><span>Plan rules D1–D7, 28 Nov 2026</span><span>1 new control, no new CSS</span><span>5 states</span><span>Effort ≈ 1 developer day</span>
+  </div>
+</header>
+
+<div class="doc">
+
+<!-- Design notes ─────────────────────────────────────────────────── -->
+<section id="design-notes">
+  <div class="card notes-box">
+    <div class="card-head"><h2>Design notes</h2></div>
+    <ul>
+      <li><b>Why "No deductions" is the default.</b> A deduction is the exception, not the rule. Statutory payments
+        never have one, because they <i>are</i> the tax. Most other requests have no TDS on file. Opening on "Deduct"
+        with an empty row asks the reviewer to work out why a field is blank. Opening on "No deductions" gives the
+        screen's real answer, and the net reads ₹X = ₹X. The screen opens on "Deduct" only when the app already has a
+        line to show: a draft kept from an earlier review, or the vendor master's TDS rate (D1). Statutory requests
+        always open on "No deductions".</li>
+      <li><b>Accessibility.</b> The existing <code>&lt;fieldset&gt;</code> and its <code>&lt;legend&gt;Deductions&lt;/legend&gt;</code>
+        name the group, so a screen reader hears "Deductions, No deductions — transfer the full amount, radio button,
+        1 of 2". There are two native <code>&lt;input type="radio" name="deductions" required&gt;</code>, each wrapped in its own
+        <code>&lt;label&gt;</code> (the existing <code>.choice</code> radio cards). Arrow keys move between them and
+        Space selects. The rows, the vendor hint and "＋ Add a deduction" sit in one
+        <code>&lt;div data-deductions-editor&gt;</code>. While "No deductions" is chosen, the JS sets <code>hidden</code> and
+        <code>aria-hidden="true"</code> on it. Choosing "Deduct" removes both and does <b>not</b> move focus, so the
+        keyboard user stays on the radio and tabs into the first row next. The D3 error is a field-level
+        <code>.field-error-message</code> tied to the first row's Amount by <code>aria-describedby</code>, with
+        <code>aria-invalid="true"</code> on it, and focus is placed there when the refused page loads.</li>
+      <li><b>Without JavaScript.</b> The server always renders the editor visible, never <code>hidden</code> (D6). Only the
+        script hides it. The radios still post, and the server applies the rules anyway. With "No deductions", every
+        <code>ded_*</code> field is ignored and zero lines are saved (D2). With "Deduct" and only blank rows, the form is
+        refused with the D3 message (D3). With no choice, the form is refused with the D4 message. Nothing depends on the
+        toggle running. One gap is open: see question Q1 below.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 1 ─────────────────────────────────────────────────────────── -->
+<section id="ask">
+  <h2>1. The ask</h2>
+  <p class="lead">The user watched the CR-03/05 demo: "When the Accounts Manager reviews a statutory payment, the review screen
+    shows a TDS deduction row. TDS isn't always applicable, so a radio button saying whether deductions apply would be better."</p>
+  <p class="lead">Today a blank row is already dropped and the full amount is paid, so nothing was ever required. The screen just looked
+    as if it was. CR-06 changes how the screen opens and asks one explicit question. How deductions are stored, copied onto
+    payments and reported stays the same (D7).</p>
+</section>
+
+<!-- 2 ─────────────────────────────────────────────────────────── -->
+<section id="screens">
+  <h2>2. Mocked screens</h2>
+  <p class="lead">Everything inside the frames uses the production stylesheet and the markup of
+    <code>accounts_review.html</code> as it stands after bug-hunt round 1, including the R1-10 instalment history. Only the
+    parts marked <span class="new-tag">New</span> are new. "Today" is 28 November 2026. The radios work in this
+    file, so you can try the toggle.</p>
+
+  <!-- 1 ═══════════════════════════════════════════════════════ -->
+  <div class="grp" id="s1">State 1 · Statutory TDS payment opens on "No deductions" <span>D1 · req.Type = statutory · the editor is hidden, net = gross</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/requests/163/accounts-review</span></div>
+      <div class="fmain">
+        <div class="req-head">
+          <div class="rh-top"><span class="rh-no">PR-2026-000163</span><span class="rh-amt">₹1,84,350.00</span></div>
+          <h1>TDS for November 2026</h1>
+          <p class="rh-meta">Statutory payment · raised by S. Raghavan on 27 November 2026</p>
+          <div class="rh-status"><span class="pill review no-dot">Accounts review</span><span class="waiting you">Waiting on you · approved by R. Kumar 1 day ago</span></div>
+        </div>
+
+        <form data-mock data-net-none="₹1,84,350.00" data-net-deduct="₹1,84,350.00">
+          <div class="review-grid">
+            <div class="stack-12">
+              <details class="card review-check" open>
+                <summary class="card-head"><h2>Check before you approve</h2></summary>
+                <dl class="dl">
+                  <div><dt>Approved</dt><dd>₹1,84,350.00 by R. Kumar · 27 November 2026<br><span class="muted small">Requested ₹1,84,350.00</span></dd></div>
+                  <div><dt>Payee</dt><dd>Income Tax Department</dd></div>
+                  <div><dt>Charge to</dt><dd>Outside the budget</dd></div>
+                </dl>
+              </details>
+
+              <fieldset>
+                <legend>Deductions</legend>
+                <div class="choice">
+                  <label><input type="radio" name="deductions" value="none" required checked><span><b>No deductions — transfer the full amount</b></span></label>
+                  <label><input type="radio" name="deductions" value="deduct" required><span><b>Deduct from this payment</b></span></label>
+                </div>
+                <div data-deductions-editor style="margin-top:12px" hidden aria-hidden="true">
+                  <div class="ded-head" aria-hidden="true"><span>Kind</span><span>Section</span><span>Rate %</span><span class="r">Amount</span><span></span></div>
+                  <div data-rows></div>
+                  <p class="field-error-message" role="alert" data-line-hint hidden></p>
+                  <div class="row ded-add"><button class="btn small outline" type="button">＋ Add a deduction</button><span class="hint">TDS, TCS, GST or other. Amounts can't be negative.</span></div>
+                </div>
+              </fieldset>
+            </div>
+
+            <div class="stack-12">
+              <div class="compare" data-net-block>
+                <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">₹1,84,350.00</span></div>
+                <div data-ded-summary></div>
+                <div class="cmp-row net"><span class="l">Net to transfer</span><span class="v" data-net>₹1,84,350.00</span></div>
+              </div>
+              <p class="hint" style="margin:0">The request completes at ₹1,84,350.00. The budget counts ₹1,84,350.00.</p>
+
+              <div role="radiogroup" aria-labelledby="s1-assign">
+                <span class="flabel" id="s1-assign">Assign to <span class="req" aria-hidden="true">*</span> <span class="opt">open = requests they hold now</span></span>
+                <div class="picker">
+                  <label class="pk"><input type="radio" name="assignee_id" value="4"><span><b>Lakshmi Iyer</b><small>Accounts</small></span><span class="load"><span class="bar"><span style="width:25%"></span></span>2 open</span></label>
+                  <label class="pk"><input type="radio" name="assignee_id" value="7"><span><b>Arun Shah</b><small>Accounts</small></span><span class="load"><span class="bar"><span style="width:40%"></span></span>3 open</span></label>
+                  <label class="pk"><input type="radio" name="assignee_id" value="2"><span><b>You</b><small>Priya Nair · Accounts Manager</small></span><span class="load"><span class="bar"><span style="width:12%"></span></span>1 open</span></label>
+                </div>
+                <p class="hint" style="margin:6px 0 0">Only active people who can record payments are listed.</p>
+              </div>
+              <div class="field"><label for="s1-note">Note to the assignee <span class="opt">optional</span></label><textarea id="s1-note" name="note" style="min-height:58px"></textarea></div>
+              <div class="action-bar review-actions">
+                <button class="btn approve" type="submit" disabled>Approve &amp; assign</button>
+                <button class="btn outline" type="button">Send back</button>
+                <span class="ab-note">Choose who will pay it.</span>
+              </div>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <p class="cap">The Deductions section is now just the two options <span class="new-tag">New</span>. The editor is in the page but hidden. The Approve
+    button is disabled only because nobody is assigned yet, as today (N4/N5 of CR-03/05). Switching to "Deduct" shows one empty TDS row
+    and keeps the net at ₹1,84,350.00 until an amount is typed.</p>
+
+  <!-- 2 ═══════════════════════════════════════════════════════ -->
+  <div class="grp" id="s2">State 2 · Vendor invoice with 194C at 2% opens on "Deduct" <span>D1 · vendorTDS ok · the suggested line, the hint and a reduced net</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/requests/158/accounts-review</span></div>
+      <div class="fmain">
+        <div class="req-head">
+          <div class="rh-top"><span class="rh-no">PR-2026-000158</span><span class="rh-amt">₹1,00,000.00</span></div>
+          <h1>Panel wiring, Block C</h1>
+          <p class="rh-meta">Vendor invoice payment · Ridge Metro Phase II / Electrical works · raised by Sneha Pillai on 25 November 2026</p>
+          <div class="rh-status"><span class="pill review no-dot">Accounts review</span><span class="waiting you">Waiting on you · approved by R. Kumar 2 days ago</span></div>
+        </div>
+
+        <form data-mock data-net-none="₹1,00,000.00" data-net-deduct="₹98,000.00">
+          <div class="review-grid">
+            <div class="stack-12">
+              <details class="card review-check" open>
+                <summary class="card-head"><h2>Check before you approve</h2></summary>
+                <dl class="dl">
+                  <div><dt>Approved</dt><dd>₹1,00,000.00 by R. Kumar · 26 November 2026<br><span class="muted small">Requested ₹1,00,000.00</span></dd></div>
+                  <div><dt>Payee</dt><dd>Sundaram Electricals Pvt Ltd<br><span class="muted small">Bank details on file · TDS 194C at 2% on file</span></dd></div>
+                  <div><dt>Invoice</dt><dd>INV-7781 · 24 November 2026<br><span class="muted small">1 file attached</span></dd></div>
+                  <div><dt>Charge to</dt><dd>Ridge Metro Phase II / Electrical works<br><span class="muted small">₹2,10,000.00 left in November</span></dd></div>
+                </dl>
+                <div class="banner good check-dup"><span class="b-ico" aria-hidden="true">✓</span><div>No other request with this vendor and invoice number.</div></div>
+              </details>
+
+              <fieldset>
+                <legend>Deductions</legend>
+                <div class="choice">
+                  <label><input type="radio" name="deductions" value="none" required><span><b>No deductions — transfer the full amount</b></span></label>
+                  <label><input type="radio" name="deductions" value="deduct" required checked><span><b>Deduct from this payment</b></span></label>
+                </div>
+                <div data-deductions-editor style="margin-top:12px">
+                  <div class="ded-head" aria-hidden="true"><span>Kind</span><span>Section</span><span>Rate %</span><span class="r">Amount</span><span></span></div>
+                  <div data-rows>
+                    <div class="ded-row">
+                      <div class="c-kind"><span class="ml" aria-hidden="true">Kind</span><select name="ded_kind" aria-label="Kind"><option value="tds" selected>TDS</option><option value="tcs">TCS</option><option value="gst">GST</option><option value="other">Other</option></select></div>
+                      <div class="c-sec"><span class="ml" aria-hidden="true">Section</span><input name="ded_section" aria-label="Section" value="194C"></div>
+                      <div class="c-rate"><span class="ml" aria-hidden="true">Rate %</span><input name="ded_rate" aria-label="Rate" value="2" inputmode="decimal"></div>
+                      <div class="c-amt"><span class="ml" aria-hidden="true">Amount</span><span class="amt-in"><input name="ded_amount" aria-label="Amount" value="2,000" inputmode="decimal"></span></div>
+                      <div class="c-note"><span class="ml" aria-hidden="true">Note</span><input name="ded_note" aria-label="Note" placeholder="Note (optional)"></div>
+                      <div class="c-x"><button class="x" type="button" aria-label="Remove this deduction">✕</button></div>
+                    </div>
+                  </div>
+                  <div class="ded-hint"><span aria-hidden="true">i</span>Suggested from the vendor master: 194C at 2% of ₹1,00,000.00. Change it if this invoice is different.</div>
+                  <p class="field-error-message" role="alert" data-line-hint hidden></p>
+                  <div class="row ded-add"><button class="btn small outline" type="button">＋ Add a deduction</button><span class="hint">TDS, TCS, GST or other. Amounts can't be negative.</span></div>
+                </div>
+              </fieldset>
+            </div>
+
+            <div class="stack-12">
+              <div class="compare" data-net-block>
+                <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">₹1,00,000.00</span></div>
+                <div data-ded-summary><div class="cmp-row ded"><span class="l">TDS 194C at 2%</span><span class="v">− ₹2,000.00</span></div></div>
+                <div class="cmp-row net"><span class="l">Net to transfer</span><span class="v" data-net>₹98,000.00</span></div>
+              </div>
+              <p class="hint" style="margin:0">The request completes at ₹1,00,000.00. The budget counts ₹1,00,000.00.</p>
+
+              <div role="radiogroup" aria-labelledby="s2-assign">
+                <span class="flabel" id="s2-assign">Assign to <span class="req" aria-hidden="true">*</span> <span class="opt">open = requests they hold now</span></span>
+                <div class="picker">
+                  <label class="pk is-on"><input type="radio" name="assignee_id" value="4" checked><span><b>Lakshmi Iyer</b><small>Accounts</small></span><span class="load"><span class="bar"><span style="width:25%"></span></span>2 open</span></label>
+                  <label class="pk"><input type="radio" name="assignee_id" value="7"><span><b>Arun Shah</b><small>Accounts</small></span><span class="load"><span class="bar"><span style="width:40%"></span></span>3 open</span></label>
+                  <label class="pk"><input type="radio" name="assignee_id" value="2"><span><b>You</b><small>Priya Nair · Accounts Manager</small></span><span class="load"><span class="bar"><span style="width:12%"></span></span>1 open</span></label>
+                </div>
+                <p class="hint" style="margin:6px 0 0">Only active people who can record payments are listed.</p>
+              </div>
+              <div class="field"><label for="s2-note">Note to Lakshmi <span class="opt">optional</span></label><textarea id="s2-note" name="note" style="min-height:58px"></textarea></div>
+              <div class="action-bar review-actions">
+                <button class="btn approve" type="submit">Approve &amp; assign to Lakshmi</button>
+                <button class="btn outline" type="button">Send back</button>
+                <span class="ab-note"></span>
+              </div>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <p class="cap">The editor, the row, the hint and the summary are exactly as in CR-03/05. Only the switch above them is new <span class="new-tag">New</span>.
+    Switching to "No deductions" here hides the row and the hint, and the net goes to ₹1,00,000.00. The typed 194C line stays in the page,
+    so switching back brings it back unchanged (D2). If the reviewer approves on "No deductions", the server ignores the posted 194C line.</p>
+
+  <!-- 3 ═══════════════════════════════════════════════════════ -->
+  <div class="grp" id="s3">State 3 · "Deduct" with no line, after submit <span>D3 · 400 · the form is kept · the message is on the field, and focus is on the first row</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>POST /requests/160/accounts-approve → 400</span></div>
+      <div class="fmain">
+        <div class="banner bad" role="alert"><span class="b-ico" aria-hidden="true">✕</span><div><b>Add a deduction, or choose No deductions.</b><p>You chose to deduct from this payment, but every deduction line is blank. Nothing was saved.</p></div></div>
+        <div class="req-head">
+          <div class="rh-top"><span class="rh-no">PR-2026-000160</span><span class="rh-amt">₹46,800.00</span></div>
+          <h1>Office chairs, Pune site office</h1>
+          <p class="rh-meta">Vendor invoice payment · Pune Site Office / Furniture · raised by Rahul Deshmukh on 26 November 2026</p>
+          <div class="rh-status"><span class="pill review no-dot">Accounts review</span><span class="waiting you">Waiting on you · approved by R. Kumar 1 day ago</span></div>
+        </div>
+
+        <form data-mock data-net-none="₹46,800.00" data-net-deduct="₹46,800.00">
+          <div class="review-grid">
+            <div class="stack-12">
+              <details class="card review-check" open>
+                <summary class="card-head"><h2>Check before you approve</h2></summary>
+                <dl class="dl">
+                  <div><dt>Approved</dt><dd>₹46,800.00 by R. Kumar · 27 November 2026<br><span class="muted small">Requested ₹46,800.00</span></dd></div>
+                  <div><dt>Payee</dt><dd>Comfort Seating Systems<br><span class="muted small">Bank details on file</span></dd></div>
+                  <div><dt>Invoice</dt><dd>CSS/2026/0412 · 21 November 2026<br><span class="muted small">2 files attached</span></dd></div>
+                  <div><dt>Charge to</dt><dd>Pune Site Office / Furniture<br><span class="muted small">₹1,12,400.00 left in November</span></dd></div>
+                </dl>
+                <div class="banner good check-dup"><span class="b-ico" aria-hidden="true">✓</span><div>No other request with this vendor and invoice number.</div></div>
+              </details>
+
+              <fieldset>
+                <legend>Deductions</legend>
+                <div class="choice">
+                  <label><input type="radio" name="deductions" value="none" required><span><b>No deductions — transfer the full amount</b></span></label>
+                  <label><input type="radio" name="deductions" value="deduct" required checked><span><b>Deduct from this payment</b></span></label>
+                </div>
+                <div data-deductions-editor style="margin-top:12px">
+                  <div class="ded-head" aria-hidden="true"><span>Kind</span><span>Section</span><span>Rate %</span><span class="r">Amount</span><span></span></div>
+                  <div data-rows>
+                    <div class="ded-row">
+                      <div class="c-kind"><span class="ml" aria-hidden="true">Kind</span><select name="ded_kind" aria-label="Kind"><option value="tds" selected>TDS</option><option value="tcs">TCS</option><option value="gst">GST</option><option value="other">Other</option></select></div>
+                      <div class="c-sec"><span class="ml" aria-hidden="true">Section</span><input name="ded_section" aria-label="Section"></div>
+                      <div class="c-rate"><span class="ml" aria-hidden="true">Rate %</span><input name="ded_rate" aria-label="Rate" inputmode="decimal"></div>
+                      <div class="c-amt"><span class="ml" aria-hidden="true">Amount</span><span class="amt-in"><input name="ded_amount" aria-label="Amount" inputmode="decimal" class="bad" aria-invalid="true" aria-describedby="s3-ded-error" style="box-shadow:var(--focus)"></span><span class="focus-note">↑ focus is here on load</span></div>
+                      <div class="c-note"><span class="ml" aria-hidden="true">Note</span><input name="ded_note" aria-label="Note" placeholder="Note (optional)"></div>
+                      <div class="c-x"><button class="x" type="button" aria-label="Remove this deduction">✕</button></div>
+                    </div>
+                  </div>
+                  <p class="field-error-message" id="s3-ded-error">Add a deduction, or choose No deductions.</p>
+                  <p class="field-error-message" role="alert" data-line-hint hidden></p>
+                  <div class="row ded-add"><button class="btn small outline" type="button">＋ Add a deduction</button><span class="hint">TDS, TCS, GST or other. Amounts can't be negative.</span></div>
+                </div>
+              </fieldset>
+            </div>
+
+            <div class="stack-12">
+              <div class="compare" data-net-block>
+                <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">₹46,800.00</span></div>
+                <div data-ded-summary></div>
+                <div class="cmp-row net"><span class="l">Net to transfer</span><span class="v" data-net>₹46,800.00</span></div>
+              </div>
+              <p class="hint" style="margin:0">The request completes at ₹46,800.00. The budget counts ₹46,800.00.</p>
+
+              <div role="radiogroup" aria-labelledby="s3-assign">
+                <span class="flabel" id="s3-assign">Assign to <span class="req" aria-hidden="true">*</span> <span class="opt">open = requests they hold now</span></span>
+                <div class="picker">
+                  <label class="pk"><input type="radio" name="assignee_id" value="4"><span><b>Lakshmi Iyer</b><small>Accounts</small></span><span class="load"><span class="bar"><span style="width:25%"></span></span>2 open</span></label>
+                  <label class="pk is-on"><input type="radio" name="assignee_id" value="7" checked><span><b>Arun Shah</b><small>Accounts</small></span><span class="load"><span class="bar"><span style="width:40%"></span></span>3 open</span></label>
+                  <label class="pk"><input type="radio" name="assignee_id" value="2"><span><b>You</b><small>Priya Nair · Accounts Manager</small></span><span class="load"><span class="bar"><span style="width:12%"></span></span>1 open</span></label>
+                </div>
+                <p class="hint" style="margin:6px 0 0">Only active people who can record payments are listed.</p>
+              </div>
+              <div class="field"><label for="s3-note">Note to Arun <span class="opt">optional</span></label><textarea id="s3-note" name="note" style="min-height:58px">Chairs delivered 26 Nov.</textarea></div>
+              <div class="action-bar review-actions">
+                <button class="btn approve" type="submit">Approve &amp; assign to Arun</button>
+                <button class="btn outline" type="button">Send back</button>
+                <span class="ab-note"></span>
+              </div>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <p class="cap">The banner follows the existing review refusal pattern. The message that counts is the field-level one under the row, read with the
+    Amount field when focus lands there. The choice ("Deduct"), the assignee and the note are kept. The editor re-renders with one empty TDS row (D7).
+    Choosing "No deductions" or typing in the row clears the field message. The reviewer can fix it either way and approve.</p>
+
+  <!-- 4 ═══════════════════════════════════════════════════════ -->
+  <div class="grp" id="s4">State 4 · Re-review after an instalment (R1-10) <span>D5 · no pending lines → "No deductions" · earlier deductions are read-only · the amounts are the unpaid balance</span></div>
+  <div class="frames">
+    <div class="frame-d">
+      <div class="fbar"><i></i><i></i><i></i><span>/requests/137/accounts-review</span></div>
+      <div class="fmain">
+        <div class="req-head">
+          <div class="rh-top"><span class="rh-no">PR-2026-000137</span><span class="rh-amt">₹2,50,000.00</span></div>
+          <h1>Cable trays and supports, Ridge Metro Phase II</h1>
+          <p class="rh-meta">Vendor invoice payment · Ridge Metro Phase II / Electrical works · raised by Sneha Pillai on 4 November 2026</p>
+          <div class="rh-status"><span class="pill review no-dot">Accounts review</span><span class="waiting you">Waiting on you · approved by R. Kumar 1 day ago</span></div>
+        </div>
+
+        <form data-mock data-net-none="₹1,00,000.00" data-net-deduct="₹1,00,000.00">
+          <div class="review-grid">
+            <div class="stack-12">
+              <details class="card review-check" open>
+                <summary class="card-head"><h2>Check before you approve</h2></summary>
+                <dl class="dl">
+                  <div><dt>Approved</dt><dd>₹2,50,000.00 by R. Kumar · 5 November 2026<br><span class="muted small">Requested ₹2,50,000.00</span><br><span class="muted small">₹1,50,000.00 paid earlier · ₹1,00,000.00 unpaid</span></dd></div>
+                  <div><dt>Payee</dt><dd>Sundaram Electricals Pvt Ltd<br><span class="muted small">Bank details on file · TDS 194C at 2% on file</span></dd></div>
+                  <div><dt>Invoice</dt><dd>INV-7702 · 3 November 2026<br><span class="muted small">1 file attached</span></dd></div>
+                  <div><dt>Charge to</dt><dd>Ridge Metro Phase II / Electrical works<br><span class="muted small">₹2,10,000.00 left in November</span></dd></div>
+                </dl>
+                <div class="banner good check-dup"><span class="b-ico" aria-hidden="true">✓</span><div>No other request with this vendor and invoice number.</div></div>
+              </details>
+
+              <fieldset>
+                <legend>Deductions</legend>
+                <div class="ded-applied" data-applied-deductions>
+                  <p class="hint" style="margin:0 0 6px">Already deducted on earlier payments. These can't be changed. Deductions you add here come off the ₹1,00,000.00 unpaid balance and go on the next payment.</p>
+                  <div class="compare"><div class="cmp-row ded"><span class="l">TDS 194C at 2% · paid 12 November 2026</span><span class="v">₹3,000.00</span></div></div>
+                </div>
+                <div class="choice" style="margin-top:12px">
+                  <label><input type="radio" name="deductions" value="none" required checked><span><b>No deductions — transfer the full amount</b></span></label>
+                  <label><input type="radio" name="deductions" value="deduct" required><span><b>Deduct from this payment</b></span></label>
+                </div>
+                <div data-deductions-editor style="margin-top:12px" hidden aria-hidden="true">
+                  <div class="ded-head" aria-hidden="true"><span>Kind</span><span>Section</span><span>Rate %</span><span class="r">Amount</span><span></span></div>
+                  <div data-rows></div>
+                  <p class="field-error-message" role="alert" data-line-hint hidden></p>
+                  <div class="row ded-add"><button class="btn small outline" type="button">＋ Add a deduction</button><span class="hint">TDS, TCS, GST or other. Amounts can't be negative.</span></div>
+                </div>
+              </fieldset>
+            </div>
+
+            <div class="stack-12">
+              <div class="compare" data-net-block>
+                <div class="cmp-row"><span class="l">Approved</span><span class="v">₹2,50,000.00</span></div>
+                <div class="cmp-row"><span class="l">Paid earlier</span><span class="v">− ₹1,50,000.00</span></div>
+                <div class="cmp-row"><span class="l">Unpaid balance (gross)</span><span class="v">₹1,00,000.00</span></div>
+                <div data-ded-summary></div>
+                <div class="cmp-row net"><span class="l">Net to transfer</span><span class="v" data-net>₹1,00,000.00</span></div>
+              </div>
+              <p class="hint" style="margin:0">The request completes at ₹2,50,000.00. The budget counts ₹2,50,000.00.</p>
+
+              <div role="radiogroup" aria-labelledby="s4-assign">
+                <span class="flabel" id="s4-assign">Assign to <span class="req" aria-hidden="true">*</span> <span class="opt">open = requests they hold now</span></span>
+                <div class="picker">
+                  <label class="pk"><input type="radio" name="assignee_id" value="4"><span><b>Lakshmi Iyer</b><small>Accounts</small></span><span class="load"><span class="bar"><span style="width:25%"></span></span>2 open</span></label>
+                  <label class="pk"><input type="radio" name="assignee_id" value="7"><span><b>Arun Shah</b><small>Accounts</small></span><span class="load"><span class="bar"><span style="width:40%"></span></span>3 open</span></label>
+                  <label class="pk"><input type="radio" name="assignee_id" value="2"><span><b>You</b><small>Priya Nair · Accounts Manager</small></span><span class="load"><span class="bar"><span style="width:12%"></span></span>1 open</span></label>
+                </div>
+                <p class="hint" style="margin:6px 0 0">Only active people who can record payments are listed.</p>
+              </div>
+              <div class="field"><label for="s4-note">Note to the assignee <span class="opt">optional</span></label><textarea id="s4-note" name="note" style="min-height:58px"></textarea></div>
+              <div class="action-bar review-actions">
+                <button class="btn approve" type="submit" disabled>Approve &amp; assign</button>
+                <button class="btn outline" type="button">Send back</button>
+                <span class="ab-note">Choose who will pay it.</span>
+              </div>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <p class="cap">The ₹3,000.00 TDS went with the first payment and is history. It doesn't count towards the default (D5), and the vendor's 194C rate is
+    not offered again once a payment exists (today's <code>vendorTDS</code> rule). So the switch opens on "No deductions" and the net is the full
+    ₹1,00,000.00 unpaid balance. The history sits above the switch, so the reviewer sees what was already taken before choosing. Lines typed
+    after choosing "Deduct" are checked against the ₹1,00,000.00 balance, as R1-10 already does.</p>
+
+  <!-- 5 ═══════════════════════════════════════════════════════ -->
+  <div class="grp" id="s5">State 5 · State 1 on a phone, 390 px <span>phone layout of fervid-ds.css · the checks are collapsed · the switch stays full width</span></div>
+  <div class="frames">
+    <div class="frame-m">
+      <div class="mtop"><span class="back" aria-hidden="true">‹</span><span class="ttl">PR-2026-000163<small>Accounts review</small></span></div>
+      <div class="mbody">
+        <div class="req-head" style="margin:0 0 12px">
+          <div class="rh-top"><span class="rh-no">PR-2026-000163</span><span class="rh-amt">₹1,84,350.00</span></div>
+          <h1>TDS for November 2026</h1>
+          <p class="rh-meta">Statutory payment · raised by S. Raghavan on 27 November 2026</p>
+          <div class="rh-status"><span class="pill review no-dot">Accounts review</span><span class="waiting you">Waiting on you · approved by R. Kumar 1 day ago</span></div>
+        </div>
+
+        <form data-mock data-net-none="₹1,84,350.00" data-net-deduct="₹1,84,350.00">
+          <div class="review-grid">
+            <div class="stack-12">
+              <details class="card review-check">
+                <summary class="card-head"><h2>Check before you approve</h2><span class="muted small m-only">· 3 checks</span></summary>
+                <dl class="dl">
+                  <div><dt>Approved</dt><dd>₹1,84,350.00 by R. Kumar · 27 November 2026<br><span class="muted small">Requested ₹1,84,350.00</span></dd></div>
+                  <div><dt>Payee</dt><dd>Income Tax Department</dd></div>
+                  <div><dt>Charge to</dt><dd>Outside the budget</dd></div>
+                </dl>
+              </details>
+
+              <fieldset>
+                <legend>Deductions</legend>
+                <div class="choice">
+                  <label><input type="radio" name="deductions" value="none" required checked><span><b>No deductions — transfer the full amount</b></span></label>
+                  <label><input type="radio" name="deductions" value="deduct" required><span><b>Deduct from this payment</b></span></label>
+                </div>
+                <div data-deductions-editor style="margin-top:12px" hidden aria-hidden="true">
+                  <div class="ded-head" aria-hidden="true"><span>Kind</span><span>Section</span><span>Rate %</span><span class="r">Amount</span><span></span></div>
+                  <div data-rows></div>
+                  <p class="field-error-message" role="alert" data-line-hint hidden></p>
+                  <div class="row ded-add"><button class="btn small outline" type="button">＋ Add a deduction</button><span class="hint">TDS, TCS, GST or other. Amounts can't be negative.</span></div>
+                </div>
+              </fieldset>
+            </div>
+
+            <div class="stack-12">
+              <div class="compare" data-net-block>
+                <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">₹1,84,350.00</span></div>
+                <div data-ded-summary></div>
+                <div class="cmp-row net"><span class="l">Net to transfer</span><span class="v" data-net>₹1,84,350.00</span></div>
+              </div>
+              <p class="hint" style="margin:0">The request completes at ₹1,84,350.00. The budget counts ₹1,84,350.00.</p>
+
+              <div role="radiogroup" aria-labelledby="s5-assign">
+                <span class="flabel" id="s5-assign">Assign to <span class="req" aria-hidden="true">*</span> <span class="opt">open = requests they hold now</span></span>
+                <div class="picker">
+                  <label class="pk"><input type="radio" name="assignee_id" value="4"><span><b>Lakshmi Iyer</b><small>Accounts</small></span><span class="load"><span class="bar"><span style="width:25%"></span></span>2 open</span></label>
+                  <label class="pk"><input type="radio" name="assignee_id" value="7"><span><b>Arun Shah</b><small>Accounts</small></span><span class="load"><span class="bar"><span style="width:40%"></span></span>3 open</span></label>
+                  <label class="pk"><input type="radio" name="assignee_id" value="2"><span><b>You</b><small>Priya Nair · Accounts Manager</small></span><span class="load"><span class="bar"><span style="width:12%"></span></span>1 open</span></label>
+                </div>
+                <p class="hint" style="margin:6px 0 0">Only active people who can record payments are listed.</p>
+              </div>
+              <div class="field"><label for="s5-note">Note to the assignee <span class="opt">optional</span></label><textarea id="s5-note" name="note" style="min-height:58px"></textarea></div>
+              <div class="action-bar review-actions">
+                <button class="btn approve" type="submit" disabled>Approve &amp; assign</button>
+                <button class="btn outline" type="button">Send back</button>
+                <span class="ab-note">Choose who will pay it.</span>
+              </div>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+    <div style="flex:1 1 320px;min-width:0;max-width:62ch">
+      <h3 style="margin-top:0">What changes on a phone</h3>
+      <ul style="padding-left:20px;color:var(--ink-2);font-size:13.5px">
+        <li>The two options are full-width <code>.choice</code> cards, each about 44 px tall, so each is a comfortable tap target. The long
+          "No deductions" label fits on one line at 390 px and wraps on narrower phones instead of being cut off.</li>
+        <li>With "No deductions" the Deductions section is only the two cards, so the net and "Assign to" come up sooner than today,
+          when an empty TDS row card sat in between.</li>
+        <li>Choosing "Deduct" opens the editor under the cards. The first row is a stacked card, as in CR-03/05 N16. Nothing scrolls sideways at 390 px.</li>
+        <li>In the app, the Approve bar sticks to the bottom as it does today. It is drawn static here.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 3 ─────────────────────────────────────────────────────────── -->
+<section id="wording">
+  <h2>3. Wording</h2>
+  <p class="lead">Exact text for the build. <i>Italic</i> parts are filled in. Everything not listed keeps its CR-03/05 wording.</p>
+  <div class="table-wrap">
+    <table class="words">
+      <tbody>
+        <tr><td>Group label</td><td>The existing legend <q>Deductions</q> (unchanged)</td></tr>
+        <tr><td>Option <code>none</code></td><td><q>No deductions — transfer the full amount</q></td></tr>
+        <tr><td>Option <code>deduct</code></td><td><q>Deduct from this payment</q></td></tr>
+        <tr><td>D3 · "Deduct" with only blank lines</td><td>Field message and banner title <q>Add a deduction, or choose No deductions.</q> · banner body <q>You chose to deduct from this payment, but every deduction line is blank. Nothing was saved.</q></td></tr>
+        <tr><td>D4 · missing or unknown choice</td><td>Field message under the two options, and banner title <q>Choose whether to deduct anything from this payment.</q> · banner body <q>Nothing was saved.</q></td></tr>
+        <tr><td>History lines</td><td>Unchanged. "No deductions" approves as today's zero-line approval: <q><i>Priya Nair</i> approved it for payment and assigned it to <i>Lakshmi Iyer</i></q></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 4 ─────────────────────────────────────────────────────────── -->
+<section id="notes">
+  <h2>4. Notes for the build</h2>
+  <p class="lead">These are decisions inside D1–D7 that the plan leaves open. Change any of them before the build if you disagree.</p>
+  <div class="dec">
+    <div><span class="no">N1</span><div><b>No new component and no new CSS</b><p>The options are the existing <code>.choice</code> radio cards. Their checked highlight is pure CSS (<code>:has(input:checked)</code>), so no JS is needed for the look. The gap above the editor is an inline <code>margin-top:12px</code>, as the template already does for its hints. <code>fervid-ds.css</code> is not touched.</p></div></div>
+    <div><span class="no">N2</span><div><b>The legend stays "Deductions"</b><p>The radios are the fieldset's first controls, so the existing legend names the group. A nested fieldset would need new CSS to undo the fieldset's border and padding. Neither option carries a "required" asterisk: one option is always checked, so the reviewer can't miss it. The <code>required</code> attribute is still set on both.</p></div></div>
+    <div><span class="no">N3</span><div><b>The editor's markup</b><p><code>&lt;div data-deductions-editor&gt;</code> wraps the column header, <code>#ded-rows</code>, the vendor hint, the live line hint, the D3 message and the "＋ Add a deduction" row. The server never renders it with <code>hidden</code>. The JS sets <code>hidden</code> + <code>aria-hidden="true"</code> on load and on change while <code>none</code> is checked, and removes <b>both</b> attributes (not <code>aria-hidden="false"</code>) for <code>deduct</code>.</p></div></div>
+    <div><span class="no">N4</span><div><b>Toggle behaviour</b><p>Switching to <code>none</code> empties the net summary and shows net = gross (or the unpaid balance after an instalment). It clears the D3 message and the live line hint, and leaves the rows and their values in the page. Switching to <code>deduct</code> with zero rows adds one empty TDS row through the existing add-row path (D7). Focus stays on the radio and the page doesn't scroll.</p></div></div>
+    <div><span class="no">N5</span><div><b>The D3 message is its own element</b><p>The existing <code>[data-line-hint]</code> is rewritten by the JS on every input, which would wipe a server message straight away. D3 therefore renders a separate <code>&lt;p class="field-error-message" id="ded-error"&gt;</code> under the rows. The first row's Amount gets <code>aria-invalid="true"</code>, <code>aria-describedby="ded-error"</code> and <code>.bad</code>, and receives focus on load. The JS drops the message and those attributes once any field in a row is non-blank or the choice changes. Amount is the focus target because it is the field that makes a line count. On a phone it opens the decimal keypad.</p></div></div>
+    <div><span class="no">N6</span><div><b>No client-side block for D3</b><p>The Approve button is not disabled for "Deduct" with blank rows. Its existing reasons (net ≤ ₹0, a negative amount, no assignee) are unchanged. The server is the single place D3 is decided, and the reviewer sees the message right where the fix is.</p></div></div>
+    <div><span class="no">N7</span><div><b>D4 message placement</b><p>D4 can only happen with a crafted post or a stale form, since one option always starts checked. It reuses the same pattern: the banner plus a field message under the two options, with focus on the checked-or-first radio.</p></div></div>
+    <div><span class="no">N8</span><div><b>Re-review order</b><p>The R1-10 history block stays where it is today, first in the fieldset, and the switch comes after it. That's one step from the plan's "at the top of the fieldset". The reasoning is that the reviewer should see what was already deducted before deciding about the balance. The editor follows the switch as usual.</p></div></div>
+  </div>
+</section>
+
+<!-- 5 ─────────────────────────────────────────────────────────── -->
+<section id="questions">
+  <h2>5. Open question for the lead</h2>
+  <div class="dec">
+    <div><span class="no">Q1</span><div><b>Without JavaScript, "No deductions" leaves no way to add a line</b><p>D7 starts the editor with no rows when the default is <code>none</code>, and "＋ Add a deduction" is an htmx button, which needs JS. So a browser without JS can approve with no deductions, but can't enter one on a statutory or plain request. Today it can, because a blank TDS row is always rendered. One option is to render one blank TDS row in the editor for every <code>none</code> default and let the JS remove it on load. With <code>none</code> the server ignores it (D2), and with <code>deduct</code> it is the row D3 asks for. That would change D7's "no rows when none", so it is left to you. The mock-up follows D7 as written.</p></div></div>
+  </div>
+</section>
+
+</div>
+
+<!-- One empty TDS row, as the "＋ Add a deduction" partial returns it. -->
+<template id="empty-row">
+  <div class="ded-row">
+    <div class="c-kind"><span class="ml" aria-hidden="true">Kind</span><select name="ded_kind" aria-label="Kind"><option value="tds" selected>TDS</option><option value="tcs">TCS</option><option value="gst">GST</option><option value="other">Other</option></select></div>
+    <div class="c-sec"><span class="ml" aria-hidden="true">Section</span><input name="ded_section" aria-label="Section"></div>
+    <div class="c-rate"><span class="ml" aria-hidden="true">Rate %</span><input name="ded_rate" aria-label="Rate" inputmode="decimal"></div>
+    <div class="c-amt"><span class="ml" aria-hidden="true">Amount</span><span class="amt-in"><input name="ded_amount" aria-label="Amount" inputmode="decimal"></span></div>
+    <div class="c-note"><span class="ml" aria-hidden="true">Note</span><input name="ded_note" aria-label="Note" placeholder="Note (optional)"></div>
+    <div class="c-x"><button class="x" type="button" aria-label="Remove this deduction">✕</button></div>
+  </div>
+</template>
+
+<script>
+  // Mock-up only: demonstrates the toggle described in N3/N4. Not production code.
+  for (const form of document.querySelectorAll("form[data-mock]")) {
+    const editor = form.querySelector("[data-deductions-editor]");
+    const rows = form.querySelector("[data-rows]");
+    const summary = form.querySelector("[data-ded-summary]");
+    const net = form.querySelector("[data-net]");
+    const sync = () => {
+      const deduct = form.querySelector('[name="deductions"]:checked')?.value === "deduct";
+      if (deduct && rows.children.length === 0) rows.append(document.getElementById("empty-row").content.cloneNode(true));
+      editor.hidden = !deduct;
+      if (deduct) editor.removeAttribute("aria-hidden"); else editor.setAttribute("aria-hidden", "true");
+      summary.hidden = !deduct;
+      net.textContent = deduct ? form.dataset.netDeduct : form.dataset.netNone;
+    };
+    form.addEventListener("change", (e) => { if (e.target.name === "deductions") sync(); });
+    form.addEventListener("submit", (e) => e.preventDefault());
+  }
+</script>
+</body>
+</html>
