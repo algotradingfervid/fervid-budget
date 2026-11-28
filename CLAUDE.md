@@ -39,6 +39,7 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
 - **Don't slice strings by byte.** `s[:1]` breaks ₹ and Indian scripts. Decode runes (`utf8.DecodeRuneInString`).
 - **Never ignore a parse error** (`n, _ := strconv.Atoi(...)`). Bad input became 0 and was saved.
 - **The shell error banner shows store messages as sentences**, with a capital first letter. Tests that check banner text must match case-insensitively.
+- **Server-rendered amounts must be right with JavaScript off.** Every net or total on a page, including a refused form shown again, must be correct before fervid-app.js runs.
 - **CSV exports start with a UTF-8 BOM.** Tests that read the header must expect it.
 
 **Side effects**
