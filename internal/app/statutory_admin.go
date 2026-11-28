@@ -83,7 +83,8 @@ func (a *App) assignedRequestsForConfirm(r *http.Request, userID int64) ([]store
 		if req.ApprovedAmount != nil {
 			amount = *req.ApprovedAmount
 		}
-		out = append(out, store.OpenRequest{ID: req.ID, Number: req.Number, Title: openRequestTitle(req), Status: req.Status, Amount: amount})
+		out = append(out, store.OpenRequest{ID: req.ID, Number: req.Number, Title: openRequestTitle(req), Status: req.Status, Amount: amount,
+			RequesterID: req.RequesterID, ManagerID: req.ManagerID})
 	}
 	return out, nil
 }

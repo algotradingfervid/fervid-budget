@@ -27,7 +27,7 @@ func TestAllEventsIsTheFullCatalogueInSeededOrder(t *testing.T) {
 		"request_verbal_approval", "approval_to_record",
 		// v22 — CR-03/05, Accounts review and assignment.
 		"accounts_review_needed", "request_assigned", "request_sent_back",
-		// v27 — bug-hunt ruling R1-1, the Accounts review reminder.
+		// v26 — bug-hunt ruling R1-1, the Accounts review reminder.
 		"reminder_accounts_review",
 	}
 	if len(AllEvents) != len(want) {

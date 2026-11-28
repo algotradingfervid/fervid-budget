@@ -103,8 +103,11 @@ func (a *App) plannerRender(w http.ResponseWriter, r *http.Request, status int, 
 			}
 		}
 	}
+	// A month listed only by its lock has no budget to copy.
 	for _, p := range plans {
-		cfg.Sources = append(cfg.Sources, plannerSource{p.Month, p.Budget})
+		if !p.LockOnly {
+			cfg.Sources = append(cfg.Sources, plannerSource{p.Month, p.Budget})
+		}
 	}
 	if cfg.Draft.Projects == nil {
 		cfg.Draft.Projects = []store.PlanProject{}

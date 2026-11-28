@@ -5,12 +5,16 @@ import (
 	"net/http"
 	"sort"
 
+	"fervidbudget/internal/auth"
 	"fervidbudget/internal/store"
 )
 
-// Confirmation before deactivating a head or a user that still has unfinished
-// requests. Instead of saving, the handler shows a page listing those requests;
-// confirming re-posts the same form with confirm=on.
+// Confirmation before retiring a project or a head, or deactivating a user,
+// that still has unfinished requests. Instead of saving, the handler shows a
+// page that counts those requests; confirming re-posts the same form with
+// confirm=on. The page lists a request only to someone who may view it
+// (request:view, with their request scope reaching it); anyone else sees the
+// count alone (ruling R1-8).
 
 // DeactivationConfirm is the content of that confirmation page.
 type DeactivationConfirm struct {
@@ -20,8 +24,11 @@ type DeactivationConfirm struct {
 	ConfirmText string
 	Action      string // where the confirmed form posts
 	Back        string // where Cancel goes
-	Requests    []store.OpenRequest
-	Fields      []formField
+	// Requests is every affected request until confirmDeactivation keeps only
+	// the ones the signed-in user may view; Hidden counts the rest.
+	Requests []store.OpenRequest
+	Hidden   int
+	Fields   []formField
 	// AskPassword is set when the original submit carried a new password. It is
 	// asked for again rather than echoed into the page.
 	AskPassword bool
@@ -32,8 +39,12 @@ type formField struct{ Name, Value string }
 
 // confirmDeactivation shows the confirmation page for c. Every posted field
 // except csrf, confirm and password is carried over, in name order; a password
-// is asked for again rather than copied into the page.
+// is asked for again rather than copied into the page. Only the requests the
+// signed-in user may view are listed.
 func (a *App) confirmDeactivation(w http.ResponseWriter, r *http.Request, c DeactivationConfirm) {
+	visible := a.viewableOpenRequests(r, c.Requests)
+	c.Hidden = len(c.Requests) - len(visible)
+	c.Requests = visible
 	names := make([]string, 0, len(r.PostForm))
 	for name := range r.PostForm {
 		names = append(names, name)
@@ -52,6 +63,51 @@ func (a *App) confirmDeactivation(w http.ResponseWriter, r *http.Request, c Deac
 		}
 	}
 	a.render(w, r, "confirm_deactivate", PageData{Title: c.Heading, Deactivation: &c})
+}
+
+// viewableOpenRequests keeps the requests the signed-in user may view: they
+// need request:view, and their request data scope has to reach the request
+// (userSeesRequest).
+func (a *App) viewableOpenRequests(r *http.Request, open []store.OpenRequest) []store.OpenRequest {
+	u := auth.CurrentUser(r)
+	if !a.auth.Can(u, "request", "view") {
+		return nil
+	}
+	var out []store.OpenRequest
+	for _, o := range open {
+		if a.userSeesRequest(u, store.Request{RequesterID: o.RequesterID, ManagerID: o.ManagerID}) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// projectRetirementNeedsConfirm reports whether projectSave must stop and ask
+// (having shown the confirmation page). It asks only when an active project is
+// being retired, not yet confirmed, and requests that can still be paid are
+// filed under it: a payment needs an active project.
+func (a *App) projectRetirementNeedsConfirm(w http.ResponseWriter, r *http.Request, id int64) (bool, error) {
+	if id == 0 || r.FormValue("active") == "on" || r.FormValue("confirm") == "on" {
+		return false, nil
+	}
+	active, err := a.st.ProjectIsActive(r.Context(), id)
+	if err != nil || !active {
+		return false, err
+	}
+	open, err := a.st.OpenRequestsForProject(r.Context(), id)
+	if err != nil || len(open) == 0 {
+		return false, err
+	}
+	a.confirmDeactivation(w, r, DeactivationConfirm{
+		Heading:     "Deactivate " + r.FormValue("name") + "?",
+		Lead:        fmt.Sprintf("%s still filed under this project.", countRequests(len(open), "is", "are")),
+		Consequence: "A payment needs an active project, so none of these can be paid while it is inactive. Reactivate the project to pay them.",
+		ConfirmText: "I understand these requests cannot be paid until the project is active again",
+		Action:      "/projects",
+		Back:        "/projects",
+		Requests:    open,
+	})
+	return true, nil
 }
 
 // headDeactivationNeedsConfirm reports whether headSave must stop and ask

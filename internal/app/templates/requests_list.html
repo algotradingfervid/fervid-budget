@@ -145,8 +145,8 @@
 <div class="cluster" style="margin-top:14px">
   <span class="muted small">Showing {{if .Requests}}{{add .Page.Offset 1}}–{{add .Page.Offset (len .Requests)}}{{else}}0{{end}} of {{.Page.Total}}</span>
   <span class="row-end"></span>
-  {{if .Page.Offset}}<a class="btn outline" href="/requests?scope={{.Scope}}&amp;bucket={{.Bucket}}&amp;status={{.Status}}&amp;type={{.TypeFilter}}&amp;project_id={{.RequestProjectID}}&amp;vendor_id={{.RequestVendorID}}&amp;treatment={{.Treatment}}&amp;q={{urlquery .Query}}&amp;offset={{sub0 .Page.Offset .Page.Limit}}">← Newer</a>{{end}}
-  {{if .Page.Truncated}}<a class="btn outline" href="/requests?scope={{.Scope}}&amp;bucket={{.Bucket}}&amp;status={{.Status}}&amp;type={{.TypeFilter}}&amp;project_id={{.RequestProjectID}}&amp;vendor_id={{.RequestVendorID}}&amp;treatment={{.Treatment}}&amp;q={{urlquery .Query}}&amp;offset={{add .Page.Offset (len .Requests)}}">Older →</a>{{end}}
+  {{if .Page.Offset}}<a class="btn outline" href="/requests?scope={{.Scope}}&amp;bucket={{.Bucket}}&amp;status={{.Status}}&amp;type={{.TypeFilter}}&amp;project_id={{.RequestProjectID}}&amp;vendor_id={{.RequestVendorID}}&amp;treatment={{.Treatment}}&amp;q={{urlquery .Query}}&amp;offset={{sub0 .Page.Offset .Page.Limit}}">← Previous</a>{{end}}
+  {{if .Page.Truncated}}<a class="btn outline" href="/requests?scope={{.Scope}}&amp;bucket={{.Bucket}}&amp;status={{.Status}}&amp;type={{.TypeFilter}}&amp;project_id={{.RequestProjectID}}&amp;vendor_id={{.RequestVendorID}}&amp;treatment={{.Treatment}}&amp;q={{urlquery .Query}}&amp;offset={{add .Page.Offset (len .Requests)}}">Next →</a>{{end}}
 </div>
 {{end}}
 
@@ -196,6 +196,16 @@
 <div class="req-list">
   {{range .Requests}}{{if and (eq $.Bucket "to-approve") .ApprovalToRecord}}{{template "verbal_record_card" (dict "Req" . "ViewerID" $.User.ID "PaidOn" (index $.VerbalPaidOn .ID))}}{{else}}{{template "request_card" (card . $.User.ID)}}{{end}}{{else}}<p class="empty">Nothing is waiting on you here.</p>{{end}}
 </div>
+
+{{/* Paging, as on /requests: both links keep the tab and the search. */}}
+{{if or .Page.Truncated .Page.Offset}}
+<div class="cluster" style="margin-top:14px">
+  <span class="muted small">Showing {{if .Requests}}{{add .Page.Offset 1}}–{{add .Page.Offset (len .Requests)}}{{else}}0{{end}} of {{.Page.Total}}</span>
+  <span class="row-end"></span>
+  {{if .Page.Offset}}<a class="btn outline" href="/approvals?bucket={{.Bucket}}&amp;q={{urlquery .Query}}&amp;offset={{sub0 .Page.Offset .Page.Limit}}">← Previous</a>{{end}}
+  {{if .Page.Truncated}}<a class="btn outline" href="/approvals?bucket={{.Bucket}}&amp;q={{urlquery .Query}}&amp;offset={{add .Page.Offset (len .Requests)}}">Next →</a>{{end}}
+</div>
+{{end}}
 
 <p class="hint">Every approval is a decision made after opening the request. There is no bulk
   approval, by design.</p>

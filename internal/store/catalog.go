@@ -1,5 +1,6 @@
 // catalog.go maintains projects and their budget heads, and lists the open
-// requests that deactivating a head or an approver would strand.
+// requests that retiring a project or head, or deactivating an approver, would
+// strand.
 
 package store
 
@@ -9,15 +10,43 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
+
+// MaxNameLength is the longest name, in characters, a project, head or
+// recoverable category may have. The forms cap their inputs at the same length.
+const MaxNameLength = 120
+
+// NameTooLongError refuses a name longer than MaxNameLength. It is an
+// ErrValidation, and its own type so a form can show it beside the name field.
+type NameTooLongError struct{ Kind string }
+
+func (e NameTooLongError) Error() string {
+	return fmt.Sprintf("%s: %s name must be at most %d characters", ErrValidation, e.Kind, MaxNameLength)
+}
+
+// Is makes errors.Is(err, ErrValidation) true for a NameTooLongError.
+func (e NameTooLongError) Is(target error) bool { return target == ErrValidation }
+
+// checkName refuses an empty name, or one longer than MaxNameLength, for the
+// record named by kind ("project", "head", "role" …).
+func checkName(kind, name string) error {
+	if name == "" {
+		return fmt.Errorf("%w: %s name is required", ErrValidation, kind)
+	}
+	if utf8.RuneCountInString(name) > MaxNameLength {
+		return NameTooLongError{Kind: kind}
+	}
+	return nil
+}
 
 // UpsertProject creates a project (id 0) or updates one, with an audit row.
 // actors is optional: seeding passes none and the audit row then has no actor.
 // It returns the project id.
 func (s *Store) UpsertProject(ctx context.Context, id int64, name string, active bool, sortOrder int, actors ...User) (int64, error) {
 	name = strings.TrimSpace(name)
-	if name == "" {
-		return 0, fmt.Errorf("%w: project name is required", ErrValidation)
+	if err := checkName("project", name); err != nil {
+		return 0, err
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
@@ -100,6 +129,9 @@ func (s *Store) UpsertHead(ctx context.Context, id, projectID int64, name, dueDa
 	if name == "" || projectID == 0 {
 		return 0, fmt.Errorf("%w: project and head name are required", ErrValidation)
 	}
+	if err := checkName("head", name); err != nil {
+		return 0, err
+	}
 	if !validDueDay(dueDay) {
 		return 0, fmt.Errorf("%w: due day must be a day from 1 to 31", ErrValidation)
 	}
@@ -167,12 +199,16 @@ func (s *Store) UpsertHead(ctx context.Context, id, projectID int64, name, dueDa
 }
 
 // OpenRequest is one unfinished request, named on a deactivation warning.
+// RequesterID and ManagerID decide, through RequestInScope, whether the person
+// confirming may see it.
 type OpenRequest struct {
-	ID     int64
-	Number string
-	Title  string
-	Status string
-	Amount int64
+	ID          int64
+	Number      string
+	Title       string
+	Status      string
+	Amount      int64
+	RequesterID int64
+	ManagerID   int64
 }
 
 // headOpenStatuses are the states in which a request still needs its head to be
@@ -196,6 +232,20 @@ func (s *Store) OpenRequestsForHead(ctx context.Context, headID int64) ([]OpenRe
 	return s.openRequests(ctx, `head_id=? AND status IN (`+headOpenStatuses+`)`, headID)
 }
 
+// ProjectIsActive reports whether a project is currently active.
+func (s *Store) ProjectIsActive(ctx context.Context, id int64) (bool, error) {
+	var active int
+	err := s.db.QueryRowContext(ctx, `SELECT active FROM projects WHERE id=?`, id).Scan(&active)
+	return active == 1, classify(err)
+}
+
+// OpenRequestsForProject lists the requests that retiring the project would
+// leave unpayable, because a payment requires an active head in an active
+// project.
+func (s *Store) OpenRequestsForProject(ctx context.Context, projectID int64) ([]OpenRequest, error) {
+	return s.openRequests(ctx, `project_id=? AND status IN (`+headOpenStatuses+`)`, projectID)
+}
+
 // RequestsAwaitingApprover lists the requests that deactivating the user would
 // leave with nobody able to decide them, including a verbal approval they have
 // still to record (CR-01), whatever its status.
@@ -206,7 +256,8 @@ func (s *Store) RequestsAwaitingApprover(ctx context.Context, userID int64) ([]O
 
 // openRequests lists requests matching where (one ? for arg), oldest first.
 func (s *Store) openRequests(ctx context.Context, where string, arg int64) ([]OpenRequest, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, number, COALESCE(NULLIF(short_title,''), purpose), status, COALESCE(approved_amount, amount)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, number, COALESCE(NULLIF(short_title,''), purpose), status, COALESCE(approved_amount, amount),
+		requester_id, manager_id
 		FROM payment_requests WHERE `+where+` ORDER BY id`, arg)
 	if err != nil {
 		return nil, err
@@ -215,7 +266,7 @@ func (s *Store) openRequests(ctx context.Context, where string, arg int64) ([]Op
 	var out []OpenRequest
 	for rows.Next() {
 		var o OpenRequest
-		if err := rows.Scan(&o.ID, &o.Number, &o.Title, &o.Status, &o.Amount); err != nil {
+		if err := rows.Scan(&o.ID, &o.Number, &o.Title, &o.Status, &o.Amount, &o.RequesterID, &o.ManagerID); err != nil {
 			return nil, err
 		}
 		out = append(out, o)

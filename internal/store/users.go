@@ -8,8 +8,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // CreateUser creates a user and lets the legacy role string decide their first
@@ -216,16 +218,23 @@ func (s *Store) SaveUser(ctx context.Context, actor User, in UserSaveInput) erro
 		return err
 	}
 
-	// The current profile, read inside the transaction, is the audit "before".
-	var currentRole, currentName string
+	// The current profile and roles, read inside the transaction, are the
+	// audit "before".
+	var currentRole, currentName, email string
 	var currentActive int
-	if err := tx.QueryRowContext(ctx, `SELECT role,active,name FROM users WHERE id=?`, in.ID).
-		Scan(&currentRole, &currentActive, &currentName); err != nil {
+	var currentApprover int64
+	if err := tx.QueryRowContext(ctx, `SELECT role,active,name,email,COALESCE(default_approver_id,0) FROM users WHERE id=?`, in.ID).
+		Scan(&currentRole, &currentActive, &currentName, &email, &currentApprover); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		return err
 	}
+	currentRoleIDs, err := userRoleIDs(ctx, tx, in.ID)
+	if err != nil {
+		return err
+	}
+	slices.Sort(currentRoleIDs)
 	var approver any
 	if err := requireDefaultApproverTx(ctx, tx, in.ID, in.DefaultApproverID); err != nil {
 		return err
@@ -257,13 +266,29 @@ func (s *Store) SaveUser(ctx context.Context, actor User, in UserSaveInput) erro
 			return classify(err)
 		}
 	}
+	// This is the edit's only audit row, so it carries the whole change.
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "update", "user", &in.ID, "Updated user "+name).withChange(
-		map[string]any{"name": currentName, "role": currentRole, "active": currentActive == 1},
-		map[string]any{"name": name, "role": in.Role, "active": in.Active,
-			"role_ids": roleIDs, "default_approver_id": in.DefaultApproverID})); err != nil {
+		map[string]any{"email": email, "name": currentName, "role": currentRole, "active": currentActive == 1,
+			"role_ids": currentRoleIDs, "default_approver_id": currentApprover},
+		map[string]any{"email": email, "name": name, "role": in.Role, "active": in.Active,
+			"role_ids": roleIDs, "default_approver_id": in.DefaultApproverID, "password_changed": in.PasswordHash != ""})); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// CheckUserChange runs SaveUser's permission checks (the role ceiling over the
+// user's current and new roles, and the last-administrator guard) without
+// saving anything. The Users screen calls it before showing a deactivation
+// confirmation, so someone who may not make the change learns nothing from that
+// page. SaveUser checks again when the change is saved.
+func (s *Store) CheckUserChange(ctx context.Context, actor User, userID int64, roleIDs []int64, active bool) error {
+	tx, err := s.beginReadTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	return protectUserChange(ctx, tx, actor.ID, userID, dedupeIDs(roleIDs, false), active)
 }
 
 // RequireAnotherActiveAdmin prevents disabling or demoting the final active
@@ -371,6 +396,9 @@ func scanUser(scanner rowScanner) (User, error) {
 func validateUserFields(email, name, role string) error {
 	if strings.TrimSpace(email) == "" || !strings.Contains(email, "@") || strings.TrimSpace(name) == "" {
 		return fmt.Errorf("%w: email and name are required", ErrValidation)
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(name)) > MaxNameLength {
+		return NameTooLongError{Kind: "user"}
 	}
 	if role != "" && role != "admin" && role != "data_entry" {
 		return fmt.Errorf("%w: invalid user role", ErrValidation)

@@ -27,13 +27,13 @@ export default page({
 
     fields([
       { name: `Account name`, required: false, note: `The name the account is held in. It will not always match the vendor name.` },
-      { name: `Account number`, required: false, note: `Recorded as given.` },
-      { name: `IFSC`, required: false, note: `Stored upper-case. It is not otherwise checked.` },
+      { name: `Account number`, required: false, note: `9 to 18 digits, or blank.` },
+      { name: `IFSC`, required: false, note: `Four letters, a zero and six letters or digits, such as \`HDFC0000521\`, or blank. Stored upper-case.` },
       { name: `Bank`, required: false, note: `The bank.` },
       { name: `Branch`, required: false, note: `The branch.` },
       { name: `UPI ID`, required: false, note: `Optional, and marked as such on the form.` },
-      { name: `Default mode`, required: false, note: `The enabled payment modes from Configuration, or Not set. Existing legacy values remain visible. When Accounts has bank-detail access, an enabled vendor default is preselected on payment entry; a disabled legacy default is not automatically selected.` },
-      { name: `Payment terms (days)`, required: false, note: `How many days the vendor is normally given. A whole number of 0 or more; left blank, it is saved as 0.` },
+      { name: `Default mode`, required: false, note: `The enabled payment modes from Configuration, or Not set. Existing legacy values remain visible. When Accounts has bank-detail access, an enabled vendor default is preselected on payment entry; a disabled legacy default is not automatically selected. A configured mode that is not one of the product’s payment modes is never offered. A vendor’s stored mode of that kind is shown selected, marked “(not a known mode)”, and the record cannot be saved until a known mode is chosen.` },
+      { name: `Payment terms (days)`, required: false, note: `How many days the vendor is normally given. A whole number from 0 to 365; left blank, it is saved as 0.` },
     ]),
 
     steps([

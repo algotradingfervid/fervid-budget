@@ -56,7 +56,8 @@ func (a *App) grid(w http.ResponseWriter, r *http.Request) {
 	// The filters swap the grid in over htmx and the same URL serves the full
 	// page, so a cache must key on the header that tells them apart.
 	w.Header().Add("Vary", "HX-Request")
-	a.render(w, r, "grid", PageData{Title: "Variance Grid", Grid: grid, CloseGrid: closeGrid, Month: month, Status: status, Query: q, Payments: payments})
+	a.render(w, r, "grid", PageData{Title: "Variance Grid", Grid: grid, CloseGrid: closeGrid, Month: month, Status: status, Query: q, Payments: payments,
+		Error: lockErrorMessage(r.URL.Query().Get("lock_error"), month)})
 }
 
 // monthsPageData is the monthly plans screen: every plan, newest first.
@@ -227,24 +228,51 @@ func reRenderStatus(err error) int {
 
 // setMonthLock returns the handler that locks or unlocks (depending on
 // change) the month in the path, with the reason from the form, and then
-// shows that month's grid, the screen that displays the lock.
+// shows that month's grid, the screen that displays the lock. A missing reason
+// or an unlock of a month that is not locked goes back to the grid with a
+// lock_error code the grid turns into a message (lockErrorMessage).
 func (a *App) setMonthLock(change func(ctx context.Context, u store.User, month, reason string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		month := r.PathValue("month")
-		if err := change(r.Context(), auth.CurrentUser(r), month, r.FormValue("reason")); err != nil {
+		err := change(r.Context(), auth.CurrentUser(r), month, r.FormValue("reason"))
+		switch {
+		case errors.Is(err, store.ErrLockReasonRequired):
+			http.Redirect(w, r, "/grid?month="+month+"&lock_error=reason", http.StatusSeeOther)
+		case errors.Is(err, store.ErrMonthNotLocked):
+			http.Redirect(w, r, "/grid?month="+month+"&lock_error=not-locked", http.StatusSeeOther)
+		case err != nil:
 			a.respondStoreError(w, r, err)
-			return
+		default:
+			http.Redirect(w, r, "/grid?month="+month, http.StatusSeeOther)
 		}
-		http.Redirect(w, r, "/grid?month="+month, http.StatusSeeOther)
 	}
 }
 
+// lockErrorMessage is the grid's message for a lock_error code from
+// setMonthLock; an unknown code shows nothing.
+func lockErrorMessage(code, month string) string {
+	switch code {
+	case "reason":
+		return "Give a reason to lock or unlock " + month + "."
+	case "not-locked":
+		return month + " is not locked, so there is nothing to unlock."
+	}
+	return ""
+}
+
 // defaultTargetMonth is the month the "new month" form suggests: the month
-// after the newest plan, or the current month if that is later.
+// after the newest plan, or the current month if that is later. A month listed
+// only because it is locked is not a plan and does not move the suggestion.
 func defaultTargetMonth(plans []store.MonthPlan) string {
 	now := currentMonth()
-	if len(plans) == 0 || plans[0].Month < now {
-		return now
+	for _, p := range plans {
+		if p.LockOnly {
+			continue
+		}
+		if p.Month < now {
+			return now
+		}
+		return shiftMonth(p.Month, 1)
 	}
-	return shiftMonth(plans[0].Month, 1)
+	return now
 }

@@ -678,13 +678,13 @@ test.describe('who may decide', () => {
   test('TC-C-031 — a hand-rolled POST naming yourself as approver is refused', async () => {
     const probe = await probePost(dual.page, '/requests', requestBody(`self ${runId}`, dual.id));
     expect(probe.status, 'the store refuses what the form never offered').toBe(400);
-    expect(probe.body, 'and says why').toContain('you cannot approve your own request');
+    expect(probe.body, 'and says why').toMatch(/you cannot approve your own request/i);
   });
 
   test('TC-C-032 — nobody approves their own request: that binds an administrator holding all 66 grants too', async () => {
     const probe = await probePost(boss, '/requests', requestBody(`selfadmin ${runId}`, adminId));
     expect(probe.status, 'self-approval is a rule about people, not about permissions').toBe(400);
-    expect(probe.body, 'and the administrator gets the same sentence').toContain('you cannot approve your own request');
+    expect(probe.body, 'and the administrator gets the same sentence').toMatch(/you cannot approve your own request/i);
   });
 
   test('TC-C-033 — an administrator cannot approve a request assigned to somebody else', async () => {
@@ -1799,7 +1799,7 @@ test.describe('rerouting by edit', () => {
     const trailBefore = await auditTrail(req.id);
     const probe = await resubmit(requester, req.id, `${req.title} corrected`, mgrB.id);
     expect(probe.status, 'a pending request cannot be resubmitted — there is nothing to resubmit').toBe(400);
-    expect(probe.body, 'and the store says so').toContain('a pending request cannot be submitted');
+    expect(probe.body, 'and the store says so').toMatch(/a pending request cannot be submitted/i);
 
     await requester.page.goto(`/requests/${req.id}`);
     expect

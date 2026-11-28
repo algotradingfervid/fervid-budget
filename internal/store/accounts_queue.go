@@ -271,14 +271,12 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 // has no head: its payment is written with head_id NULL, which the grid and the
 // report never match because they join payments on head_id.
 func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, requestID int64, in PaymentInput, settlement, partialReason string, attachment *AttachmentInput) (int64, error) {
-	// Every payment mode except "other" (and an unset mode from older callers)
-	// needs a transaction or cheque reference. The HTTP handler also requires a
+	// Every payment mode in the vocabulary except "other", in any spelling
+	// CanonicalPaymentMode accepts, needs a transaction or cheque reference (an
+	// unset mode from older callers does not). The HTTP handler also requires a
 	// reference for every payment against a request.
-	switch strings.ToLower(strings.TrimSpace(in.PaymentMode)) {
-	case "neft", "rtgs", "upi", "cheque", "card", "dd", "bank_transfer", "cash":
-		if strings.TrimSpace(in.ReferenceNo) == "" {
-			return 0, fmt.Errorf("%w: enter a transaction or payment reference; spaces alone are not a reference", ErrValidation)
-		}
+	if mode := CanonicalPaymentMode(in.PaymentMode); IsPaymentMode(mode) && mode != "other" && strings.TrimSpace(in.ReferenceNo) == "" {
+		return 0, fmt.Errorf("%w: enter a transaction or payment reference; spaces alone are not a reference", ErrValidation)
 	}
 
 	settlement = strings.TrimSpace(settlement)
@@ -714,11 +712,11 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		return out, err
 	}
 
-	// The rows are full requests, read exactly as Request() reads them, so the
-	// queue shows the same display payee, short title and paid amount as the
-	// request's own screen.
-	q := requestSelect + `
-		WHERE `
+	// The tab, scope and search filter, shared by the total and the page. The
+	// tables the search reads are joined only for a search: joining them over
+	// the whole Paid tab costs more than the rest of the page.
+	from := ` FROM payment_requests r`
+	q := ` WHERE `
 	var args []any
 	switch opts.Status {
 	case "":
@@ -769,27 +767,50 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 			amountClause += ` OR r.amount = ?`
 			extra = append(extra, paise)
 		}
+		from += ` LEFT JOIN projects p ON p.id=r.project_id
+			LEFT JOIN heads h ON h.id=r.head_id
+			LEFT JOIN vendors v ON v.id=r.vendor_id
+			JOIN users ru ON ru.id=r.requester_id`
 		q += ` AND (lower(r.number) LIKE ? ESCAPE '\' OR lower(ru.name) LIKE ? ESCAPE '\' OR lower(COALESCE(NULLIF(v.name,''),r.vendor_payee,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(p.name,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(h.name,'')) LIKE ? ESCAPE '\'` + amountClause + `)`
 		args = append(args, extra...)
 	}
+	q = from + q
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*)`+q, args...).Scan(&out.Total); err != nil {
+		return out, err
+	}
+
 	// CURRENT_TIMESTAMP is second-resolution, so a burst of approvals shares one
 	// timestamp; id breaks the tie and keeps the order stable.
 	//
 	// Urgent first, as every other request list sorts: the dashboard's
 	// Accounts area shows only the first few of these rows, and an urgent
 	// request must not hide behind older ordinary ones. The Paid tab is
-	// history, not work, and keeps approval order.
+	// history, not work: newest approval first, so its first page is the
+	// recent past.
+	order := ` ORDER BY r.urgent DESC, r.approved_at, r.id`
 	if opts.Status == "paid" {
-		q += ` ORDER BY r.approved_at, r.id`
+		order = ` ORDER BY r.approved_at DESC, r.id DESC`
 	} else if opts.Status == "verbal" {
-		q += ` ORDER BY r.submitted_at, r.id`
-	} else {
-		q += ` ORDER BY r.urgent DESC, r.approved_at, r.id`
+		order = ` ORDER BY r.submitted_at, r.id`
 	}
-	if opts.Limit > 0 {
-		q += ` LIMIT ?`
-		args = append(args, opts.Limit)
+	out.Offset = max(opts.Offset, 0)
+	out.Limit = max(opts.Limit, 0)
+	// An offset past the end (a stale link after rows left the tab) shows the
+	// last page rather than an empty one.
+	if out.Limit > 0 && out.Total > 0 && out.Offset >= out.Total {
+		out.Offset = (out.Total - 1) / out.Limit * out.Limit
 	}
+	limit := out.Limit
+	if limit == 0 {
+		limit = -1 // SQLite: no limit
+	}
+	// The page is chosen on ids first, then read as full requests, exactly as
+	// Request() reads them, so the queue shows the same display payee, short
+	// title and paid amount as the request's own screen. Choosing first keeps
+	// the sort small: sorting the full rows of a long tab (the Paid tab holds
+	// most of the database) costs seconds.
+	q = requestSelect + ` WHERE r.id IN (SELECT r.id` + q + order + ` LIMIT ? OFFSET ?)` + order
+	args = append(args, limit, out.Offset)
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return out, err
@@ -808,5 +829,9 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 			out.Unavailable = append(out.Unavailable, r)
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	out.Truncated = out.Offset+len(out.Available)+len(out.Unavailable) < out.Total
+	return out, nil
 }

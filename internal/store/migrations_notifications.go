@@ -248,7 +248,7 @@ func upAccountsManagerNotificationEvents(tx *sql.Tx) error {
 			len(verbalApprovalNotificationSettings))
 }
 
-// mailOutboxNotificationSettings is the rule added by v27 (bug-hunt ruling
+// mailOutboxNotificationSettings is the rule added by v26 (bug-hunt ruling
 // R1-1): a request waiting in Accounts review is reminded, on the
 // pending-approval schedule, to the Accounts Managers. "Accounts" on this rule
 // means the holders of accounts_review:approve; internal/notify resolves it.

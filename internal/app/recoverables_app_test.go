@@ -89,7 +89,7 @@ func TestRecoverablesListScreenAndExport(t *testing.T) {
 	resp := s.request(http.MethodGet, "/recoverables/list.csv?from=2026-08&to=2026-08", nil, "")
 	requireStatus(t, resp, http.StatusOK)
 	csv := responseBody(t, resp)
-	if !strings.HasPrefix(csv, "Number,Category,Counterparty,Project,Outstanding,Paid out,Recovered or reconciled,Paid On,Expected Return,Ageing,Status,Requester,Repayment Notes") {
+	if !strings.HasPrefix(csv, "\uFEFFNumber,Category,Counterparty,Project,Outstanding,Paid out,Recovered or reconciled,Paid On,Expected Return,Ageing,Status,Requester,Repayment Notes") {
 		t.Fatalf("recoverable CSV header unexpected: %s", csv)
 	}
 	if !strings.Contains(csv, "Beacon Infra Ltd") {
@@ -172,7 +172,7 @@ func TestRecoverableListCSVRouteBeatsDetailWildcard(t *testing.T) {
 	resp := s.request(http.MethodGet, "/recoverables/list.csv", nil, "")
 	requireStatus(t, resp, http.StatusOK)
 	csv := responseBody(t, resp)
-	if !strings.HasPrefix(csv, "Number,Category,") {
+	if !strings.HasPrefix(csv, "\uFEFFNumber,Category,") {
 		t.Fatalf("/recoverables/list.csv was routed to the detail handler: %s", csv)
 	}
 }

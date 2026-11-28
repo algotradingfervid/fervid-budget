@@ -54,7 +54,7 @@ type OutboxMail struct {
 	ClaimToken string
 }
 
-// upMailOutbox is migration v27: the outbox table, and the Accounts review
+// upMailOutbox is migration v26: the outbox table, and the Accounts review
 // reminder rule (R1-1). The partial index keeps the worker's "what is due"
 // query to the queued rows, however many sent rows build up.
 func upMailOutbox(tx *sql.Tx) error {

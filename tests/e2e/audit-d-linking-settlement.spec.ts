@@ -2016,7 +2016,7 @@ test.describe('D · duplicate confirmations and immutable payment history', () =
       payment_mode: 'cash'
     });
     expect(edit.status, 'editing it would rewrite what the requester was told was paid').toBe(400);
-    expect(edit.body).toContain('a payment linked to a request cannot be edited');
+    expect(edit.body).toMatch(/a payment linked to a request cannot be edited/i);
 
     const voided = await probePost(adminPage, `/payments/${id}/void`, { reason: 'mistake' });
     expect(voided.status, 'and voiding it would leave the request completed with nothing paid').toBe(400);

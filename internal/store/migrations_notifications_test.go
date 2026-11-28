@@ -64,11 +64,11 @@ func TestMigrationV9SeedsTheNineMissingEvents(t *testing.T) {
 	// The catalogue is counted, not assumed, and the literal is updated only when
 	// a migration deliberately adds to it — v21 added the last two, so a change
 	// here has to be argued for rather than absorbed. v22 (CR-03/05) added
-	// three for Accounts review; v27 one Accounts review reminder (R1-1).
+	// three for Accounts review; v26 one Accounts review reminder (R1-1).
 	want := len(defaultNotificationSettings) + len(auditNotificationSettings) + len(reassignmentNotificationSettings) + len(verbalApprovalNotificationSettings) +
 		len(accountsManagerNotificationSettings) + len(mailOutboxNotificationSettings)
 	if want != 29 {
-		t.Fatalf("event catalogue = %d, want 29 (v7's twelve, v9's nine, v11's two, v21's two, v22's three, v27's one)", want)
+		t.Fatalf("event catalogue = %d, want 29 (v7's twelve, v9's nine, v11's two, v21's two, v22's three, v26's one)", want)
 	}
 	var count int
 	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM notification_settings`).Scan(&count); err != nil {

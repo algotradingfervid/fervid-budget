@@ -34,9 +34,10 @@ func (a *App) paymentForm(w http.ResponseWriter, r *http.Request) {
 }
 
 // payments shows the payment ledger for a month, filtered by status (default
-// "active") and search text, with the total of the payments that are not
-// voided. The caller's payment scope decides which payments are listed: "own"
-// and "assigned" show only payments they entered.
+// "active") and search text, one page at a time, with the count and the total
+// of the payments that are not voided across the whole filter. The caller's
+// payment scope decides which payments are listed: "own" and "assigned" show
+// only payments they entered.
 func (a *App) payments(w http.ResponseWriter, r *http.Request) {
 	month := validMonthOrCurrent(r.URL.Query().Get("month"))
 	status := queryDefault(r, "status", "active")
@@ -46,21 +47,15 @@ func (a *App) payments(w http.ResponseWriter, r *http.Request) {
 		show = "verbal"
 	}
 	u := auth.CurrentUser(r)
-	payments, err := a.st.ListPayments(r.Context(), store.PaymentListOptions{
+	page, err := a.st.ListPaymentsPage(r.Context(), store.PaymentListOptions{
 		Month: month, Status: status, Query: q, PaidOnVerbal: show == "verbal",
-		Scope: a.auth.Scope(u, "payment"), ViewerID: u.ID,
+		Scope: a.auth.Scope(u, "payment"), ViewerID: u.ID, Offset: int(parseID(r.URL.Query().Get("offset"))),
 	})
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	var total int64
-	for _, payment := range payments {
-		if payment.VoidedAt == nil {
-			total += payment.Amount
-		}
-	}
-	a.render(w, r, "payments", PageData{Title: "Payments", Month: month, Status: status, Query: q, Show: show, Payments: payments, PaymentTotal: total, Locked: a.st.IsLocked(r.Context(), month)})
+	a.render(w, r, "payments", PageData{Title: "Payments", Month: month, Status: status, Query: q, Show: show, Payments: page.Payments, PaymentPage: page, Locked: a.st.IsLocked(r.Context(), month)})
 }
 
 // paymentCreate records a payment against a request the caller has reserved

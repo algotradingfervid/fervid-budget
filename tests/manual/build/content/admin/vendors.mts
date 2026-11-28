@@ -81,10 +81,10 @@ export default page({
       { name: `Categories`, required: false, note: `Comma separated. Used for vendor reporting, and it is what fills the Category filter on the list.` },
       { name: `Status`, required: false, note: `\`Active\` or \`Inactive\`. Inactive vendors disappear from new requests but stay on old ones.` },
       { name: `GSTIN`, required: false, note: `Exactly 15 characters, or blank. Anything else is refused with \`a GSTIN is 15 characters; leave it blank if the vendor has none\`. It is stored upper-case.` },
-      { name: `PAN`, required: false, note: `Stored upper-case. It is not otherwise checked.` },
+      { name: `PAN`, required: false, note: `Five letters, four digits and a letter, such as \`AABCS1429B\`, or blank. Stored upper-case.` },
       { name: `MSME / Udyam number`, required: false, note: `Recorded as given.` },
       { name: `TDS section`, required: false, note: `\`Not applicable\`, \`194C — contractors\`, \`194J — professional\` or \`194Q — purchase of goods\`.` },
-      { name: `Default TDS rate`, required: false, note: `A rate for reference. The product never computes tax from it.` },
+      { name: `Default TDS rate`, required: false, note: `A percentage from 0 to 100, such as \`2\` or \`1.5\` (a trailing \`%\` is accepted), or blank. A rate for reference. The product never computes tax from it.` },
       { name: `Contact person`, required: false, note: `Who to speak to.` },
       { name: `Phone`, required: false, note: `Recorded as given.` },
       { name: `Email`, required: false, note: `The browser checks that it looks like an email address.` },
@@ -114,13 +114,15 @@ export default page({
        obey your data scope. Open a linked record and use the contextual back link to return to the
        vendor.
 
-       Vendor Payments contains payments linked to requests naming this vendor; historical unlinked
-       payments cannot be attributed to a vendor ID with certainty. Use the broader ledger for
-       those historical records.`, `The Requests, Payments and History tabs`),
+       Vendor Payments contains the payments made to this vendor: those settling its requests, and
+       direct payments whose payee is exactly the vendor’s name (ignoring case and surrounding
+       spaces). They are the same payments that make up its **Paid this year** on the list.`, `The Requests, Payments and History tabs`),
 
-    prose(`Invalid GSTIN errors appear beside the field and in a linked summary while preserving the
-       rest of the form. The bank default-payment-mode options follow the configured enabled modes
-       and retain an existing legacy value.`),
+    prose(`A GSTIN, PAN, TDS rate or bank value in the wrong format is refused. Each error appears
+       beside its field and in a linked summary while preserving the rest of the form. A value
+       stored before these checks existed is shown as it is, and must be corrected before the
+       record can be saved again. The bank default-payment-mode options follow the configured
+       enabled modes and retain an existing legacy value, but never offer a configured mode the product does not know.`),
 
     section(`Retiring a vendor`),
 

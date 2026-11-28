@@ -2401,10 +2401,12 @@ test.describe('G · the same fact in several places', () => {
   /**
    * The sidebar Approvals badge is the approvals queue's own number.
    *
-   * The Approvals and Accounts queue badges are fed by `workQueueBadges`, which
-   * asks each queue's own query with the caller's own data scope. The badge is
-   * therefore the queue's count and not an approximation of it, which is what
-   * this asserts.
+   * The Approvals and Accounts queue badges are fed by `workQueueBadges`, fresh
+   * on every page (never from the cached badges), with the caller's own data
+   * scope. Approvals asks its queue's own query; the Accounts queue badge is
+   * `store.AccountsQueueBadge`, one count of the Approved tab plus the
+   * Assigned-to-me tab with those tabs' filters. Each badge is therefore the
+   * queue's count and not an approximation of it, which is what this asserts.
    */
   test('TC-G-039 — the sidebar Approvals badge carries the approvals queue\'s own count', async ({
     adminPage,
@@ -2445,19 +2447,25 @@ test.describe('G · the same fact in several places', () => {
       await approver.page.locator('.side-nav a[href="/accounts-queue"], .more-sheet .ms-list a[href="/accounts-queue"]').count(),
       'a nav item nobody may open is not rendered, badge or no badge'
     ).toBe(0);
+    // USR-02 (bug-hunt round 1): the badge is the queue's work for this person,
+    // the Approved tab plus the "Assigned to me" tab (shown only when it has
+    // rows or Accounts review is on).
     await adminPage.goto('/accounts-queue?tab=approved');
     const queueApproved = Number(
       await adminPage.locator('.segmented a:has-text("Approved") .n').innerText()
     );
+    const assignedTab = adminPage.locator('.segmented a:has-text("Assigned to me") .n');
+    const queueAssigned = (await assignedTab.count()) ? Number(await assignedTab.innerText()) : 0;
+    const queueWork = queueApproved + queueAssigned;
     const adminNav = adminPage.locator(
       mobile ? '.more-sheet .ms-list a[href="/accounts-queue"]' : '.side-nav a[href="/accounts-queue"]'
     );
     if (mobile) await adminPage.locator('.tabbar .js-more').click();
-    if (queueApproved > 0) {
+    if (queueWork > 0) {
       expect(
         Number(await adminNav.locator('.n').innerText()),
-        'the Accounts queue badge is Counts.Approved, the same number the tab shows'
-      ).toBe(queueApproved);
+        'the Accounts queue badge is the Approved tab plus the Assigned-to-me tab, the numbers the tabs show'
+      ).toBe(queueWork);
     } else {
       // A zero count renders no badge at all, by design.
       expect(await adminNav.locator('.n').count(), 'a zero count draws no badge').toBe(0);

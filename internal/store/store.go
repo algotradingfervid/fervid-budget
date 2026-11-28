@@ -16,8 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -26,11 +24,8 @@ import (
 // Store is an open database. It is safe for concurrent use.
 type Store struct {
 	db *sql.DB
-	// badgeCache memoises nav badge counts per user (see BadgeCounts), and
-	// badgeRevision is bumped on every write so an older snapshot is never
-	// stored over a newer one.
-	badgeCache    sync.Map
-	badgeRevision atomic.Uint64
+	// badges memoises nav badge counts per user (see BadgeCounts).
+	badges badgeMemo
 }
 
 // Open opens (or creates) the SQLite database at path with owner-only file
