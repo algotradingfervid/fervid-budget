@@ -32,7 +32,7 @@ At the top of the Deductions fieldset on `/requests/{id}/accounts-review`, add a
 | D4, missing or unknown value | Treat as a validation error ("Choose whether to deduct anything from this payment."). Never guess. |
 | D5, re-review after an instalment (R1-10) | Same switch. The default comes from D1 using the *pending* lines only. Deductions already applied to earlier payments stay read-only history and don't count. |
 | D6, accessibility | A `fieldset` with a `legend`, native radios, and a label tied to each radio. The JS toggle sets `hidden` and `aria-hidden` on the editor. Without JS, the editor stays visible and D2/D3 still apply server-side. |
-| D7, no other screens | No change to the request page, payment entry or the store's deduction model. Only the review form's input and handling change. Remove the default TDS row only where it is the *initial* state of an empty editor: start the empty editor with no rows when `none`, and with one empty TDS row when the user picks `deduct` (client side) or a refused `deduct` form re-renders. |
+| D7, no other screens | No change to the request page, payment entry or the store's deduction model; only the review form's input and handling change. An editor with no lines always renders one blank TDS row, so the form still works without JavaScript. The JS hides the whole editor under `none`. The server ignores that row under `none` (D2) and treats it as "no line" under `deduct` (D3). This was decided by the lead on 2026-11-28 when approving the mock-up. |
 
 ## Files
 
@@ -49,7 +49,12 @@ The approximate line numbers are from main after round 1; grep to confirm.
 - **Tests (new files):**
   - `internal/app/cr06_deductions_switch_test.go`
   - `tests/e2e/cr06-deductions-switch.spec.ts`
-- **Mock-up:** `mockups/change-requests/cr-06-deductions-switch.html`, following the CR-03/05 mock-up style. The lead approves it before the build.
+- **Mock-up:** `mockups/change-requests/cr-06-deductions-switch.html`. **Approved by the lead on 2026-11-28.** Build to match it:
+  - On a re-review, the history of earlier deductions sits above the switch.
+  - The D3 error gets its own element. Don't use `[data-line-hint]`, which the JS rewrites.
+  - Approve is not disabled for D3.
+  - The switch uses the DS `.choice` radio cards under the existing Deductions legend.
+  - The editor wrapper is `data-deductions-editor`.
 - **Demo:** `tests/demo/cr06-deductions-switch-demo.spec.ts`. The output is `output/demo-videos/CR-06-deductions-switch-demo.mp4`, made with `tests/demo/make-video.py` as described in `tests/demo/README.md`.
 
 ## Tasks (TDD; one implementer, the work is small and in one area)
