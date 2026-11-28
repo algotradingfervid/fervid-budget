@@ -67,7 +67,7 @@ func TestPruneBackupsAgesByTheTimestampInTheName(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.Local)
 	mkBackupDir(t, dir, "backup-20250101-020000", now)                 // old name, fresh mtime
-	mkBackupDir(t, dir, "backup-20260920-020000-01", now)              // uniqueBackupPath suffix
+	mkBackupDir(t, dir, "backup-20260920-020000-01", now)              // claimBackupPath suffix
 	mkBackupDir(t, dir, "backup-manual-copy", now.AddDate(0, -6, 0))   // no time in name, old mtime
 	mkBackupDir(t, dir, "backup-manual-recent", now.AddDate(0, 0, -1)) // no time in name, recent mtime
 	if err := PruneBackups(dir, 30, 12, now); err != nil {

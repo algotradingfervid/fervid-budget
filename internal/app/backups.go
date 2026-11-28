@@ -6,15 +6,15 @@ import (
 	"net/http"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/store"
 )
 
-// backups lists the backup folders (named "backup-…") in the backup
-// directory, newest first, with where the database and attachments live and
+// backups lists the finished backup folders (named "backup-…", not a ".tmp"
+// folder still being built or left by a crash) in the backup directory,
+// newest first, with where the database and attachments live and
 // whom to contact for a restore.
 func (a *App) backups(w http.ResponseWriter, r *http.Request) {
 	entries, err := os.ReadDir(a.cfg.BackupDir)
@@ -24,7 +24,7 @@ func (a *App) backups(w http.ResponseWriter, r *http.Request) {
 	}
 	var names []string
 	for _, entry := range entries {
-		if entry.IsDir() && strings.HasPrefix(entry.Name(), "backup-") {
+		if entry.IsDir() && store.IsBackupName(entry.Name()) {
 			names = append(names, entry.Name())
 		}
 	}
