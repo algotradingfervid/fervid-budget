@@ -51,6 +51,10 @@
     <span class="metric-label">Approved, unclaimed</span>
     <span class="metric-value">{{index .Counts "accounts"}}</span>
   </a>
+  <a class="metric{{if index .Counts "assigned"}} warn{{end}}" href="/accounts-queue?tab=mine">
+    <span class="metric-label">Assigned to me</span>
+    <span class="metric-value">{{index .Counts "assigned"}}</span>
+  </a>
   {{end}}
   {{if .Perms.Can "grid" "view"}}
   <a class="metric" href="/grid">
@@ -74,7 +78,7 @@
             {{$p := statusPill . $.User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>
             {{$w := waitingOn . $.User.ID}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>
           </small></span>
-        <span class="al-amt">{{money .Amount}}</span>
+        <span class="al-amt">{{money (approvedOf .)}}</span>
       </a>
       {{end}}
       {{range .Links}}

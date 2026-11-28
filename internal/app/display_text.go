@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"fervidbudget/internal/store"
 )
@@ -43,12 +45,15 @@ func friendly(err error) string {
 	}
 }
 
-// upperFirst capitalises the first byte of s (the store's messages are ASCII).
+// upperFirst capitalises the first character of s. A message may open with a
+// multi-byte character (an amount in ₹, a name in any script), so it decodes
+// the first rune; one without an upper case, such as ₹, is left as it is.
 func upperFirst(s string) string {
-	if s == "" {
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 || r == utf8.RuneError {
 		return s
 	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 // usedPct is the width of a budget bar: actual as a percentage of budget,

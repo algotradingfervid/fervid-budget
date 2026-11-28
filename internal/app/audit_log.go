@@ -226,6 +226,7 @@ var auditActionTable = []auditActionInfo{
 	{"edit", "Updated", "info", false, "", "", ""},
 	{"reserve", "Reserved", "info", false, "", "", ""},
 	{"view", "Viewed", "neutral", false, "", "", ""},
+	{"remind_undelivered", "Reminder not delivered", "warn", false, "warn", "!", ""}, // nobody active could receive it (R1-3)
 	// Only history trails show these; the audit log shows them as they are.
 	{"record_payment", "", "", false, "ok", "₹", "recorded a payment"},
 	{"amend_payment", "", "", false, "", "✎", "corrected the payment"},

@@ -77,7 +77,9 @@ func TestNotifyAccountsReviewNeededGoesToAMs(t *testing.T) {
 	switchEmailOn(t, st, c.actor, EventAccountsReviewNeeded)
 
 	mailer := &fakeMailer{}
-	must(t, NewService(st, mailer).Notify(ctx, EventAccountsReviewNeeded, req))
+	svc := NewService(st, mailer)
+	must(t, svc.Notify(ctx, EventAccountsReviewNeeded, req))
+	deliver(t, svc)
 
 	if inAppCount(t, st, c.am, EventAccountsReviewNeeded) != 1 {
 		t.Fatal("the Accounts Manager was not told")
@@ -113,6 +115,7 @@ func TestNotifyRequestAssignedGoesToAssignee(t *testing.T) {
 	mailer := &fakeMailer{}
 	svc := NewService(st, mailer)
 	must(t, svc.Notify(ctx, EventRequestAssigned, req))
+	deliver(t, svc)
 
 	if inAppCount(t, st, c.payer, EventRequestAssigned) != 1 {
 		t.Fatal("the assignee was not told")
@@ -130,6 +133,7 @@ func TestNotifyRequestAssignedGoesToAssignee(t *testing.T) {
 	// Without an assignee nobody is told, rather than the whole Accounts group.
 	req.ProcessingBy = nil
 	must(t, svc.Notify(ctx, EventRequestAssigned, req))
+	deliver(t, svc)
 	if n := inAppCount(t, st, c.bystander, EventRequestAssigned); n != 0 {
 		t.Fatalf("an unassigned request told a bystander accountant (%d rows)", n)
 	}
@@ -180,7 +184,9 @@ func TestStaleAssignedReminderCopiesAMs(t *testing.T) {
 		SubjectTemplate: "Still reserved: {{number}}", BodyTemplate: "b"})
 
 	mailer := &fakeMailer{}
-	must(t, NewService(st, mailer).RunReminders(ctx, now))
+	svc := NewService(st, mailer)
+	must(t, svc.RunReminders(ctx, now))
+	deliver(t, svc)
 
 	count := func(uid, reqID int64) int {
 		var n int

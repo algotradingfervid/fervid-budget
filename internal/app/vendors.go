@@ -1,7 +1,10 @@
 package app
 
 import (
+	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -73,7 +76,7 @@ func (a *App) vendorNew(w http.ResponseWriter, r *http.Request) {
 	if perms.Can("vendor_bank", "view") {
 		v.Bank = &store.VendorBank{}
 	}
-	a.renderVendorForm(w, r, http.StatusOK, v, true, "")
+	a.renderVendorForm(w, r, http.StatusOK, v, true, nil, "")
 }
 
 // vendorSearch returns the vendor options for the request form's search box as
@@ -96,18 +99,23 @@ func (a *App) vendorDetail(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	a.renderVendorForm(w, r, http.StatusOK, v, perms.Can("vendor", "edit"), "")
+	a.renderVendorForm(w, r, http.StatusOK, v, perms.Can("vendor", "edit"), nil, "")
 }
 
 // vendorCreate saves a new vendor and opens it. A refusal the user can fix
 // shows the form again with the message and what was typed.
 func (a *App) vendorCreate(w http.ResponseWriter, r *http.Request) {
 	perms := a.auth.Permissions(auth.CurrentUser(r))
-	in := vendorInputFromForm(r, perms)
+	in, termsOK := vendorInputFromForm(r, perms)
+	if !termsOK {
+		a.renderVendorTermsError(w, r, 0, in)
+		return
+	}
 	id, err := a.st.CreateVendor(r.Context(), auth.CurrentUser(r), in)
 	if err != nil {
 		if status, ok := userError(err); ok {
-			a.renderVendorForm(w, r, status, vendorFromInput(0, in), true, friendly(err))
+			fields, msg := vendorRefusal(err)
+			a.renderVendorForm(w, r, status, vendorFromInput(0, in), true, fields, msg)
 			return
 		}
 		a.respondStoreError(w, r, err)
@@ -121,11 +129,16 @@ func (a *App) vendorCreate(w http.ResponseWriter, r *http.Request) {
 func (a *App) vendorUpdate(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r)
 	perms := a.auth.Permissions(auth.CurrentUser(r))
-	in := vendorInputFromForm(r, perms)
+	in, termsOK := vendorInputFromForm(r, perms)
+	if !termsOK {
+		a.renderVendorTermsError(w, r, id, in)
+		return
+	}
 	if err := a.st.UpdateVendor(r.Context(), auth.CurrentUser(r), id, in, perms); err != nil {
 		// A vendor that no longer exists gets the not-found page, not the form.
 		if status, ok := userError(err); ok && status != http.StatusNotFound {
-			a.renderVendorForm(w, r, status, vendorFromInput(id, in), true, friendly(err))
+			fields, msg := vendorRefusal(err)
+			a.renderVendorForm(w, r, status, vendorFromInput(id, in), true, fields, msg)
 			return
 		}
 		a.respondStoreError(w, r, err)
@@ -134,10 +147,40 @@ func (a *App) vendorUpdate(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/vendors/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
-// renderVendorForm draws the vendor form with status. The payment-mode choices
-// come from settings (keeping the vendor's current mode), and an error message
-// mentioning GSTIN is also shown next to the GSTIN field.
-func (a *App) renderVendorForm(w http.ResponseWriter, r *http.Request, status int, v store.Vendor, editable bool, errMsg string) {
+// renderVendorTermsError shows the form again when the payment terms are not a
+// whole number at all. Nothing is saved; the store's checks still run, so the
+// terms error is shown together with every other refusal.
+func (a *App) renderVendorTermsError(w http.ResponseWriter, r *http.Request, id int64, in store.VendorInput) {
+	fields := store.VendorFieldErrors{}
+	msg := ""
+	if err := store.CheckVendorInput(in); err != nil {
+		var others store.VendorFieldErrors
+		others, msg = vendorRefusal(err)
+		maps.Copy(fields, others)
+	}
+	fields["payment_terms_days"] = store.PaymentTermsMessage
+	a.renderVendorForm(w, r, http.StatusBadRequest, vendorFromInput(id, in), true, fields, msg)
+}
+
+// vendorRefusal splits a refused save into its per-field messages or, for a
+// refusal that names no field, the page's error message.
+func vendorRefusal(err error) (store.VendorFieldErrors, string) {
+	var fields store.VendorFieldErrors
+	if errors.As(err, &fields) {
+		return fields, ""
+	}
+	return nil, friendly(err)
+}
+
+// renderVendorForm draws the vendor form with status. fields are shown next to
+// each field and in a summary; errMsg is the page's error.
+//
+// The payment-mode choices are the settings list, keeping only modes the
+// store accepts (ADM-05). The vendor's own stored mode is never dropped: a
+// known one is added as an ordinary option, an unknown one is shown selected
+// and marked, so a save cannot silently erase it; the store refuses it on
+// that field until the editor picks a known mode (R1-4).
+func (a *App) renderVendorForm(w http.ResponseWriter, r *http.Request, status int, v store.Vendor, editable bool, fields store.VendorFieldErrors, errMsg string) {
 	title := "Add vendor"
 	if v.ID != 0 {
 		title = v.Name
@@ -151,12 +194,17 @@ func (a *App) renderVendorForm(w http.ResponseWriter, r *http.Request, status in
 	if v.Bank != nil {
 		mode = v.Bank.DefaultPaymentMode
 	}
-	gstError := ""
-	if strings.Contains(strings.ToLower(errMsg), "gstin") {
-		gstError = errMsg
+	modes := slices.DeleteFunc(vendorPaymentModes(settings, ""), func(m string) bool { return !store.IsPaymentMode(m) })
+	unknownMode := ""
+	if mode != "" && !slices.Contains(modes, mode) {
+		if store.IsPaymentMode(mode) {
+			modes = append(modes, mode)
+		} else {
+			unknownMode = mode
+		}
 	}
 	a.renderStatus(w, r, status, "vendor_detail", PageData{
-		VendorModeOptions: vendorPaymentModes(settings, mode), VendorGSTError: gstError,
+		VendorModeOptions: modes, VendorUnknownMode: unknownMode, VendorFieldErrors: fields,
 		Title:          title,
 		Vendor:         v,
 		VendorEditable: editable,
@@ -167,8 +215,10 @@ func (a *App) renderVendorForm(w http.ResponseWriter, r *http.Request, status in
 // vendorInputFromForm reads the posted vendor. The bank details are read only
 // when the reader holds vendor_bank:edit; this is the only check for a create,
 // since CreateVendor takes no permissions. UpdateVendor checks again itself.
-func vendorInputFromForm(r *http.Request, perms store.PermissionSet) store.VendorInput {
-	in := store.VendorInput{
+// termsOK is false when payment terms were given but are not a whole number;
+// empty terms are 0.
+func vendorInputFromForm(r *http.Request, perms store.PermissionSet) (in store.VendorInput, termsOK bool) {
+	in = store.VendorInput{
 		Name:          r.FormValue("name"),
 		DisplayName:   r.FormValue("display_name"),
 		VendorType:    r.FormValue("vendor_type"),
@@ -190,8 +240,14 @@ func vendorInputFromForm(r *http.Request, perms store.PermissionSet) store.Vendo
 	}
 	// Bank fields are read only from someone who can see and edit them; the form
 	// shows no bank fields to anyone else, so theirs would arrive blank.
+	termsOK = true
 	if perms != nil && perms.Can("vendor_bank", "view") && perms.Can("vendor_bank", "edit") {
-		terms, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("payment_terms_days")))
+		terms := 0
+		if raw := strings.TrimSpace(r.FormValue("payment_terms_days")); raw != "" {
+			var err error
+			terms, err = strconv.Atoi(raw)
+			termsOK = err == nil
+		}
 		in.Bank = &store.VendorBank{
 			AccountName:        r.FormValue("bank_account_name"),
 			AccountNumber:      r.FormValue("bank_account_number"),
@@ -203,7 +259,7 @@ func vendorInputFromForm(r *http.Request, perms store.PermissionSet) store.Vendo
 			PaymentTermsDays:   terms,
 		}
 	}
-	return in
+	return in, termsOK
 }
 
 // vendorFromInput turns a rejected submission back into a Vendor so the form
@@ -254,7 +310,8 @@ func (a *App) vendorRelated(w http.ResponseWriter, r *http.Request) {
 		err = e
 		data.Requests, data.Page = page.Requests, page
 	case "payments":
-		data.Payments, err = a.st.ListPayments(r.Context(), store.PaymentListOptions{VendorID: v.ID, Scope: perms.Scope("payment"), ViewerID: u.ID, Status: "all", Limit: 51, Offset: offset})
+		// The same matching rule as the list's "Paid this year" (R1-11).
+		data.Payments, err = a.st.VendorPayments(r.Context(), v, perms.Scope("payment"), u.ID, 51, offset)
 		if len(data.Payments) > 50 {
 			data.Page.Truncated = true
 			data.Payments = data.Payments[:50]

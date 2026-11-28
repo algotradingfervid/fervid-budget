@@ -163,7 +163,9 @@ test.describe('raising a request', () => {
 
     // The list shows it, waiting on the approver, under the Open tab.
     await adminPage.getByRole('link', { name: 'My requests' }).first().click();
-    await expect(adminPage).toHaveURL(/\/requests$/);
+    // The desktop sidebar link opens /requests; the confirmation's own
+    // "My requests" button (first at phone width) opens the viewer's own list.
+    await expect(adminPage).toHaveURL(/\/requests(\?scope=own)?$/);
     const card = adminPage.locator('.req-card', { hasText: `Switchgear supply ${runId}` });
     await expect(card).toHaveCount(1);
     await expect(card.locator('.waiting')).toContainText(approver);

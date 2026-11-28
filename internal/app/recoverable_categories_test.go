@@ -266,7 +266,7 @@ func TestRecoverableCategoriesAreEditableInPlace(t *testing.T) {
 	}
 	page := s.get("/configuration")
 	for _, want := range []string{
-		fmt.Sprintf(`<input form="rc-%d" name="name" aria-label="Name for EMD" value="EMD" required>`, emd.ID),
+		fmt.Sprintf(`<input form="rc-%d" name="name" aria-label="Name for EMD" value="EMD" maxlength="120" required>`, emd.ID),
 		fmt.Sprintf(`<select form="rc-%d" name="requires" aria-label="Requires for EMD">`, emd.ID),
 		fmt.Sprintf(`<button form="rc-%d" class="btn small outline" type="submit">Save<span class="sr-only"> EMD</span></button>`, emd.ID),
 	} {

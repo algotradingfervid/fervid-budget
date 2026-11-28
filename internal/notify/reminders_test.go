@@ -26,6 +26,7 @@ func TestRunRemindersFiresOnceThenRespectsTheCadence(t *testing.T) {
 	mailer := &fakeMailer{}
 	svc := NewService(st, mailer)
 	must(t, svc.RunReminders(ctx, now))
+	deliver(t, svc)
 
 	msgs := mailer.messages()
 	if len(msgs) != 1 {
@@ -41,12 +42,14 @@ func TestRunRemindersFiresOnceThenRespectsTheCadence(t *testing.T) {
 
 	// Running again the same day must not repeat it.
 	must(t, svc.RunReminders(ctx, now))
+	deliver(t, svc)
 	if n := len(mailer.messages()); n != 1 {
 		t.Fatalf("reminder emails after a second run = %d, want 1 (cadence not respected)", n)
 	}
 
 	// A day later the repeat window has passed.
 	must(t, svc.RunReminders(ctx, now.AddDate(0, 0, 1)))
+	deliver(t, svc)
 	if n := len(mailer.messages()); n != 2 {
 		t.Fatalf("reminder emails the next day = %d, want 2", n)
 	}
@@ -78,6 +81,7 @@ func TestRunRemindersNotifiesTheAssignedAccountant(t *testing.T) {
 	mailer := &fakeMailer{}
 	svc := NewService(st, mailer)
 	must(t, svc.RunReminders(ctx, now))
+	deliver(t, svc)
 
 	rows, err := st.ListNotifications(ctx, store.NotificationFilter{UserID: acct, Scope: "reminders"})
 	must(t, err)
@@ -133,6 +137,7 @@ func TestRunRemindersSkipsSettledReservations(t *testing.T) {
 	mailer := &fakeMailer{}
 	svc := NewService(st, mailer)
 	must(t, svc.RunReminders(ctx, now))
+	deliver(t, svc)
 	if n := len(mailer.messages()); n != 0 {
 		t.Fatalf("reminders for a settled reservation = %d, want 0", n)
 	}
@@ -159,8 +164,10 @@ func TestSchedulerRunsOnStartAndStopsOnCancel(t *testing.T) {
 		svc.Scheduler(runCtx, time.Hour, func() time.Time { return now })
 		close(done)
 	}()
+	// The scheduler's own work is the reminder: the in-app row, and the email
+	// queued for the mail worker (R1-2), which is tested on its own.
 	deadline := time.After(2 * time.Second)
-	for len(fm.messages()) == 0 {
+	for inAppCount(t, st, manager, EventReminderPending) == 0 {
 		select {
 		case <-deadline:
 			cancel()
@@ -204,6 +211,7 @@ func TestRunRemindersLeavesAnAuditRowNamingWhoWasTold(t *testing.T) {
 
 	svc := NewService(st, &fakeMailer{})
 	must(t, svc.RunReminders(ctx, now))
+	deliver(t, svc)
 
 	// The pending reminder names the approver it chased.
 	summary := remindSummary(t, st, pending)
@@ -223,12 +231,14 @@ func TestRunRemindersLeavesAnAuditRowNamingWhoWasTold(t *testing.T) {
 	// The cadence still governs: a second run the same day repeats neither the
 	// notification nor the audit row.
 	must(t, svc.RunReminders(ctx, now))
+	deliver(t, svc)
 	if n := remindRowCount(t, st, stale); n != 1 {
 		t.Fatalf("remind audit rows after a second same-day run = %d, want 1", n)
 	}
 	// A day later there is a second reminder and a second row: the trail is a
 	// history, which is what makes "when did we last chase this" answerable.
 	must(t, svc.RunReminders(ctx, now.AddDate(0, 0, 1)))
+	deliver(t, svc)
 	if n := remindRowCount(t, st, stale); n != 2 {
 		t.Fatalf("remind audit rows the next day = %d, want 2", n)
 	}

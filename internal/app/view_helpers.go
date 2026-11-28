@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"fervidbudget/internal/money"
 	"fervidbudget/internal/store"
@@ -28,7 +29,41 @@ type Waiting struct {
 
 // waitingOn works out the "waiting on" line for req as seen by viewerID. The
 // request list, the approvals queue and the request page all use it.
-func waitingOn(req store.Request, viewerID int64) Waiting {
+//
+// Money paid on a verbal approval the approver has not yet recorded also waits
+// on that approver (R1-13). The line promises them the Record approval step
+// only when perms, the reader's permissions, hold approval:approve, which the
+// page's button needs; otherwise it says neutrally that the approval is still
+// to be recorded. A screen that passes no perms gets the neutral wording. On
+// hold the approver reads the requester's step and their own. Once nothing
+// else is pending everyone else reads whom it waits on. A turn the reader
+// already has keeps its wording.
+func waitingOn(req store.Request, viewerID int64, perms ...store.PermissionSet) Waiting {
+	w := waitingOnStatus(req, viewerID)
+	if !req.ApprovalToRecord() || w.Class == "you" {
+		return w
+	}
+	if req.ManagerID != viewerID || req.RequesterID == viewerID {
+		if w.Class == "done" {
+			return Waiting{Text: "Waiting on " + req.ManagerName + " to record their approval"}
+		}
+		return w
+	}
+	mayRecord := len(perms) > 0 && perms[0] != nil && perms[0].Can("approval", "approve")
+	switch {
+	case activeHold(req) && mayRecord:
+		return Waiting{Text: w.Text + ", and on you to record your approval", Class: "you"}
+	case activeHold(req):
+		return Waiting{Text: w.Text + ". Your approval is still to be recorded"}
+	case mayRecord:
+		return Waiting{Text: "Waiting on you to record your approval", Class: "you"}
+	default:
+		return Waiting{Text: "Your approval is still to be recorded"}
+	}
+}
+
+// waitingOnStatus is the "waiting on" line that req's status alone gives.
+func waitingOnStatus(req store.Request, viewerID int64) Waiting {
 	you := Waiting{Text: "Waiting on you", Class: "you"}
 	// An approved request on hold waits on the requester to answer Accounts'
 	// question, whatever else is true.
@@ -90,6 +125,35 @@ func waitingOn(req store.Request, viewerID int64) Waiting {
 	default:
 		return Waiting{}
 	}
+}
+
+// sentence shows a message on its own as a sentence: a capital first letter
+// and a closing full stop. friendly() keeps the store's lower-case wording
+// because screens also embed it mid-line; the page's error banner does not.
+// A message already closed by . ! ? or …, also inside a closing quote or
+// bracket (`name "Foo."`), gets no second full stop.
+func sentence(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return s
+	}
+	if !strings.ContainsAny(lastRuneBefore(s, `"'”’)]`), ".!?…") {
+		s += "."
+	}
+	return upperFirst(s)
+}
+
+// lastRuneBefore is the last rune of s that is not one of the closing runes in
+// skip, as a string; empty when s holds nothing else.
+func lastRuneBefore(s, skip string) string {
+	for s != "" {
+		r, size := utf8.DecodeLastRuneInString(s)
+		if !strings.ContainsRune(skip, r) {
+			return string(r)
+		}
+		s = s[:len(s)-size]
+	}
+	return ""
 }
 
 // pillClasses are the `.pill` CSS classes whose name differs from the status.

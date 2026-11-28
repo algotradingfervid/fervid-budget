@@ -563,7 +563,7 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64
 	if err := checkStatutoryTx(ctx, tx, &in, 0); err != nil {
 		return 0, false, err
 	}
-	year, err := requestNumberYear(tx, time.Now().UTC())
+	year, err := localRequestNumberYear(tx, time.Now())
 	if err != nil {
 		return 0, false, err
 	}

@@ -124,7 +124,7 @@ func TestPasswordResetValidationPreservesLinkAndSession(t *testing.T) {
 func TestHistoryPermissionGatesAndOfflineReset(t *testing.T) {
 	s := newAppTestServer(t)
 	actor, _ := s.st.UserByEmail(s.ctx, s.cfg.AdminEmail)
-	vendorID, err := s.st.CreateVendor(s.ctx, actor, store.VendorInput{Name: "Protected history vendor", ContactPerson: "Private contact", Bank: &store.VendorBank{AccountNumber: "DO-NOT-EXPOSE", UPIID: "private@upi"}})
+	vendorID, err := s.st.CreateVendor(s.ctx, actor, store.VendorInput{Name: "Protected history vendor", ContactPerson: "Private contact", Bank: &store.VendorBank{AccountNumber: "918273645500112", UPIID: "private@upi"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestHistoryPermissionGatesAndOfflineReset(t *testing.T) {
 	}
 	s.login("limitedadmin@example.invalid", "LimitedUser123")
 	page := responseBody(t, s.request("GET", fmt.Sprintf("/vendors/%d", vendorID), nil, ""))
-	if strings.Contains(page, fmt.Sprintf("/vendors/%d/history", vendorID)) || strings.Contains(page, "DO-NOT-EXPOSE") {
+	if strings.Contains(page, fmt.Sprintf("/vendors/%d/history", vendorID)) || strings.Contains(page, "918273645500112") {
 		t.Fatal("history navigation or bank leaked")
 	}
 	for _, path := range []string{fmt.Sprintf("/vendors/%d/history", vendorID), "/audit?entity=role", "/roles"} {

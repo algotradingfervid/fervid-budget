@@ -62,7 +62,9 @@ func TestReminderThroughAllowlistedSMTPSendsOnceAndIsMarkedSent(t *testing.T) {
 	svc := NewService(st, mailer)
 
 	must(t, svc.RunReminders(ctx, now))
+	deliver(t, svc)
 	must(t, svc.RunReminders(ctx, now.Add(time.Hour)))
+	deliver(t, svc)
 
 	if len(sent) != 1 {
 		t.Fatalf("reminder emails sent = %d, want exactly 1", len(sent))
@@ -77,8 +79,10 @@ func TestReminderThroughAllowlistedSMTPSendsOnceAndIsMarkedSent(t *testing.T) {
 	}
 }
 
-// When delivery fails (here: the host is not on the allowlist) the request is
-// not stamped, and the scheduler logs the failure instead of dropping it.
+// When delivery fails (here: the host is not on the allowlist) the reminder is
+// still recorded once — its in-app row is written and the request stamped, so
+// the next tick does not repeat it (R1-2) — and the mail worker logs the
+// failure and keeps the email queued for a retry instead of dropping it.
 func TestSchedulerLogsAFailedReminderRun(t *testing.T) {
 	st, reqID, now := reminderSMTPFixture(t)
 	svc := NewService(st, NewSMTPMailer(st, "", nil))
@@ -90,32 +94,43 @@ func TestSchedulerLogsAFailedReminderRun(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
+	done := make(chan struct{}, 2)
 	go func() {
 		svc.Scheduler(ctx, time.Hour, func() time.Time { return now })
-		close(done)
+		done <- struct{}{}
+	}()
+	go func() {
+		svc.MailWorker(ctx, time.Hour, func() time.Time { return time.Now().UTC() })
+		done <- struct{}{}
 	}()
 	deadline := time.After(2 * time.Second)
 	for {
 		mu.Lock()
 		logged := buf.String()
 		mu.Unlock()
-		if strings.Contains(logged, "reminder run failed") {
+		if strings.Contains(logged, "mail delivery failed") {
 			contains(t, logged, "allowlist")
 			break
 		}
 		select {
 		case <-deadline:
 			cancel()
-			t.Fatalf("scheduler did not log the failed reminder run; log so far: %q", logged)
+			t.Fatalf("the mail worker did not log the failed reminder email; log so far: %q", logged)
 		default:
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
 	cancel()
 	<-done
-	if got := reminderLastSent(t, st, reqID); got.Valid {
-		t.Fatal("request was marked as reminded although the email was refused")
+	<-done
+	if got := reminderLastSent(t, st, reqID); !got.Valid {
+		t.Fatal("the reminder was not recorded, so the next tick would write its in-app row again")
+	}
+	var status string
+	var attempts int
+	must(t, st.DB().QueryRow(`SELECT status, attempts FROM mail_outbox`).Scan(&status, &attempts))
+	if status != "queued" || attempts != 1 {
+		t.Fatalf("refused reminder email: status=%s attempts=%d, want queued for a retry after 1 attempt", status, attempts)
 	}
 }
 

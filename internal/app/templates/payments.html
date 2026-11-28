@@ -56,7 +56,7 @@
   <div>
     <div class="eyebrow">Payment ledger</div>
     <h1>Payments</h1>
-    <p class="sub muted">{{.Month}} · {{len .Payments}} entries · active total {{money .PaymentTotal}}</p>
+    <p class="sub muted">{{.Month}} · {{.PaymentPage.Total}} entries · active total {{money .PaymentPage.ActiveTotal}}</p>
   </div>
   {{if .Locked}}<span class="pill warn">Locked</span>{{else}}<a class="btn primary" href="/payments/new?month={{.Month}}">+ Add payment</a>{{end}}
 </section>
@@ -115,6 +115,16 @@
     </tbody>
   </table>
 </div>
+{{/* Paging: the count and total above cover every matching payment; the
+     links keep every filter, so a page boundary never widens the set. */}}
+{{with .PaymentPage}}{{if or .Truncated .Offset}}
+<div class="cluster" style="margin-top:14px">
+  <span class="muted small">Showing {{if $.Payments}}{{add .Offset 1}}–{{add .Offset (len $.Payments)}}{{else}}0{{end}} of {{.Total}}</span>
+  <span class="row-end"></span>
+  {{if .Offset}}<a class="btn outline" href="/payments?month={{$.Month}}&amp;status={{$.Status}}&amp;show={{$.Show}}&amp;q={{urlquery $.Query}}&amp;offset={{sub0 .Offset .Limit}}">← Newer</a>{{end}}
+  {{if .Truncated}}<a class="btn outline" href="/payments?month={{$.Month}}&amp;status={{$.Status}}&amp;show={{$.Show}}&amp;q={{urlquery $.Query}}&amp;offset={{add .Offset (len $.Payments)}}">Older →</a>{{end}}
+</div>
+{{end}}{{end}}
 {{template "bottom" .}}
 {{end}}
 

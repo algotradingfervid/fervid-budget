@@ -16,6 +16,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fervidbudget/internal/money"
 	"fmt"
 )
 
@@ -255,31 +256,91 @@ func (s *Store) UserCanViewRequest(ctx context.Context, id int64, r Request) boo
 	return err == nil && CanViewRequest(ps, id, r)
 }
 
+// maxTableTotal caps the sum of every amount in one financial table. 9e14
+// paise is below float64's exact-integer range and leaves ample headroom for
+// cross-table totals and the bounded 120-month reporting window.
+const maxTableTotal int64 = 900_000_000_000_000
+
+// financialTables are the tables that store an amount, each one bounded by
+// installFinancialLimits.
+var financialTables = []string{"payments", "payment_requests", "budgets", "budget_lines", "recovery_events"}
+
 // installFinancialLimits bounds all future financial writes, including imports
-// and planner submissions, with INSERT and UPDATE triggers on every table that
-// stores an amount. 9e14 paise per table is below float64's exact-integer range
-// and leaves ample headroom for cross-table totals and the bounded 120-month
-// reporting window. If existing data already breaks a limit it refuses to start
-// rather than changing anything.
+// and planner submissions, in the database itself. On every table that stores
+// an amount, each row written must hold 0..money.MaxAmount, and the table's
+// total must stay within maxTableTotal. The total is kept per table in
+// financial_totals by INSERT, UPDATE and DELETE triggers, so a write checks
+// one row rather than re-adding the whole table; as before, the check runs
+// after every row, so a multi-row statement is refused the moment any row
+// takes the total over.
+//
+// It runs at every Open (and once as migration v25). If existing data already
+// breaks a limit it refuses to start rather than changing anything. Otherwise
+// it recounts each total from the table, so rows written while the triggers
+// were absent (the load-test seed drops them) are counted, and re-creates the
+// triggers from the current limits.
+//
+// INSERT OR REPLACE (or REPLACE INTO) on these tables over-counts the running
+// total: SQLite deletes the replaced row without firing the DELETE trigger
+// (recursive_triggers is off), then the INSERT trigger adds the new row. That
+// errs on the safe side, refusing sooner, never later, and the next Open
+// recounts the total. Upserts (ON CONFLICT DO UPDATE) fire the UPDATE trigger
+// and count exactly.
 func installFinancialLimits(db *sql.DB) error {
-	for _, table := range []string{"payments", "payment_requests", "budgets", "budget_lines", "recovery_events"} {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := installFinancialLimitsTx(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// installFinancialLimitsTx is installFinancialLimits inside the caller's
+// transaction.
+func installFinancialLimitsTx(tx *sql.Tx) error {
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS financial_totals (tbl TEXT PRIMARY KEY, total INTEGER NOT NULL)`); err != nil {
+		return err
+	}
+	const refuse = `RAISE(ABORT,'financial limit exceeded')`
+	for _, table := range financialTables {
 		var exists bool
-		if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)`, table).Scan(&exists); err != nil {
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)`, table).Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
 			continue
 		}
 		var unsafe bool
-		if err := db.QueryRow(fmt.Sprintf(`SELECT COALESCE(MAX(amount),0)>100000000000 OR COALESCE(MIN(amount),0)<0 OR TOTAL(amount)>900000000000000 FROM %s`, table)).Scan(&unsafe); err != nil {
+		var total float64
+		if err := tx.QueryRow(fmt.Sprintf(`SELECT COALESCE(MAX(amount),0)>? OR COALESCE(MIN(amount),0)<0 OR TOTAL(amount)>?, TOTAL(amount) FROM %s`, table),
+			money.MaxAmount, maxTableTotal).Scan(&unsafe, &total); err != nil {
 			return err
 		}
 		if unsafe {
 			return fmt.Errorf("financial limits: existing %s values require operator review before starting; no values were changed", table)
 		}
-		for _, op := range []string{"INSERT", "UPDATE"} {
-			statement := fmt.Sprintf(`CREATE TRIGGER IF NOT EXISTS security_limit_%s_%s AFTER %s ON %s BEGIN SELECT CASE WHEN NEW.amount<0 OR NEW.amount>100000000000 OR (SELECT TOTAL(amount) FROM %s)>900000000000000 THEN RAISE(ABORT,'financial limit exceeded') END; END`, table, op, op, table, table)
-			if _, err := db.Exec(statement); err != nil {
+		if _, err := tx.Exec(`INSERT INTO financial_totals(tbl,total) VALUES(?,?) ON CONFLICT(tbl) DO UPDATE SET total=excluded.total`, table, total); err != nil {
+			return err
+		}
+		// Each trigger checks the row, moves the running total by the row's
+		// change and checks the total. A missing total row refuses the write.
+		rowCheck := fmt.Sprintf(`SELECT %s WHERE NEW.amount<0 OR NEW.amount>%d;`, refuse, money.MaxAmount)
+		totalCheck := fmt.Sprintf(`SELECT %s WHERE NOT EXISTS(SELECT 1 FROM financial_totals WHERE tbl='%s' AND total<=%d);`, refuse, table, maxTableTotal)
+		for _, t := range []struct{ op, before, change, after string }{
+			{"INSERT", rowCheck, "+NEW.amount", totalCheck},
+			{"UPDATE", rowCheck, "-OLD.amount+NEW.amount", totalCheck},
+			{"DELETE", "", "-OLD.amount", ""},
+		} {
+			name := fmt.Sprintf("security_limit_%s_%s", table, t.op)
+			if _, err := tx.Exec(`DROP TRIGGER IF EXISTS ` + name); err != nil {
+				return err
+			}
+			statement := fmt.Sprintf(`CREATE TRIGGER %s AFTER %s ON %s BEGIN %s UPDATE financial_totals SET total=total%s WHERE tbl='%s'; %s END`,
+				name, t.op, table, t.before, t.change, table, t.after)
+			if _, err := tx.Exec(statement); err != nil {
 				return err
 			}
 		}

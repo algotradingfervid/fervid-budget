@@ -122,6 +122,7 @@ func TestNotifyWritesInAppRowsAndSendsEmailWhenEnabled(t *testing.T) {
 	req, err := st.Request(ctx, reqID)
 	must(t, err)
 	must(t, svc.Notify(ctx, EventRequestSubmitted, req))
+	deliver(t, svc)
 
 	msgs := mailer.messages()
 	if len(msgs) != 1 {
@@ -170,6 +171,7 @@ func TestNotifyDisabledEventStillWritesInAppButSendsNoEmail(t *testing.T) {
 	req, err := st.Request(ctx, reqID)
 	must(t, err)
 	must(t, svc.Notify(ctx, EventRequestSubmitted, req))
+	deliver(t, svc)
 
 	if n := len(mailer.messages()); n != 0 {
 		t.Fatalf("emails sent = %d, want 0 for a disabled event", n)
@@ -232,6 +234,7 @@ func TestNotifyResolvesAccountsGroup(t *testing.T) {
 	req, err := st.Request(ctx, reqID)
 	must(t, err)
 	must(t, svc.Notify(ctx, EventRequestApproved, req))
+	deliver(t, svc)
 
 	msgs := mailer.messages()
 	if len(msgs) != 1 {
@@ -256,10 +259,10 @@ func TestNotifyCopiesManagementOnTheApprovalEmail(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 	actor := testActor(t, st)
-	must(t, st.SetMailSettings(ctx, actor, store.MailSettings{
-		SMTPHost: "smtp.test", SMTPFromAddr: "no@reply.test",
-		ManagementRecipients: "Boss@T.test; cfo@t.test",
-	}))
+	must(t, st.SetMailSettings(ctx, actor, store.MailSettings{SMTPHost: "smtp.test", SMTPFromAddr: "no@reply.test"}))
+	// Saved directly: the settings screen now takes a comma-separated list
+	// only (INT-04), but a list saved earlier with semicolons still reads.
+	must(t, st.SetAppSetting(ctx, actor, "management_recipients", "Boss@T.test; cfo@t.test"))
 	requester := mustUser(t, st, "mc-req@test", "Rhea", "data_entry")
 	manager := mustUser(t, st, "mc-mgr@test", "Manav", "admin")
 	reqID := insertRequest(t, st, "PR-2026-000970", "approved", requester, manager, time.Now().UTC(), nil)
@@ -272,6 +275,7 @@ func TestNotifyCopiesManagementOnTheApprovalEmail(t *testing.T) {
 	req, err := st.Request(ctx, reqID)
 	must(t, err)
 	must(t, svc.Notify(ctx, EventRequestApproved, req))
+	deliver(t, svc)
 
 	msgs := mailer.messages()
 	if len(msgs) != 1 {
@@ -311,6 +315,7 @@ func TestNotifyInAppBodyDropsEmptyFieldLinesAndKeepsLineBreaks(t *testing.T) {
 	must(t, err)
 	req.Project, req.Head = "Operations", "Office Rent"
 	must(t, svc.Notify(ctx, EventRequestSubmitted, req))
+	deliver(t, svc)
 
 	rows, err := st.ListNotifications(ctx, store.NotificationFilter{UserID: manager})
 	must(t, err)
@@ -476,6 +481,7 @@ func TestNotifyResolvesRecipientsForTheAuditEvents(t *testing.T) {
 			req, err := st.Request(ctx, reqID)
 			must(t, err)
 			must(t, svc.Notify(ctx, tc.event, req))
+			deliver(t, svc)
 
 			msgs := mailer.messages()
 			if len(msgs) != 1 {
@@ -556,7 +562,9 @@ func TestNewEventsAreReachableUnderTheirFilterTab(t *testing.T) {
 	req, err := st.Request(ctx, reqID)
 	must(t, err)
 	must(t, svc.Notify(ctx, EventPaymentPartialConcern, req))
+	deliver(t, svc)
 	must(t, svc.Notify(ctx, EventReservationReleased, req))
+	deliver(t, svc)
 
 	mentions, err := st.ListNotifications(ctx, store.NotificationFilter{UserID: holder, Scope: "mentions"})
 	must(t, err)
@@ -607,6 +615,7 @@ func TestAuditEventsDoNotCopyManagementByThemselves(t *testing.T) {
 		req, err := st.Request(ctx, reqID)
 		must(t, err)
 		must(t, svc.Notify(ctx, event, req))
+		deliver(t, svc)
 	}
 	for _, m := range mailer.messages() {
 		for _, cc := range m.Cc {
@@ -652,6 +661,7 @@ func TestSettlementNotificationsNameTheAmountActuallyPaid(t *testing.T) {
 	must(t, err)
 	for _, event := range []string{EventPaymentPartialReview, EventPaymentPartialConcern, EventPaymentPartialAccepted, EventPaymentSettled} {
 		must(t, svc.Notify(ctx, event, req))
+		deliver(t, svc)
 	}
 	for _, uid := range []int64{manager, requester, accountant} {
 		rows, err := st.ListNotifications(ctx, store.NotificationFilter{UserID: uid})

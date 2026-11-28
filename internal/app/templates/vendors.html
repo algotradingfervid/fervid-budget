@@ -120,7 +120,15 @@
 {{template "vendor_tabs" .}}
 {{end}}
 
-{{if .VendorGSTError}}<div class="alert error" role="alert"><b>Correct this field</b><ul><li><a href="#v-gst">{{.VendorGSTError}}</a></li></ul></div>{{end}}
+{{with $e := .VendorFieldErrors}}<div class="alert error" role="alert"><b>Correct {{if eq (len $e) 1}}this field{{else}}these fields{{end}}</b><ul>
+  {{with index $e "gstin"}}<li><a href="#v-gst">{{.}}</a></li>{{end}}
+  {{with index $e "pan"}}<li><a href="#v-pan">{{.}}</a></li>{{end}}
+  {{with index $e "tds_rate"}}<li><a href="#v-rate">{{.}}</a></li>{{end}}
+  {{with index $e "bank_account_number"}}<li><a href="#b-acc">{{.}}</a></li>{{end}}
+  {{with index $e "bank_ifsc"}}<li><a href="#b-ifsc">{{.}}</a></li>{{end}}
+  {{with index $e "default_payment_mode"}}<li><a href="#b-mode">{{.}}</a></li>{{end}}
+  {{with index $e "payment_terms_days"}}<li><a href="#b-terms">{{.}}</a></li>{{end}}
+</ul></div>{{end}}
 <form method="post" action="{{if .Vendor.ID}}/vendors/{{.Vendor.ID}}{{else}}/vendors{{end}}">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
 
@@ -150,9 +158,9 @@
     <legend>Statutory</legend>
     <div class="form-grid">
       <div class="field span-4 m-half">
-        <label for="v-gst">GSTIN</label><input id="v-gst" class="num" name="gstin" value="{{.Vendor.GSTIN}}" maxlength="15" {{if .VendorGSTError}}aria-invalid="true" aria-describedby="v-gst-error"{{end}}>{{if .VendorGSTError}}<span id="v-gst-error" class="field-error">{{.VendorGSTError}}</span>{{end}}<span class="hint">15 characters, or blank if the vendor has none.</span>
+        <label for="v-gst">GSTIN</label><input id="v-gst" class="num" name="gstin" value="{{.Vendor.GSTIN}}" maxlength="15" {{with index .VendorFieldErrors "gstin"}}aria-invalid="true" aria-describedby="v-gst-error"{{end}}>{{with index .VendorFieldErrors "gstin"}}<span id="v-gst-error" class="field-error">{{.}}</span>{{end}}<span class="hint">15 characters, or blank if the vendor has none.</span>
       </div>
-      <div class="field span-4 m-half"><label for="v-pan">PAN</label><input id="v-pan" class="num" name="pan" value="{{.Vendor.PAN}}"></div>
+      <div class="field span-4 m-half"><label for="v-pan">PAN</label><input id="v-pan" class="num" name="pan" value="{{.Vendor.PAN}}" maxlength="10" {{with index .VendorFieldErrors "pan"}}aria-invalid="true" aria-describedby="v-pan-error"{{end}}>{{with index .VendorFieldErrors "pan"}}<span id="v-pan-error" class="field-error">{{.}}</span>{{end}}</div>
       <div class="field span-4 m-half"><label for="v-msme">MSME / Udyam number</label><input id="v-msme" class="num" name="msme_udyam" value="{{.Vendor.MSMEUdyam}}"></div>
       <div class="field span-4 m-half"><label for="v-tds">TDS section</label><select id="v-tds" name="tds_section">
         <option value="" {{select .Vendor.TDSSection ""}}>Not applicable</option>
@@ -160,7 +168,7 @@
         <option value="194J" {{select .Vendor.TDSSection "194J"}}>194J — professional</option>
         <option value="194Q" {{select .Vendor.TDSSection "194Q"}}>194Q — purchase of goods</option>
       </select></div>
-      <div class="field span-4 m-half"><label for="v-rate">Default TDS rate</label><input id="v-rate" name="tds_rate" value="{{.Vendor.TDSRate}}" placeholder="2%"></div>
+      <div class="field span-4 m-half"><label for="v-rate">Default TDS rate</label><input id="v-rate" name="tds_rate" value="{{.Vendor.TDSRate}}" placeholder="2%" {{with index .VendorFieldErrors "tds_rate"}}aria-invalid="true" aria-describedby="v-rate-error"{{end}}>{{with index .VendorFieldErrors "tds_rate"}}<span id="v-rate-error" class="field-error">{{.}}</span>{{end}}</div>
       <div class="field span-4 m-half"><p class="hint">Recorded for reference only. This system never computes tax — Accounts confirms deductions outside it.</p></div>
     </div>
   </fieldset>
@@ -195,10 +203,10 @@
         <label for="b-name">Account name</label><input id="b-name" name="bank_account_name" value="{{.Vendor.Bank.AccountName}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
       </div>
       <div class="field span-3 m-half">
-        <label for="b-acc">Account number</label><input id="b-acc" class="num" name="bank_account_number" value="{{.Vendor.Bank.AccountNumber}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
+        <label for="b-acc">Account number</label><input id="b-acc" class="num" name="bank_account_number" value="{{.Vendor.Bank.AccountNumber}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}} inputmode="numeric" maxlength="18" {{with index .VendorFieldErrors "bank_account_number"}}aria-invalid="true" aria-describedby="b-acc-error"{{end}}>{{with index .VendorFieldErrors "bank_account_number"}}<span id="b-acc-error" class="field-error">{{.}}</span>{{end}}
       </div>
       <div class="field span-3 m-half">
-        <label for="b-ifsc">IFSC</label><input id="b-ifsc" class="num" name="bank_ifsc" value="{{.Vendor.Bank.IFSC}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
+        <label for="b-ifsc">IFSC</label><input id="b-ifsc" class="num" name="bank_ifsc" value="{{.Vendor.Bank.IFSC}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}} maxlength="11" {{with index .VendorFieldErrors "bank_ifsc"}}aria-invalid="true" aria-describedby="b-ifsc-error"{{end}}>{{with index .VendorFieldErrors "bank_ifsc"}}<span id="b-ifsc-error" class="field-error">{{.}}</span>{{end}}
       </div>
       <div class="field span-3 m-half">
         <label for="b-bank">Bank</label><input id="b-bank" name="bank_name" value="{{.Vendor.Bank.BankName}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
@@ -209,12 +217,13 @@
       <div class="field span-3 m-half">
         <label for="b-upi">UPI ID</label><input id="b-upi" name="upi_id" value="{{.Vendor.Bank.UPIID}}" placeholder="Optional" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
       </div>
-      <div class="field span-3 m-half"><label for="b-mode">Default mode</label><select id="b-mode" name="default_payment_mode" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
+      <div class="field span-3 m-half"><label for="b-mode">Default mode</label><select id="b-mode" name="default_payment_mode" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}} {{with index .VendorFieldErrors "default_payment_mode"}}aria-invalid="true" aria-describedby="b-mode-error"{{end}}>
         <option value="" {{select .Vendor.Bank.DefaultPaymentMode ""}}>Not set</option>
         {{range .VendorModeOptions}}<option value="{{.}}" {{select . $.Vendor.Bank.DefaultPaymentMode}}>{{.}}</option>{{end}}
-      </select></div>
+        {{with .VendorUnknownMode}}<option value="{{.}}" selected>{{.}} (not a known mode)</option>{{end}}
+      </select>{{with index .VendorFieldErrors "default_payment_mode"}}<span id="b-mode-error" class="field-error">{{.}}</span>{{end}}</div>
       <div class="field span-3 m-half">
-        <label for="b-terms">Payment terms (days)</label><input id="b-terms" class="num" type="number" min="0" name="payment_terms_days" value="{{.Vendor.Bank.PaymentTermsDays}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
+        <label for="b-terms">Payment terms (days)</label><input id="b-terms" class="num" type="number" min="0" max="365" step="1" name="payment_terms_days" value="{{.Vendor.Bank.PaymentTermsDays}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}} {{with index .VendorFieldErrors "payment_terms_days"}}aria-invalid="true" aria-describedby="b-terms-error"{{end}}>{{with index .VendorFieldErrors "payment_terms_days"}}<span id="b-terms-error" class="field-error">{{.}}</span>{{end}}
       </div>
     </div>
   </fieldset>
@@ -285,7 +294,7 @@
   </div>
 {{end}}
 {{if eq .VendorTab "payments"}}
-  <p class="muted">Payments linked to this vendor's requests, including voided records. Historical unlinked payments have no verified vendor association.</p>
+  <p class="muted">Payments made to this vendor, including voided records: those settling its requests, and direct payments whose payee is exactly this vendor's name. The same payments make up its "Paid this year" on the vendor list.</p>
   <div class="table-wrap">
     <table class="t-cards">
       <thead><tr><th>Payment</th><th>Paid on</th><th>Amount</th><th>Invoice</th><th>Status</th></tr></thead>
@@ -299,7 +308,7 @@
             <td data-label="Status">{{if .VoidedAt}}Voided{{else}}Recorded{{end}}</td>
           </tr>
         {{else}}
-          <tr><td colspan="5" data-label="">No linked payments for this vendor within your access.</td></tr>
+          <tr><td colspan="5" data-label="">No payments for this vendor within your access.</td></tr>
         {{end}}
       </tbody>
     </table>

@@ -79,7 +79,7 @@ func TestDepositIsItsOwnTypeAndPaysTheCounterparty(t *testing.T) {
 		"manager_id": {strconvFormat(approver)},
 	})
 	requireStatus(t, refused, http.StatusBadRequest)
-	if body := responseBody(t, refused); !strings.Contains(body, "say who receives the money") || !strings.Contains(body, `value="Ridge Metro EMD"`) {
+	if body := responseBody(t, refused); !strings.Contains(body, "Say who receives the money") || !strings.Contains(body, `value="Ridge Metro EMD"`) {
 		t.Fatalf("a payee-less deposit was not refused for its payee with the typing kept: %s", firstLines(body))
 	}
 
