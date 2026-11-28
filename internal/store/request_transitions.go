@@ -14,6 +14,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -488,87 +489,130 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 }
 
 // ReraiseRequest copies the requester's own rejected request into a new
-// request, which is pending from the start with its own number. It returns the
-// new request's id.
+// request, which is pending from the start with its own number, and carries its
+// attachments (the copies point at the same stored files; attachment files are
+// never deleted once a request holds them). It returns the new request's id and
+// true.
+//
+// A request is re-raised once (R1-7): if it already has been, the request that
+// re-raise made is returned with false and nothing is written. The new request records its
+// source in reraised_from_id, which is unique, and the check runs inside the
+// write transaction, so a double-click or two tabs still make one request.
 //
 // The copy is a new request, so inside the transaction it is validated exactly
-// as CreateRequest validates one (prepareRequestInput, then the approver-choice
-// rule): an approver who can no longer approve, a retired project or head, an
-// inactive vendor or an urgency flag the policy now forbids is refused with the
-// message a new request would get.
-func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64, error) {
+// as CreateRequest validates one (prepareRequestInput, the attachment rule, the
+// approver-choice rule, then the duplicate and statutory checks): an approver
+// who can no longer approve, a retired project or head, an inactive vendor, an
+// urgency flag the policy now forbids, a missing document or an invoice or
+// statutory period now live on another request is refused with the message a
+// new request would get.
+func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64, bool, error) {
+	required, err := s.attachmentsRequired(ctx)
+	if err != nil {
+		return 0, false, err
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer tx.Rollback()
 	src, err := requestInTx(ctx, tx, id)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if src.RequesterID != actor.ID {
-		return 0, ErrForbidden
+		return 0, false, ErrForbidden
 	}
 	if src.Status != "rejected" {
-		return 0, fmt.Errorf("%w: only a rejected request can be re-raised", ErrValidation)
+		return 0, false, fmt.Errorf("%w: only a rejected request can be re-raised", ErrValidation)
+	}
+	var existing int64
+	err = tx.QueryRowContext(ctx, `SELECT id FROM payment_requests WHERE reraised_from_id=?`, id).Scan(&existing)
+	if err == nil {
+		return existing, false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return 0, false, err
 	}
 	srcIn := requestInputOf(src)
 	if srcIn.Splits, err = requestSplitsQ(ctx, tx, id); err != nil {
-		return 0, err
+		return 0, false, err
+	}
+	// The override reason the original was accepted with lets the copy past
+	// the same duplicate checks.
+	if err := tx.QueryRowContext(ctx, `SELECT duplicate_override_reason FROM payment_requests WHERE id=?`, id).Scan(&srcIn.DuplicateReason); err != nil {
+		return 0, false, err
 	}
 	in, _, err := prepareRequestInput(ctx, tx, actor, srcIn)
 	if err != nil {
-		return 0, err
+		return 0, false, err
+	}
+	var attachments int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM request_attachments WHERE request_id=?`, id).Scan(&attachments); err != nil {
+		return 0, false, err
+	}
+	if err := validateAttachmentPolicy(required, attachments, in.AttachmentExceptionReason); err != nil {
+		return 0, false, err
 	}
 	if err := requireApproverChoice(ctx, tx, actor.ID, in.ManagerID, 0); err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	if err := validateStatutoryTx(ctx, tx, &in); err != nil {
-		return 0, err
+	if err := requireDuplicateReasonTx(ctx, tx, in, 0); err != nil {
+		return 0, false, err
+	}
+	if err := checkStatutoryTx(ctx, tx, &in, 0); err != nil {
+		return 0, false, err
 	}
 	year, err := localRequestNumberYear(tx, time.Now())
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	number, err := NextRequestNumber(tx, year)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO payment_requests
  (number,status,treatment,type,recoverable_category,recoverable_category_id,project_id,head_id,
   vendor_id,vendor_payee,short_title,amount,purpose,needed_by,invoice_no,invoice_date,expense_date,
   advance_reason,counterparty,expected_return_date,repayment_notes,urgent,urgency_reason,
   attachment_exception_reason,requester_id,manager_id,submitted_at,
-  statutory_category,statutory_period,challan_ref,penalty_amount)
+  statutory_category,statutory_period,challan_ref,penalty_amount,duplicate_override_reason,reraised_from_id)
  SELECT ?, 'pending', treatment, type, recoverable_category, recoverable_category_id, project_id, head_id,
   vendor_id, vendor_payee, short_title, amount, purpose, needed_by, invoice_no, invoice_date, expense_date,
   advance_reason, counterparty, expected_return_date, repayment_notes, urgent, urgency_reason,
   attachment_exception_reason, requester_id, manager_id, CURRENT_TIMESTAMP,
-  statutory_category, statutory_period, challan_ref, penalty_amount
+  statutory_category, statutory_period, challan_ref, penalty_amount, duplicate_override_reason, id
  FROM payment_requests WHERE id=? AND status='rejected' AND requester_id=?`, number, id, actor.ID)
+	// The unique index on reraised_from_id is only a backstop: _txlock=immediate
+	// serialises writers, so the lookup above always sees an earlier copy; if it
+	// ever fired, classify would report it as ErrDuplicate.
 	if err != nil {
-		return 0, classify(err)
+		return 0, false, classify(err)
 	}
 	if err := affectedOne(res); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	newID, err := res.LastInsertId()
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if err := replaceRequestSplitsTx(ctx, tx, newID, in.Splits); err != nil {
-		return 0, err
+		return 0, false, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO request_attachments(request_id,original_name,stored_path,mime_type,size_bytes,uploaded_by)
+ SELECT ?, original_name, stored_path, mime_type, size_bytes, uploaded_by FROM request_attachments WHERE request_id=? ORDER BY created_at, id`, newID, id); err != nil {
+		return 0, false, classify(err)
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
 		Action: "reraise", EntityType: "payment_request", EntityID: &newID,
-		Summary: actor.Name + " re-raised " + src.Number + " as " + number,
+		Summary: actor.Name + " re-raised " + src.Number + " as " + number + duplicateNote(in),
 		After:   map[string]any{"source": src.Number, "number": number}}); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	return newID, nil
+	return newID, true, nil
 }
 
 // requestInputOf is a stored request as the form would post it, so a re-raise

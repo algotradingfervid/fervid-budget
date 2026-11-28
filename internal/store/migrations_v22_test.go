@@ -269,13 +269,13 @@ func TestMigrationV22LeavesV21RowsUntouched(t *testing.T) {
 	}
 	payBefore := paymentRowSnapshot(t, s)
 
-	migrations = saved
+	migrations = saved[:22]
 	if err := migrate(s.DB()); err != nil {
 		t.Fatalf("v21 -> v22: %v", err)
 	}
 	var version int
-	if err := s.DB().QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != saved[len(saved)-1].Version {
-		t.Fatalf("user_version = %d, %v; want the latest migration", version, err)
+	if err := s.DB().QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 22 {
+		t.Fatalf("user_version = %d, %v; want 22", version, err)
 	}
 	for _, id := range ids {
 		after := advRowSnapshot(t, s, id)

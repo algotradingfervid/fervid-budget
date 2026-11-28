@@ -888,7 +888,7 @@ func TestReassignAndReraise(t *testing.T) {
 	if err := s.RejectRequest(ctx, newMgr, rid, "out of budget"); err != nil {
 		t.Fatal(err)
 	}
-	copyID, err := s.ReraiseRequest(ctx, req, rid)
+	copyID, _, err := s.ReraiseRequest(ctx, req, rid)
 	if err != nil {
 		t.Fatalf("ReraiseRequest: %v", err)
 	}
@@ -907,10 +907,10 @@ func TestReassignAndReraise(t *testing.T) {
 		t.Fatalf("fresh copy = %+v (orig number %s)", fresh, orig.Number)
 	}
 	// Only the requester may re-raise, and only a rejected request.
-	if _, err := s.ReraiseRequest(ctx, newMgr, rid); !errors.Is(err, ErrForbidden) {
+	if _, _, err := s.ReraiseRequest(ctx, newMgr, rid); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("re-raise by a non-requester = %v, want ErrForbidden", err)
 	}
-	if _, err := s.ReraiseRequest(ctx, req, copyID); !errors.Is(err, ErrValidation) {
+	if _, _, err := s.ReraiseRequest(ctx, req, copyID); !errors.Is(err, ErrValidation) {
 		t.Fatalf("re-raise of a pending request = %v, want ErrValidation", err)
 	}
 }

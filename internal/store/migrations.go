@@ -67,6 +67,9 @@ type migration struct {
 //	    triggers are rebuilt and the totals counted from the existing rows
 //	v26 the mail outbox (queued email, sent with retry by a background
 //	    worker) and the Accounts review reminder rule
+//	v27 payment_requests.reraised_from_id, unique, so a request is re-raised
+//	    once, and payment_requests.duplicate_override_reason; both back-filled
+//	    from the audit trail
 var migrations = []migration{
 	{
 		Version: 1,
@@ -397,6 +400,67 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 24, Name: "payments_entered_by_index", Up: upPaymentsEnteredByIndex},
 	{Version: 25, Name: "financial_running_totals", Up: installFinancialLimitsTx},
 	{Version: 26, Name: "mail_outbox", Up: upMailOutbox},
+	{Version: 27, Name: "reraise_link", Up: upReraiseLink},
+}
+
+// upReraiseLink is migration v27 (R1-7), safe to re-run.
+//
+// reraised_from_id names the rejected request a request was re-raised from;
+// the unique index lets each request be re-raised once. Requests re-raised
+// earlier are linked from their "reraise" audit rows, whose after_json names
+// the source by number. Where the old code re-raised one request more than
+// once, only the first copy is linked.
+//
+// duplicate_override_reason keeps the reason a requester gave for going ahead
+// with a duplicate invoice or statutory period, so a re-raise passes the same
+// duplicate checks the original did. Requests raised earlier take it from
+// their latest submit row's after_json or, for an edit, from the audit
+// summary, the only place an edit recorded it (duplicateNote). As in
+// updateRequestTx, a reason covers one invoice or statutory period: a reason
+// recorded before a later edit changed any duplicate key (before_json against
+// after_json) is not used.
+//
+// Audit JSON is read only where json_valid says it parses.
+func upReraiseLink(tx *sql.Tx) error {
+	for _, c := range []struct{ col, def string }{
+		{"reraised_from_id", "INTEGER REFERENCES payment_requests(id)"},
+		{"duplicate_override_reason", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		if err := addColumnIfMissing(tx, "payment_requests", c.col, c.def); err != nil {
+			return err
+		}
+	}
+	const source = `CASE WHEN json_valid(a.after_json) THEN json_extract(a.after_json, '$.source') END`
+	const note = `' — duplicate override: '`
+	const reason = `CASE
+    WHEN a.action='submit' AND json_valid(a.after_json) THEN COALESCE(json_extract(a.after_json, '$.duplicate_override_reason'), '')
+    WHEN a.action='update' AND instr(a.summary, ` + note + `) > 0 THEN substr(a.summary, instr(a.summary, ` + note + `) + length(` + note + `))
+    ELSE '' END`
+	// An edit row e that changed a key duplicateKeyChanged compares.
+	const keyChanged = `e.action='update' AND json_valid(e.before_json) AND json_valid(e.after_json) AND (
+    json_extract(e.before_json, '$.VendorID') IS NOT json_extract(e.after_json, '$.VendorID') OR
+    json_extract(e.before_json, '$.InvoiceNo') IS NOT json_extract(e.after_json, '$.InvoiceNo') OR
+    json_extract(e.before_json, '$.InvoiceDate') IS NOT json_extract(e.after_json, '$.InvoiceDate') OR
+    json_extract(e.before_json, '$.StatutoryCategory') IS NOT json_extract(e.after_json, '$.StatutoryCategory') OR
+    json_extract(e.before_json, '$.StatutoryPeriod') IS NOT json_extract(e.after_json, '$.StatutoryPeriod'))`
+	_, err := tx.Exec(`
+UPDATE payment_requests SET reraised_from_id = (
+  SELECT src.id FROM audit_log a JOIN payment_requests src ON src.number = ` + source + `
+  WHERE a.action='reraise' AND a.entity_type='payment_request' AND a.entity_id=payment_requests.id)
+WHERE reraised_from_id IS NULL AND id IN (
+  SELECT MIN(a.entity_id) FROM audit_log a JOIN payment_requests src ON src.number = ` + source + `
+  WHERE a.action='reraise' AND a.entity_type='payment_request'
+  GROUP BY src.id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_requests_reraised_from ON payment_requests(reraised_from_id) WHERE reraised_from_id IS NOT NULL;
+UPDATE payment_requests SET duplicate_override_reason = COALESCE((
+  SELECT ` + reason + ` FROM audit_log a
+  WHERE a.entity_type='payment_request' AND a.entity_id=payment_requests.id AND a.action IN ('submit','update')
+    AND (` + reason + `) <> ''
+    AND NOT EXISTS (SELECT 1 FROM audit_log e WHERE e.entity_type='payment_request' AND e.entity_id=a.entity_id
+      AND e.id > a.id AND ` + keyChanged + `)
+  ORDER BY a.id DESC LIMIT 1), '')
+WHERE duplicate_override_reason = '';`)
+	return err
 }
 
 // upPaymentsEnteredByIndex is migration v24: the "my payments" nav badge counts

@@ -1199,12 +1199,14 @@ func (a *App) requestReraise(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.loadViewableRequest(w, r); !ok {
 		return
 	}
-	id, err := a.st.ReraiseRequest(r.Context(), auth.CurrentUser(r), pathID(r))
+	id, created, err := a.st.ReraiseRequest(r.Context(), auth.CurrentUser(r), pathID(r))
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	a.fire(r, notify.EventRequestReraised, id)
+	if created {
+		a.fire(r, notify.EventRequestReraised, id)
+	}
 	http.Redirect(w, r, fmt.Sprintf("/requests/%d/submitted", id), http.StatusSeeOther)
 }
 
