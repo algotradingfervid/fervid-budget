@@ -60,8 +60,12 @@ async function raiseInvoice(page: Page, o: { title: string; project: string; hea
   return Number(new URL(page.url()).pathname.split('/')[2]);
 }
 
-/** As the Accounts Manager on the review page: pick `who` and approve & assign. */
-async function approveAndAssign(page: Page, id: number, who: Person) {
+/** CR-06: the review form's required "deductions" choice, by its label. */
+const deductionsChoice = { none: 'No deductions — transfer the full amount', deduct: 'Deduct from this payment' };
+
+/** As the Accounts Manager on the review page: choose `deductions`, pick `who` and approve & assign. */
+async function approveAndAssign(page: Page, id: number, who: Person, deductions: 'none' | 'deduct') {
+  await page.getByRole('radio', { name: deductionsChoice[deductions] }).check();
   await page.locator('.picker label.pk', { hasText: who.name }).click();
   await page.getByRole('button', { name: `Approve & assign to ${who.name.split(' ')[0]}` }).click();
   await expect(page).toHaveURL(new RegExp(`/accounts-review\\?assigned=${id}$`));
@@ -144,7 +148,7 @@ test.describe.serial('Round 1 · re-review after an installment, and a released 
     await amPage.goto(`/requests/${id}/accounts-review`);
     await expect(amPage.locator('#ded-rows .ded-row').getByLabel('Amount')).toHaveValue(/^2,?124$/);
     await expect(amPage.locator('[data-net]')).toHaveText('₹1,04,076.00');
-    await approveAndAssign(amPage, id, colleague);
+    await approveAndAssign(amPage, id, colleague, 'deduct');
 
     // The colleague sends ₹47,876 now: ₹50,000 settled with the ₹2,124 TDS.
     await enterPayment(col, id, '47876', `UTR-I1-${runId}`);
@@ -173,11 +177,12 @@ test.describe.serial('Round 1 · re-review after an installment, and a released 
     await expect(amPage.getByText('The request completes at ₹1,06,200.00.')).toBeVisible();
 
     // A new TDS line on the balance: the net follows it live.
+    await amPage.getByRole('radio', { name: deductionsChoice.deduct }).check();
     await line.getByLabel('Section').fill('194C');
     await line.getByLabel('Rate').fill('2');
     await line.getByLabel('Amount').fill('1124');
     await expect(amPage.locator('[data-net]')).toHaveText('₹55,076.00');
-    await approveAndAssign(amPage, id, colleague);
+    await approveAndAssign(amPage, id, colleague, 'deduct');
 
     // The colleague sees the new net and pays it.
     await col.goto('/accounts-queue?tab=mine');
@@ -228,9 +233,10 @@ test.describe.serial('Round 1 · re-review after an installment, and a released 
     // The Accounts Manager takes the verbal pay-out with a TDS of their own.
     await amPage.goto(`/requests/${id}/accounts-review`);
     const line = amPage.locator('#ded-rows .ded-row');
+    await amPage.getByRole('radio', { name: deductionsChoice.deduct }).check();
     await line.getByLabel('Amount').fill('300');
     await amPage.getByRole('checkbox', { name: /I've checked this verbal approval/ }).check();
-    await approveAndAssign(amPage, id, colleague);
+    await approveAndAssign(amPage, id, colleague, 'deduct');
 
     // The colleague releases it; with no recorded approval it goes back to awaiting approval.
     await col.goto(`/requests/${id}/reservation`);
@@ -246,7 +252,7 @@ test.describe.serial('Round 1 · re-review after an installment, and a released 
     await expect(amPage.locator('.ded-hint')).toContainText('Suggested from the vendor master: 194C at 2% of ₹20,000.00');
     await expect(amPage.locator('#ded-rows .ded-row').getByLabel('Amount')).toHaveValue('400');
     await expect(amPage.locator('[data-net]')).toHaveText('₹19,600.00');
-    await approveAndAssign(amPage, id, colleague);
+    await approveAndAssign(amPage, id, colleague, 'deduct');
 
     // The payment carries only this review's TDS and completes the request.
     await enterPayment(col, id, '19600', `UTR-V-${runId}`);

@@ -115,11 +115,15 @@ const reviewRow = (page: Page, id: number) =>
 const assignedRow = (page: Page, id: number) =>
   page.locator('tbody tr').filter({ has: page.locator(`a[href="/requests/${id}"]`) });
 
-/** As the Accounts Manager, on the review page: pick `who` and approve & assign. */
-async function approveAndAssign(page: Page, id: number, who: Person, note = '') {
+/** CR-06: the review form's required "deductions" choice, by its label. */
+const deductionsChoice = { none: 'No deductions — transfer the full amount', deduct: 'Deduct from this payment' };
+
+/** As the Accounts Manager, on the review page: choose `deductions`, pick `who` and approve & assign. */
+async function approveAndAssign(page: Page, id: number, who: Person, deductions: 'none' | 'deduct', note = '') {
   if (!new URL(page.url()).pathname.endsWith(`/requests/${id}/accounts-review`)) {
     await page.goto(`/requests/${id}/accounts-review`);
   }
+  await page.getByRole('radio', { name: deductionsChoice[deductions] }).check();
   await page.locator('.picker label.pk', { hasText: who.name }).click();
   const first = who.name.split(' ')[0];
   if (note) await page.getByLabel(`Note to ${first}`).fill(note);
@@ -275,7 +279,7 @@ test.describe.serial('CR-03/05 · Accounts review, deductions and statutory paym
     await expect(amPage.getByText('The request completes at ₹1,00,000.00. The budget counts ₹1,00,000.00.')).toBeVisible();
 
     // A colleague is picked; the button and the note follow.
-    await approveAndAssign(amPage, invoice.id, colleague, `Transfer before Friday ${runId}`);
+    await approveAndAssign(amPage, invoice.id, colleague, 'deduct', `Transfer before Friday ${runId}`);
     await expect(amPage.locator('body')).toContainText(`${invoice.number} is approved for payment and assigned to ${colleague.name}.`);
     await expect(reviewRow(amPage, invoice.id)).toHaveCount(0);
 
@@ -390,7 +394,7 @@ test.describe.serial('CR-03/05 · Accounts review, deductions and statutory paym
     await approveOnSheet(mgr, r.id, '50000');
     await amPage.goto('/accounts-review');
     await expect(reviewRow(amPage, r.id)).toHaveCount(1);
-    await approveAndAssign(amPage, r.id, colleague);
+    await approveAndAssign(amPage, r.id, colleague, 'deduct');
 
     await col.goto('/accounts-queue?tab=mine');
     await assignedRow(col, r.id).getByRole('link', { name: 'Record payment' }).click();
@@ -472,7 +476,7 @@ test.describe.serial('CR-03/05 · Accounts review, deductions and statutory paym
     await approveOnSheet(mgr, epfId, '30000');
     await amPage.goto('/accounts-review');
     await expect(reviewRow(amPage, epfId)).toContainText('Statutory · EPF');
-    await approveAndAssign(amPage, epfId, colleague);
+    await approveAndAssign(amPage, epfId, colleague, 'none');
     await col.goto('/accounts-queue?tab=mine');
     await expect(assignedRow(col, epfId)).toContainText('₹30,000.00');
     await assignedRow(col, epfId).getByRole('link', { name: 'Record payment' }).click();
@@ -510,7 +514,7 @@ test.describe.serial('CR-03/05 · Accounts review, deductions and statutory paym
     await approveOnSheet(mgr, tdsId, '1500');
     await amPage.goto('/accounts-review');
     await expect(reviewRow(amPage, tdsId)).toContainText('Outside the budget');
-    await approveAndAssign(amPage, tdsId, colleague);
+    await approveAndAssign(amPage, tdsId, colleague, 'none');
     await col.goto('/accounts-queue?tab=mine');
     await assignedRow(col, tdsId).getByRole('link', { name: 'Record payment' }).click();
     await col.getByLabel('Amount actually paid').fill('1500');
@@ -583,7 +587,7 @@ test.describe.serial('CR-03/05 · Accounts review, deductions and statutory paym
     await amPage.goto(`/requests/${r.id}/accounts-review`);
     await expect(amPage.locator('[data-net]')).toHaveText('₹19,600.00');
     await check(amPage, 'review-page');
-    await approveAndAssign(amPage, r.id, colleague, 'Phone check');
+    await approveAndAssign(amPage, r.id, colleague, 'deduct', 'Phone check');
 
     await col.goto('/accounts-queue?tab=mine');
     await expect(assignedRow(col, r.id)).toContainText('₹19,600.00');

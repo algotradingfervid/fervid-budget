@@ -125,13 +125,23 @@
           <p class="hint" style="margin:0 0 6px">{{if $v.Applied}}Already deducted on earlier payments. These can't be changed.{{else}}No deductions on earlier payments.{{end}} Deductions you add here come off the {{money $v.Gross}} unpaid balance and go on the next payment.</p>
           {{if $v.Applied}}<div class="compare">{{range $v.Applied}}<div class="cmp-row ded"><span class="l">{{.Label}}</span><span class="v">{{money .Amount}}</span></div>{{end}}</div>{{end}}
         </div>{{end}}
-        <div class="ded-head" aria-hidden="true"><span>Kind</span><span>Section</span><span>Rate %</span><span class="r">Amount</span><span></span></div>
-        <div id="ded-rows">{{template "deduction_row" .}}</div>
-        {{with $v.Suggestion}}<div class="ded-hint"><span aria-hidden="true">i</span>{{.}}</div>{{end}}
-        {{/* B2: the per-line hint. The server fills it on a refusal and
-             fervid-app.js keeps it live while the net is ₹0 or less. */}}
-        <p class="field-error-message" role="alert" data-line-hint{{if not $v.LineError}} hidden{{end}}>{{$v.LineError}}</p>
-        <div class="row ded-add"><button class="btn small outline" type="button" hx-get="/requests/{{$r.ID}}/deductions/row" hx-target="#ded-rows" hx-swap="beforeend">＋ Add a deduction</button><span class="hint">TDS, TCS, GST or other. Amounts can't be negative.</span></div>
+        {{/* CR-06: whether anything is deducted at all (D1–D7). The server
+             never hides the editor; fervid-app.js hides it under "none". */}}
+        <div class="choice"{{if $v.PaidEarlier}} style="margin-top:12px"{{end}}>
+          <label><input type="radio" name="deductions" value="none" required{{if and (not $v.Deduct) (not $v.ChoiceError)}} checked{{end}}{{if $v.ChoiceError}} aria-describedby="deductions-error" aria-invalid="true" autofocus{{end}}><span><b>No deductions — transfer the full amount</b></span></label>
+          <label><input type="radio" name="deductions" value="deduct" required{{if $v.Deduct}} checked{{end}}{{if $v.ChoiceError}} aria-describedby="deductions-error" aria-invalid="true"{{end}}><span><b>Deduct from this payment</b></span></label>
+        </div>
+        {{with $v.ChoiceError}}<p class="field-error-message" id="deductions-error">{{.}}</p>{{end}}
+        <div data-deductions-editor style="margin-top:12px">
+          <div class="ded-head" aria-hidden="true"><span>Kind</span><span>Section</span><span>Rate %</span><span class="r">Amount</span><span></span></div>
+          <div id="ded-rows">{{template "deduction_row" .}}</div>
+          {{with $v.DedError}}<p class="field-error-message" id="ded-error">{{.}}</p>{{end}}
+          {{with $v.Suggestion}}<div class="ded-hint"><span aria-hidden="true">i</span>{{.}}</div>{{end}}
+          {{/* B2: the per-line hint. The server fills it on a refusal and
+               fervid-app.js keeps it live while the net is ₹0 or less. */}}
+          <p class="field-error-message" role="alert" data-line-hint{{if not $v.LineError}} hidden{{end}}>{{$v.LineError}}</p>
+          <div class="row ded-add"><button class="btn small outline" type="button" hx-get="/requests/{{$r.ID}}/deductions/row" hx-target="#ded-rows" hx-swap="beforeend">＋ Add a deduction</button><span class="hint">TDS, TCS, GST or other. Amounts can't be negative.</span></div>
+        </div>
       </fieldset>
     </div>
 
@@ -190,12 +200,12 @@
 
 {{/* One deduction line per AccountsReview.Lines entry. Each cell carries its
      own small label for the phone layout, where the row becomes a card. */}}
-{{define "deduction_row"}}{{range .AccountsReview.Lines}}
+{{define "deduction_row"}}{{$dedErr := .AccountsReview.DedError}}{{range $i, $l := .AccountsReview.Lines}}{{$first := and (eq $i 0) $dedErr}}
 <div class="ded-row">
   <div class="c-kind"><span class="ml" aria-hidden="true">Kind</span><select name="ded_kind" aria-label="Kind"><option value="tds" {{select .Kind "tds"}}>TDS</option><option value="tcs" {{select .Kind "tcs"}}>TCS</option><option value="gst" {{select .Kind "gst"}}>GST</option><option value="other" {{select .Kind "other"}}>Other</option></select></div>
   <div class="c-sec"><span class="ml" aria-hidden="true">Section</span><input name="ded_section" aria-label="Section" value="{{.Section}}"></div>
   <div class="c-rate"><span class="ml" aria-hidden="true">Rate %</span><input name="ded_rate" aria-label="Rate" value="{{.Rate}}" inputmode="decimal"></div>
-  <div class="c-amt"><span class="ml" aria-hidden="true">Amount</span><span class="amt-in"><input name="ded_amount" aria-label="Amount" value="{{.Amount}}" inputmode="decimal"{{if .Bad}} class="bad" aria-invalid="true"{{end}}></span></div>
+  <div class="c-amt"><span class="ml" aria-hidden="true">Amount</span><span class="amt-in"><input name="ded_amount" aria-label="Amount" value="{{.Amount}}" inputmode="decimal"{{if .Bad}} class="bad" aria-invalid="true"{{end}}{{if $first}} aria-describedby="ded-error" autofocus{{end}}></span></div>
   <div class="c-note"><span class="ml" aria-hidden="true">Note</span><input name="ded_note" aria-label="Note" value="{{.Note}}" placeholder="Note (optional)"></div>
   <div class="c-x"><button class="x" type="button" data-ded-remove aria-label="Remove this deduction">✕</button></div>
 </div>{{end}}{{end}}

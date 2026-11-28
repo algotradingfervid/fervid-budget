@@ -50,7 +50,7 @@ func TestR1ReviewReReviewShowsUnpaidBalance(t *testing.T) {
 
 	resp := s.postForm(f.path("accounts-approve"), url.Values{
 		"revision": {requestRevisionFromPage(t, page)}, "assignee_id": {fmt.Sprint(f.acc.ID)},
-		"ded_kind": {"tds"}, "ded_section": {"194C"}, "ded_rate": {"2"}, "ded_amount": {"1,000"}, "ded_note": {""},
+		"deductions": {"deduct"}, "ded_kind": {"tds"}, "ded_section": {"194C"}, "ded_rate": {"2"}, "ded_amount": {"1,000"}, "ded_note": {""},
 	})
 	requireStatus(t, resp, http.StatusSeeOther)
 	resp.Body.Close()
@@ -80,7 +80,7 @@ func TestR1ReviewReReviewRefusalNamesTheBalance(t *testing.T) {
 	page := f.s.get(f.path("accounts-review"))
 	resp := f.s.postForm(f.path("accounts-approve"), url.Values{
 		"revision": {requestRevisionFromPage(t, page)}, "assignee_id": {fmt.Sprint(f.acc.ID)},
-		"ded_kind": {"tds"}, "ded_section": {""}, "ded_rate": {""}, "ded_amount": {"60,000"}, "ded_note": {""},
+		"deductions": {"deduct"}, "ded_kind": {"tds"}, "ded_section": {""}, "ded_rate": {""}, "ded_amount": {"60,000"}, "ded_note": {""},
 	})
 	body := responseBody(t, resp)
 	if resp.StatusCode != http.StatusBadRequest {
@@ -190,7 +190,7 @@ func TestR1ReviewRequestPageKeepsEarlierDeductions(t *testing.T) {
 	page := s.get(f.path("accounts-review"))
 	resp := s.postForm(f.path("accounts-approve"), url.Values{
 		"revision": {requestRevisionFromPage(t, page)}, "assignee_id": {fmt.Sprint(f.acc.ID)},
-		"ded_kind": {"gst"}, "ded_section": {""}, "ded_rate": {""}, "ded_amount": {"1,800"}, "ded_note": {""},
+		"deductions": {"deduct"}, "ded_kind": {"gst"}, "ded_section": {""}, "ded_rate": {""}, "ded_amount": {"1,800"}, "ded_note": {""},
 	})
 	requireStatus(t, resp, http.StatusSeeOther)
 	resp.Body.Close()

@@ -132,6 +132,7 @@ test.describe.serial('CR-03/05 · Accounts review client-side wording', () => {
     await amount.fill('2000');
     await expect(hint).toBeHidden();
     await expect(amount).not.toHaveClass(/\bbad\b/);
+    await amPage.getByRole('radio', { name: 'Deduct from this payment' }).check();
     await amPage.locator('.picker label.pk', { hasText: colleague.name }).click();
     await amPage.getByRole('button', { name: /^Approve & assign to / }).click();
     await expect(amPage).toHaveURL(new RegExp(`/accounts-review\\?assigned=${id}$`));

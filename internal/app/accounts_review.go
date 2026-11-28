@@ -44,6 +44,7 @@ type AccountsReviewView struct {
 
 	// The review page (screens B and B2).
 	Verbal      bool // a pending urgent request on a verbal approval
+	Deduct      bool // CR-06: "Deduct from this payment" is chosen, else "No deductions"
 	Lines       []ReviewDeductionLine
 	Suggestion  string
 	Approved    int64 // the approved amount the request completes at
@@ -63,6 +64,8 @@ type AccountsReviewView struct {
 	Error       string // the banner's title
 	ErrorBody   string
 	LineError   string
+	DedError    string // CR-06 D3: "Deduct" chosen with only blank lines
+	ChoiceError string // CR-06 D4: no valid deductions choice was posted
 	SendBack    bool // reopen the send-back window
 	SendBackErr string
 	Comment     string
@@ -224,13 +227,13 @@ func (a *App) accountsReviewPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
 		return
 	}
-	lines, err := a.savedOrSuggestedLines(r, req)
+	lines, deduct, err := a.savedOrSuggestedLines(r, req)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
 	a.renderReview(w, r, http.StatusOK, req, func(v *AccountsReviewView) {
-		v.Lines = lines
+		v.Lines, v.Deduct = lines, deduct
 		if len(lines) == 1 && v.Suggestion == "" {
 			v.Suggestion = a.vendorSuggestion(r, req)
 		}
@@ -274,7 +277,12 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 			view.FirstName = c.First
 		}
 	}
-	view.Summary, view.Net = deductionSummary(view.Gross, view.Lines)
+	// Under "No deductions" the lines stay in the editor but count for
+	// nothing, so the net drawn without JS is what will be paid (CR-06 D2).
+	view.Net = view.Gross
+	if view.Deduct || view.ChoiceError != "" {
+		view.Summary, view.Net = deductionSummary(view.Gross, view.Lines)
+	}
 	data.AccountsReview = view
 	if status != http.StatusOK {
 		data.RequestRevision = r.FormValue("revision") // a stale form stays stale
@@ -422,24 +430,27 @@ func firstName(name string) string {
 }
 
 // savedOrSuggestedLines is what the deductions editor starts with: the lines
-// saved on the request (a draft kept from an earlier review), else one TDS
-// line suggested from the vendor master, else one empty line.
-func (a *App) savedOrSuggestedLines(r *http.Request, req store.Request) ([]ReviewDeductionLine, error) {
+// saved on the request (a draft kept from an earlier review, or the lines
+// pending after an installment), else one TDS line suggested from the vendor
+// master (never for a statutory payment), else one empty line. deduct is
+// the switch's default (CR-06 D1): "Deduct" exactly when lines were
+// pre-filled, so saved lines are never hidden and then cleared on approve.
+func (a *App) savedOrSuggestedLines(r *http.Request, req store.Request) ([]ReviewDeductionLine, bool, error) {
 	saved, err := a.st.RequestDeductions(r.Context(), req.ID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if len(saved) > 0 {
 		lines := make([]ReviewDeductionLine, len(saved))
 		for i, d := range saved {
 			lines[i] = ReviewDeductionLine{Kind: d.Kind, Section: d.Section, Rate: d.Rate, Amount: typedAmount(d.Amount), Note: d.Note}
 		}
-		return lines, nil
+		return lines, true, nil
 	}
-	if section, rate, ok := a.vendorTDS(r, req); ok {
-		return []ReviewDeductionLine{{Kind: "tds", Section: section, Rate: rate, Amount: typedAmount(rateAmount(approvedOf(req), rate))}}, nil
+	if section, rate, ok := a.vendorTDS(r, req); ok && req.Type != "statutory" {
+		return []ReviewDeductionLine{{Kind: "tds", Section: section, Rate: rate, Amount: typedAmount(rateAmount(approvedOf(req), rate))}}, true, nil
 	}
-	return []ReviewDeductionLine{{Kind: "tds"}}, nil
+	return []ReviewDeductionLine{{Kind: "tds"}}, false, nil
 }
 
 // vendorTDS is the TDS section and rate on the request's vendor, when both are
@@ -476,10 +487,11 @@ func ratePercent(rate string) (float64, bool) {
 	return f, err == nil && f <= 100
 }
 
-// vendorSuggestion is the hint under a line pre-filled from the vendor master.
+// vendorSuggestion is the hint under a line pre-filled from the vendor
+// master; a statutory payment gets none (CR-06 D1).
 func (a *App) vendorSuggestion(r *http.Request, req store.Request) string {
 	section, rate, ok := a.vendorTDS(r, req)
-	if !ok {
+	if !ok || req.Type == "statutory" {
 		return ""
 	}
 	return "Suggested from the vendor master: " + section + " at " + rate + "% of " + money.FormatPaise(approvedOf(req)) + ". Change it if this invoice is different."
@@ -573,6 +585,12 @@ func deductionSummary(gross int64, lines []ReviewDeductionLine) ([]DeductionSumm
 	return out, net
 }
 
+// The deductions switch's refusals (CR-06 D3, D4).
+const (
+	msgAddADeduction    = "Add a deduction, or choose No deductions."
+	msgChooseDeductions = "Choose whether to deduct anything from this payment."
+)
+
 // accountsApprove approves a request for payment and assigns it (POST
 // /requests/{id}/accounts-approve). A verbal-approval request is taken on its
 // verbal approval in the same step (spec §7.4).
@@ -583,7 +601,21 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	u := auth.CurrentUser(r)
 	lines := postedLines(r)
-	ds, err := lineDeductions(lines)
+	choice := r.FormValue("deductions")
+	var ds []store.Deduction
+	var err error
+	switch choice {
+	case "none":
+		// D2: the lines stay on the form for switching back, but none is saved.
+	case "deduct":
+		if len(lines) == 0 {
+			err = fmt.Errorf("%w: %s", store.ErrValidation, msgAddADeduction)
+		} else {
+			ds, err = lineDeductions(lines)
+		}
+	default:
+		err = fmt.Errorf("%w: %s", store.ErrValidation, msgChooseDeductions)
+	}
 	d := store.AccountsDecision{AssigneeID: parseID(r.FormValue("assignee_id")), Deductions: ds, Note: r.FormValue("note"), Revision: r.FormValue("revision")}
 	verbal := verbalReviewable(req)
 	if err == nil {
@@ -613,10 +645,18 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 		}
 		a.renderReview(w, r, status, fresh, func(v *AccountsReviewView) {
 			v.Lines, v.AssigneeID, v.Note, v.Checked = lines, d.AssigneeID, r.FormValue("note"), r.FormValue("checked") == "on"
+			v.Deduct = choice == "deduct"
 			if len(v.Lines) == 0 {
 				v.Lines = []ReviewDeductionLine{{Kind: "tds"}}
 			}
 			v.Error = friendly(err)
+			switch v.Error {
+			case msgAddADeduction:
+				v.DedError, v.ErrorBody = v.Error, "You chose to deduct from this payment, but every deduction line is blank. Nothing was saved."
+				v.Lines[0].Bad = true
+			case msgChooseDeductions:
+				v.ChoiceError, v.ErrorBody = v.Error, "Nothing was saved."
+			}
 			if strings.HasPrefix(v.Error, strings.TrimSuffix(store.MsgNetNotPositive, ".")) {
 				markAmounts(v.Lines, func(int64) bool { return true })
 				_, net := deductionSummary(v.Gross, v.Lines)
@@ -676,8 +716,8 @@ func (a *App) accountsSendBack(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.renderReview(w, r, status, req, func(v *AccountsReviewView) {
-			lines, _ := a.savedOrSuggestedLines(r, req)
-			v.Lines, v.SendBack, v.Comment = lines, true, comment
+			lines, deduct, _ := a.savedOrSuggestedLines(r, req)
+			v.Lines, v.Deduct, v.SendBack, v.Comment = lines, deduct, true, comment
 			v.SendBackErr = friendly(err)
 			if strings.HasPrefix(v.SendBackErr, "Write what needs fixing") {
 				v.SendBackErr = "Write what needs fixing. " + req.ManagerName + " and " + req.RequesterName + " will read it."
