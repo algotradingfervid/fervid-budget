@@ -220,7 +220,7 @@ func requestListQuery(opts RequestPageOptions) (string, []any) {
 	clause, args := requestWhere(opts.RequestListOptions)
 	// Urgent first, then oldest first, so the request kept waiting longest is
 	// at the top. Timestamps are only to the second, so id breaks ties in
-	// arrival order. idx_requests_list_order (migration v25) holds exactly this
+	// arrival order. idx_requests_list_order (migration v23) holds exactly this
 	// order, so a page reads its rows off the index instead of sorting the
 	// whole table.
 	order := ` ORDER BY r.urgent DESC, r.created_at, r.id`
