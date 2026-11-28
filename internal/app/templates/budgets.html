@@ -47,12 +47,12 @@
         <tr>
           <td class="t-lead" data-label="Month"><strong>{{.Month}}</strong><br><small>{{.HeadCount}} {{plural .HeadCount "head" "heads"}}</small></td>
           <td data-label="Status"><span><span class="pill {{.Status}}">{{planStatusText .Status}}</span>{{if .LockedAt}}<br><small>{{datep .LockedAt}}</small>{{end}}</span></td>
-          <td data-label="Source">{{if .SourceMonth}}{{.SourceMonth}}{{else}}<span class="muted">Manual</span>{{end}}</td>
+          <td data-label="Source">{{if .LockOnly}}<span class="muted">Locked only</span>{{else if .SourceMonth}}{{.SourceMonth}}{{else}}<span class="muted">Manual</span>{{end}}</td>
           <td class="num" data-label="Budget">{{money .Budget}}</td>
           <td class="num" data-label="Actual">{{money .Actual}}</td>
           <td class="num {{varClass .Variance}}" data-label="Remaining">{{money .Variance}}</td>
           <td class="num" data-label="Used">{{.UsedPercent}}</td>
-          <td data-label="Created">{{if .CreatedAt}}{{datep .CreatedAt}}{{else}}<span class="muted">Imported history</span>{{end}}</td>
+          <td data-label="Created">{{if .LockOnly}}<span class="muted">Locked only</span>{{else if .CreatedAt}}{{datep .CreatedAt}}{{else}}<span class="muted">Imported history</span>{{end}}</td>
           <td class="actions-cell" data-label="Actions"><span><a class="btn small" href="/grid?month={{.Month}}">Grid</a><a class="btn small outline" href="/budgets?month={{.Month}}">Budget</a><a class="btn small outline" href="/payments?month={{.Month}}">Payments</a><a class="btn small outline" href="/reports/heads?from={{.Month}}&to={{.Month}}">Report</a></span></td>
         </tr>
       {{else}}

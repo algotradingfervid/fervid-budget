@@ -5,11 +5,41 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fervidbudget/internal/money"
 	"fmt"
 	"strings"
 	"time"
 )
+
+// spendRowsSQL is the one spend rule behind every budget-versus-actual figure
+// (Grid, ListMonthPlans, HeadMonthFigures): one row (paid_on, head_id, amount)
+// per charge to a head, for every month. Callers filter or group it.
+//
+// A recoverable payment is a deposit, not an expense: it never counts as
+// budget actuals. The COALESCE keeps payments with no linked request counting
+// as spend. A split statutory payment (CR-03/05) charges its payment_splits
+// lines to their heads in place of its own head_id; a statutory payment
+// outside the budget has no head and no lines, so it counts nowhere. A voided
+// payment charges 0 but still yields a row, which keeps a retired head's row
+// in that month's grid.
+//
+// Filtering the rows by paid_on range (paid_on >= ? AND paid_on < ?) lets
+// SQLite push the range into both branches and use idx_payments_paid_on.
+const spendRowsSQL = `SELECT py.paid_on AS paid_on, py.head_id AS head_id, CASE WHEN py.voided_at IS NULL THEN py.amount ELSE 0 END AS amount
+		FROM payments py LEFT JOIN payment_requests pr ON pr.id=py.request_id
+		WHERE py.head_id IS NOT NULL AND COALESCE(pr.treatment,'') <> 'recoverable'
+			AND NOT EXISTS(SELECT 1 FROM payment_splits sx WHERE sx.payment_id=py.id)
+		UNION ALL
+		SELECT py.paid_on, ps.head_id, CASE WHEN py.voided_at IS NULL THEN ps.amount ELSE 0 END
+		FROM payment_splits ps JOIN payments py ON py.id=ps.payment_id LEFT JOIN payment_requests pr ON pr.id=py.request_id
+		WHERE COALESCE(pr.treatment,'') <> 'recoverable'`
+
+// gridRowRule is which heads get a row in a month's grid, and so count in its
+// head total: every open head (head and project both active), plus a retired
+// one with a budget or a spend row that month. It needs heads as h, projects
+// as p, the month's budgets row as b and the head's spend that month as hs.
+const gridRowRule = `((h.active=1 AND p.active=1) OR b.id IS NOT NULL OR hs.head_id IS NOT NULL)`
 
 // Grid builds the budget-versus-actual table for one month ("YYYY-MM"; an
 // invalid month means this month): one row per head, grouped by project, with
@@ -20,29 +50,15 @@ func (s *Store) Grid(ctx context.Context, month, status, q string) (GridData, er
 	if !validMonth(month) {
 		month = time.Now().Format("2006-01")
 	}
-	// A recoverable payment is a deposit, not an expense: it never counts as
-	// budget actuals. The COALESCE keeps payments with no linked request
-	// counting as spend. A split statutory payment (CR-03/05) charges its
-	// payment_splits lines to their heads in place of its own head_id; a
-	// statutory payment outside the budget has no head and no lines, so it
-	// counts nowhere. Voided payments charge nothing but, as before, still
-	// keep a retired head's row in the month.
-	rows, err := s.db.QueryContext(ctx, `WITH spend(head_id,amount) AS (
-			SELECT py.head_id, CASE WHEN py.voided_at IS NULL THEN py.amount ELSE 0 END
-			FROM payments py LEFT JOIN payment_requests pr ON pr.id=py.request_id
-			WHERE py.head_id IS NOT NULL AND substr(py.paid_on,1,7)=? AND COALESCE(pr.treatment,'') <> 'recoverable'
-				AND NOT EXISTS(SELECT 1 FROM payment_splits sx WHERE sx.payment_id=py.id)
-			UNION ALL
-			SELECT ps.head_id, CASE WHEN py.voided_at IS NULL THEN ps.amount ELSE 0 END
-			FROM payment_splits ps JOIN payments py ON py.id=ps.payment_id LEFT JOIN payment_requests pr ON pr.id=py.request_id
-			WHERE substr(py.paid_on,1,7)=? AND COALESCE(pr.treatment,'') <> 'recoverable'),
-		head_spend AS (SELECT head_id, SUM(amount) AS actual FROM spend GROUP BY head_id)
+	from, to := monthBounds(month)
+	rows, err := s.db.QueryContext(ctx, `WITH spend AS (`+spendRowsSQL+`),
+		head_spend AS (SELECT head_id, SUM(amount) AS actual FROM spend WHERE paid_on>=? AND paid_on<? GROUP BY head_id)
 		SELECT p.id,p.name,h.id,h.name,h.active,p.active,COALESCE(h.due_day,''),COALESCE(b.amount,0),COALESCE(hs.actual,0)
 		FROM heads h JOIN projects p ON p.id=h.project_id
 		LEFT JOIN budgets b ON b.head_id=h.id AND b.month=?
 		LEFT JOIN head_spend hs ON hs.head_id=h.id
-		WHERE (h.active=1 AND p.active=1) OR b.id IS NOT NULL OR hs.head_id IS NOT NULL
-		ORDER BY p.sort_order,p.name,h.sort_order,h.name`, month, month, month)
+		WHERE `+gridRowRule+`
+		ORDER BY p.sort_order,p.name,h.sort_order,h.name`, from, to, month)
 	if err != nil {
 		return GridData{}, err
 	}
@@ -51,9 +67,14 @@ func (s *Store) Grid(ctx context.Context, month, status, q string) (GridData, er
 	if g.Filtered {
 		g.ScopeLabel = "Filtered subtotal"
 	}
-	if lock, err := s.MonthLock(ctx, month); err == nil {
-		g.Locked = true
-		g.Lock = lock
+	// A lock that fails to read is an error, not an open month: the grid's
+	// lock badge and its lock and unlock buttons follow this answer.
+	lock, err := s.MonthLock(ctx, month)
+	switch {
+	case err == nil:
+		g.Locked, g.Lock = true, lock
+	case !errors.Is(err, ErrNotFound):
+		return g, err
 	}
 	groupAt := map[int64]int{} // project id -> index in g.Groups
 	q = strings.ToLower(strings.TrimSpace(q))
@@ -141,6 +162,17 @@ func (s *Store) Report(ctx context.Context, fromMonth, toMonth, mode string) ([]
 		}
 	}
 	return out, nil
+}
+
+// monthBounds returns the paid_on range [from, to) that holds the dates of
+// month ("YYYY-MM"): from is the month itself and to the month after it. Every
+// "YYYY-MM-DD" date in the month sorts inside the range and no other does.
+func monthBounds(month string) (from, to string) {
+	start, err := time.Parse("2006-01", month)
+	if err != nil {
+		return month, month
+	}
+	return month, start.AddDate(0, 1, 0).Format("2006-01")
 }
 
 // monthRange lists the months from one "YYYY-MM" to another, inclusive, in

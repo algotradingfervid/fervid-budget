@@ -224,7 +224,7 @@ func TestMigrationV22IsIdempotent(t *testing.T) {
 // was, the new columns hold their defaults, and the statuses do not move.
 func TestMigrationV22LeavesV21RowsUntouched(t *testing.T) {
 	saved := migrations
-	if saved[20].Version != 21 || saved[len(saved)-1].Version != 22 {
+	if saved[20].Version != 21 || saved[len(saved)-1].Version != 26 {
 		t.Fatalf("migration list changed shape: v%d, last v%d", saved[20].Version, saved[len(saved)-1].Version)
 	}
 	migrations = saved[:21]
@@ -274,8 +274,8 @@ func TestMigrationV22LeavesV21RowsUntouched(t *testing.T) {
 		t.Fatalf("v21 -> v22: %v", err)
 	}
 	var version int
-	if err := s.DB().QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 22 {
-		t.Fatalf("user_version = %d, %v; want 22", version, err)
+	if err := s.DB().QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 26 {
+		t.Fatalf("user_version = %d, %v; want 26", version, err)
 	}
 	for _, id := range ids {
 		after := advRowSnapshot(t, s, id)

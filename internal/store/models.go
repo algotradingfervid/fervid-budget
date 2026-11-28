@@ -136,6 +136,7 @@ type MonthPlan struct {
 	Locked        bool
 	LockedAt      *time.Time
 	LockReason    string
+	LockOnly      bool // listed only because it is locked: no plan, budget or payment
 }
 
 // Payment is one ledger row: money that left the bank against a head (or, for

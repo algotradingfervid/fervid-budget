@@ -60,6 +60,9 @@ type migration struct {
 //	    statutory columns, deduction / split / statutory category tables,
 //	    the accounts_review_enabled setting (off), new grants for Admin, the
 //	    Accounts Manager role, three notification rules
+//	v26 financial limits keep a running total per table (financial_totals)
+//	    instead of re-adding the whole table on every row written; the
+//	    triggers are rebuilt and the totals counted from the existing rows
 var migrations = []migration{
 	{
 		Version: 1,
@@ -386,6 +389,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 20, Name: "budget_lines", Up: upBudgetLines},
 	{Version: 21, Name: "verbal_approval", Up: upVerbalApproval},
 	{Version: 22, Name: "accounts_manager_statutory", Up: upAccountsManagerStatutory},
+	{Version: 26, Name: "financial_running_totals", Up: installFinancialLimitsTx},
 }
 
 // upAccountsManagerStatutory is migration v22 (CR-03/05, Accounts review and
