@@ -380,7 +380,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     const pills = await adminPage.locator('.t-cards tbody tr td[data-label="Email"] .pill').allTextContents();
     // Asserted as a count, because a row that failed to seed would otherwise
     // pass this test silently.
-    expect(pills.length, 'every seeded event has an Email cell').toBe(28);
+    expect(pills.length, 'every seeded event has an Email cell').toBe(29);
     for (const text of pills) {
       expect(text.trim(), 'every seeded event ships with email Off').toBe('Off');
     }
@@ -730,7 +730,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     await adminPage.goto('/admin/notifications');
     const rows = adminPage.locator('.t-cards tbody tr');
     const count = await rows.count();
-    expect(count, 'one row per seeded event').toBe(28);
+    expect(count, 'one row per seeded event').toBe(29);
     for (let i = 0; i < count; i++) {
       await expect(rows.nth(i).locator('td[data-label="In-app"] .pill')).toHaveText('On');
     }
