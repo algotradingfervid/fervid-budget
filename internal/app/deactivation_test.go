@@ -130,7 +130,7 @@ func TestRequestsExportCarriesTheApprovedAmount(t *testing.T) {
 		url.Values{"approved_amount": {"1000.00"}, "reason": {"Capped at the policy rate"}}), http.StatusSeeOther)
 
 	body := s.get("/requests/export.csv?bucket=all")
-	if !strings.HasPrefix(body, "Number,Status,Type,Title,Amount,Approved amount,Payee,") {
+	if !strings.HasPrefix(body, "\uFEFFNumber,Status,Type,Title,Amount,Approved amount,Payee,") {
 		t.Fatalf("export header lacks the approved-amount column: %s", strings.SplitN(body, "\n", 2)[0])
 	}
 	for _, line := range strings.Split(body, "\n") {

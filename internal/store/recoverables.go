@@ -193,8 +193,8 @@ func listRecoverableCategories(ctx context.Context, q querier, activeOnly bool) 
 // category keeps its code, because requests resolve their rules by it.
 func (s *Store) UpsertRecoverableCategory(ctx context.Context, actor User, id int64, name string, requiresProject, requiresCounterparty, active bool, sortOrder int) (int64, error) {
 	name = strings.TrimSpace(name)
-	if name == "" {
-		return 0, fmt.Errorf("%w: recoverable category name is required", ErrValidation)
+	if err := checkName("recoverable category", name); err != nil {
+		return 0, err
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
@@ -202,6 +202,7 @@ func (s *Store) UpsertRecoverableCategory(ctx context.Context, actor User, id in
 	}
 	defer tx.Rollback()
 	var savedID int64
+	var before map[string]any
 	action := "update"
 	if id == 0 {
 		code := categoryCode(name)
@@ -218,6 +219,11 @@ func (s *Store) UpsertRecoverableCategory(ctx context.Context, actor User, id in
 		}
 		action = "create"
 	} else {
+		current, err := scanRecoverableCategory(tx.QueryRowContext(ctx, recoverableCategorySelect+` WHERE id=?`, id))
+		if err != nil {
+			return 0, classify(err)
+		}
+		before = recoverableCategoryAudit(current.Name, current.RequiresProject, current.RequiresCounterparty, current.Active, current.SortOrder)
 		// code is deliberately not in the SET list: it is the identity existing
 		// requests resolve their field rules by.
 		if _, err := tx.ExecContext(ctx, `UPDATE recoverable_categories SET name=?, requires_project=?, requires_counterparty=?, active=?, sort_order=? WHERE id=?`,
@@ -227,13 +233,20 @@ func (s *Store) UpsertRecoverableCategory(ctx context.Context, actor User, id in
 		savedID = id
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name, Action: action,
-		EntityType: "recoverable_category", EntityID: &savedID, Summary: "Saved recoverable category " + name}); err != nil {
+		EntityType: "recoverable_category", EntityID: &savedID, Summary: "Saved recoverable category " + name,
+		Before: before, After: recoverableCategoryAudit(name, requiresProject, requiresCounterparty, active, sortOrder)}); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
 	return savedID, nil
+}
+
+// recoverableCategoryAudit is a category's editable fields as its audit row
+// records them.
+func recoverableCategoryAudit(name string, requiresProject, requiresCounterparty, active bool, sortOrder int) map[string]any {
+	return map[string]any{"name": name, "requires_project": requiresProject, "requires_counterparty": requiresCounterparty, "active": active, "sort_order": sortOrder}
 }
 
 // DeleteRecoverableCategory removes a category that no request uses yet, such

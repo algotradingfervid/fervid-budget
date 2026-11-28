@@ -52,7 +52,7 @@ type PageData struct {
 	Heads                []store.Head
 	Users                []store.User
 	Payments             []store.Payment
-	PaymentTotal         int64
+	PaymentPage          store.PaymentPage
 	Payment              store.Payment
 	PaymentAmount        string
 	SubmissionKey        string
@@ -160,9 +160,12 @@ type PageData struct {
 	// existing one, so the template asks one question.
 	VendorEditable bool
 
-	// Deactivation is the warning shown before retiring a head or a person that
-	// unfinished requests still depend on.
+	// Deactivation is the warning shown before retiring a project, a head or a
+	// person that unfinished requests still depend on.
 	Deactivation *DeactivationConfirm
+
+	// MasterForm is a refused project or head save, shown back on its screen.
+	MasterForm *masterForm
 
 	// Payment requests. Request2 is the request a screen is about (named so
 	// it is not confused with the *http.Request every handler holds).
