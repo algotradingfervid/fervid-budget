@@ -62,6 +62,9 @@ type migration struct {
 //	    Accounts Manager role, three notification rules
 //	v23 idx_requests_list_order: the request lists' sort order as an index
 //	v24 index payments(entered_by, voided_at) for the "my payments" badge
+//	v25 financial limits keep a running total per table (financial_totals)
+//	    instead of re-adding the whole table on every row written; the
+//	    triggers are rebuilt and the totals counted from the existing rows
 var migrations = []migration{
 	{
 		Version: 1,
@@ -390,6 +393,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 22, Name: "accounts_manager_statutory", Up: upAccountsManagerStatutory},
 	{Version: 23, Name: "request_list_order_index", Up: upRequestListOrderIndex},
 	{Version: 24, Name: "payments_entered_by_index", Up: upPaymentsEnteredByIndex},
+	{Version: 25, Name: "financial_running_totals", Up: installFinancialLimitsTx},
 }
 
 // upPaymentsEnteredByIndex is migration v24: the "my payments" nav badge counts
