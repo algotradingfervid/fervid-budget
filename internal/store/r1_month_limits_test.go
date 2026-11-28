@@ -235,8 +235,8 @@ func TestR1MonthMigrationV25RebuildsTriggersAndCountsExistingTotals(t *testing.T
 		t.Fatal(err)
 	}
 	var version int
-	if err := s.DB().QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 25 {
-		t.Fatalf("user_version %d %v", version, err)
+	if err := s.DB().QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != migrations[len(migrations)-1].Version {
+		t.Fatalf("user_version %d %v, want the latest migration", version, err)
 	}
 	if after := snapshot(); after != before {
 		t.Fatalf("migration changed rows\n before %s\n after  %s", before, after)
