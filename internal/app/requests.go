@@ -980,7 +980,7 @@ func (a *App) requestApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	amount, err := money.ParsePaise(r.FormValue("approved_amount"))
 	if err != nil {
-		a.refuseRequestApproval(w, r, "Enter the amount you are approving.")
+		a.refuseRequestApproval(w, r, "Enter the amount you are approving.", false)
 		return
 	}
 	locked, err := a.lockedApprovalMonth(r.Context(), req.NeededBy)
@@ -995,7 +995,7 @@ func (a *App) requestApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := a.st.ApproveRequestAtRevision(r.Context(), u, req.ID, amount, r.FormValue("note"), r.FormValue("revision")); err != nil {
 		if errors.Is(err, store.ErrValidation) {
-			a.refuseRequestApproval(w, r, friendly(err))
+			a.refuseRequestApproval(w, r, friendly(err), true)
 			return
 		}
 		a.respondStoreError(w, r, err)
@@ -1008,8 +1008,10 @@ func (a *App) requestApprove(w http.ResponseWriter, r *http.Request) {
 
 // refuseRequestApproval shows the request page again with the approve sheet
 // open and message on it (400). The request is re-read first, so if someone
-// else decided it meanwhile the sheet is not offered again.
-func (a *App) refuseRequestApproval(w http.ResponseWriter, r *http.Request, message string) {
+// else decided it meanwhile the sheet is not offered again: a refusal from the
+// store (fromStore) then shows the request as it stands now, and any other
+// message (an unreadable amount) is answered on its own.
+func (a *App) refuseRequestApproval(w http.ResponseWriter, r *http.Request, message string, fromStore bool) {
 	req, ok := a.loadViewableRequest(w, r)
 	if !ok {
 		return
@@ -1017,6 +1019,10 @@ func (a *App) refuseRequestApproval(w http.ResponseWriter, r *http.Request, mess
 	u := auth.CurrentUser(r)
 	if req.ManagerID != u.ID || req.RequesterID == u.ID {
 		a.respondStoreError(w, r, store.ErrForbidden)
+		return
+	}
+	if req.Status != "pending" && fromStore {
+		a.renderMovedOn(w, r, req, message)
 		return
 	}
 	if req.Status != "pending" {
@@ -1033,6 +1039,81 @@ func (a *App) refuseRequestApproval(w http.ResponseWriter, r *http.Request, mess
 	data.ApprovalRawAmount = r.FormValue("approved_amount")
 	data.ApprovalNote = r.FormValue("note")
 	a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
+}
+
+// decideRequest is changeRequest for an approver's decision. decidable says
+// whether the request is still in a state the decision applies to. When the
+// store refuses the decision and the request has moved on meanwhile (decided
+// in another tab, withdrawn, cancelled), the approver sees the request as it
+// stands now with a message saying what happened, instead of a bare error
+// page. Any other refusal is answered as changeRequest answers it.
+func (a *App) decideRequest(w http.ResponseWriter, r *http.Request, event, dest string, decidable func(store.Request) bool, change requestChange) {
+	req, ok := a.loadViewableRequest(w, r)
+	if !ok {
+		return
+	}
+	if err := change(r.Context(), auth.CurrentUser(r), req.ID); err != nil {
+		if !a.refuseMovedOn(w, r, err, decidable) {
+			a.respondStoreError(w, r, err)
+		}
+		return
+	}
+	a.fire(r, event, req.ID)
+	http.Redirect(w, r, strings.ReplaceAll(dest, "{id}", strconv.FormatInt(req.ID, 10)), http.StatusSeeOther)
+}
+
+// refuseMovedOn answers a decision refused with err when the request in the
+// URL is no longer decidable, and reports whether it did. The request is read
+// again because the store's refusal says only that it could not decide.
+func (a *App) refuseMovedOn(w http.ResponseWriter, r *http.Request, err error, decidable func(store.Request) bool) bool {
+	if !errors.Is(err, store.ErrValidation) {
+		return false
+	}
+	req, rerr := a.st.Request(r.Context(), pathID(r))
+	if rerr != nil || !a.canSeeRequest(r, req) || decidable(req) {
+		return false
+	}
+	a.renderMovedOn(w, r, req, friendly(err))
+	return true
+}
+
+// renderMovedOn shows req as it stands now (400, as the refusal it is), with
+// a message saying what happened to it, that nothing was saved, and the
+// store's refusal.
+func (a *App) renderMovedOn(w http.ResponseWriter, r *http.Request, req store.Request, refusal string) {
+	data, err := a.requestDetailData(r, req, req.Number)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	data.Error = movedOnMessage(req, auth.CurrentUser(r).ID) + ", so nothing was saved (" + strings.TrimSuffix(refusal, ".") + "). This is the request as it stands now."
+	a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
+}
+
+// movedOnMessage says what happened to a request since the approver opened
+// it, naming who acted ("you" when it was the reader, in another tab). It has
+// no full stop, so renderMovedOn can go on with the sentence.
+func movedOnMessage(req store.Request, viewerID int64) string {
+	who := func(id int64, name string) string {
+		if id == viewerID {
+			return "you"
+		}
+		return name
+	}
+	switch {
+	case req.Status == "rejected":
+		return "This request was already rejected by " + who(req.ManagerID, req.ManagerName)
+	case req.Status == "returned":
+		return "This request was already sent back for correction by " + who(req.ManagerID, req.ManagerName)
+	case req.Status == "withdrawn":
+		return "This request was withdrawn by " + who(req.RequesterID, req.RequesterName)
+	case req.Status == "cancelled":
+		return "This request was already cancelled"
+	case req.ApprovedBy != nil:
+		return "This request was already approved by " + who(*req.ApprovedBy, req.ApprovedByName)
+	default:
+		return "This request has moved on and is now " + strings.ToLower(requestStatusText(req.Status))
+	}
 }
 
 // lockedApprovalMonth returns the YYYY-MM month of neededBy when that month is
@@ -1080,16 +1161,26 @@ func (a *App) changeRequest(w http.ResponseWriter, r *http.Request, event, dest 
 
 // requestReturn sends a pending request back to its requester for correction.
 func (a *App) requestReturn(w http.ResponseWriter, r *http.Request) {
-	a.changeRequest(w, r, notify.EventRequestReturned, "/approvals", func(ctx context.Context, u store.User, id int64) error {
+	a.decideRequest(w, r, notify.EventRequestReturned, "/approvals", pendingDecision, func(ctx context.Context, u store.User, id int64) error {
 		return a.st.ReturnRequestAtRevision(ctx, u, id, r.FormValue("comment"), r.FormValue("revision"))
 	})
 }
 
 // requestReject rejects a pending request. A rejection is final.
 func (a *App) requestReject(w http.ResponseWriter, r *http.Request) {
-	a.changeRequest(w, r, notify.EventRequestRejected, "/approvals", func(ctx context.Context, u store.User, id int64) error {
+	a.decideRequest(w, r, notify.EventRequestRejected, "/approvals", pendingDecision, func(ctx context.Context, u store.User, id int64) error {
 		return a.st.RejectRequestAtRevision(ctx, u, id, r.FormValue("reason"), r.FormValue("revision"))
 	})
+}
+
+// pendingDecision and cancellableDecision say whether a request is still in a
+// state the approver's decision applies to: returning and rejecting decide a
+// pending request; cancelling outright ends one approved and not yet paid, or
+// one whose cancellation the requester asked for.
+func pendingDecision(req store.Request) bool { return req.Status == "pending" }
+
+func cancellableDecision(req store.Request) bool {
+	return req.AwaitingPayment() || req.Status == "cancellation_requested"
 }
 
 // requestWithdraw lets the requester take back a request that is not yet
@@ -1236,7 +1327,9 @@ func (a *App) requestCancellationDecide(w http.ResponseWriter, r *http.Request) 
 	id := pathID(r)
 	accept := r.FormValue("decision") == "accept"
 	if err := a.st.DecideCancellationAtRevision(r.Context(), auth.CurrentUser(r), id, accept, r.FormValue("note"), r.FormValue("revision")); err != nil {
-		a.respondStoreError(w, r, err)
+		if !a.refuseMovedOn(w, r, err, func(q store.Request) bool { return q.Status == "cancellation_requested" }) {
+			a.respondStoreError(w, r, err)
+		}
 		return
 	}
 	if accept {
@@ -1250,7 +1343,7 @@ func (a *App) requestCancellationDecide(w http.ResponseWriter, r *http.Request) 
 // requestCancelOutright is the approver cancelling a request nobody asked to
 // cancel. The requester is notified, since they did not see it coming.
 func (a *App) requestCancelOutright(w http.ResponseWriter, r *http.Request) {
-	a.changeRequest(w, r, notify.EventRequestCancelled, "/requests/{id}", func(ctx context.Context, u store.User, id int64) error {
+	a.decideRequest(w, r, notify.EventRequestCancelled, "/requests/{id}", cancellableDecision, func(ctx context.Context, u store.User, id int64) error {
 		return a.st.CancelRequestAtRevision(ctx, u, id, r.FormValue("reason"), r.FormValue("revision"))
 	})
 }
@@ -1282,30 +1375,37 @@ func (a *App) approvals(w http.ResponseWriter, r *http.Request) {
 		bucket = approvalTabs[0].Key
 	}
 	counts := map[string]int{}
-	var list []store.Request
+	var page store.RequestPage
 	for _, tab := range approvalTabs {
 		opts := store.RequestListOptions{Scope: a.auth.Scope(u, "request"), ViewerID: u.ID,
 			RoutedToViewer: true, Statuses: tab.Statuses, OrApprovalToRecord: tab.Key == "to-approve", Query: query}
-		n, err := a.st.CountRequests(r.Context(), opts)
+		if tab.Key != bucket {
+			n, err := a.st.CountRequests(r.Context(), opts)
+			if err != nil {
+				a.respondStoreError(w, r, err)
+				return
+			}
+			counts[tab.Key] = n
+			continue
+		}
+		// The tab on screen is paged like /requests. Decided is a history,
+		// read from the latest back; the waiting tabs keep the longest-waiting
+		// first.
+		var err error
+		page, err = a.st.ListRequestsPage(r.Context(), store.RequestPageOptions{RequestListOptions: opts,
+			Offset: int(parseID(r.URL.Query().Get("offset"))), NewestFirst: tab.Key == "decided"})
 		if err != nil {
 			a.respondStoreError(w, r, err)
 			return
 		}
-		counts[tab.Key] = n
-		if tab.Key != bucket {
-			continue
-		}
-		if list, err = a.st.ListRequests(r.Context(), opts); err != nil {
-			a.respondStoreError(w, r, err)
-			return
-		}
+		counts[tab.Key] = page.Total
 	}
-	paidOn, err := a.verbalPaidOn(r.Context(), list)
+	paidOn, err := a.verbalPaidOn(r.Context(), page.Requests)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	a.render(w, r, "approvals", PageData{Title: "Approvals", Requests: list, Bucket: bucket,
+	a.render(w, r, "approvals", PageData{Title: "Approvals", Requests: page.Requests, Page: page, Bucket: bucket,
 		Counts: counts, Query: query, VerbalPaidOn: paidOn})
 }
 
@@ -1350,7 +1450,7 @@ func (a *App) requestsExport(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, append([]string{csvText(req.Number), requestStatusText(csvText(req.Status)), typeLabel(req.Type), csvText(req.ShortTitle),
 			csvAmount(req.Amount), approved, csvText(req.Vendor), csvText(req.RequesterName), csvText(req.ManagerName),
-			req.CreatedAt.Format(time.DateOnly)}, verbalCSVCells(req, firstPaid[req.ID])...))
+			req.CreatedAt.Local().Format(time.DateOnly)}, verbalCSVCells(req, firstPaid[req.ID])...))
 	}
 	a.sendCSV(w, r, "requests.csv",
 		append([]string{"Number", "Status", "Type", "Title", "Amount", "Approved amount", "Payee", "Requester", "Approver", "Created"}, verbalCSVHeader...), rows)

@@ -143,7 +143,7 @@ func TestStatutoryCSVExports(t *testing.T) {
 	}
 	register := responseBody(t, resp)
 	lines := strings.Split(strings.TrimSpace(register), "\n")
-	if lines[0] != "Category,Period,Projects,Authority,Due,Paid,Reference,Amount,Interest & penalty,Status" {
+	if lines[0] != "\uFEFFCategory,Period,Projects,Authority,Due,Paid,Reference,Amount,Interest & penalty,Status" {
 		t.Fatalf("register CSV header = %q", lines[0])
 	}
 	mustContain(t, "register CSV", register,
@@ -152,7 +152,7 @@ func TestStatutoryCSVExports(t *testing.T) {
 
 	comparison := s.get("/reports/statutory/comparison.csv?from=2026-04&to=2026-11")
 	lines = strings.Split(strings.TrimSpace(comparison), "\n")
-	if lines[0] != "Period,Kind,Deducted,Paid to government,Difference" {
+	if lines[0] != "\uFEFFPeriod,Kind,Deducted,Paid to government,Difference" {
 		t.Fatalf("comparison CSV header = %q", lines[0])
 	}
 	mustContain(t, "comparison CSV", comparison, "2026-10,TDS,152400.00,148600.00,3800.00", "2026-10,TCS,4200.00,0.00,4200.00")

@@ -52,7 +52,7 @@ type PageData struct {
 	Heads                []store.Head
 	Users                []store.User
 	Payments             []store.Payment
-	PaymentTotal         int64
+	PaymentPage          store.PaymentPage
 	Payment              store.Payment
 	PaymentAmount        string
 	SubmissionKey        string

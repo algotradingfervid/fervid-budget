@@ -256,7 +256,7 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 	if err := checkStatutoryTx(ctx, tx, &in, 0); err != nil {
 		return 0, err
 	}
-	year, err := requestNumberYear(tx, time.Now().UTC())
+	year, err := localRequestNumberYear(tx, time.Now())
 	if err != nil {
 		return 0, err
 	}
