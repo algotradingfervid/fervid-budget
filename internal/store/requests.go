@@ -269,8 +269,8 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
   vendor_id,vendor_payee,short_title,amount,purpose,needed_by,invoice_no,invoice_date,expense_date,
   advance_reason,counterparty,expected_return_date,repayment_notes,urgent,urgency_reason,
   attachment_exception_reason,requester_id,manager_id,submitted_at,
-  statutory_category,statutory_period,challan_ref,penalty_amount)
- VALUES(?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?,?,?,?)`,
+  statutory_category,statutory_period,challan_ref,penalty_amount,duplicate_override_reason)
+ VALUES(?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?,?,?,?,?)`,
 		number, in.Treatment, in.Type, in.RecoverableCategory, categoryID,
 		nullableID(in.ProjectID), nullableID(in.HeadID),
 		nullableID(in.VendorID), in.VendorPayee, strings.TrimSpace(in.ShortTitle),
@@ -279,7 +279,8 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 		in.Counterparty, nullableText(in.ExpectedReturnDate), in.RepaymentNotes,
 		boolInt(in.Urgent), in.UrgencyReason, in.AttachmentExceptionReason,
 		actor.ID, in.ManagerID,
-		in.StatutoryCategory, in.StatutoryPeriod, strings.TrimSpace(in.ChallanRef), in.PenaltyAmount)
+		in.StatutoryCategory, in.StatutoryPeriod, strings.TrimSpace(in.ChallanRef), in.PenaltyAmount,
+		strings.TrimSpace(in.DuplicateReason))
 	if err != nil {
 		return 0, classify(err)
 	}
@@ -483,8 +484,15 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 	if in.ManagerID != before.ManagerID || in.Amount != before.Amount || (before.Urgent && !in.Urgent) {
 		clear = clearVerbalSQL
 	}
+	// A duplicate override reason covers one invoice or statutory period. An
+	// edit that keeps it and gives no reason keeps the stored one; an edit that
+	// moves the request stores exactly what it gave, which may be nothing.
+	reasonSQL := `duplicate_override_reason=COALESCE(NULLIF(?,''),duplicate_override_reason),`
+	if duplicateKeyChanged(before, in) {
+		reasonSQL = `duplicate_override_reason=?,`
+	}
 	// Pending edits reset the reminder timer and reroute to the chosen approver.
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET `+reasonSQL+`
  treatment=?, type=?, recoverable_category=?, recoverable_category_id=?, project_id=?, head_id=?, vendor_id=?, vendor_payee=?,
  short_title=?, amount=?, purpose=?, needed_by=?, invoice_no=?, invoice_date=?, expense_date=?,
  advance_reason=?, counterparty=?, expected_return_date=?, repayment_notes=?, urgent=?,
@@ -492,6 +500,7 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
  statutory_category=?, statutory_period=?, challan_ref=?, penalty_amount=?,
  updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status=? AND requester_id=?`,
+		strings.TrimSpace(in.DuplicateReason),
 		in.Treatment, in.Type, in.RecoverableCategory, categoryID, nullableID(in.ProjectID), nullableID(in.HeadID),
 		nullableID(in.VendorID), in.VendorPayee, strings.TrimSpace(in.ShortTitle),
 		in.Amount, in.Purpose, nullableText(in.NeededBy), in.InvoiceNo,
@@ -517,6 +526,19 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 		Action: "update", EntityType: "payment_request", EntityID: &id,
 		Summary: actor.Name + " edited request " + before.Number + duplicateNote(in),
 		Before:  before, After: after})
+}
+
+// duplicateKeyChanged reports whether an edit changes anything the duplicate
+// checks match on: the vendor, invoice number or invoice date
+// (requireDuplicateReasonTx), or the statutory category or period
+// (requireStatutoryDuplicateReasonTx).
+func duplicateKeyChanged(before Request, in RequestInput) bool {
+	var vendorID int64
+	if before.VendorID != nil {
+		vendorID = *before.VendorID
+	}
+	return vendorID != in.VendorID || before.InvoiceNo != in.InvoiceNo || before.InvoiceDate != in.InvoiceDate ||
+		before.StatutoryCategory != in.StatutoryCategory || before.StatutoryPeriod != in.StatutoryPeriod
 }
 
 // duplicateNote is the audit-summary suffix recorded when the requester
