@@ -47,7 +47,7 @@ export default page({
     ),
     tip(
       `Submit with neither a file nor a reason and the form returns with
-       \`attach a supporting document, or say why you cannot\`. One or the other is always enough.`,
+       \`Attach a supporting document, or say why you cannot.\` One or the other is always enough.`,
     ),
     prose(
       `Whatever you write there is not buried. It appears on the request as a banner headed **No

@@ -159,9 +159,9 @@
   <span class="b-ico" aria-hidden="true">🔒</span>
   <div>
     <b>Approved requests are locked</b>
-    {{/* It names only what the action bar below offers (R1-13): the same test
-         as the Request cancellation button. */}}
-    <p>You can no longer edit this.{{if gt .Request2.PaidAmount 0}} Part of it has already been paid, so it can no longer be cancelled.{{else if .Perms.Can "request" "cancel"}} If it should not be paid, ask for it to be cancelled — payment
+    {{/* It names only what the action bar below offers (R1-13): the same
+         MayAskCancellation as the Request cancellation button. */}}
+    <p>You can no longer edit this.{{if gt .Request2.PaidAmount 0}} Part of it has already been paid, so it can no longer be cancelled.{{else if .MayAskCancellation}} If it should not be paid, ask for it to be cancelled — payment
       freezes while your approver decides.{{end}}</p>
   </div>
 </div>
@@ -333,10 +333,13 @@
   {{if and $mine (eq .Request2.Status "pending") (.Perms.Can "request" "withdraw")}}
     <form method="post" action="/requests/{{.Request2.ID}}/withdraw"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn outline" type="submit">Withdraw</button></form>
   {{end}}
-  {{if and $mine .Request2.AwaitingPayment (eq .Request2.PaidAmount 0) (.Perms.Can "request" "cancel")}}
+  {{if .MayAskCancellation}}
     <a class="btn outline" href="/requests/{{.Request2.ID}}/cancel">Request cancellation</a>
   {{end}}
-  {{if and $mine (eq .Request2.Status "rejected") (.Perms.Can "request" "reraise")}}
+  {{/* A request is re-raised once (R1-7): after that it links to the copy. */}}
+  {{if and $mine (eq .Request2.Status "rejected") .ReraisedAs}}
+    <a class="btn primary" href="/requests/{{.ReraisedAs}}">View re-raised request</a>
+  {{else if and $mine (eq .Request2.Status "rejected") (.Perms.Can "request" "reraise")}}
     <form method="post" action="/requests/{{.Request2.ID}}/reraise"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">Raise it again</button></form>
   {{end}}
   {{if and $mineToDecide (eq .Request2.Status "pending")}}

@@ -61,9 +61,9 @@ export default page({
 
     section(`What you can see`),
 
-    prose(`Your request scope is the whole organisation, so **My requests** in the sidebar opens every
+    prose(`Your request scope is the whole organisation, so **All requests** in the sidebar opens every
        request in the product, not only the ones addressed to you — the heading on that screen
-       reads *All requests* to say so. The approvals queue is the narrower view: only the rows
+       reads *All requests* too. The approvals queue is the narrower view: only the rows
        where you are the approver.
 
        Two reporting screens come with the role. [The variance
@@ -87,7 +87,7 @@ export default page({
     faq([
       { q: `I can see a request but there are no buttons at the bottom.`, a: `Then you are not its approver. Look at the **Approver** field in the Details block — that names the person who has to decide. If they cannot, [reassign it](page:manager/reassigning).` },
       { q: `Can I approve a request I raised myself?`, a: `No. The product refuses a self-approval outright, and the approver list a requester chooses from never contains their own name.` },
-      { q: `Where do I find a request that has already been paid?`, a: `In **My requests**, which reaches every request. The approvals queue's **Decided** tab stops at approved, rejected and cancelled — see [The approvals queue](page:manager/the-approvals-queue).` },
+      { q: `Where do I find a request that has already been paid?`, a: `In **All requests**, which reaches every request. The approvals queue's **Decided** tab stops at approved, rejected and cancelled — see [The approvals queue](page:manager/the-approvals-queue).` },
     ]),
   ],
 });

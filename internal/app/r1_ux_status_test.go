@@ -86,9 +86,9 @@ func TestR1UXWaitingOnApprovalToRecordAcrossStatuses(t *testing.T) {
 			t.Errorf("%s: waitingOn = %+v, want %+v", tc.name, got, tc.want)
 		}
 	}
-	// A screen that does not pass the reader's permissions never promises the
+	// A reader with no permissions (nil) is never promised the
 	// action.
-	if got := waitingOn(paid("completed"), approver); got != neutral {
+	if got := waitingOn(paid("completed"), approver, nil); got != neutral {
 		t.Errorf("without permissions: waitingOn = %+v, want %+v", got, neutral)
 	}
 }

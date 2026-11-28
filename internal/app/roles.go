@@ -23,6 +23,13 @@ type newRoleForm struct {
 	Description string
 }
 
+// postedRole is a refused role save's name and description, shown back in
+// their fields; the screen's headings keep the stored name.
+type postedRole struct {
+	Name        string
+	Description string
+}
+
 // rolesPage shows the roles screen with the role in ?role= selected (the
 // first role when none is given).
 func (a *App) rolesPage(w http.ResponseWriter, r *http.Request) {
@@ -140,10 +147,35 @@ func (a *App) rolesSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := a.st.SaveRole(r.Context(), auth.CurrentUser(r), roleID, r.FormValue("name"), r.FormValue("description"), grants, scopes); err != nil {
-		a.respondStoreError(w, r, err)
+		// A duplicate or validation refusal (a name that is taken, blank or
+		// too long, which an older role's name may already be, or a grant or
+		// data scope the store does not know) shows the screen again with the
+		// reason and everything that was posted, to a caller who may view it.
+		// The headings keep the stored name; the posted one is only in its field.
+		if !correctable(err) || !a.auth.Can(auth.CurrentUser(r), "role", "view") {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		data, loadErr := a.rolesPageData(r, roleID)
+		if loadErr != nil {
+			a.respondStoreError(w, r, loadErr)
+			return
+		}
+		data.RolePosted = &postedRole{Name: r.FormValue("name"), Description: r.FormValue("description")}
+		data.PermMatrix = buildPermMatrix(grants, scopes)
+		data.Error = roleRefusal(err)
+		a.renderStatus(w, r, http.StatusBadRequest, "roles", data)
 		return
 	}
 	http.Redirect(w, r, "/roles?role="+strconv.FormatInt(roleID, 10), http.StatusSeeOther)
+}
+
+// roleRefusal is the sentence for a role name the store refused.
+func roleRefusal(err error) string {
+	if errors.Is(err, store.ErrDuplicate) {
+		return "A role with this name already exists. Choose a different name."
+	}
+	return friendly(err)
 }
 
 // roleCreate creates an empty role and selects it. A duplicate or invalid
@@ -158,11 +190,7 @@ func (a *App) roleCreate(w http.ResponseWriter, r *http.Request) {
 				a.respondStoreError(w, r, loadErr)
 				return
 			}
-			message := friendly(err)
-			if errors.Is(err, store.ErrDuplicate) {
-				message = "A role with this name already exists. Choose a different name."
-			}
-			data.NewRole = newRoleForm{Open: true, Error: message, Name: r.FormValue("name"), Description: r.FormValue("description")}
+			data.NewRole = newRoleForm{Open: true, Error: roleRefusal(err), Name: r.FormValue("name"), Description: r.FormValue("description")}
 			a.renderStatus(w, r, http.StatusBadRequest, "roles", data)
 			return
 		}

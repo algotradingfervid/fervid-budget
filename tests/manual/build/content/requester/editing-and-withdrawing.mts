@@ -107,7 +107,7 @@ export default page({
     table(
       ['What you see', 'Why'],
       [
-        ['`This request can no longer be edited. It is approved and locked; ask for it to be cancelled instead.`', 'The approver has already decided it.'],
+        ['`This request can no longer be edited. It is approved and locked. Ask for it to be cancelled instead.`', 'The approver has already decided it. The last sentence appears only while nothing has been paid against it and you may ask for a cancellation.'],
         ['`This request can no longer be edited. A cancellation is already pending on it.`', 'You have asked for it to be cancelled; nothing moves until that is decided.'],
         ['`This request can no longer be edited. A rejected request is final — raise a new one.`', 'Rejection is the end of that request.'],
         ['`Only the person who raised a request may edit it.`', 'You are looking at somebody else’s request.'],

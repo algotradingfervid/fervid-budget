@@ -146,8 +146,13 @@ func (a *App) recoverableCategorySave(w http.ResponseWriter, r *http.Request) {
 		a.respondError(w, r, http.StatusBadRequest, "That category requirement is not recognised.", nil)
 		return
 	}
-	sortOrder, _ := strconv.Atoi(r.FormValue("sort_order"))
-	_, err := a.st.UpsertRecoverableCategory(r.Context(), auth.CurrentUser(r), parseID(r.FormValue("id")),
+	// The order travels in a hidden field, so a refusal is the page alert.
+	sortOrder, err := parseSortOrder(r.FormValue("sort_order"))
+	if err != nil {
+		a.renderConfiguration(w, r, http.StatusBadRequest, sortOrderMessage)
+		return
+	}
+	_, err = a.st.UpsertRecoverableCategory(r.Context(), auth.CurrentUser(r), parseID(r.FormValue("id")),
 		r.FormValue("name"), requiresProject, requiresCounterparty, r.FormValue("active") == "on", sortOrder)
 	if err != nil {
 		a.respondStoreError(w, r, err)

@@ -146,8 +146,8 @@ func templateFuncs() template.FuncMap {
 			}
 			return a - b
 		},
-		"card": func(r store.Request, viewerID int64) requestCardData {
-			return requestCardData{Req: r, ViewerID: viewerID}
+		"card": func(r store.Request, viewerID int64, perms store.PermissionSet) requestCardData {
+			return requestCardData{Req: r, ViewerID: viewerID, Perms: perms}
 		},
 		// dict builds the argument for a shared partial from key/value pairs:
 		// {{template "sheet_foot" (dict "ID" "x-sheet" "Submit" "Save")}}.

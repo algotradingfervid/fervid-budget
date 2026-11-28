@@ -7,8 +7,10 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/store"
@@ -50,7 +52,11 @@ func (a *App) projectSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := postedMasterForm(r, id)
-	if _, err := a.st.UpsertProject(r.Context(), id, form.Name, form.Active, form.SortOrder, auth.CurrentUser(r)); err != nil {
+	err := form.orderErr
+	if err == nil {
+		_, err = a.st.UpsertProject(r.Context(), id, form.Name, form.Active, form.SortOrder, auth.CurrentUser(r))
+	}
+	if err != nil {
 		if !correctable(err) {
 			a.respondStoreError(w, r, err)
 			return
@@ -74,34 +80,65 @@ func (a *App) projectSave(w http.ResponseWriter, r *http.Request) {
 
 // masterForm is a project or head save the store refused, shown back on its
 // screen with the values typed. ID 0 is the Add form; any other id is that
-// row, whose values the handler puts back into the list. NameError is set
-// only when the name itself was refused; other reasons are a form-level alert.
+// row, whose values the handler puts back into the list. NameError and
+// OrderError are set only when that field was refused; other reasons are a
+// form-level alert. Order is the order exactly as typed.
 type masterForm struct {
-	ID        int64
-	ProjectID int64
-	Name      string
-	DueDay    string
-	SortOrder int
-	Active    bool
-	NameError string
+	ID         int64
+	ProjectID  int64
+	Name       string
+	DueDay     string
+	SortOrder  int
+	Order      string
+	Active     bool
+	NameError  string
+	OrderError string
+	// orderErr is errSortOrder when Order could not be read; the save is
+	// refused without reaching the store.
+	orderErr error
 }
 
 // postedMasterForm reads a project or head save's fields.
 func postedMasterForm(r *http.Request, id int64) masterForm {
-	sortOrder, _ := strconv.Atoi(r.FormValue("sort_order"))
+	order := r.FormValue("sort_order")
+	sortOrder, err := parseSortOrder(order)
 	return masterForm{ID: id, ProjectID: parseID(r.FormValue("project_id")), Name: r.FormValue("name"),
-		DueDay: r.FormValue("due_day"), SortOrder: sortOrder, Active: r.FormValue("active") == "on"}
+		DueDay: r.FormValue("due_day"), SortOrder: sortOrder, Order: order, Active: r.FormValue("active") == "on", orderErr: err}
+}
+
+// sortOrderMessage refuses a list order that is not a whole number of 0 or
+// more.
+const sortOrderMessage = "Enter the order as a whole number, 0 or more."
+
+var errSortOrder = fmt.Errorf("%w: %s", store.ErrValidation, sortOrderMessage)
+
+// parseSortOrder reads a posted list order (projects, heads, recoverable
+// categories). Blank is 0; anything else must be a whole number of 0 or
+// more, or it is errSortOrder.
+func parseSortOrder(raw string) (int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return 0, errSortOrder
+	}
+	return n, nil
 }
 
 // correctable reports whether a save was refused for something the person can
 // correct on the form (a duplicate or invalid value) rather than an error page.
+// For a project or head, refusal then chooses where the reason goes: under the
+// name field or in the page alert.
 func correctable(err error) bool {
 	return errors.Is(err, store.ErrDuplicate) || errors.Is(err, store.ErrValidation)
 }
 
 // refusal places a refused save's reason. A name already taken (duplicate
-// is the sentence for it) or too long goes under the Name field; any other
-// reason is returned for the page's form-level alert.
+// is the sentence for it) or too long goes under the Name field, an unreadable
+// order under the Order field; any other reason is returned for the page's
+// form-level alert.
 func (f *masterForm) refusal(err error, duplicate string) string {
 	var tooLong store.NameTooLongError
 	switch {
@@ -109,6 +146,8 @@ func (f *masterForm) refusal(err error, duplicate string) string {
 		f.NameError = duplicate
 	case errors.As(err, &tooLong):
 		f.NameError = friendly(err)
+	case errors.Is(err, errSortOrder):
+		f.OrderError = sortOrderMessage
 	default:
 		return friendly(err)
 	}
@@ -162,7 +201,11 @@ func (a *App) headSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := postedMasterForm(r, id)
-	if _, err := a.st.UpsertHead(r.Context(), id, form.ProjectID, form.Name, form.DueDay, form.Active, form.SortOrder, auth.CurrentUser(r)); err != nil {
+	err := form.orderErr
+	if err == nil {
+		_, err = a.st.UpsertHead(r.Context(), id, form.ProjectID, form.Name, form.DueDay, form.Active, form.SortOrder, auth.CurrentUser(r))
+	}
+	if err != nil {
 		if !correctable(err) {
 			a.respondStoreError(w, r, err)
 			return

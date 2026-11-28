@@ -112,7 +112,7 @@ export default page({
       'The category stops being offered on new requests. Every request already using it keeps it, and ' +
       'the recoverables register still groups by it. This is the ordinary way to take a category out ' +
       'of use. A request filed under a retired category that is later edited and saved — a returned ' +
-      'request being corrected, say — is refused with `choose a recoverable category`, and the ' +
+      'request being corrected, say — is refused with `Choose a recoverable category.`, and the ' +
       'requester has to pick an active one.',
     ),
     warning(

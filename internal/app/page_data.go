@@ -128,6 +128,7 @@ type PageData struct {
 	PermMatrix     []permRow
 	RoleUserCounts map[int64]int
 	NewRole        newRoleForm
+	RolePosted     *postedRole
 
 	// Users screen.
 	AllRoles      []store.Role
@@ -171,6 +172,7 @@ type PageData struct {
 	// it is not confused with the *http.Request every handler holds).
 	Requests   []store.Request
 	Request2   store.Request
+	ReraisedAs int64 // the request a rejected Request2 was re-raised as, or 0
 	Similar    []store.Request
 	Settings   map[string]string
 	Scope      string
@@ -189,6 +191,10 @@ type PageData struct {
 	// Reminders are the admin-configured reminder thresholds, which the text
 	// explaining the wait to a requester quotes.
 	Reminders store.ReminderThresholds
+	// MayAskCancellation is whether the reader may ask for Request2 to be
+	// cancelled (mayAskCancellation): the request page's one rule for its
+	// Request cancellation button and the lock banner's offer.
+	MayAskCancellation bool
 	// RecCategory is the recoverable category the form is on. Its Requires
 	// flags decide whether the project and counterparty fields are shown.
 	RecCategory store.RecoverableCategory

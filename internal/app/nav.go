@@ -107,7 +107,9 @@ var navSpec = []NavGroup{
 }
 
 // buildShell filters navSpec down to what the holder of perms may reach.
-// Groups left with no items disappear entirely.
+// Groups left with no items disappear entirely. The requests list is named
+// as its heading names it: "My requests" only for a reader whose request
+// scope is own, "All requests" otherwise.
 func buildShell(perms store.PermissionSet) []NavGroup {
 	groups := make([]NavGroup, 0, len(navSpec))
 	for _, group := range navSpec {
@@ -115,6 +117,9 @@ func buildShell(perms store.PermissionSet) []NavGroup {
 		for _, item := range group.Items {
 			if item.Resource != "" && !can(perms, item.Resource, item.Action) {
 				continue
+			}
+			if item.Key == "requests-list" && perms.Scope("request") != store.ScopeOwn {
+				item.Label = "All requests"
 			}
 			items = append(items, item)
 		}
