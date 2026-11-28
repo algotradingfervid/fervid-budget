@@ -156,7 +156,7 @@ func seedLargeLedger(tb *testing.T, s *Store, vendors, payments int) {
 }
 
 // queryPlan returns the EXPLAIN QUERY PLAN detail lines of query.
-func queryPlan(t *testing.T, s *Store, query string, args ...any) []string {
+func vendQueryPlan(t *testing.T, s *Store, query string, args ...any) []string {
 	t.Helper()
 	rows, err := s.DB().Query(`EXPLAIN QUERY PLAN `+query, args...)
 	if err != nil {
@@ -200,7 +200,7 @@ func TestR1VendListVendorsPlanTotalsPaymentsOnce(t *testing.T) {
 	paymentsOnly := NewPermissionSet([]Grant{{"vendor", "view"}, {"payment", "view"}}, []ScopeGrant{{"payment", "all"}})
 	for _, opt := range []VendorListOptions{{}, {Query: "infra"}, {Status: "all"}} {
 		query, args := vendorListQuery(opt, paymentsOnly)
-		plan := queryPlan(t, s, query, args...)
+		plan := vendQueryPlan(t, s, query, args...)
 		if correlated, materialized := planShape(plan); correlated != 0 || materialized != 1 {
 			t.Fatalf("opt %+v: %d correlated subqueries, vendor_paid materialised %d times; want 0 and 1. Plan:\n%s",
 				opt, correlated, materialized, strings.Join(plan, "\n"))
@@ -210,7 +210,7 @@ func TestR1VendListVendorsPlanTotalsPaymentsOnce(t *testing.T) {
 	old := `SELECT v.id, COALESCE((SELECT SUM(py.amount) FROM payments py WHERE py.voided_at IS NULL
 		AND (py.vendor_id = v.id OR (py.vendor_id IS NULL AND lower(trim(COALESCE(py.vendor_payee,''))) = lower(trim(v.name))))
 		AND substr(py.paid_on,1,4) = ?), 0) FROM vendors v WHERE status='active' ORDER BY name COLLATE NOCASE LIMIT 300`
-	if correlated, materialized := planShape(queryPlan(t, s, old, "2026")); correlated == 0 || materialized != 0 {
+	if correlated, materialized := planShape(vendQueryPlan(t, s, old, "2026")); correlated == 0 || materialized != 0 {
 		t.Fatalf("control: the old per-vendor query shows %d correlated subqueries, %d materialisations", correlated, materialized)
 	}
 }
