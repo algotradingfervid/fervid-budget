@@ -11,7 +11,7 @@ import (
 	"fervidbudget/internal/store"
 )
 
-const urgencyAlert = `<div class="alert error" role="alert" aria-live="assertive" data-server-error-for="urgency_reason">say why this is urgent</div>`
+const urgencyAlert = `<div class="alert error" role="alert" aria-live="assertive" data-server-error-for="urgency_reason">Say why this is urgent.</div>`
 
 // The missing-urgency-reason alert is tied to its field by the store's sentinel
 // error, not by matching the message text, so rewording cannot break the link.
