@@ -30,6 +30,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
@@ -168,7 +171,12 @@ func Restore(ctx context.Context, backupPath, dbPath, attachmentDir string) erro
 // and attachment paths stored in the copied database are rewritten to the live
 // attachment folder. Only then are the live files moved aside
 // (".restore-old-") and the copies moved in. If a step fails the originals are
-// put back. The application must be stopped while this runs.
+// put back.
+//
+// The application must be stopped while this runs. A server still running
+// would keep writing to the replaced file, and every later write would be
+// lost, so the restore is refused while the live database is open anywhere
+// else (ruling R2-24), and the live database is locked until it is replaced.
 func RestoreBackup(ctx context.Context, opts RestoreOptions) error {
 	if opts.BackupPath == "" || opts.DBPath == "" || opts.AttachmentDir == "" {
 		return fmt.Errorf("%w: backup path, database path, and attachment directory are required", ErrValidation)
@@ -178,6 +186,11 @@ func RestoreBackup(ctx context.Context, opts RestoreOptions) error {
 	if _, err := os.Stat(backupDB); err != nil {
 		return err
 	}
+	unlock, err := lockLiveDB(ctx, opts.DBPath)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := os.MkdirAll(filepath.Dir(opts.DBPath), 0700); err != nil {
 		return err
 	}
@@ -236,6 +249,70 @@ func RestoreBackup(ctx context.Context, opts RestoreOptions) error {
 		cleanupErrs = append(cleanupErrs, os.RemoveAll(old))
 	}
 	return errors.Join(cleanupErrs...)
+}
+
+// ErrDatabaseInUse refuses a restore while the live database is open in
+// another process, such as the running server.
+var ErrDatabaseInUse = errors.New("the database is in use: stop the Fervid Budget server (and anything else using the database), then run the restore again")
+
+// lockLiveDB takes an exclusive lock on the live database at dbPath and holds
+// it until the returned function is called. It fails with ErrDatabaseInUse
+// when any other connection has the database open: in WAL mode every open
+// connection holds a shared lock, even when idle. Switching the database to
+// rollback-journal mode first folds its WAL into the file, so no sidecar is
+// left for a still-open connection to write to; the server's Open turns WAL
+// back on. A database that does not exist yet needs no lock. A file SQLite
+// reports as not a database or corrupt is not locked either, so a damaged
+// database can still be replaced. Any other failure (an I/O or permission
+// error, say) refuses the restore: going ahead unlocked could swap the file
+// out from under a running server.
+func lockLiveDB(ctx context.Context, dbPath string) (func(), error) {
+	if _, err := os.Stat(dbPath); errors.Is(err, fs.ErrNotExist) {
+		return func() {}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", dbPath+"?_pragma=busy_timeout(0)")
+	if err != nil {
+		return nil, err
+	}
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	unlock := func() { conn.Close(); db.Close() }
+	var mode string
+	err = conn.QueryRowContext(ctx, `PRAGMA locking_mode=EXCLUSIVE`).Scan(&mode)
+	if err == nil {
+		err = conn.QueryRowContext(ctx, `PRAGMA journal_mode=DELETE`).Scan(&mode)
+	}
+	if err == nil {
+		_, err = conn.ExecContext(ctx, `BEGIN EXCLUSIVE`)
+	}
+	if err == nil {
+		// In exclusive locking mode the lock outlives the transaction.
+		_, err = conn.ExecContext(ctx, `COMMIT`)
+	}
+	if err == nil {
+		return unlock, nil
+	}
+	var sqliteErr *sqlite.Error
+	code := -1
+	if errors.As(err, &sqliteErr) {
+		code = sqliteErr.Code() & 0xff // the primary result code
+	}
+	switch code {
+	case sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CORRUPT:
+		slog.WarnContext(ctx, "restore: the live database is damaged, so it is replaced without a lock", "error", err)
+		return unlock, nil
+	case sqlite3.SQLITE_BUSY:
+		unlock()
+		return nil, ErrDatabaseInUse
+	default:
+		unlock()
+		return nil, fmt.Errorf("the live database could not be locked for the restore (%v), so nothing was changed: stop the Fervid Budget server and check the database file and its folder can be written, then run the restore again", err)
+	}
 }
 
 // dbSidecarSuffixes are SQLite's write-ahead log and shared-memory files,

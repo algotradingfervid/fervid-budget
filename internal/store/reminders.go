@@ -7,6 +7,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -89,74 +90,160 @@ func (s *Store) ReminderThresholds(ctx context.Context) (ReminderThresholds, err
 	}, nil
 }
 
-// RequestsPendingReminder returns the pending requests that have waited longer
-// than the configured threshold and have not been reminded within the repeat
-// cadence. A pending request on hold is excluded: it is waiting on the
-// requester by design, and nagging the approver about it is noise.
+// ReminderKind names one of the three reminders the reminder job sends.
+type ReminderKind int
+
+const (
+	ReminderPending ReminderKind = iota
+	ReminderAccountsReview
+	ReminderStaleReservation
+)
+
+// reminderDue returns the condition (over payment_requests r) that makes a
+// request due for kind at now, its arguments, and the order the list uses.
+// The due list and ClaimReminder share it, so a request is claimed only while
+// it is still due.
+//
+// Pending (ReminderPending): pending requests that have waited longer than
+// the threshold and have not been reminded within the repeat cadence. A
+// pending request on hold is excluded: it is waiting on the requester by
+// design, and nagging the approver about it is noise.
 //
 // It also covers a request paid on a verbal approval the approver has not yet
 // recorded (CR-01), whatever its status; its wait runs from when Accounts took
 // it to pay, which is the stand-in approval's approved_at. processing_at would
 // not do: an installment sends the request back to 'approved' and clears it.
+// A stamp from before that stand-in approval, left by a pending-approval
+// reminder, does not count against its cadence.
 // A hold does not silence this one (JOB-04): the hold pauses the payment, but
 // the approver must still record the approval Accounts already paid on.
 // An unpaid reservation is left out: it is the holder's to chase, and
 // RequestsStaleProcessing does that; reminding the approver too would stamp
 // reminder_last_sent and starve the holder's reminder.
-func (s *Store) RequestsPendingReminder(ctx context.Context, now time.Time, th ReminderThresholds) ([]Request, error) {
+//
+// Accounts review (ReminderAccountsReview): requests waiting in Accounts
+// review (ruling R1-1) on the pending-approval schedule: first once
+// PendingAfterDays have passed since the approval put them there
+// (approved_at), then every RepeatEveryDays. A stamp from before that
+// approval does not count. A request on hold is paused like a pending one.
+//
+// Stale reservation (ReminderStaleReservation): requests reserved by an
+// accountant that have sat in processing past the threshold with no
+// settlement recorded. A stamp from before the reservation, left by an
+// earlier phase's reminder, does not count.
+func reminderDue(kind ReminderKind, now time.Time, th ReminderThresholds) (where string, args []any, order string) {
 	th = th.withDefaults()
 	firstDue := now.UTC().AddDate(0, 0, -th.PendingAfterDays)
 	repeatDue := now.UTC().AddDate(0, 0, -th.RepeatEveryDays)
-	rows, err := s.db.QueryContext(ctx, requestSelect+`
-		WHERE ((r.status='pending' AND COALESCE(r.on_hold,0)=0 AND r.submitted_at IS NOT NULL AND r.submitted_at <= ?)
+	switch kind {
+	case ReminderPending:
+		return `((r.status='pending' AND COALESCE(r.on_hold,0)=0 AND r.submitted_at IS NOT NULL AND r.submitted_at <= ?
+		      AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ?))
 		    OR (r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'
 		        AND r.approved_at IS NOT NULL AND r.approved_at <= ?
+		        AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ? OR r.reminder_last_sent < r.approved_at)
 		        AND NOT (r.status='processing'
-		          AND NOT EXISTS(SELECT 1 FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL))))
-		  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ?)
-		ORDER BY r.submitted_at, r.id`, firstDue, firstDue, repeatDue)
-	if err != nil {
-		return nil, err
-	}
-	return collectRequests(rows)
-}
-
-// RequestsAccountsReviewReminder returns the requests waiting in Accounts
-// review (ruling R1-1) on the pending-approval schedule: first once
-// PendingAfterDays have passed since the approval put them there (approved_at),
-// then every RepeatEveryDays. A stamp from before that approval, left by the
-// pending-approval reminder, does not count against the cadence. A request on
-// hold is paused like a pending one.
-func (s *Store) RequestsAccountsReviewReminder(ctx context.Context, now time.Time, th ReminderThresholds) ([]Request, error) {
-	th = th.withDefaults()
-	firstDue := now.UTC().AddDate(0, 0, -th.PendingAfterDays)
-	repeatDue := now.UTC().AddDate(0, 0, -th.RepeatEveryDays)
-	rows, err := s.db.QueryContext(ctx, requestSelect+`
-		WHERE r.status='accounts_review' AND COALESCE(r.on_hold,0)=0
+		          AND NOT EXISTS(SELECT 1 FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL))))`,
+			[]any{firstDue, repeatDue, firstDue, repeatDue}, `r.submitted_at, r.id`
+	case ReminderAccountsReview:
+		return `r.status='accounts_review' AND COALESCE(r.on_hold,0)=0
 		  AND r.approved_at IS NOT NULL AND r.approved_at <= ?
-		  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ? OR r.reminder_last_sent < r.approved_at)
-		ORDER BY r.approved_at, r.id`, firstDue, repeatDue)
+		  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ? OR r.reminder_last_sent < r.approved_at)`,
+			[]any{firstDue, repeatDue}, `r.approved_at, r.id`
+	default: // ReminderStaleReservation
+		staleBefore := now.UTC().AddDate(0, 0, -th.StaleAfterDays)
+		return `r.status='processing' AND r.processing_at IS NOT NULL AND r.processing_at <= ?
+		  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ? OR r.reminder_last_sent < r.processing_at)
+		  AND NOT EXISTS(SELECT 1 FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL)`,
+			[]any{staleBefore, repeatDue}, `r.processing_at, r.id`
+	}
+}
+
+// RemindersDue returns the requests due for kind at now.
+func (s *Store) RemindersDue(ctx context.Context, kind ReminderKind, now time.Time, th ReminderThresholds) ([]Request, error) {
+	where, args, order := reminderDue(kind, now, th)
+	rows, err := s.db.QueryContext(ctx, requestSelect+` WHERE `+where+` ORDER BY `+order, args...)
 	if err != nil {
 		return nil, err
 	}
 	return collectRequests(rows)
 }
 
-// RequestsStaleProcessing returns requests reserved by an accountant that have
-// sat in processing past the configured threshold with no settlement recorded.
+// The three Requests*Reminder wrappers below are used only by tests; the
+// reminder job calls RemindersDue with a ReminderKind.
+
+// RequestsPendingReminder returns the requests due a pending-approval
+// reminder; see reminderDue.
+func (s *Store) RequestsPendingReminder(ctx context.Context, now time.Time, th ReminderThresholds) ([]Request, error) {
+	return s.RemindersDue(ctx, ReminderPending, now, th)
+}
+
+// RequestsAccountsReviewReminder returns the requests due an Accounts-review
+// reminder; see reminderDue.
+func (s *Store) RequestsAccountsReviewReminder(ctx context.Context, now time.Time, th ReminderThresholds) ([]Request, error) {
+	return s.RemindersDue(ctx, ReminderAccountsReview, now, th)
+}
+
+// RequestsStaleProcessing returns the reservations due a stale-reservation
+// reminder; see reminderDue.
 func (s *Store) RequestsStaleProcessing(ctx context.Context, now time.Time, th ReminderThresholds) ([]Request, error) {
-	th = th.withDefaults()
-	staleBefore := now.UTC().AddDate(0, 0, -th.StaleAfterDays)
-	repeatDue := now.UTC().AddDate(0, 0, -th.RepeatEveryDays)
-	rows, err := s.db.QueryContext(ctx, requestSelect+`
-		WHERE r.status='processing' AND r.processing_at IS NOT NULL AND r.processing_at <= ?
-		  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ?)
-		  AND NOT EXISTS(SELECT 1 FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL)
-		ORDER BY r.processing_at, r.id`, staleBefore, repeatDue)
+	return s.RemindersDue(ctx, ReminderStaleReservation, now, th)
+}
+
+// ClaimReminder stamps reminder_last_sent with now, but only while the
+// request is still due for kind (ruling R2-23). It reports whether this
+// caller won the claim and, if so, the stamp it replaced (nil for none), read
+// in the same transaction so ReleaseReminder can put exactly that back. The
+// reminder job claims a request before notifying anyone, so two server
+// processes on one database, or a request that stopped being due after the
+// list was read, never produce a second reminder.
+func (s *Store) ClaimReminder(ctx context.Context, kind ReminderKind, requestID int64, now time.Time, th ReminderThresholds) (claimed bool, prev *time.Time, err error) {
+	where, args, _ := reminderDue(kind, now, th)
+	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
-	return collectRequests(rows)
+	defer tx.Rollback()
+	var old sql.NullTime
+	err = tx.QueryRowContext(ctx, `SELECT r.reminder_last_sent FROM payment_requests r WHERE r.id=? AND `+where,
+		append([]any{requestID}, args...)...).Scan(&old)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil, nil // reminded already, or no longer due
+	} else if err != nil {
+		return false, nil, err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests AS r SET reminder_last_sent=? WHERE r.id=? AND `+where,
+		append([]any{now.UTC(), requestID}, args...)...)
+	if err != nil {
+		return false, nil, classify(err)
+	}
+	if err := affectedOne(res); err != nil {
+		return false, nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, nil, err
+	}
+	if old.Valid {
+		prev = &old.Time
+	}
+	return true, prev, nil
+}
+
+// ReleaseReminder undoes a claim made at claimedAt when nothing was
+// delivered, putting back prev, the stamp ClaimReminder returned, so the next
+// pass tries again. A request whose stamp has changed since the claim is left
+// alone.
+func (s *Store) ReleaseReminder(ctx context.Context, requestID int64, prev *time.Time, claimedAt time.Time) error {
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET reminder_last_sent=? WHERE id=? AND reminder_last_sent=?`,
+		prev, requestID, claimedAt.UTC()); err != nil {
+		return classify(err)
+	}
+	return tx.Commit()
 }
 
 // ReminderAudit describes a reminder for the request's audit trail, which
@@ -177,7 +264,9 @@ type ReminderAudit struct {
 const reminderActor = "Fervid Budget"
 
 // MarkReminderSent records that a reminder fell due. The timestamp stops the
-// next tick repeating it inside the repeat window; the audit row records who
+// next tick repeating it inside the repeat window (the reminder job has
+// already set it with ClaimReminder, so here it is rewritten unchanged); the
+// audit row records who
 // was told ("remind"), or, when nobody could be, that it was not delivered
 // ("remind_undelivered") rather than claiming it was sent.
 //
