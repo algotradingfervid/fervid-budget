@@ -135,6 +135,7 @@ func templateFuncs() template.FuncMap {
 		"auditEntities": auditEntities,
 		"auditActions":  auditActions,
 		"waitingOn":     waitingOn,
+		"sentence":      sentence,
 		// The requests list's pager arithmetic. `sub` is already taken by the money
 		// subtraction the settlement screens use, and an offset can never go
 		// negative, so these two are their own pair.

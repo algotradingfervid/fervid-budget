@@ -173,7 +173,7 @@ async function submitAndExpectRejected(page: Page, messageSubstring: string) {
   await expect(
     page.locator('.alert.error'),
     `expected the validation message to mention "${messageSubstring}"`
-  ).toContainText(messageSubstring);
+  ).toContainText(messageSubstring, { ignoreCase: true }); // the banner capitalises the rule
 }
 
 /**
@@ -433,7 +433,7 @@ test.describe('TC-E — Recoverables', () => {
         manager_id: managerId
       });
       expect(after.status, 'a deactivated category must refuse a new request naming it').toBe(400);
-      expect(after.body).toContain('choose a recoverable category');
+      expect(after.body).toMatch(/choose a recoverable category/i);
 
       const filterOptions = await (async () => {
         await adminPage.goto('/recoverables/list');
@@ -842,12 +842,12 @@ test.describe('TC-E — Recoverables', () => {
       // TC-E-024: no project.
       const missingProject = await probePost(requester.page, '/requests', { ...base, counterparty: `Ridge Metro ${runId}` });
       expect(missingProject.status, 'the new category requires a project; omitting it must be refused').toBe(400);
-      expect(missingProject.body).toContain('this recoverable category always belongs to a project');
+      expect(missingProject.body).toMatch(/this recoverable category always belongs to a project/i);
 
       // TC-E-025: project present, no counterparty.
       const missingCounterparty = await probePost(requester.page, '/requests', { ...base, project_id: proj });
       expect(missingCounterparty.status, 'the new category requires a counterparty; omitting it must be refused').toBe(400);
-      expect(missingCounterparty.body).toContain('this recoverable category needs a counterparty company');
+      expect(missingCounterparty.body).toMatch(/this recoverable category needs a counterparty company/i);
 
       // TC-E-026: both present — accepted, and resolves to the new category by name.
       const accepted = await probePost(requester.page, '/requests', {
