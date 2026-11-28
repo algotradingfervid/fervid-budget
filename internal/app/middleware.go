@@ -1,9 +1,9 @@
 package app
 
 // HTTP middleware that wraps every request: request ids and structured
-// request logging with panic recovery, and clearing the cached nav badge
-// counts after any write. The security middleware (headers, cross-origin
-// check, login rate limit) lives in security.go.
+// request logging with panic recovery, and clearing the writer's cached nav
+// badge counts after their write. The security middleware (headers,
+// cross-origin check, login rate limit) lives in security.go.
 
 import (
 	"context"
@@ -16,6 +16,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"time"
+
+	"fervidbudget/internal/auth"
 )
 
 // requestIDContextKey is the context key the request id is stored under.
@@ -131,16 +133,21 @@ func remoteIP(addr string) string {
 	return strings.TrimSpace(addr)
 }
 
-// refreshBadgesAfterMutation clears the cached nav badge counts after every
-// request that may change data (anything but GET, HEAD and OPTIONS). Counts
-// may be cached between reads, but the page a user lands on after their own
-// change must show the new numbers straight away.
+// refreshBadgesAfterMutation clears the signed-in user's cached nav badge
+// counts after each of their requests that may change data (anything but GET,
+// HEAD and OPTIONS): the page a user lands on after their own change must show
+// the new numbers straight away. Only their memo is cleared. Other people's
+// counts catch up within the store's short cache window, and a sign-in (no
+// user yet) clears nothing, so one person's POST does not make every other
+// user's next page re-count every badge.
 func (a *App) refreshBadgesAfterMutation(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
-			defer a.st.InvalidateBadgeCounts()
+			if u := auth.CurrentUser(r); u.ID != 0 {
+				defer a.st.InvalidateBadgeCountsFor(u.ID)
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
