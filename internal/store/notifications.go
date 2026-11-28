@@ -9,8 +9,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // MailSettings is the typed view of the app_settings keys the notification
@@ -62,17 +64,64 @@ func (s *Store) GetMailSettings(ctx context.Context) (MailSettings, error) {
 }
 
 // SetMailSettings saves the email settings (trimmed, base URL without a
-// trailing slash) through SetAppSettings, which audits the change.
+// trailing slash) through SetAppSettings, which audits the change. The sender
+// name, sender address, management list and base URL are checked first, and
+// nothing is saved if one is refused.
 func (s *Store) SetMailSettings(ctx context.Context, actor User, in MailSettings) error {
+	in.SMTPFromName = strings.TrimSpace(in.SMTPFromName)
+	in.SMTPFromAddr = strings.TrimSpace(in.SMTPFromAddr)
+	in.ManagementRecipients = strings.TrimSpace(in.ManagementRecipients)
+	in.BaseURL = strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
+	if err := validateFromName(in.SMTPFromName); err != nil {
+		return err
+	}
+	if strings.Contains(in.SMTPFromAddr, ",") {
+		return fmt.Errorf("%w: From address must be a single email address", ErrValidation)
+	}
+	if err := validateRecipientList("From address", in.SMTPFromAddr); err != nil {
+		return err
+	}
+	if err := validateRecipientList("Management copy list", in.ManagementRecipients); err != nil {
+		return err
+	}
+	if err := validateBaseURL(in.BaseURL); err != nil {
+		return err
+	}
 	return s.SetAppSettings(ctx, actor, map[string]string{
 		keySMTPHost:       strings.TrimSpace(in.SMTPHost),
 		keySMTPPort:       strconv.Itoa(in.SMTPPort),
 		keySMTPUsername:   strings.TrimSpace(in.SMTPUsername),
-		keySMTPFromName:   strings.TrimSpace(in.SMTPFromName),
-		keySMTPFromAddr:   strings.TrimSpace(in.SMTPFromAddr),
-		keyManagementList: strings.TrimSpace(in.ManagementRecipients),
-		keyBaseURL:        strings.TrimRight(strings.TrimSpace(in.BaseURL), "/"),
+		keySMTPFromName:   in.SMTPFromName,
+		keySMTPFromAddr:   in.SMTPFromAddr,
+		keyManagementList: in.ManagementRecipients,
+		keyBaseURL:        in.BaseURL,
 	})
+}
+
+// validateFromName refuses a sender display name that could break out of the
+// From header: a control character (a line break would start a new header) or
+// one of the characters that delimit an address.
+func validateFromName(name string) error {
+	if strings.ContainsFunc(name, func(r rune) bool { return unicode.IsControl(r) || strings.ContainsRune(`<>"`, r) }) {
+		return fmt.Errorf(`%w: From name may not contain line breaks, control characters, quotes or angle brackets`, ErrValidation)
+	}
+	return nil
+}
+
+// validateBaseURL accepts an empty base URL (links render as bare paths) or an
+// absolute http(s) URL naming only a host and optional port: the request path
+// is appended to it, so a path, query, fragment or user name would break every
+// link in every email.
+func validateBaseURL(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
+		u.Path != "" || u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(raw, "?#") {
+		return fmt.Errorf("%w: Base URL must be the site address only, such as https://budget.example.com", ErrValidation)
+	}
+	return nil
 }
 
 // NotificationSetting is one admin-configurable event rule.

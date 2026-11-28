@@ -211,16 +211,30 @@ func (s *Store) CreateMonthPlan(ctx context.Context, actor User, targetMonth, so
 }
 
 // ListMonthPlans lists every month that has a plan, a budget, a payment or a
-// lock, newest first, with its budget-versus-actual totals from Grid.
+// lock, newest first, with its budget-versus-actual totals. The totals and the
+// head count are the ones Grid shows for the month, worked out for every month
+// in one grouped query from the same spend rule (spendRowsSQL) and the same
+// row rule (gridRowRule). LockOnly marks a month listed by its lock alone.
 func (s *Store) ListMonthPlans(ctx context.Context) ([]MonthPlan, error) {
-	rows, err := s.db.QueryContext(ctx, `WITH months(month) AS (
+	rows, err := s.db.QueryContext(ctx, `WITH head_month(month,head_id,actual) AS (
+			SELECT substr(paid_on,1,7), head_id, SUM(amount) FROM (`+spendRowsSQL+`) GROUP BY 1,2),
+		planned(month) AS (
 			SELECT month FROM budget_months
 			UNION SELECT month FROM budgets
-			UNION SELECT substr(paid_on,1,7) FROM payments
-			UNION SELECT month FROM month_locks
-		)
-		SELECT m.month,COALESCE(bm.status,''),COALESCE(bm.source_month,''),COALESCE(u.name,''),bm.created_at,ml.locked_at,COALESCE(ml.reason,'')
+			UNION SELECT substr(paid_on,1,7) FROM payments),
+		months(month) AS (SELECT month FROM planned UNION SELECT month FROM month_locks),
+		figures(month,budget,actual,heads) AS (
+			SELECT m.month, SUM(COALESCE(b.amount,0)), SUM(COALESCE(hs.actual,0)), COUNT(*)
+			FROM months m CROSS JOIN heads h JOIN projects p ON p.id=h.project_id
+			LEFT JOIN budgets b ON b.head_id=h.id AND b.month=m.month
+			LEFT JOIN head_month hs ON hs.head_id=h.id AND hs.month=m.month
+			WHERE `+gridRowRule+`
+			GROUP BY m.month)
+		SELECT m.month,COALESCE(bm.status,''),COALESCE(bm.source_month,''),COALESCE(u.name,''),bm.created_at,ml.locked_at,COALESCE(ml.reason,''),
+			pl.month IS NULL,COALESCE(f.budget,0),COALESCE(f.actual,0),COALESCE(f.heads,0)
 		FROM months m
+		LEFT JOIN planned pl ON pl.month=m.month
+		LEFT JOIN figures f ON f.month=m.month
 		LEFT JOIN budget_months bm ON bm.month=m.month
 		LEFT JOIN users u ON u.id=bm.created_by
 		LEFT JOIN month_locks ml ON ml.month=m.month
@@ -234,7 +248,8 @@ func (s *Store) ListMonthPlans(ctx context.Context) ([]MonthPlan, error) {
 	for rows.Next() {
 		var plan MonthPlan
 		var createdAt, lockedAt sql.NullTime
-		if err := rows.Scan(&plan.Month, &plan.Status, &plan.SourceMonth, &plan.CreatedByName, &createdAt, &lockedAt, &plan.LockReason); err != nil {
+		if err := rows.Scan(&plan.Month, &plan.Status, &plan.SourceMonth, &plan.CreatedByName, &createdAt, &lockedAt, &plan.LockReason,
+			&plan.LockOnly, &plan.Budget, &plan.Actual, &plan.HeadCount); err != nil {
 			return nil, err
 		}
 		if plan.Status == "" {
@@ -250,14 +265,7 @@ func (s *Store) ListMonthPlans(ctx context.Context) ([]MonthPlan, error) {
 			plan.LockedAt = &t
 			plan.Status = "locked"
 		}
-		grid, err := s.Grid(ctx, plan.Month, "", "")
-		if err != nil {
-			return nil, err
-		}
-		plan.Budget = grid.Total.Budget
-		plan.Actual = grid.Total.Actual
-		plan.Variance = grid.Total.Variance
-		plan.HeadCount = len(grid.Rows)
+		plan.Variance = plan.Budget - plan.Actual
 		if plan.Budget <= 0 && plan.Actual > 0 {
 			plan.UsedPercent = "No budget"
 		} else if plan.Budget <= 0 || plan.Actual <= 0 {
@@ -270,11 +278,29 @@ func (s *Store) ListMonthPlans(ctx context.Context) ([]MonthPlan, error) {
 	return out, rows.Err()
 }
 
+// The two refusals of a lock or unlock that the grid explains in place.
+var (
+	ErrLockReasonRequired = fmt.Errorf("%w: a reason is required to lock or unlock a month", ErrValidation)
+	ErrMonthNotLocked     = fmt.Errorf("%w: the month is not locked", ErrValidation)
+)
+
+// checkLockInput refuses a lock or unlock of an invalid month or without a reason.
+func checkLockInput(month, reason string) error {
+	if !validMonth(month) {
+		return fmt.Errorf("%w: a valid month is required", ErrValidation)
+	}
+	if strings.TrimSpace(reason) == "" {
+		return ErrLockReasonRequired
+	}
+	return nil
+}
+
 // LockMonth locks a month so no budget or payment in it can change. A reason
-// is required.
+// is required. Locking never creates a month plan: a month without one is
+// listed by its lock alone.
 func (s *Store) LockMonth(ctx context.Context, actor User, month, reason string) error {
-	if !validMonth(month) || strings.TrimSpace(reason) == "" {
-		return fmt.Errorf("%w: month and reason are required", ErrValidation)
+	if err := checkLockInput(month, reason); err != nil {
+		return err
 	}
 	// One transaction: the lock row, the month status and the audit entry are
 	// written together or not at all.
@@ -283,9 +309,6 @@ func (s *Store) LockMonth(ctx context.Context, actor User, month, reason string)
 		return err
 	}
 	defer tx.Rollback()
-	if err := ensureMonthPlan(ctx, tx, actor, month, ""); err != nil {
-		return err
-	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO month_locks(month,locked_by,reason) VALUES(?,?,?)
 		ON CONFLICT(month) DO UPDATE SET locked_by=excluded.locked_by, locked_at=CURRENT_TIMESTAMP, reason=excluded.reason`, month, actor.ID, reason); err != nil {
 		return err
@@ -299,10 +322,11 @@ func (s *Store) LockMonth(ctx context.Context, actor User, month, reason string)
 	return tx.Commit()
 }
 
-// UnlockMonth reopens a locked month. A reason is required.
+// UnlockMonth reopens a locked month. A reason is required, and a month that is
+// not locked is refused. Like locking, it never creates a month plan.
 func (s *Store) UnlockMonth(ctx context.Context, actor User, month, reason string) error {
-	if !validMonth(month) || strings.TrimSpace(reason) == "" {
-		return fmt.Errorf("%w: month and reason are required", ErrValidation)
+	if err := checkLockInput(month, reason); err != nil {
+		return err
 	}
 	before := map[string]string{"month": month}
 	tx, err := s.beginWriteTx(ctx)
@@ -310,11 +334,14 @@ func (s *Store) UnlockMonth(ctx context.Context, actor User, month, reason strin
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM month_locks WHERE month=?`, month); err != nil {
+	res, err := tx.ExecContext(ctx, `DELETE FROM month_locks WHERE month=?`, month)
+	if err != nil {
 		return err
 	}
-	if err := ensureMonthPlan(ctx, tx, actor, month, ""); err != nil {
+	if n, err := res.RowsAffected(); err != nil {
 		return err
+	} else if n == 0 {
+		return ErrMonthNotLocked
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE budget_months SET status='open', updated_at=CURRENT_TIMESTAMP WHERE month=?`, month); err != nil {
 		return err
@@ -363,23 +390,4 @@ func (s *Store) MonthLock(ctx context.Context, month string) (MonthLock, error) 
 		return lock, ErrNotFound
 	}
 	return lock, err
-}
-
-// ensureMonthPlan makes sure the month has a budget_months row, inside the
-// caller's write transaction.
-func ensureMonthPlan(ctx context.Context, tx *sql.Tx, actor User, month, sourceMonth string) error {
-	if !validMonth(month) {
-		return fmt.Errorf("%w: valid month is required", ErrValidation)
-	}
-	var source any
-	if validMonth(sourceMonth) {
-		source = sourceMonth
-	}
-	var actorID any
-	if actor.ID != 0 {
-		actorID = actor.ID
-	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO budget_months(month,status,source_month,created_by) VALUES(?,'open',?,?)
-		ON CONFLICT(month) DO UPDATE SET updated_at=CURRENT_TIMESTAMP`, month, source, actorID)
-	return classify(err)
 }

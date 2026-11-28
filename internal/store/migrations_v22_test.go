@@ -224,8 +224,8 @@ func TestMigrationV22IsIdempotent(t *testing.T) {
 // was, the new columns hold their defaults, and the statuses do not move.
 func TestMigrationV22LeavesV21RowsUntouched(t *testing.T) {
 	saved := migrations
-	if saved[20].Version != 21 || saved[len(saved)-1].Version != 22 {
-		t.Fatalf("migration list changed shape: v%d, last v%d", saved[20].Version, saved[len(saved)-1].Version)
+	if saved[20].Version != 21 || saved[21].Version != 22 {
+		t.Fatalf("migration list changed shape: v%d, then v%d", saved[20].Version, saved[21].Version)
 	}
 	migrations = saved[:21]
 	t.Cleanup(func() { migrations = saved })
@@ -269,7 +269,7 @@ func TestMigrationV22LeavesV21RowsUntouched(t *testing.T) {
 	}
 	payBefore := paymentRowSnapshot(t, s)
 
-	migrations = saved
+	migrations = saved[:22]
 	if err := migrate(s.DB()); err != nil {
 		t.Fatalf("v21 -> v22: %v", err)
 	}

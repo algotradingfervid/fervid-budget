@@ -248,6 +248,17 @@ func upAccountsManagerNotificationEvents(tx *sql.Tx) error {
 			len(verbalApprovalNotificationSettings))
 }
 
+// mailOutboxNotificationSettings is the rule added by v26 (bug-hunt ruling
+// R1-1): a request waiting in Accounts review is reminded, on the
+// pending-approval schedule, to the Accounts Managers. "Accounts" on this rule
+// means the holders of accounts_review:approve; internal/notify resolves it.
+var mailOutboxNotificationSettings = []NotificationSetting{
+	{Event: "reminder_accounts_review", Label: "Accounts review reminder", Audience: "Accounts Managers",
+		IncludeAccounts: true,
+		SubjectTemplate: "Reminder: {{number}} is still waiting for Accounts review",
+		BodyTemplate:    "{{approver}} approved {{number}} ({{approved_amount}} to {{payee}}) and it is still waiting for Accounts review. Record any deductions and assign it to a colleague to pay.\n\nOpen it: {{link}}"},
+}
+
 // seedNotificationSettings inserts event rules without ever overwriting one.
 //
 // ON CONFLICT DO NOTHING, never DO UPDATE: an installed database has an

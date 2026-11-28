@@ -299,7 +299,7 @@ func TestReraiseStatutoryCopiesSplits(t *testing.T) {
 	if _, err := s.DB().ExecContext(ctx, `UPDATE payment_requests SET status='rejected' WHERE id=?`, id); err != nil {
 		t.Fatal(err)
 	}
-	newID, err := s.ReraiseRequest(ctx, p.am, id)
+	newID, _, err := s.ReraiseRequest(ctx, p.am, id)
 	if err != nil {
 		t.Fatal(err)
 	}

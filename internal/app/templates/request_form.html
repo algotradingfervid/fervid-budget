@@ -283,7 +283,7 @@
         <div id="vendor-options"></div>
         <noscript>
           <label for="vendor-plain">Or pick from the list</label>
-          <select id="vendor-plain" name="vendor_id">
+          <select id="vendor-plain" name="vendor_id" required>
             <option value="">Choose a vendor</option>
             {{range .Vendors}}
               <option value="{{.ID}}" {{if eq (deref $.Request2.VendorID) .ID}}selected{{end}}>{{if .DisplayName}}{{.DisplayName}}{{if ne .DisplayName .Name}} ({{.Name}}){{end}}{{else}}{{.Name}}{{end}}</option>
@@ -295,7 +295,7 @@
         <input type="hidden" name="vendor_id" id="vendor-id" data-combo-value value="{{deref .Request2.VendorID}}">
         <span class="hint">Type to search the vendor master. Bank details stay in the vendor record — never on this form.</span>
         {{else}}
-        <select id="vendor" name="vendor_id" aria-required="true" {{if index .RequestFieldErrors "vendor"}}aria-invalid="true" aria-describedby="error-vendor"{{end}}>
+        <select id="vendor" name="vendor_id" required {{if index .RequestFieldErrors "vendor"}}aria-invalid="true" aria-describedby="error-vendor"{{end}}>
           <option value="">Choose a vendor</option>
           {{range .Vendors}}
             <option value="{{.ID}}" {{if eq (deref $.Request2.VendorID) .ID}}selected{{end}}>{{if .DisplayName}}{{.DisplayName}}{{if ne .DisplayName .Name}} ({{.Name}}){{end}}{{else}}{{.Name}}{{end}}</option>
@@ -478,7 +478,7 @@
   <div id="vendor-options"></div>
   <noscript>
     <label for="vendor-plain">Or pick from the list</label>
-    <select id="vendor-plain" name="vendor_id">
+    <select id="vendor-plain" name="vendor_id" required>
       <option value="">Choose a vendor</option>
       {{range .Vendors}}
         <option value="{{.ID}}" {{if eq (deref $.Request2.VendorID) .ID}}selected{{end}}>{{if .DisplayName}}{{.DisplayName}}{{if ne .DisplayName .Name}} ({{.Name}}){{end}}{{else}}{{.Name}}{{end}}</option>
@@ -488,7 +488,7 @@
   <input type="hidden" name="vendor_id" id="vendor-id" data-combo-value value="{{deref .Request2.VendorID}}">
   <span class="hint">Bank details stay in the vendor record — never on this form.</span>
   {{else}}
-  <select id="vendor" name="vendor_id" aria-required="true" {{if index .RequestFieldErrors "vendor"}}aria-invalid="true" aria-describedby="error-vendor"{{end}}>
+  <select id="vendor" name="vendor_id" required {{if index .RequestFieldErrors "vendor"}}aria-invalid="true" aria-describedby="error-vendor"{{end}}>
     <option value="">Choose a vendor</option>
     {{range .Vendors}}
       <option value="{{.ID}}" {{if eq (deref $.Request2.VendorID) .ID}}selected{{end}}>{{if .DisplayName}}{{.DisplayName}}{{if ne .DisplayName .Name}} ({{.Name}}){{end}}{{else}}{{.Name}}{{end}}</option>
@@ -683,6 +683,7 @@
       </div>
     </div>
   </fieldset>
+{{template "duplicate_override" .}}
 
   <div class="action-bar">
     <span class="ab-note d-only">Every change is recorded in the history.</span>
@@ -693,7 +694,6 @@
          screen keeps its own "Save corrections" for saving without sending. */}}
     <button class="btn primary" type="submit" data-follows-select="apr" data-follows-text="Save and notify {name}"{{if eq .Request2.Status "returned"}} name="submit_action" value="resubmit"{{end}}>Save and notify {{.Request2.ManagerName}}</button>
   </div>
-{{template "duplicate_override" .}}
 </form>
 {{template "bottom" .}}
 {{end}}
@@ -727,7 +727,7 @@
         <span class="rc-meta">{{template "requester_who" (dict "Req" . "ViewerID" $.User.ID)}}{{.Vendor}}{{if .InvoiceNo}} · invoice {{.InvoiceNo}}{{end}} · raised {{date .CreatedAt}}</span>
         <span class="rc-foot">
           {{$p := statusPill . $.User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>
-          {{$w := waitingOn . $.User.ID}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>
+          {{$w := waitingOn . $.User.ID $.Perms}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>
         </span>
       </a>
       {{end}}
@@ -788,7 +788,7 @@
 <div class="action-bar">
   <span class="row-end"></span>
   <a class="btn outline" href="/requests/new">Raise another</a>
-  <a class="btn" href="/requests">My requests</a>
+  <a class="btn" href="/requests?scope=own">My requests</a>
   <a class="btn primary" href="/requests/{{.Request2.ID}}">View this request</a>
 </div>
 {{template "bottom" .}}

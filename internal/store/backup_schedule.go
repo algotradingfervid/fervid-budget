@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"strings"
 	"time"
 )
 
@@ -61,7 +60,7 @@ func (d DailyBackup) backupSince(t time.Time) (bool, error) {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if !entry.IsDir() || !strings.HasPrefix(name, "backup-") || strings.HasSuffix(name, ".tmp") {
+		if !entry.IsDir() || !IsBackupName(name) {
 			continue
 		}
 		if at, ok := backupTimeFromName(name, t.Location()); ok && !at.Before(t) {

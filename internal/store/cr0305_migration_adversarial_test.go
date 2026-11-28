@@ -241,7 +241,7 @@ var advGridMonths = []string{"2026-08", "2026-09", "2026-10", "2026-11"}
 
 func TestAdvMigrationV22ProductionShapedV21Upgrade(t *testing.T) {
 	saved := migrations
-	if saved[20].Version != 21 || saved[len(saved)-1].Version != 22 {
+	if saved[20].Version != 21 || saved[21].Version != 22 {
 		t.Fatalf("migration list changed shape")
 	}
 	migrations = saved[:21]

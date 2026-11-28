@@ -168,11 +168,13 @@ func (a *App) buildPageShell(r *http.Request, user store.User, perms store.Permi
 }
 
 // workQueueBadges adds the Approvals and Accounts queue counts. They are
-// computed here, not in store.BadgeCounts, because each needs the caller's
-// request scope and the same query as its queue: requests routed to this
-// approver, and approved requests nobody has claimed that are not on hold.
-// Each is computed only for a holder of its nav item's permission, and a
-// failure only hides that badge.
+// counted fresh on every render, never from store.BadgeCounts' cache, because
+// another person's approval or assignment must show on the very next page.
+// Approvals reuses its queue's own query (requests routed to this approver);
+// the Accounts queue is store.AccountsQueueBadge, one indexed count equal to
+// the Approved tab plus the Assigned-to-me tab. Both use the caller's request
+// scope, each is computed only for a holder of its nav item's permission, and
+// a failure only hides that badge.
 func (a *App) workQueueBadges(r *http.Request, user store.User, perms store.PermissionSet, badges map[string]int) {
 	if can(perms, "approval", "approve") {
 		// Everything the approvals queue lists as waiting on this approver,
@@ -191,13 +193,12 @@ func (a *App) workQueueBadges(r *http.Request, user store.User, perms store.Perm
 		}
 	}
 	if can(perms, "payment", "process") {
-		set, err := a.st.LinkablePaymentRequests(r.Context(), store.LinkableOptions{
-			Scope: a.auth.Scope(user, "request"), ViewerID: user.ID, Status: "approved", Limit: 1})
+		n, err := a.st.AccountsQueueBadge(r.Context(), user.ID, perms.Scope("request"))
 		if err != nil {
 			a.log.WarnContext(r.Context(), "accounts queue badge unavailable",
 				"request_id", requestID(r), "error", err)
 		} else {
-			badges["accounts_queue"] = set.Counts.Approved
+			badges["accounts_queue"] = n
 		}
 	}
 }

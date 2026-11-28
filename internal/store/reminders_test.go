@@ -112,7 +112,7 @@ func TestMarkReminderSentWritesAnAuditRow(t *testing.T) {
 	}
 
 	// A second reminder is a second row: the trail is a history, not a flag.
-	if err := s.MarkReminderSent(ctx, id, now.AddDate(0, 0, 1), ReminderAudit{Label: "Stale-reservation reminder"}); err != nil {
+	if err := s.MarkReminderSent(ctx, id, now.AddDate(0, 0, 1), ReminderAudit{Label: "Stale-reservation reminder", Recipients: []string{"Anil Kumar"}}); err != nil {
 		t.Fatal(err)
 	}
 	entries, err = s.Audit(ctx, "payment_request", id, 50)

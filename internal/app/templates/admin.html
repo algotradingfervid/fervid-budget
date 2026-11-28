@@ -86,7 +86,7 @@
       </tr>
     </thead>
     <tbody>{{range .CategoryUsage}}<tr>
-      <td class="t-lead" data-label="Category">{{if $.Perms.Can "recoverable_category" "edit"}}<input form="rc-{{.ID}}" name="name" aria-label="Name for {{.Name}}" value="{{.Name}}" required>{{else}}{{.Name}}{{end}}</td>
+      <td class="t-lead" data-label="Category">{{if $.Perms.Can "recoverable_category" "edit"}}<input form="rc-{{.ID}}" name="name" aria-label="Name for {{.Name}}" value="{{.Name}}" maxlength="120" required>{{else}}{{.Name}}{{end}}</td>
       <td data-label="Requires">{{if $.Perms.Can "recoverable_category" "edit"}}{{$key := requiresKey .RecoverableCategory}}<select form="rc-{{.ID}}" name="requires" aria-label="Requires for {{.Name}}">
         <option value="none" {{select $key "none"}}>Nothing extra</option>
         <option value="project" {{select $key "project"}}>Related project</option>
@@ -131,7 +131,7 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="active" value="on">
     <div class="form-grid">
-      <div class="field span-5"><label for="nc-name">New category</label><input id="nc-name" name="name" placeholder="e.g. Retention deposit" required></div>
+      <div class="field span-5"><label for="nc-name">New category</label><input id="nc-name" name="name" placeholder="e.g. Retention deposit" maxlength="120" required></div>
       <div class="field span-4 m-half"><label for="nc-req">Must also capture</label><select id="nc-req" name="requires">
         <option value="none">Nothing extra</option>
         <option value="project">Related project</option>
@@ -284,6 +284,18 @@
 
 {{/* No flash callout here: .Error and .Notice show in the layout's single
      flash. A refused rule reports inside its own reopened sheet instead. */}}
+{{if .FailedMailCount}}
+<div class="banner bad">
+  <span class="b-ico" aria-hidden="true">!</span>
+  <div>
+    <b>{{.FailedMailCount}} {{if eq .FailedMailCount 1}}email{{else}}emails{{end}} could not be delivered</b>
+    <p>Each was retried for several hours, then given up. In-app notifications were not affected. The newest:</p>
+    <ul>{{range .FailedMail}}
+      <li>{{.Subject}} — to {{range $i, $a := .To}}{{if $i}}, {{end}}{{$a}}{{end}}{{range .Cc}}, {{.}}{{end}} — {{.LastError}} <span class="t-sub">{{date .FailedAt}}</span></li>{{end}}
+    </ul>
+  </div>
+</div>
+{{end}}
 <fieldset>
   <legend>Email delivery</legend>
   <form method="post" action="/admin/notifications/smtp">

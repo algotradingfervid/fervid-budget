@@ -191,17 +191,17 @@ func TestReraiseHonoursApproverChoice(t *testing.T) {
 	toDefault := w.rejected(t, w.reimbursement(w.def.ID))
 	setSetting(t, w.s, "allow_approver_choice", "0")
 	before := requestCount(t, w.s)
-	if _, err := w.s.ReraiseRequest(ctx, w.requester, toOther); !errors.Is(err, ErrApproverNotDefault) {
+	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, toOther); !errors.Is(err, ErrApproverNotDefault) {
 		t.Fatalf("re-raise to a non-default approver = %v, want ErrApproverNotDefault", err)
 	}
 	if n := requestCount(t, w.s); n != before {
 		t.Fatalf("refused re-raise wrote a request (%d -> %d)", before, n)
 	}
-	if _, err := w.s.ReraiseRequest(ctx, w.requester, toDefault); err != nil {
+	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, toDefault); err != nil {
 		t.Fatalf("re-raise to the default approver: %v", err)
 	}
 	setSetting(t, w.s, "allow_approver_choice", "1")
-	if _, err := w.s.ReraiseRequest(ctx, w.requester, toOther); err != nil {
+	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, toOther); err != nil {
 		t.Fatalf("re-raise to another eligible approver with choice on: %v", err)
 	}
 }
@@ -296,7 +296,7 @@ func TestReraiseRefusesWhatANewRequestWouldRefuse(t *testing.T) {
 			tc.stale(t, w, vendorID)
 			before := requestCount(t, w.s)
 
-			_, err := w.s.ReraiseRequest(ctx, w.requester, id)
+			_, _, err := w.s.ReraiseRequest(ctx, w.requester, id)
 			if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("re-raise = %v, want ErrValidation containing %q", err, tc.want)
 			}
@@ -323,7 +323,7 @@ func TestReraiseOfAValidRequestStillWorks(t *testing.T) {
 	in := w.reimbursement(w.def.ID)
 	in.Urgent, in.UrgencyReason = true, "travel tomorrow"
 	id := w.rejected(t, in)
-	newID, err := w.s.ReraiseRequest(ctx, w.requester, id)
+	newID, _, err := w.s.ReraiseRequest(ctx, w.requester, id)
 	if err != nil {
 		t.Fatalf("ReraiseRequest: %v", err)
 	}

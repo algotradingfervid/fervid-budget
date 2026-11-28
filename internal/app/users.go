@@ -155,6 +155,12 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 		savedID, err = a.st.CreateManagedUser(r.Context(), auth.CurrentUser(r), r.FormValue("email"), r.FormValue("name"), hash, active, roleIDs)
 	} else {
 		current := auth.CurrentUser(r)
+		// The role ceiling and last-administrator checks come first, so the
+		// confirmation below is never shown for a change that would be refused.
+		if err := a.st.CheckUserChange(r.Context(), current, id, roleIDs, active); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
 		// Deactivating someone that open requests still wait on first shows a
 		// confirmation screen.
 		if asked, err := a.userDeactivationNeedsConfirm(w, r, id); err != nil {
@@ -184,13 +190,13 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	u := auth.CurrentUser(r)
-	action, summary := "update", "Updated user "
+	// SaveUser audits an edit itself, in its own transaction; a new user is
+	// audited here.
 	if id == 0 {
-		action, summary = "create", "Created user "
+		u := auth.CurrentUser(r)
+		a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "create", EntityType: "user", EntityID: &savedID,
+			Summary: "Created user " + strings.ToLower(strings.TrimSpace(r.FormValue("email")))})
 	}
-	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: action, EntityType: "user", EntityID: &savedID,
-		Summary: summary + strings.ToLower(strings.TrimSpace(r.FormValue("email")))})
 	http.Redirect(w, r, "/users", http.StatusSeeOther)
 }
 

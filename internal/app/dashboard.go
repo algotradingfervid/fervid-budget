@@ -107,20 +107,32 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		// The accounts queue's own query, so the count and rows match the queue
 		// exactly: approved, unclaimed, not on hold, within the caller's scope.
 		set, err := a.st.LinkablePaymentRequests(r.Context(), store.LinkableOptions{
-			Scope: scope, ViewerID: u.ID, Status: "approved",
+			Scope: scope, ViewerID: u.ID, Status: "approved", Limit: dashboardRows,
 		})
 		if err != nil {
 			a.respondStoreError(w, r, err)
 			return
 		}
 		counts["accounts"] = set.Counts.Approved
-		if set.Counts.Approved > 0 {
-			rows := set.Available
-			if len(rows) > dashboardRows {
-				rows = rows[:dashboardRows]
+		// What the accountant holds and must pay, whether the Accounts Manager
+		// assigned it (CR-03/05) or they took it: the queue's own "Assigned to
+		// me" tab, so the rows come in the tab's order.
+		counts["assigned"] = set.Counts.ReservedByMe
+		if set.Counts.ReservedByMe > 0 {
+			mine, err := a.st.LinkablePaymentRequests(r.Context(), store.LinkableOptions{
+				Scope: scope, ViewerID: u.ID, Status: "mine", Limit: dashboardRows,
+			})
+			if err != nil {
+				a.respondStoreError(w, r, err)
+				return
 			}
+			areas = append(areas, WorkArea{Key: "assigned", Icon: "➜", Title: "Assigned to you",
+				Count: set.Counts.ReservedByMe, Requests: mine.Unavailable,
+				FootText: "Open your assigned work →", FootHref: "/accounts-queue?tab=mine"})
+		}
+		if set.Counts.Approved > 0 {
 			areas = append(areas, WorkArea{Key: "accounts", Icon: "₹", Title: "Approved and unclaimed",
-				Count: set.Counts.Approved, Requests: rows,
+				Count: set.Counts.Approved, Requests: set.Available,
 				FootText: "Open the payment queue →", FootHref: "/accounts-queue?tab=approved"})
 		}
 	}
