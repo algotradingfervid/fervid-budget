@@ -2258,7 +2258,9 @@ it.describe('J · a Requester sees only their own work', () => {
     expect(csv.status, 'a Requester holds request:view, so the export is theirs to take').toBe(200);
     expect(csv.body, 'their own request is in it').toContain(mineNumber);
     expect(csv.body, 'somebody else is not').not.toContain(theirsNumber);
-    const header = csv.body.split('\n')[0].split(',');
+    // R1-6: every CSV export starts with a UTF-8 byte-order mark.
+    expect(csv.body.startsWith('\uFEFF'), 'the export starts with a UTF-8 BOM').toBe(true);
+    const header = csv.body.slice(1).split('\n')[0].split(',');
     expect(header.slice(0, 3).join(','), 'the header names the columns').toBe('Number,Status,Type');
 
     // Money in the export is a bare number such as `12500.00`, because a
@@ -2373,7 +2375,7 @@ it.describe('J · a Requester sees only their own work', () => {
         `the All tab promises ${counted} and the list draws ${rendered} — the page must say so in as many words`
       ).toHaveText(`Showing 1–${rendered} of ${counted}`);
       await expect(
-        bulk.page.getByRole('link', { name: /Older/ }),
+        bulk.page.getByRole('link', { name: /Next/ }),
         'and the rest must be reachable'
       ).toHaveCount(1);
 
