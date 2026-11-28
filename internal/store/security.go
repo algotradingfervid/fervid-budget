@@ -274,7 +274,7 @@ var financialTables = []string{"payments", "payment_requests", "budgets", "budge
 // after every row, so a multi-row statement is refused the moment any row
 // takes the total over.
 //
-// It runs at every Open (and once as migration v26). If existing data already
+// It runs at every Open (and once as migration v25). If existing data already
 // breaks a limit it refuses to start rather than changing anything. Otherwise
 // it recounts each total from the table, so rows written while the triggers
 // were absent (the load-test seed drops them) are counted, and re-creates the
