@@ -64,6 +64,13 @@ func StatutoryPeriodLabel(period string, short bool) string {
 	return period
 }
 
+// MaxSplitLines is how many project lines one statutory request may have.
+// It keeps the form, which offers every head on each line, a bounded size.
+const MaxSplitLines = 50
+
+// MsgTooManySplitLines refuses a statutory request with more lines than that.
+var MsgTooManySplitLines = fmt.Sprintf("A statutory payment can be split across at most %d project lines.", MaxSplitLines)
+
 // SplitTotalError refuses split lines that do not add up to the request's
 // amount. It is a validation error whose figures the form shows in its
 // banner.
@@ -149,6 +156,9 @@ func validateStatutoryTx(ctx context.Context, tx *sql.Tx, in *RequestInput) erro
 	}
 	if len(in.Splits) == 0 {
 		return statutoryRefusal(StatutoryShortName(cat.Code) + " counts on the project budgets — split it across at least one project")
+	}
+	if len(in.Splits) > MaxSplitLines {
+		return statutoryRefusal(MsgTooManySplitLines)
 	}
 	var total int64
 	for _, sp := range in.Splits {

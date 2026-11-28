@@ -351,24 +351,25 @@ func TestFxaAddLineOverflowBackstop(t *testing.T) {
 }
 
 // R7: once a payment exists, a later review may post no deductions at all;
-// the lines that travelled on the first payment stay. A changed line is
-// still refused.
+// the lines that travelled on the first payment stay with it. (Ruling R1-10:
+// a line posted now is a new deduction on the balance, no longer refused;
+// TestR1ReviewReReviewDeductionsApplyToNextPayment.)
 func TestFxaLockedReviewAcceptsNoDeductions(t *testing.T) {
 	f := newReviewFixture(t)
 	f.enable(t, true)
 	id := f.fxaAssignedWithNote(t)
-	if _, err := f.s.RecordPaymentForRequest(t.Context(), f.acc1, id, PaymentInput{PaidOn: todayISO(), Amount: 4800000, PaymentMode: "neft", ReferenceNo: "UTR-I2"}, "installment", "", nil); err != nil {
+	first, err := f.s.RecordPaymentForRequest(t.Context(), f.acc1, id, PaymentInput{PaidOn: todayISO(), Amount: 4800000, PaymentMode: "neft", ReferenceNo: "UTR-I2"}, "installment", "", nil)
+	if err != nil {
 		t.Fatal(err)
-	}
-	changed := []Deduction{{Kind: "tds", Section: "194C", Rate: "2", Amount: 300000}}
-	if err := f.s.AccountsApprove(t.Context(), f.am, id, AccountsDecision{AssigneeID: f.acc2.ID, Deductions: changed, Revision: f.revision(t, id)}, true); !errors.Is(err, ErrValidation) {
-		t.Fatalf("changed deductions on a locked request = %v, want ErrValidation", err)
 	}
 	if err := f.s.AccountsApprove(t.Context(), f.am, id, AccountsDecision{AssigneeID: f.acc2.ID, Revision: f.revision(t, id)}, true); err != nil {
 		t.Fatalf("no deductions on a locked request: %v", err)
 	}
-	if ds, _ := f.s.RequestDeductions(t.Context(), id); len(ds) != 1 || ds[0].Amount != 200000 {
-		t.Fatalf("locked lines after the second review = %+v", ds)
+	if ds, _ := f.s.PaymentDeductions(t.Context(), first); len(ds) != 1 || ds[0].Amount != 200000 {
+		t.Fatalf("first payment's lines after the second review = %+v", ds)
+	}
+	if ds, _ := f.s.RequestDeductions(t.Context(), id); len(ds) != 0 {
+		t.Fatalf("lines for the next payment = %+v, want none", ds)
 	}
 }
 

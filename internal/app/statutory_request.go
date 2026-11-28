@@ -65,6 +65,12 @@ func (f *statutoryForm) Short() string { return store.StatutoryShortName(f.Categ
 // Gap is what the split lines still lack (negative when they exceed it).
 func (f *statutoryForm) Gap() int64 { return f.Amount - f.LinesTotal }
 
+// CanAddSplit reports whether another project line fits (store.MaxSplitLines).
+func (f *statutoryForm) CanAddSplit() bool { return len(f.Splits) < store.MaxSplitLines }
+
+// SplitLimit says how many project lines a statutory request may have.
+func (f *statutoryForm) SplitLimit() string { return store.MsgTooManySplitLines }
+
 // Excess is how far the split lines exceed the amount.
 func (f *statutoryForm) Excess() int64 { return -f.Gap() }
 
@@ -125,6 +131,10 @@ func (a *App) statutoryNew(w http.ResponseWriter, r *http.Request) {
 // unless the person changed it, and adds or removes a project line
 // (split_op=add, or split_op=remove with split_index).
 func (a *App) statutoryFields(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil || tooManySplitRows(r.Form) {
+		a.respondError(w, r, http.StatusBadRequest, store.MsgTooManySplitLines, nil)
+		return
+	}
 	in := store.RequestInput{Type: "statutory", Treatment: "budget",
 		VendorPayee: r.FormValue("vendor_payee"), NeededBy: r.FormValue("needed_by")}
 	in.Amount, _ = money.ParsePaise(r.FormValue("amount"))
@@ -134,7 +144,9 @@ func (a *App) statutoryFields(w http.ResponseWriter, r *http.Request) {
 	rows := editorSplitRows(r.Form)
 	switch r.FormValue("split_op") {
 	case "add":
-		rows = append(rows, statutorySplitRow{})
+		if len(rows) < store.MaxSplitLines {
+			rows = append(rows, statutorySplitRow{})
+		}
 	case "remove":
 		if i, err := strconv.Atoi(r.FormValue("split_index")); err == nil && i >= 0 && i < len(rows) {
 			rows = slices.Delete(rows, i, i+1)
@@ -166,6 +178,9 @@ func readStatutoryFields(r *http.Request, in *store.RequestInput) error {
 	if in.StatutoryCategory != "" && in.StatutoryPeriod != "" {
 		in.ShortTitle = store.StatutoryShortName(in.StatutoryCategory) + " for " + store.StatutoryPeriodLabel(in.StatutoryPeriod, false)
 	}
+	if tooManySplitRows(r.Form) {
+		return fmt.Errorf("%w: %s", store.ErrValidation, store.MsgTooManySplitLines)
+	}
 	var err error
 	if in.Splits, err = splitsOf(splitRowsFromForm(r.Form)); err != nil {
 		return err
@@ -192,11 +207,25 @@ func splitRowsFromForm(form url.Values) []statutorySplitRow {
 	})
 }
 
-// editorSplitRows reads every line of the split editor in order, empty ones
-// too: re-drawing the form keeps a line the person has not filled in yet.
+// splitRowCount is how many lines the split editor posted.
+func splitRowCount(form url.Values) int {
+	return max(len(form["split_project_id"]), len(form["split_head_id"]), len(form["split_amount"]))
+}
+
+// tooManySplitRows reports whether the form posted more split lines than a
+// statutory request may have (INP-01): each line is drawn with every head,
+// so the form refuses them instead of drawing them.
+func tooManySplitRows(form url.Values) bool {
+	return splitRowCount(form) > store.MaxSplitLines
+}
+
+// editorSplitRows reads the lines of the split editor in order, empty ones
+// too: re-drawing the form keeps a line the person has not filled in yet. It
+// reads no more than store.MaxSplitLines, so a refused form re-draws a
+// bounded editor.
 func editorSplitRows(form url.Values) []statutorySplitRow {
 	projects, heads, amounts := form["split_project_id"], form["split_head_id"], form["split_amount"]
-	n := max(len(projects), len(heads), len(amounts))
+	n := min(splitRowCount(form), store.MaxSplitLines)
 	var out []statutorySplitRow
 	at := func(vs []string, i int) string {
 		if i < len(vs) {
