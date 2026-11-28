@@ -104,7 +104,7 @@ func (f reviewAppFixture) approveForm(t *testing.T, amount string) url.Values {
 	page := f.s.get(f.path("accounts-review"))
 	return url.Values{
 		"revision": {requestRevisionFromPage(t, page)}, "assignee_id": {fmt.Sprint(f.acc.ID)}, "note": {"Pay before Friday — vendor is holding delivery."},
-		"ded_kind": {"tds"}, "ded_section": {"194C"}, "ded_rate": {"2"}, "ded_amount": {amount}, "ded_note": {""},
+		"deductions": {"deduct"}, "ded_kind": {"tds"}, "ded_section": {"194C"}, "ded_rate": {"2"}, "ded_amount": {amount}, "ded_note": {""},
 	}
 }
 
@@ -219,7 +219,7 @@ func TestAccountsManagerAssignsAVerbalApproval(t *testing.T) {
 	page := s.get(fmt.Sprintf("/requests/%d/accounts-review", id))
 	mustContain(t, "verbal review", page, "checked this verbal approval", `name="checked"`)
 	form := url.Values{"revision": {requestRevisionFromPage(t, page)}, "assignee_id": {fmt.Sprint(f.acc.ID)},
-		"ded_kind": {"tds"}, "ded_section": {"194C"}, "ded_rate": {""}, "ded_amount": {"3,700"}, "ded_note": {""}}
+		"deductions": {"deduct"}, "ded_kind": {"tds"}, "ded_section": {"194C"}, "ded_rate": {""}, "ded_amount": {"3,700"}, "ded_note": {""}}
 	resp := s.postForm(fmt.Sprintf("/requests/%d/accounts-approve", id), form)
 	body := responseBody(t, resp)
 	requireStatus(t, resp, http.StatusBadRequest)

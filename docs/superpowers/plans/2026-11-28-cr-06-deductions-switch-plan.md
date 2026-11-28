@@ -26,7 +26,7 @@ At the top of the Deductions fieldset on `/requests/{id}/accounts-review`, add a
 
 | Rule | Behaviour |
 |---|---|
-| D1, default | `deduct` only when the review would pre-fill lines, meaning there are saved lines (a kept draft) or a vendor-master suggestion (`vendorTDS` ok). Otherwise `none`. Statutory requests (`req.Type == "statutory"`) always default to `none`. |
+| D1, default | `deduct` only when the review would pre-fill lines, meaning there are saved lines (a kept draft) or a vendor-master suggestion (`vendorTDS` ok). Otherwise `none`. Statutory requests (`req.Type == "statutory"`) always default to `none`. **Amended by the lead on 2026-11-28:** saved or pending lines win for every request type, statutory included, so they are never hidden and then cleared on approve. The order is: saved or pending lines → `deduct`; else a vendor suggestion → `deduct`, except for statutory requests, which get no vendor suggestion; else `none`. |
 | D2, `none` chosen | The rows, the "Add a deduction" button and the suggestion hint are hidden. They stay in the DOM so switching back keeps what was typed. The net block shows gross = net. On submit the server **ignores every posted `ded_*` field** and saves zero lines, replacing any saved draft. |
 | D3, `deduct` with no non-blank line | Refuse with the field-level message "Add a deduction, or choose No deductions." Keep the form values, follow the existing review error pattern, and focus the first row. |
 | D4, missing or unknown value | Treat as a validation error ("Choose whether to deduct anything from this payment."). Never guess. |

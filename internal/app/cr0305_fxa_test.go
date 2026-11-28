@@ -69,7 +69,7 @@ func TestFxaLockedReviewHasNoVendorSuggestion(t *testing.T) {
 	mustNotContain(t, "locked review", page, "Suggested from the vendor master", `value="194C"`)
 	resp := s.postForm(f.path("accounts-approve"), url.Values{
 		"revision": {requestRevisionFromPage(t, page)}, "assignee_id": {fmt.Sprint(f.acc.ID)},
-		"ded_kind": {"tds"}, "ded_section": {""}, "ded_rate": {""}, "ded_amount": {""}, "ded_note": {""},
+		"deductions": {"none"}, "ded_kind": {"tds"}, "ded_section": {""}, "ded_rate": {""}, "ded_amount": {""}, "ded_note": {""},
 	})
 	requireStatus(t, resp, http.StatusSeeOther)
 	resp.Body.Close()

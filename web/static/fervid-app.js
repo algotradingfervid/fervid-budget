@@ -1209,14 +1209,48 @@
   };
   const kindLabel = { tds: "TDS", tcs: "TCS", gst: "GST", other: "Other" };
 
+  /* CR-06: "No deductions" hides the editor and leaves its rows out of the
+     net; the server ignores them too (D2). With no choice checked (a D4
+     refusal) the editor stays visible. */
+  function syncDeductionsChoice(form) {
+    const choice = form.querySelector('[name="deductions"]:checked');
+    const deduct = !choice || choice.value === "deduct";
+    const editor = form.querySelector("[data-deductions-editor]");
+    if (editor) {
+      editor.hidden = !deduct;
+      if (deduct) editor.removeAttribute("aria-hidden");
+      else editor.setAttribute("aria-hidden", "true");
+    }
+    // The D4 message goes once a choice is made.
+    if (choice) {
+      form.querySelector("#deductions-error")?.remove();
+      for (const radio of form.querySelectorAll('[name="deductions"]')) {
+        radio.removeAttribute("aria-invalid");
+        radio.removeAttribute("aria-describedby");
+      }
+    }
+    // The D3 message goes once a row has something in it, or the choice
+    // changes; until then the first Amount stays marked.
+    const dedError = form.querySelector("#ded-error");
+    if (dedError) {
+      const filled = [...form.querySelectorAll(".ded-row input")].some((input) => input.value.trim() !== "");
+      if (!deduct || filled) {
+        dedError.remove();
+        form.querySelector('[aria-describedby="ded-error"]')?.removeAttribute("aria-describedby");
+      }
+    }
+    return { deduct, marked: form.querySelector('[aria-describedby="ded-error"]') };
+  }
+
   function recompute(form) {
     const gross = Number(form.dataset.gross || 0);
     const summary = form.querySelector("[data-ded-summary]");
     const netRow = form.querySelector("[data-net]");
+    const { deduct, marked } = syncDeductionsChoice(form);
     let net = gross;
     let negative = false;
     const rows = [];
-    for (const row of form.querySelectorAll(".ded-row")) {
+    for (const row of deduct ? form.querySelectorAll(".ded-row") : []) {
       const amount = parse(row.querySelector('[name="ded_amount"]').value);
       if (amount === null || amount === 0) continue;
       if (amount < 0) negative = true;
@@ -1246,7 +1280,7 @@
     // line says what share of the approved amount it is.
     for (const input of form.querySelectorAll('[name="ded_amount"]')) {
       const amount = parse(input.value);
-      const bad = amount !== null && (amount < 0 || (net <= 0 && amount > 0));
+      const bad = input === marked || (deduct && amount !== null && (amount < 0 || (net <= 0 && amount > 0)));
       input.classList.toggle("bad", bad);
       if (bad) input.setAttribute("aria-invalid", "true");
       else input.removeAttribute("aria-invalid");
