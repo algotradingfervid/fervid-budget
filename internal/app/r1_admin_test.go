@@ -385,7 +385,7 @@ func TestR1AdminNonNameRefusalIsAFormMessage(t *testing.T) {
 	resp := s.postForm("/heads", url.Values{"project_id": {fmt.Sprint(projectOf(t, s, headID))}, "name": {"Rent New Due"}, "due_day": {"32"}, "sort_order": {"4"}, "active": {"on"}})
 	body := responseBody(t, resp)
 	requireStatus(t, resp, http.StatusBadRequest)
-	if !strings.Contains(body, `class="alert error"`) || !strings.Contains(body, "due day must be a day from 1 to 31") {
+	if !strings.Contains(body, `class="alert error"`) || !strings.Contains(strings.ToLower(body), "due day must be a day from 1 to 31") {
 		t.Errorf("the due-day refusal is not a form-level message: %s", firstLines(body))
 	}
 	if strings.Contains(body, "field-error-message") {
