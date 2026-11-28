@@ -28,7 +28,7 @@ export default page({
       },
     ]),
     warning(
-      `Leave the reason empty and the form comes back with \`say why this is urgent\`. The reason is
+      `Leave the reason empty and the form comes back with \`Say why this is urgent.\` The reason is
        not decoration — it is what the approver reads before deciding whether to drop what they are
        doing.`,
     ),
@@ -80,7 +80,7 @@ export default page({
       [
         ['**Requires a reason** — the default', '**Mark this urgent**, and a required **Why is it urgent** field once ticked.'],
         ['**Free to mark, no reason**', '**Mark this urgent** on its own, with no reason field.'],
-        ['**Disabled**', 'No checkbox at all. A request submitted as urgent anyway is refused with `urgent requests are switched off`.'],
+        ['**Disabled**', 'No checkbox at all. A request submitted as urgent anyway is refused with `Urgent requests are switched off.`'],
       ],
       'Set on the [Configuration](page:admin/configuration) screen, under **Urgency** → **Marking a request urgent**.',
     ),

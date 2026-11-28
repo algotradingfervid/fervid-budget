@@ -38,7 +38,7 @@ export default page({
       },
     ]),
     fields([
-      { name: 'Project name', required: true, note: 'Required. A name of only spaces is refused with `project name is required`. Names must be unique: a name another project already uses is refused with `A record with this name already exists.`' },
+      { name: 'Project name', required: true, note: 'Required. A name of only spaces is refused with `Project name is required.` Names must be unique: a name another project already uses is refused under the name with `A project with this name already exists. Choose a different name.`' },
       { name: 'Order', required: false, note: 'Where the project sits in every list that shows projects. Lower first.' },
       { name: 'Active', required: false, note: 'Ticked means the project can be used. See below for what unticking does.' },
     ]),
@@ -83,7 +83,7 @@ export default page({
       {
         name: 'New requests',
         required: false,
-        note: 'The request form offers only heads that are active in an active project. A request that still names one of the retired project\'s heads is refused with `that budget head has been retired — choose a head that is still open`.',
+        note: 'The request form offers only heads that are active in an active project. A request that still names one of the retired project\'s heads is refused with `That budget head has been retired — choose a head that is still open.`',
       },
       {
         name: 'New payments',

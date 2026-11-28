@@ -34,7 +34,7 @@ func TestAccountsReviewStatusLabelAndPill(t *testing.T) {
 	if got := requestStatusText("accounts_review"); got != "Accounts review" {
 		t.Fatalf("requestStatusText(accounts_review) = %q", got)
 	}
-	if got := waitingOn(store.Request{Status: "accounts_review"}, 1); got.Text != "Waiting on the Accounts Manager" {
+	if got := waitingOn(store.Request{Status: "accounts_review"}, 1, nil); got.Text != "Waiting on the Accounts Manager" {
 		t.Fatalf("waitingOn(accounts_review) = %+v", got)
 	}
 }

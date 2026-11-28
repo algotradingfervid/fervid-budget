@@ -212,8 +212,8 @@
     </div>
     <div class="card-body">
       <div class="form-grid">
-        <div class="field span-4 m-half"><label for="rname">Role name</label><input id="rname" name="name" value="{{.Role.Name}}" required maxlength="120" {{if .Role.IsSystem}}readonly{{end}}></div>
-        <div class="field span-8"><label for="rdesc">Description</label><input id="rdesc" name="description" value="{{.Role.Description}}"></div>
+        <div class="field span-4 m-half"><label for="rname">Role name</label><input id="rname" name="name" value="{{with .RolePosted}}{{.Name}}{{else}}{{.Role.Name}}{{end}}" required maxlength="120" {{if .Role.IsSystem}}readonly{{end}}></div>
+        <div class="field span-8"><label for="rdesc">Description</label><input id="rdesc" name="description" value="{{with .RolePosted}}{{.Description}}{{else}}{{.Role.Description}}{{end}}"></div>
       </div>
     </div>
   </div>

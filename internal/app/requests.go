@@ -527,11 +527,12 @@ func (a *App) requestFormData(r *http.Request, title string) (PageData, error) {
 }
 
 // requestCardData is the data for the "request_card" template: the request and
-// the id of the person viewing it (needed for the "waiting on" line, and not
-// reachable from inside a {{range}} over requests).
+// the id and permissions of the person viewing it (needed for the "waiting on"
+// line, and not reachable from inside a {{range}} over requests).
 type requestCardData struct {
 	Req      store.Request
 	ViewerID int64
+	Perms    store.PermissionSet
 }
 
 // requestTab is one tab on the /requests list. Key is the store's bucket name.
@@ -645,7 +646,8 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 	if err != nil {
 		return PageData{}, err
 	}
-	data := PageData{Title: title, Request2: req, Thread: thread, RequestAtts: atts}
+	data := PageData{Title: title, Request2: req, Thread: thread, RequestAtts: atts,
+		MayAskCancellation: a.mayAskCancellation(auth.CurrentUser(r), req)}
 	data.RequestRevision, err = a.st.RequestEditRevision(r.Context(), req)
 	if err != nil {
 		return PageData{}, err
@@ -668,6 +670,11 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 	}
 	if data.PayDeductions, err = a.requestDetailDeductions(r, req); err != nil {
 		return PageData{}, err
+	}
+	if req.Status == "rejected" {
+		if data.ReraisedAs, err = a.st.ReraisedCopyID(r.Context(), req.ID); err != nil {
+			return PageData{}, err
+		}
 	}
 	// Most requests have no payment yet; that is not an error.
 	pay, perr := a.st.PaymentForRequest(r.Context(), req.ID)
@@ -725,19 +732,32 @@ func (a *App) loadEditableRequest(w http.ResponseWriter, r *http.Request) (store
 		return store.Request{}, false
 	}
 	if req.Status != "pending" && req.Status != "returned" {
-		a.respondError(w, r, http.StatusBadRequest,
-			"This request can no longer be edited. "+reqStatusExplain(req.Status), nil)
+		message := "This request can no longer be edited. " + reqStatusExplain(req.Status)
+		if a.mayAskCancellation(auth.CurrentUser(r), req) {
+			message += " Ask for it to be cancelled instead."
+		}
+		a.respondError(w, r, http.StatusBadRequest, message, nil)
 		return store.Request{}, false
 	}
 	return req, true
 }
 
+// mayAskCancellation reports whether u may ask for req to be cancelled. It is
+// the one home of that rule: the edit refusal uses it, and the request page
+// gets it as PageData.MayAskCancellation for its Request cancellation button.
+// Nothing may be paid against it yet.
+func (a *App) mayAskCancellation(u store.User, req store.Request) bool {
+	return req.RequesterID == u.ID && req.AwaitingPayment() && req.PaidAmount == 0 && a.auth.Can(u, "request", "cancel")
+}
+
 // reqStatusExplain is a short sentence saying why a request in status cannot
-// be edited or cancelled, and what to do instead.
+// be edited or cancelled, and what to do instead. Whether an approved request
+// may still be cancelled depends on the reader and on what is paid, so the
+// caller adds that.
 func reqStatusExplain(status string) string {
 	switch status {
 	case "approved", "accounts_review":
-		return "It is approved and locked; ask for it to be cancelled instead."
+		return "It is approved and locked."
 	case "cancellation_requested":
 		return "A cancellation is already pending on it."
 	case "rejected":

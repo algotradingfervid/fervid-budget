@@ -196,7 +196,14 @@ func (a *App) renderVendorForm(w http.ResponseWriter, r *http.Request, status in
 	}
 	modes := slices.DeleteFunc(vendorPaymentModes(settings, ""), func(m string) bool { return !store.IsPaymentMode(m) })
 	unknownMode := ""
-	if mode != "" && !slices.Contains(modes, mode) {
+	// A stored mode that is a configured one in another spelling ("neft" for
+	// "NEFT") takes that option's place, keeping the stored spelling so the
+	// option is selected and an unrelated save does not rewrite it.
+	if i := slices.IndexFunc(modes, func(m string) bool {
+		return store.CanonicalPaymentMode(m) == store.CanonicalPaymentMode(mode)
+	}); mode != "" && i >= 0 {
+		modes[i] = mode
+	} else if mode != "" {
 		if store.IsPaymentMode(mode) {
 			modes = append(modes, mode)
 		} else {

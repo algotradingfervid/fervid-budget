@@ -1198,6 +1198,15 @@
     if (clean === "" || isNaN(Number(clean))) return null;
     return Math.round(Number(clean) * 100);
   };
+  /* A typed rate, read as the server's ratePercent reads it: a plain decimal
+     from 0 to 100, with a trailing % and spaces allowed. Anything else
+     ("1e2", "0x10", "150") is null and computes nothing. */
+  const ratePercent = (text) => {
+    const clean = String(text || "").trim().replace(/%$/, "").trim();
+    if (!/^[0-9]+(\.[0-9]+)?$/.test(clean)) return null;
+    const rate = Number(clean);
+    return rate <= 100 ? rate : null;
+  };
   const kindLabel = { tds: "TDS", tcs: "TCS", gst: "GST", other: "Other" };
 
   function recompute(form) {
@@ -1248,7 +1257,7 @@
       if (net <= 0 && rows.length === 1 && gross > 0) {
         const total = gross - net;
         say = `This is ${Math.floor(total * 100 / gross)}% of the approved amount.`;
-        const rate = Number(rows[0][2]);
+        const rate = ratePercent(rows[0][2]);
         if (rate > 0) say += ` At ${rows[0][2]}% it would be ${fmt(Math.round(gross * rate / 100 / 100) * 100)}.`;
       }
       lineHint.textContent = say;
@@ -1282,7 +1291,7 @@
     // N3: a typed rate suggests the amount (rounded to the rupee); the amount
     // stays editable and is what is saved.
     if (event.target.name === "ded_rate") {
-      const rate = Number(event.target.value.replace(/%$/, ""));
+      const rate = ratePercent(event.target.value);
       const amount = event.target.closest(".ded-row").querySelector('[name="ded_amount"]');
       if (rate > 0 && amount) {
         const paise = Math.round(Number(form.dataset.gross || 0) * rate / 100 / 100) * 100;

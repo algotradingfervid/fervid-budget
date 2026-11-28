@@ -103,7 +103,7 @@
       {{/* Open on desktop; fervid-app.js closes it on phones, where the
            summary line says how many checks there are (mock-up B). */}}
       <details class="card review-check" open data-collapse-phone>
-        <summary class="card-head"><h2>Check before you approve</h2><span class="muted small m-only">· {{$v.CheckCount}} checks{{if $v.DupChecked}}, {{if $v.Duplicates}}a possible duplicate{{else}}no duplicate{{end}}{{end}}</span></summary>
+        <summary class="card-head"><h2>Check before you approve</h2><span class="muted small m-only">· {{$v.CheckCount}} {{plural $v.CheckCount "check" "checks"}}{{if $v.DupChecked}}, {{if $v.Duplicates}}a possible duplicate{{else}}no duplicate{{end}}{{end}}</span></summary>
         <dl class="dl">
           <div><dt>Approved</dt><dd>{{money $v.Approved}}{{if $r.ApprovedAt}} by {{$r.ManagerName}} · {{dayLong $r.ApprovedAt}}{{end}}<br><span class="muted small">Requested {{money $r.Amount}}</span>{{if $v.PaidEarlier}}<br><span class="muted small">{{money $v.PaidEarlier}} paid earlier · {{money $v.Gross}} unpaid</span>{{end}}</dd></div>
           <div><dt>Payee</dt><dd>{{$r.Vendor}}{{with $v.PayeeNote}}<br><span class="muted small">{{.}}</span>{{end}}</dd></div>

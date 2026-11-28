@@ -41,7 +41,8 @@ export default page({
     section('Raising it again'),
     prose(
       `The action bar on a rejected request carries one button: **Raise it again**. It creates a fresh
-       request from this one and takes you to its confirmation screen.`,
+       request from this one and takes you to its confirmation screen. A request is raised again
+       only once: after that the button reads **View re-raised request** and opens the copy.`,
     ),
     steps([
       { text: 'Open the rejected request from **My requests** → **Closed**.' },

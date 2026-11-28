@@ -488,6 +488,17 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 	return tx.Commit()
 }
 
+// ReraisedCopyID is the id of the request re-raised from request id, or 0 if
+// it has not been re-raised.
+func (s *Store) ReraisedCopyID(ctx context.Context, id int64) (int64, error) {
+	var copyID int64
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM payment_requests WHERE reraised_from_id=?`, id).Scan(&copyID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return copyID, err
+}
+
 // ReraiseRequest copies the requester's own rejected request into a new
 // request, which is pending from the start with its own number, and carries its
 // attachments (the copies point at the same stored files; attachment files are

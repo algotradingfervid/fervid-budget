@@ -56,7 +56,7 @@
   <div>
     <div class="eyebrow">Payment ledger</div>
     <h1>Payments</h1>
-    <p class="sub muted">{{.Month}} · {{.PaymentPage.Total}} entries · active total {{money .PaymentPage.ActiveTotal}}</p>
+    <p class="sub muted">{{.Month}} · {{.PaymentPage.Total}} {{plural .PaymentPage.Total "entry" "entries"}} · active total {{money .PaymentPage.ActiveTotal}}</p>
   </div>
   {{if .Locked}}<span class="pill warn">Locked</span>{{else}}<a class="btn primary" href="/payments/new?month={{.Month}}">+ Add payment</a>{{end}}
 </section>
@@ -178,7 +178,7 @@
        says "you" to the current user). */}}
   <div class="rh-status">
     {{$p := statusPill .Request2 .User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>
-    {{$w := waitingOn .Request2 .User.ID}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>
+    {{$w := waitingOn .Request2 .User.ID .Perms}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>
   </div>
 </div>
 

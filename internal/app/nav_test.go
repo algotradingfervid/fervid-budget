@@ -88,14 +88,14 @@ func TestBuildShellFiltersNavByPermission(t *testing.T) {
 		{
 			name:  "admin sees every non-soon item",
 			perms: adminPerms(),
-			want:  specLabels(false),
+			want:  r1PolishAAllRequests(specLabels(false)),
 		},
 		// These lists are the built screens each role may open; unbuilt ones
 		// carry Soon and are counted in the coming-soon test instead.
 		{
 			name:  "data entry sees only its own screens",
 			perms: dataEntryPerms(),
-			want:  []string{"Accounts queue", "Home", "My requests", "Notifications", "Payments ledger", "Recoverables", "Reports", "Variance grid"},
+			want:  []string{"Accounts queue", "All requests", "Home", "Notifications", "Payments ledger", "Recoverables", "Reports", "Variance grid"},
 		},
 		{
 			// Home and the notification centre: the two items with no Resource.

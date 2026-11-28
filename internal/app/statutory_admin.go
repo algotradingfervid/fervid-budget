@@ -9,7 +9,6 @@ package app
 import (
 	"fmt"
 	"net/http"
-	"strconv"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/store"
@@ -30,8 +29,13 @@ func (a *App) accountsReviewSwitch(w http.ResponseWriter, r *http.Request) {
 // statutoryCategorySave saves one category's name, default authority, active
 // flag and sort order. Posted rule fields are ignored: they are fixed.
 func (a *App) statutoryCategorySave(w http.ResponseWriter, r *http.Request) {
-	sortOrder, _ := strconv.Atoi(r.FormValue("sort_order"))
-	_, err := a.st.UpsertStatutoryCategory(r.Context(), auth.CurrentUser(r), pathID(r),
+	// The order travels in a hidden field, so a refusal is the page alert.
+	sortOrder, err := parseSortOrder(r.FormValue("sort_order"))
+	if err != nil {
+		a.configurationRefused(w, r, err)
+		return
+	}
+	_, err = a.st.UpsertStatutoryCategory(r.Context(), auth.CurrentUser(r), pathID(r),
 		r.FormValue("name"), r.FormValue("default_authority"), r.FormValue("active") == "on", sortOrder)
 	if err != nil {
 		a.configurationRefused(w, r, err)

@@ -205,7 +205,7 @@
     {{else if or (eq .ConflictCause "not-approved") (eq .ConflictCause "unclaimed")}}{{$p := statusPill .Request2 .User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>
     {{else}}<span class="pill processing">{{reqStatus "processing"}} — taken by {{.Holder}}</span>{{end}}
     {{if eq .ConflictCause "taken"}}<span class="waiting">Reserved {{datep .Request2.ProcessingAt}}</span>
-    {{else}}{{$w := waitingOn .Request2 .User.ID}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>{{end}}
+    {{else}}{{$w := waitingOn .Request2 .User.ID .Perms}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>{{end}}
   </div>
 </div>
 
@@ -254,7 +254,7 @@
        move is it". */}}
   <div class="rh-status">
     {{$p := statusPill .Request2 .User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>
-    {{$w := waitingOn .Request2 .User.ID}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>
+    {{$w := waitingOn .Request2 .User.ID .Perms}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>
   </div>
 </div>
 

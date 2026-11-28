@@ -222,9 +222,13 @@
       </div>
 
       {{/* aria-required, not required: a hidden required control makes the form
-           unsubmittable in Chrome. The store re-enforces this server-side. */}}
+           unsubmittable in Chrome. The store re-enforces this server-side.
+           The star shows only when the store requires the reason: for a
+           shortfall review always, and for Fully settled only when the
+           payment is short of the balance. */}}
+      {{$needsReason := "settlement:partial"}}{{if gt .Settlement.Difference 0}}{{$needsReason = "settlement:partial|settled"}}{{end}}
       <div class="field">
-        <label for="partial_reason">Reason for any deduction or shortfall <span class="req" aria-hidden="true">*</span></label>
+        <label for="partial_reason">Reason for any deduction or shortfall <span class="req" aria-hidden="true" data-when="{{$needsReason}}"{{if not (or (eq .Settlement.Settlement "partial") (and (eq .Settlement.Settlement "settled") (gt .Settlement.Difference 0)))}} hidden{{end}}>*</span></label>
         <textarea id="partial_reason" name="partial_reason" aria-required="true" placeholder="Required for a short payment that closes the obligation or asks for a writeoff. Explain the deduction or agreed adjustment.">{{.Settlement.PartialReason}}</textarea>
       </div>
 

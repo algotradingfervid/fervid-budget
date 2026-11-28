@@ -589,7 +589,7 @@ func TestWaitingOnNamesWhoeverOwesTheNextAction(t *testing.T) {
 		{"concern open, I am the manager", concern(req("partial_review", them, me)), "Waiting on you and Accounts", "you"},
 		{"concern open, third party", concern(req("partial_review", me, them)), "Waiting on Kavita and Accounts", ""},
 	} {
-		got := waitingOn(tc.req, me)
+		got := waitingOn(tc.req, me, nil)
 		if got.Text != tc.wantText || got.Class != tc.wantClass {
 			t.Errorf("%s: waitingOn = %q/%q, want %q/%q", tc.name, got.Text, got.Class, tc.wantText, tc.wantClass)
 		}

@@ -66,7 +66,7 @@
 <div id="grid-body">
 <p class="grid-scope-note">Actuals show payments recorded against each head. A recorded payment does not mean every request is fully settled; open requests can still have a payable balance.</p>
 {{if .Grid.Filtered}}
-  <p class="grid-scope-note">Showing {{len .Grid.Rows}} of {{len .CloseGrid.Rows}} heads. Totals and status counts above describe the filtered rows. <a href="/grid?month={{.Month}}">Clear filters</a></p>
+  <p class="grid-scope-note">Showing {{len .Grid.Rows}} of {{len .CloseGrid.Rows}} {{plural (len .CloseGrid.Rows) "head" "heads"}}. Totals and status counts above describe the filtered rows. <a href="/grid?month={{.Month}}">Clear filters</a></p>
   <p class="grid-scope-note">Full month company total: budget {{money .CloseGrid.Total.Budget}} · actual {{money .CloseGrid.Total.Actual}} · remaining {{money .CloseGrid.Total.Variance}}. Month Close always reviews the full month.</p>
 {{end}}
 {{if .Grid.Locked}}<div class="locked">Month {{.Month}} is locked by {{.Grid.Lock.ActorName}}. Reason: {{.Grid.Lock.Reason}}</div>{{end}}
@@ -212,7 +212,7 @@
             <input type="hidden" name="csrf" value="{{.CSRF}}"><label>Unlock reason<input name="reason" required></label><button>Unlock Month</button>
           </form>
         {{else}}
-          <p class="muted">Full month: {{.CloseGrid.NotPaid}} {{plural .CloseGrid.NotPaid "budgeted head is" "budgeted heads are"}} unpaid, {{.CloseGrid.Unbudgeted}} {{plural .CloseGrid.Unbudgeted "has" "have"}} unbudgeted spend, and {{.CloseGrid.Over}} {{plural .CloseGrid.Over "is" "are"}} over budget. {{.CloseGrid.NoActivity}} heads have no budget or activity and are excluded from unpaid counts. Review before closing.</p>
+          <p class="muted">Full month: {{.CloseGrid.NotPaid}} {{plural .CloseGrid.NotPaid "budgeted head is" "budgeted heads are"}} unpaid, {{.CloseGrid.Unbudgeted}} {{plural .CloseGrid.Unbudgeted "has" "have"}} unbudgeted spend, and {{.CloseGrid.Over}} {{plural .CloseGrid.Over "is" "are"}} over budget. {{.CloseGrid.NoActivity}} {{plural .CloseGrid.NoActivity "head has" "heads have"}} no budget or activity and are excluded from unpaid counts. Review before closing.</p>
           <form method="post" action="/months/{{.Month}}/lock" data-confirm="Lock {{.Month}}? Budgets and payments will become read-only.">
             <input type="hidden" name="csrf" value="{{.CSRF}}"><label>Lock reason<input name="reason" required></label><button>Lock Month</button>
           </form>

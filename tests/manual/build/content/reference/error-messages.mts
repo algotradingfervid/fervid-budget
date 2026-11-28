@@ -209,40 +209,40 @@ export default page({
        every field still holding what you typed. Losing a page of typing to one bad field is the
        cruellest thing a form can do, so the product does not do it.
 
-       These messages are written as fragments of a sentence rather than as headlines, so they read
-       exactly as quoted here — lower case and all.`),
+       The band shows each message as a sentence, with a capital letter and a full stop, exactly
+       as quoted here.`),
 
     table(
       [`What the product says`, `What it wants`],
       [
-        [`"a positive amount is required"`, `An amount above zero. Commas and the ₹ sign are accepted.`],
-        [`"enter the amount you are requesting"`, `The amount field could not be read as money at all.`],
-        [`"a short title is required — it is what your approver sees in their list"`, `A title. It is the line your approver reads in their queue.`],
-        [`"purpose is required"`, `The purpose field.`],
-        [`"choose an approver"`, `Somebody to send it to.`],
-        [`"you cannot approve your own request — choose another approver"`, `Anybody but you. Your own name is never in the list.`],
-        [`"that person cannot approve requests — choose one of the approvers offered"`, `Somebody who actually holds \`approval:approve\`.`],
-        [`"project and head are required for this type"`, `Both, for a budget expense.`],
-        [`"that budget head belongs to a different project — choose a head under the project you named"`, `A head under the project you picked.`],
-        [`"that budget head has been retired — choose a head that is still open"`, `A live head. Retired ones are kept for history only.`],
-        [`"choose a vendor from the vendor master"`, `A vendor row, not free text.`],
-        [`"that vendor is no longer active — choose an active vendor"`, `An active vendor.`],
-        [`"the invoice number is required" / "the invoice date is required"`, `Both, on a vendor invoice.`],
-        [`"the expense date is required"`, `When you spent the money, on a reimbursement.`],
-        [`"say what the advance is for"`, `A reason, on a vendor advance.`],
-        [`"say what the money is for"`, `A reason, on an employee advance.`],
-        [`"a vendor invoice is a budget expense" / "a vendor advance is a budget expense" / "reimbursement is a budget expense"`, `The recoverable treatment on a type that cannot carry it. Only an employee advance may be either; a deposit or guarantee is always recoverable.`],
-        [`"recoverable type requires recoverable treatment"`, `A deposit or guarantee sent as a budget expense. It is always recoverable.`],
-        [`"an employee advance is always in the Employee advance category — a deposit, guarantee or loan is raised as its own request type"`, `A recoverable employee advance filed under any other category.`],
-        [`"an advance to an employee is raised as an Employee advance, which pays the person raising it"`, `A deposit or guarantee filed under the Employee advance category.`],
-        [`"say who receives the money — the counterparty company or the authority holding the deposit"`, `The payee, on a deposit or guarantee.`],
-        [`"choose a recoverable category"`, `A category, once the treatment is recoverable.`],
-        [`"expected return date is required for recoverables"`, `When you expect the money back.`],
-        [`"repayment or refund terms are required for recoverables"`, `How it comes back.`],
-        [`"this recoverable category always belongs to a project"`, `A project, because that category demands one.`],
-        [`"this recoverable category needs a counterparty company"`, `The other party, because that category demands one.`],
-        [`"say why this is urgent"`, `A reason, when your organisation has urgency set to require one.`],
-        [`"attach a supporting document, or say why you cannot"`, `A document, or a written explanation. The product never hard-blocks here.`],
+        [`"A positive amount is required."`, `An amount above zero. Commas and the ₹ sign are accepted.`],
+        [`"Enter the amount you are requesting."`, `The amount field could not be read as money at all.`],
+        [`"A short title is required — it is what your approver sees in their list."`, `A title. It is the line your approver reads in their queue.`],
+        [`"Purpose is required."`, `The purpose field.`],
+        [`"Choose an approver."`, `Somebody to send it to.`],
+        [`"You cannot approve your own request — choose another approver."`, `Anybody but you. Your own name is never in the list.`],
+        [`"That person cannot approve requests — choose one of the approvers offered."`, `Somebody who actually holds \`approval:approve\`.`],
+        [`"Project and head are required for this type."`, `Both, for a budget expense.`],
+        [`"That budget head belongs to a different project — choose a head under the project you named."`, `A head under the project you picked.`],
+        [`"That budget head has been retired — choose a head that is still open."`, `A live head. Retired ones are kept for history only.`],
+        [`"Choose a vendor from the vendor master."`, `A vendor row, not free text.`],
+        [`"That vendor is no longer active — choose an active vendor."`, `An active vendor.`],
+        [`"The invoice number is required." / "The invoice date is required."`, `Both, on a vendor invoice.`],
+        [`"The expense date is required."`, `When you spent the money, on a reimbursement.`],
+        [`"Say what the advance is for."`, `A reason, on a vendor advance.`],
+        [`"Say what the money is for."`, `A reason, on an employee advance.`],
+        [`"A vendor invoice is a budget expense." / "A vendor advance is a budget expense." / "Reimbursement is a budget expense."`, `The recoverable treatment on a type that cannot carry it. Only an employee advance may be either; a deposit or guarantee is always recoverable.`],
+        [`"Recoverable type requires recoverable treatment."`, `A deposit or guarantee sent as a budget expense. It is always recoverable.`],
+        [`"An employee advance is always in the Employee advance category — a deposit, guarantee or loan is raised as its own request type."`, `A recoverable employee advance filed under any other category.`],
+        [`"An advance to an employee is raised as an Employee advance, which pays the person raising it."`, `A deposit or guarantee filed under the Employee advance category.`],
+        [`"Say who receives the money — the counterparty company or the authority holding the deposit."`, `The payee, on a deposit or guarantee.`],
+        [`"Choose a recoverable category."`, `A category, once the treatment is recoverable.`],
+        [`"Expected return date is required for recoverables."`, `When you expect the money back.`],
+        [`"Repayment or refund terms are required for recoverables."`, `How it comes back.`],
+        [`"This recoverable category always belongs to a project."`, `A project, because that category demands one.`],
+        [`"This recoverable category needs a counterparty company."`, `The other party, because that category demands one.`],
+        [`"Say why this is urgent."`, `A reason, when your organisation has urgency set to require one.`],
+        [`"Attach a supporting document, or say why you cannot."`, `A document, or a written explanation. The product never hard-blocks here.`],
       ],
       `The messages the request form produces, and what each one is asking for.`,
     ),
@@ -293,9 +293,10 @@ export default page({
 
        The same family covers acting on the wrong status. Trying to edit a request that is no
        longer editable says "This request can no longer be edited." followed by the reason — "It is
-       approved and locked; ask for it to be cancelled instead.", "A rejected request is final —
-       raise a new one.", "It is still awaiting approval; withdraw it instead.", or "A cancellation
-       is already pending on it."`),
+       approved and locked.", "A rejected request is final — raise a new one.", "It is still
+       awaiting approval; withdraw it instead.", or "A cancellation is already pending on it." An
+       approved request that nothing has been paid against adds "Ask for it to be cancelled
+       instead." when you may ask; once part of it is paid it can no longer be cancelled.`),
 
     section(`Signing in`),
 

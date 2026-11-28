@@ -152,7 +152,7 @@
 {{$f := .MasterForm}}{{$new := and $f (eq $f.ID 0)}}{{$addErr := ""}}{{if $new}}{{$addErr = $f.NameError}}{{end}}
 {{if .Perms.Can "project" "create"}}
   <form class="toolbar setup-form" method="post" action="/projects">
-    <input type="hidden" name="csrf" value="{{.CSRF}}"><label>Project name<input name="name" required maxlength="120"{{if $new}} value="{{$f.Name}}"{{end}}{{if $addErr}} aria-invalid="true" aria-describedby="project-new-error"{{end}}>{{with $addErr}}<span class="field-error-message" id="project-new-error">{{.}}</span>{{end}}</label><label>Order<input name="sort_order" type="number" value="{{if $new}}{{$f.SortOrder}}{{else}}0{{end}}"></label><label class="checkline"><input type="checkbox" name="active" {{if $new}}{{check $f.Active}}{{else}}checked{{end}}> Active</label><button class="primary">Add Project</button>
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><label>Project name<input name="name" required maxlength="120"{{if $new}} value="{{$f.Name}}"{{end}}{{if $addErr}} aria-invalid="true" aria-describedby="project-new-error"{{end}}>{{with $addErr}}<span class="field-error-message" id="project-new-error">{{.}}</span>{{end}}</label>{{template "master_order_new" (dict "Form" $f "New" $new "ID" "project-new-order-error")}}<label class="checkline"><input type="checkbox" name="active" {{if $new}}{{check $f.Active}}{{else}}checked{{end}}> Active</label><button class="primary">Add Project</button>
   </form>
 {{end}}
 <div class="table-wrap">
@@ -163,7 +163,7 @@
         <tr>
           <td class="t-lead" data-label="Name"><input form="project-{{.ID}}" {{if not ($.Perms.Can "project" "edit")}}disabled{{end}} name="name" aria-label="Name for {{.Name}}" value="{{.Name}}" required maxlength="120"{{if and $f (eq $f.ID .ID) $f.NameError}} aria-invalid="true" aria-describedby="project-{{.ID}}-error"{{end}}>{{if and $f (eq $f.ID .ID) $f.NameError}}<span class="field-error-message" id="project-{{.ID}}-error">{{$f.NameError}}</span>{{end}}</td>
           <td data-label="Status"><label class="checkline"><input form="project-{{.ID}}" {{if not ($.Perms.Can "project" "edit")}}disabled{{end}} type="checkbox" name="active" {{check .Active}}> {{boolText .Active}}</label></td>
-          <td data-label="Order"><input form="project-{{.ID}}" {{if not ($.Perms.Can "project" "edit")}}disabled{{end}} name="sort_order" type="number" aria-label="Sort order for {{.Name}}" value="{{.SortOrder}}"></td>
+          <td data-label="Order">{{template "master_order_row" (dict "Form" $f "Row" . "Kind" "project" "Disabled" (not ($.Perms.Can "project" "edit")))}}</td>
           <td data-label="Update">{{if $.Perms.Can "project" "edit"}}<span>
               <form id="project-{{.ID}}" method="post" action="/projects">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
@@ -192,7 +192,7 @@
       {{range .Projects}}
         <option value="{{.ID}}"{{if and $new (eq $f.ProjectID .ID)}} selected{{end}}>{{.Name}}</option>
       {{end}}
-    </select></label><label>Head name<input name="name" required maxlength="120"{{if $new}} value="{{$f.Name}}"{{end}}{{if $addErr}} aria-invalid="true" aria-describedby="head-new-error"{{end}}>{{with $addErr}}<span class="field-error-message" id="head-new-error">{{.}}</span>{{end}}</label><label>Due day<input name="due_day" type="number" min="1" max="31" placeholder="5"{{if $new}} value="{{$f.DueDay}}"{{end}}></label><label>Order<input name="sort_order" type="number" value="{{if $new}}{{$f.SortOrder}}{{else}}0{{end}}"></label><label class="checkline"><input type="checkbox" name="active" {{if $new}}{{check $f.Active}}{{else}}checked{{end}}> Active</label><button class="primary">Add Head</button>
+    </select></label><label>Head name<input name="name" required maxlength="120"{{if $new}} value="{{$f.Name}}"{{end}}{{if $addErr}} aria-invalid="true" aria-describedby="head-new-error"{{end}}>{{with $addErr}}<span class="field-error-message" id="head-new-error">{{.}}</span>{{end}}</label><label>Due day<input name="due_day" type="number" min="1" max="31" placeholder="5"{{if $new}} value="{{$f.DueDay}}"{{end}}></label>{{template "master_order_new" (dict "Form" $f "New" $new "ID" "head-new-order-error")}}<label class="checkline"><input type="checkbox" name="active" {{if $new}}{{check $f.Active}}{{else}}checked{{end}}> Active</label><button class="primary">Add Head</button>
   </form>
 {{end}}
 {{/* Each row's project select renders only the project the head is filed
@@ -217,7 +217,7 @@
           <td class="t-lead" data-label="Head"><input form="head-{{.ID}}" {{if not ($.Perms.Can "head" "edit")}}disabled{{end}} name="name" aria-label="Head name for {{.Name}}" value="{{.Name}}" required maxlength="120"{{if and $f (eq $f.ID .ID) $f.NameError}} aria-invalid="true" aria-describedby="head-{{.ID}}-error"{{end}}>{{if and $f (eq $f.ID .ID) $f.NameError}}<span class="field-error-message" id="head-{{.ID}}-error">{{$f.NameError}}</span>{{end}}</td>
           <td data-label="Due"><input form="head-{{.ID}}" {{if not ($.Perms.Can "head" "edit")}}disabled{{end}} name="due_day" type="number" min="1" max="31" aria-label="Due day for {{.Name}}" value="{{.DueDay}}"></td>
           <td data-label="Status"><label class="checkline"><input form="head-{{.ID}}" {{if not ($.Perms.Can "head" "edit")}}disabled{{end}} type="checkbox" name="active" {{check .Active}}> {{boolText .Active}}</label></td>
-          <td data-label="Order"><input form="head-{{.ID}}" {{if not ($.Perms.Can "head" "edit")}}disabled{{end}} name="sort_order" type="number" aria-label="Sort order for {{.Name}}" value="{{.SortOrder}}"></td>
+          <td data-label="Order">{{template "master_order_row" (dict "Form" $f "Row" . "Kind" "head" "Disabled" (not ($.Perms.Can "head" "edit")))}}</td>
           <td data-label="Update">{{if $.Perms.Can "head" "edit"}}<span>
               <form id="head-{{.ID}}" method="post" action="/heads">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
@@ -238,3 +238,17 @@
 <template id="project-options">{{range .AllProjects}}<option value="{{.ID}}">{{.Name}}{{if not .Active}} (retired){{end}}</option>{{end}}</template>
 {{template "bottom" .}}
 {{end}}
+
+{{/* The Order field of the project and head Add forms. A refused save shows
+     the order exactly as typed, with OrderError under it. Takes (dict "Form"
+     .MasterForm "New" isTheAddForm "ID" errorElementID). */}}
+{{define "master_order_new"}}{{$f := .Form}}{{$err := ""}}{{if .New}}{{$err = $f.OrderError}}{{end -}}
+<label>Order<input name="sort_order" type="number" value="{{if .New}}{{$f.Order}}{{else}}0{{end}}"{{if $err}} aria-invalid="true" aria-describedby="{{.ID}}"{{end}}>{{with $err}}<span class="field-error-message" id="{{$.ID}}">{{.}}</span>{{end}}</label>
+{{- end}}
+
+{{/* The Order cell of one project or head row: the order as typed and
+     OrderError when this row's save was refused. Takes (dict "Form"
+     .MasterForm "Row" project-or-head "Kind" "project"|"head" "Disabled" bool). */}}
+{{define "master_order_row"}}{{$f := .Form}}{{$r := .Row}}{{$mine := and $f (eq $f.ID $r.ID)}}{{$err := ""}}{{if $mine}}{{$err = $f.OrderError}}{{end -}}
+<input form="{{.Kind}}-{{$r.ID}}" {{if .Disabled}}disabled{{end}} name="sort_order" type="number" aria-label="Sort order for {{$r.Name}}" value="{{if $mine}}{{$f.Order}}{{else}}{{$r.SortOrder}}{{end}}"{{if $err}} aria-invalid="true" aria-describedby="{{.Kind}}-{{$r.ID}}-order-error"{{end}}>{{with $err}}<span class="field-error-message" id="{{$.Kind}}-{{$r.ID}}-order-error">{{.}}</span>{{end}}
+{{- end}}

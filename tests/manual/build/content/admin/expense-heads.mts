@@ -46,7 +46,7 @@ export default page({
       { text: 'Type a **Head name**.' },
       {
         text: 'Type a **Due day** if the head has a usual payment day.',
-        note: 'A day of the month from 1 to 31, or leave it blank. Anything else is refused with `due day must be a day from 1 to 31`.',
+        note: 'A day of the month from 1 to 31, or leave it blank. Anything else is refused with `Due day must be a day from 1 to 31.`',
       },
       { text: 'Set **Order** if the head should sit somewhere particular within its project.' },
       { text: 'Leave **Active** ticked.' },
@@ -57,7 +57,7 @@ export default page({
     ]),
     fields([
       { name: 'Project', required: true, note: 'Required. Active projects only.' },
-      { name: 'Head name', required: true, note: 'Required. A name of only spaces is refused with `project and head name are required`. Two heads in the same project cannot share a name: that is refused with `A record with this name already exists.`' },
+      { name: 'Head name', required: true, note: 'Required. A name of only spaces is refused with `Project and head name are required.` Two heads in the same project cannot share a name: that is refused under the name with `A head with this name already exists in this project. Choose a different name.`' },
       { name: 'Due day', required: false, note: 'A number from 1 to 31, or blank. It is what the variance grid uses to decide whether a head is overdue in the month you are looking at.' },
       { name: 'Order', required: false, note: 'Sort position within the project.' },
       { name: 'Active', required: false, note: 'Untick to retire the head. See below.' },
@@ -75,7 +75,7 @@ export default page({
     warning(
       'You can change the **Project** on a row only while the head has never been used. Once it has a ' +
       'budget figure, a payment or a request against it, saving it under another project is refused ' +
-      'with `a head with financial history cannot move between projects; create a new head`. Create ' +
+      'with `A head with financial history cannot move between projects; create a new head.` Create ' +
       'the head again under the right project and retire the old one instead.',
       'Moving a head between projects',
     ),
@@ -110,7 +110,7 @@ export default page({
       {
         name: 'New requests and payments',
         required: false,
-        note: 'The request form no longer offers the head, and a request that still names it is refused with `that budget head has been retired — choose a head that is still open`. A payment booked against a retired head is refused with `This project/head is inactive.`',
+        note: 'The request form no longer offers the head, and a request that still names it is refused with `That budget head has been retired — choose a head that is still open.` A payment booked against a retired head is refused with `This project/head is inactive.`',
       },
       {
         name: 'Budgets',

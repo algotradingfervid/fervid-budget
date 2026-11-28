@@ -36,7 +36,7 @@ export default page({
     ),
     prose(
       `Anything not on that list is closed to you. Your sidebar is built from the same list, which is
-       why it is shorter than a colleague's: **Home**, **Notifications**, **My requests**,
+       why it is shorter than a colleague's: **Home**, **Notifications**, **All requests**,
        **Approvals**, **Variance grid** and **Reports**, plus the four *Soon* announcements
        everybody sees.`,
     ),
@@ -100,7 +100,7 @@ export default page({
       [
         ['Raise a request of your own', 'The approver role carries no create permission. If you also need to raise requests, ask for the requester role to be added to your account.'],
         ['Record a payment', 'Settlement belongs to the accounts team. Approving is where your part ends.'],
-        ['Export the reports or the variance grid', 'Both exports need their own permission, which the approver role does not hold, so no export control is drawn on either screen. The approvals queue and **My requests** do offer **Export CSV**.'],
+        ['Export the reports or the variance grid', 'Both exports need their own permission, which the approver role does not hold, so no export control is drawn on either screen. The approvals queue and **All requests** do offer **Export CSV**.'],
         ['Change a request’s project, head or amount before approving', 'An approver changes only the amount approved, and only downwards. For anything else, return the request.'],
         ['Undo a rejection', 'Rejection is final by design. A new request has to be raised.'],
         ['Approve on somebody else’s behalf', 'Only the approver named on the request can decide it. If they cannot act, they or an administrator can [reassign it](page:manager/reassigning).'],

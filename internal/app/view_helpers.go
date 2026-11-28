@@ -34,11 +34,12 @@ type Waiting struct {
 // on that approver (R1-13). The line promises them the Record approval step
 // only when perms, the reader's permissions, hold approval:approve, which the
 // page's button needs; otherwise it says neutrally that the approval is still
-// to be recorded. A screen that passes no perms gets the neutral wording. On
-// hold the approver reads the requester's step and their own. Once nothing
-// else is pending everyone else reads whom it waits on. A turn the reader
-// already has keeps its wording.
-func waitingOn(req store.Request, viewerID int64, perms ...store.PermissionSet) Waiting {
+// to be recorded. perms is required, so a template that forgets it fails when
+// drawn; nil (a signed-out reader) gets the neutral wording. On hold the
+// approver reads the requester's step and their own. Once nothing else is
+// pending everyone else reads whom it waits on. A turn the reader already has
+// keeps its wording.
+func waitingOn(req store.Request, viewerID int64, perms store.PermissionSet) Waiting {
 	w := waitingOnStatus(req, viewerID)
 	if !req.ApprovalToRecord() || w.Class == "you" {
 		return w
@@ -49,7 +50,7 @@ func waitingOn(req store.Request, viewerID int64, perms ...store.PermissionSet) 
 		}
 		return w
 	}
-	mayRecord := len(perms) > 0 && perms[0] != nil && perms[0].Can("approval", "approve")
+	mayRecord := perms != nil && perms.Can("approval", "approve")
 	switch {
 	case activeHold(req) && mayRecord:
 		return Waiting{Text: w.Text + ", and on you to record your approval", Class: "you"}

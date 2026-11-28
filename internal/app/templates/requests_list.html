@@ -7,9 +7,9 @@
 
      It is called through the "card" function rather than with a bare dot: a
      {{template}} inside a {{range}} rebinds dot to the request, and the viewer
-     id the "waiting on" line needs lives on the page. */}}
+     id and permissions the "waiting on" line needs live on the page. */}}
 {{define "request_card"}}
-{{$r := .Req}}{{$w := waitingOn $r .ViewerID}}
+{{$r := .Req}}{{$w := waitingOn $r .ViewerID .Perms}}
 <a class="req-card{{if $r.Urgent}} is-urgent{{end}}{{if eq $r.RequesterID .ViewerID}} is-mine{{end}}" href="/requests/{{$r.ID}}">
   <span class="rc-top"><span class="rc-no">{{$r.Number}}</span><span class="rc-amt">{{money $r.Amount}}</span></span>
   <span class="rc-title">{{$r.ShortTitle}}</span>
@@ -135,7 +135,7 @@
 </div>
 
 <div class="req-list">
-  {{range .Requests}}{{template "request_card" (card . $.User.ID)}}{{else}}<p class="empty">No requests match. <a href="{{.RequestClearHref}}">Clear filters</a> or choose another tab.</p>{{end}}
+  {{range .Requests}}{{template "request_card" (card . $.User.ID $.Perms)}}{{else}}<p class="empty">No requests match. <a href="{{.RequestClearHref}}">Clear filters</a> or choose another tab.</p>{{end}}
 </div>
 
 {{/* Paging: one screen shows a limited number of cards, says so, and links
@@ -194,7 +194,7 @@
 </div>
 
 <div class="req-list">
-  {{range .Requests}}{{if and (eq $.Bucket "to-approve") .ApprovalToRecord}}{{template "verbal_record_card" (dict "Req" . "ViewerID" $.User.ID "PaidOn" (index $.VerbalPaidOn .ID))}}{{else}}{{template "request_card" (card . $.User.ID)}}{{end}}{{else}}<p class="empty">Nothing is waiting on you here.</p>{{end}}
+  {{range .Requests}}{{if and (eq $.Bucket "to-approve") .ApprovalToRecord}}{{template "verbal_record_card" (dict "Req" . "ViewerID" $.User.ID "PaidOn" (index $.VerbalPaidOn .ID))}}{{else}}{{template "request_card" (card . $.User.ID $.Perms)}}{{end}}{{else}}<p class="empty">Nothing is waiting on you here.</p>{{end}}
 </div>
 
 {{/* Paging, as on /requests: both links keep the tab and the search. */}}
