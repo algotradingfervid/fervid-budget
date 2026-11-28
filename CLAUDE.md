@@ -19,11 +19,12 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
 
 **Data and money**
 - **Totals over capped lists.** Never sum the rows on screen. A list that pages or caps gets its count and total from SQL over the whole filter.
-- **A badge must equal the list it links to.** Count work-queue badges fresh, never from the badge cache.
+- **A badge must equal the list it links to.** Count work-queue badges fresh, never from the badge cache. Compute a badge with the page's own count function, never from a rebuilt status list.
 - **Repeated rules.** Don't rebuild a rule that already has a home:
   - The spend rule (voided, recoverable, splits) lives in `spendRowsSQL`.
   - The "can see this request" rule lives in `store.CanViewRequest` / `a.userSeesRequest`.
   - The payment scope rule lives in one place too.
+  - "Forget a verbal approval" clears every verbal column (verbal_*, paid_on_verbal, verbal_checked_by, approval_recorded_at) from one helper. A send-back that cleared only some of them let ₹9 lakh count as approved.
   Wrap the existing one instead.
 - **Copy paths drop fields.** A re-raise or copy rebuilt from stored columns loses anything never stored (attachments, the duplicate override reason). List every `RequestInput` field the create path reads and say where the copy gets it.
 - **A stored override or exception reason belongs to the field values it was given for.** Clear it when those fields change.
@@ -37,6 +38,7 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
 **Time, text and parsing**
 - **Dates shown, exported or used in numbers use the app's local time**, not UTC. Request numbers, CSV dates and the financial year all follow this.
 - **Don't slice strings by byte.** `s[:1]` breaks ₹ and Indian scripts. Decode runes (`utf8.DecodeRuneInString`).
+- **Unrecognised errors refuse.** Only a named, proven-safe error code (checked with `errors.As`, never by matching the text) may let an operation go ahead. A restore once proceeded on a permission error.
 - **Never ignore a parse error** (`n, _ := strconv.Atoi(...)`). Bad input became 0 and was saved.
 - **The shell error banner shows store messages as sentences**, with a capital first letter. Tests that check banner text must match case-insensitively.
 - **Server-rendered amounts must be right with JavaScript off.** Every net or total on a page, including a refused form shown again, must be correct before fervid-app.js runs.
@@ -46,6 +48,7 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
 - **Don't send mail on the request's context, or synchronously in a request.** Use the outbox (`mail_outbox`). It delivers at least once, and claims are tied to a token.
 
 **Working in parallel**
+- **A behaviour change must update the audit specs that drive the old behaviour.** Workers can't run `make test-audit`, so grep `tests/e2e/audit-*.spec.ts` for the changed flow before hand-in. A new confirm step on deactivating a vendor broke TC-G-082.
 - **Parallel tasks clash on test helper names** in a shared package (`queryPlan` was declared three times). Prefix new test helpers with the task name.
 - **Prove every refusal or sanitising test.** Show it failing with the fix reverted before hand-in. A test that loops forever when reverted proves nothing; bound it.
 - **Check CSS after merging.** Resolving conflicts in `web/static/fervid-ds.css` once lost a closing `}` and broke the desktop layout. Check that `{` and `}` counts match.
