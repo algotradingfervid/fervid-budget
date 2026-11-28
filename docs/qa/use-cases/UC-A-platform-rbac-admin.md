@@ -134,7 +134,7 @@ All route registrations: `internal/app/app.go:362-524`.
 1. The actor requests `GET /login`.
 2. The system renders the `login` template: a chrome-less `body.login-body > main.login-card` with `<h1>Fervid Budget</h1>`, the field **Email** (`name="email"`, `type="email"`, `autocomplete="username"`, `required`), the field **Password** (`name="password"`, `type="password"`, `autocomplete="current-password"`, `required`), and a single submit button reading **Login** (`internal/app/templates.go:92-95`).
 3. The actor types their email and password and presses **Login**.
-4. The system lower-cases and trims the email, loads the user, checks the lockout window, then verifies the password (`internal/app/app.go:589-611`).
+4. The system lower-cases and trims the email, loads the user, then verifies the password (`internal/app/login.go`, `loginPost`). There is no per-account lockout; sign-in POSTs are throttled per client address before the handler runs (UC-A-02).
 5. The system clears the failure counters, issues the session and CSRF cookies, writes the `login` audit row, and redirects 303 to `/`.
 6. `GET /` renders the dashboard with the actor's name in the heading (UC-A-07).
 
@@ -147,7 +147,7 @@ All route registrations: `internal/app/app.go:362-524`.
 
 - **01.e1** Wrong password, unknown email, or an inactive user → the login screen re-renders with `<div class="alert error" role="alert" aria-live="assertive">Invalid email or password</div>`. **The HTTP status is 200, not 401** — the handler calls `a.render`, which is `renderStatus(…, http.StatusOK, …)` (`internal/app/app.go:609`, `:526-528`). All three causes produce the same message, so the screen cannot be used to enumerate accounts.
 - **01.e2** Malformed body → `renderStatus(400, "login", Error: "Invalid form")` (`internal/app/app.go:585-588`).
-- **01.e3** Five consecutive failures → UC-A-02.
+- **01.e3** Too many sign-in POSTs from one address in a minute → 429, see UC-A-02.
 
 **Business rules**
 
@@ -166,69 +166,73 @@ All route registrations: `internal/app/app.go:362-524`.
 
 ---
 
-### UC-A-02 — A failed sign-in is counted, and five failures lock the account
+### UC-A-02 — A failed sign-in is counted and audited, and repeated attempts are throttled
+
+> **Updated 2026-11-28 (bug-hunt round 1).** The per-account lockout this use case used to describe
+> (five failures lock the account for 15 minutes, checked through `LoginLocked`) was removed in the
+> 2026-09-27 security remediation. Sign-in is now throttled by **client address**, never by account, so
+> nobody can lock another person out by guessing at their email. Read the code to confirm:
+> `internal/app/security.go` (`authLimiter`, `loginLimits`, the `/login` branch of the security boundary)
+> and `internal/app/login.go` (`loginPost`).
 
 | | |
 |---|---|
-| **Goal** | "If someone guesses at my password, the system should stop them — and tell me it has." |
+| **Goal** | "If someone guesses at passwords, the system should slow them down — and record it." |
 | **Primary actor** | AC6 (an attacker, or a user who has forgotten their password) |
 | **Supporting actors** | AC1 (reads the audit log afterwards) |
 | **Scope / level** | system · subfunction |
-| **Trigger** | `POST /login` with a wrong password for a known email |
-| **Route(s)** | `POST /login` |
+| **Trigger** | `POST /login` with a wrong password, or many `POST /login` from one address |
+| **Route(s)** | `POST /login` (and every `POST /login/...` sub-page) |
 | **Permission gate** | None |
 | **Coverage IDs** | C2 (audit history — the failures are audited); no dedicated matrix ID |
 | **Priority** | high |
 
 **Preconditions**
 
-1. A `users` row exists for the submitted email.
-2. `users.locked` is NULL or in the past.
-3. `users.attempt_count` is known (0 on a fresh row).
+1. The submitting client has made fewer than the per-address limit of sign-in POSTs in the current minute.
 
-**Postconditions (success — i.e. the lock engages)**
+**Postconditions (a failed attempt)**
 
-1. `users.attempt_count = 5`, `users.locked = now + 15 minutes` (UTC), `users.last_attempt = CURRENT_TIMESTAMP` (`internal/store/store.go:206-215`).
-2. Five `audit_log` rows with `action='login_failed'`, `summary='Failed login attempt'` (`internal/app/app.go:608`).
-3. A sixth attempt — **even with the correct password** — writes a further `login_failed` row whose summary is `"Login blocked until <RFC3339>"` and re-renders the login screen (`internal/app/app.go:592-596`).
-4. No session cookie is ever issued.
+1. One `audit_log` row with `action='login_failed'`, `summary='Failed login attempt'`; `actor_id` is the user's id for a known email and NULL for an unknown one (`actor_name` is then the submitted email).
+2. For a known email, `RecordFailedLogin` still increments `users.attempt_count` and stamps `last_attempt` (and, after five failures, writes `users.locked`). **Nothing reads `locked` any more**: `loginPost` never calls `LoginLocked`, so the column no longer blocks a sign-in.
+3. No session cookie is issued.
 
-**Postconditions (failure)** — nothing else in the database changes; no `login` row.
+**Postconditions (throttled)** — the request is answered **429 Too Many Requests** with `Retry-After: 60` and the plain text `Too many attempts. Try again later.` before the handler runs, so the password is not checked, no counter changes and no audit row is written.
 
 **Main success scenario**
 
 1. The actor submits **Email** + a wrong **Password** and presses **Login**.
-2. The system finds the user, sees no live lock, fails the bcrypt comparison.
-3. The system calls `RecordFailedLogin`, which increments `attempt_count` inside a transaction (`internal/store/store.go:188-220`).
-4. The system writes a `login_failed` audit row and re-renders the login screen with **Invalid email or password**.
-5. Steps 1–4 repeat until the fifth failure, at which point `RecordFailedLogin` also sets `locked = now + 15m`.
-6. The actor submits again — right password or wrong — and the system answers before checking the password at all, rendering **Too many failed attempts. Try again later.**
-7. Fifteen minutes later the lock has expired; the next failure resets the counter to 1 rather than continuing from 5 (`internal/store/store.go:203-206`).
+2. The security boundary counts the POST against the client address's fixed one-minute window (default 30, `FERVID_LOGIN_LIMIT_PER_IP`) and then the global window (default 300, `FERVID_LOGIN_LIMIT_GLOBAL`). Both are within limits, so the request reaches `loginPost`.
+3. The system loads the user and runs a bcrypt comparison (against a dummy hash for an unknown or inactive user, so timing does not reveal whether the account exists). It fails.
+4. The system calls `RecordFailedLogin`, writes a `login_failed` audit row and re-renders the login screen with **Invalid email or password** (status 200).
+5. The same account can try again immediately; a correct password signs in at once, however many failures came before (`ResetLoginFailures` then clears the counters).
 
 **Alternate flows**
 
-- **2.a** The email is unknown. `RecordFailedLogin` finds no row and returns `(zero, nil)` without writing anything, and the audit row is written with `actor_id = NULL` and `actor_name = <the submitted email>` (`internal/app/app.go:599-608`). No lockout exists for an address that does not exist — deliberate anti-enumeration.
-- **2.b** The account is inactive. The password check short-circuits on `!u.Active`, the failure is still counted, and the message is the same generic one.
+- **2.a** The client address is over its per-minute limit, or the whole site is over the global limit → 429 as above. The per-address check runs first, so one noisy client does not use up the shared allowance. The window resets a minute after it started.
+- **2.b** Behind a trusted proxy (`FERVID_TRUSTED_PROXIES`) the address is the right-most `X-Forwarded-For` entry that is not itself a trusted proxy; otherwise it is the connection address.
+- **3.a** The email is unknown. `RecordFailedLogin` finds no row and writes nothing; the audit row has `actor_id = NULL`. The message is the same generic one — deliberate anti-enumeration.
+- **3.b** The account is inactive. The failure is counted and audited and the message is the same generic one.
 
 **Exception flows**
 
-- **02.e1** `RecordFailedLogin` errors for a reason other than `ErrNotFound` → logged at ERROR with the request id; the user still sees **Invalid email or password** (`internal/app/app.go:599-601`).
-- **02.e2** `ResetLoginFailures` fails after a *successful* login → logged, but the login proceeds (`internal/app/app.go:612-614`). The counter stays high; the next single failure could therefore reach 5.
+- **02.e1** `RecordFailedLogin` errors for a reason other than `ErrNotFound` → logged at ERROR with the request id; the user still sees **Invalid email or password**.
+- **02.e2** `ResetLoginFailures` fails after a *successful* login → logged, and the login proceeds.
 
 **Business rules**
 
-- Lockout is 5 attempts / 15 minutes, both hard-coded (`internal/store/store.go:209-212`).
-- The lock is checked **before** the password, so a locked account cannot be probed for a correct password (`internal/app/app.go:591-597`).
-- `LoginLocked` returns `ErrNotFound` for an unknown email and the handler ignores that error, which is what keeps unknown and known addresses indistinguishable (`internal/store/store.go:170-176`).
+- There is no per-account lockout: a correct password always signs in unless the client address (or the site) is throttled.
+- The throttle is in memory, per process: a restart clears it, and at most 10,000 addresses are tracked per minute (new ones beyond that are refused).
+- The same limits cover the password-help pages under `/login/`; password-reset emails have their own throttle (`internal/app/password_reset.go`).
 
-**Data touched** — `users(attempt_count,last_attempt,locked,updated_at)`, `audit_log`.
+**Data touched** — `users(attempt_count,last_attempt,locked,updated_at)` (written, not read for the decision), `audit_log`.
 
-**Non-functional / UX notes** — the lockout message does not say how long the wait is, even though the store knows (`until` is computed and only used in the audit summary). At 390px the login card is the whole screen; the alert appears above the fields.
+**Non-functional / UX notes** — the 429 is a plain-text response, not the styled login page. At 390px the login card is the whole screen; the error alert appears above the fields.
 
 **Open questions**
 
-- There is no self-service unlock and no admin "unlock" control anywhere in the UI. `ResetLoginAttempts` exists in the store (`internal/store/store.go:222-225`) but no route calls it. An operator's only remedies are to wait 15 minutes or edit the database. Worth a spec decision.
-- A successful login is audited with the caller's `RemoteAddr` verbatim, including the port. `remoteIP` (`internal/app/http_errors.go:230-236`) strips the port for logs but is not used for the audit row.
+- `users.locked`, `LoginLocked` and the five-failure lock written by `RecordFailedLogin` are leftovers of the removed lockout: written but never read. Either remove them or document them as audit-only.
+- A successful login is audited with the caller's `RemoteAddr` verbatim, including the port.
 
 ---
 
@@ -1536,8 +1540,8 @@ All route registrations: `internal/app/app.go:362-524`.
 
 **Open questions**
 
-- Resetting a password does not end the user's other sessions and does not clear a lockout. Both are reasonable to want; neither is implemented.
-- The audit row for a password reset is indistinguishable from a rename: same action, same summary, no before/after. An auditor cannot tell that a credential changed.
+- Setting a new password ends the user's other sessions (`session_version` is bumped) and cancels their password-reset links (`SaveUser`). There is no account lockout to clear: sign-in is throttled per client address (UC-A-02).
+- A user edit writes one audit row carrying the whole before and after (email, name, roles, default approver, active) and `password_changed: true` when a new password was set, so an auditor can tell that a credential changed without seeing it.
 
 ---
 
@@ -3198,7 +3202,7 @@ All route registrations: `internal/app/app.go:362-524`.
 | UC ID | Name | Coverage matrix IDs | Route(s) | Primary actor |
 |---|---|---|---|---|
 | UC-A-01 | Sign in | R6 (nearest) | `GET/POST /login` | any active user |
-| UC-A-02 | Failed sign-in and lockout | C2 | `POST /login` | AC6 |
+| UC-A-02 | Failed sign-in and throttling | C2 | `POST /login` | AC6 |
 | UC-A-03 | Sign out | — | `POST /logout` | any signed-in user |
 | UC-A-04 | Anonymous / expired session redirect | R6 | all gated routes | AC6 |
 | UC-A-05 | CSRF-less POST refused | R6 | every `withCSRF` POST | AC6 |

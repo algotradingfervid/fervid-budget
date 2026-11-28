@@ -526,7 +526,7 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64
 	if err := validateStatutoryTx(ctx, tx, &in); err != nil {
 		return 0, err
 	}
-	year, err := requestNumberYear(tx, time.Now().UTC())
+	year, err := localRequestNumberYear(tx, time.Now())
 	if err != nil {
 		return 0, err
 	}

@@ -247,8 +247,8 @@ func (s *Store) Role(ctx context.Context, id int64) (Role, error) {
 // afterwards with UpdateRolePermissions.
 func (s *Store) CreateRole(ctx context.Context, actor User, name, description string) (int64, error) {
 	name = strings.TrimSpace(name)
-	if name == "" {
-		return 0, fmt.Errorf("%w: role name is required", ErrValidation)
+	if err := checkName("role", name); err != nil {
+		return 0, err
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
@@ -276,22 +276,48 @@ func (s *Store) CreateRole(ctx context.Context, actor User, name, description st
 // immutable: seedSystemRoles and backfillUserRoles both resolve them by name,
 // so a rename would make the next migration run seed a duplicate.
 func (s *Store) UpdateRole(ctx context.Context, actor User, id int64, name, description string) error {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return fmt.Errorf("%w: role name is required", ErrValidation)
-	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := updateRoleTx(ctx, tx, actor, id, name, description); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SaveRole saves the Roles screen's form: the name and description and the
+// whole grant and scope set, in one transaction, so that a refusal of either
+// part (the role ceiling, an unknown grant or scope) changes nothing at all.
+func (s *Store) SaveRole(ctx context.Context, actor User, id int64, name, description string, grants []Grant, scopes []ScopeGrant) error {
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := updateRoleTx(ctx, tx, actor, id, name, description); err != nil {
+		return err
+	}
+	if err := updateRolePermissionsTx(ctx, tx, actor, id, grants, scopes); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// updateRoleTx is UpdateRole inside tx.
+func updateRoleTx(ctx context.Context, tx *sql.Tx, actor User, id int64, name, description string) error {
+	name = strings.TrimSpace(name)
+	if err := checkName("role", name); err != nil {
+		return err
+	}
 	if err := requireRoleCeiling(ctx, tx, actor.ID, []int64{id}); err != nil {
 		return err
 	}
 
 	var current string
 	var sys int
-	err = tx.QueryRowContext(ctx, `SELECT name,is_system FROM roles WHERE id=?`, id).Scan(&current, &sys)
+	err := tx.QueryRowContext(ctx, `SELECT name,is_system FROM roles WHERE id=?`, id).Scan(&current, &sys)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -305,10 +331,7 @@ func (s *Store) UpdateRole(ctx context.Context, actor User, id int64, name, desc
 		name, strings.TrimSpace(description), id); err != nil {
 		return classify(err)
 	}
-	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name, Action: "update", EntityType: "role", EntityID: &id, Summary: "Updated role " + name, Before: map[string]any{"name": current}, After: map[string]any{"name": name}}); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name, Action: "update", EntityType: "role", EntityID: &id, Summary: "Updated role " + name, Before: map[string]any{"name": current}, After: map[string]any{"name": name}})
 }
 
 // DeleteRole removes a non-system role the actor may manage. A role that is
@@ -373,14 +396,22 @@ func (s *Store) RolePermissions(ctx context.Context, id int64) ([]Grant, []Scope
 // must be allowed to make this edit (requireRolePermissionEdit), and the role
 // must exist.
 func (s *Store) UpdateRolePermissions(ctx context.Context, actor User, roleID int64, grants []Grant, scopes []ScopeGrant) error {
-	if err := validateGrants(grants, scopes); err != nil {
-		return err
-	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := updateRolePermissionsTx(ctx, tx, actor, roleID, grants, scopes); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// updateRolePermissionsTx is UpdateRolePermissions inside tx.
+func updateRolePermissionsTx(ctx context.Context, tx *sql.Tx, actor User, roleID int64, grants []Grant, scopes []ScopeGrant) error {
+	if err := validateGrants(grants, scopes); err != nil {
+		return err
+	}
 	if err := requireRolePermissionEdit(ctx, tx, actor.ID, roleID, grants, scopes); err != nil {
 		return err
 	}
@@ -404,10 +435,7 @@ func (s *Store) UpdateRolePermissions(ctx context.Context, actor User, roleID in
 	if _, err := tx.ExecContext(ctx, `UPDATE roles SET updated_at=CURRENT_TIMESTAMP WHERE id=?`, roleID); err != nil {
 		return err
 	}
-	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name, Action: "update", EntityType: "role", EntityID: &roleID, Summary: "Updated permissions for role " + name, Before: before, After: after}); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name, Action: "update", EntityType: "role", EntityID: &roleID, Summary: "Updated permissions for role " + name, Before: before, After: after})
 }
 
 // validateGrants checks every grant and scope against the vocabulary.
@@ -519,8 +547,8 @@ func replaceRoleGrantsTx(ctx context.Context, tx *sql.Tx, roleID int64, grants [
 // are copied from srcID.
 func (s *Store) CopyRole(ctx context.Context, actor User, srcID int64, name string) (int64, error) {
 	name = strings.TrimSpace(name)
-	if name == "" {
-		return 0, fmt.Errorf("%w: role name is required", ErrValidation)
+	if err := checkName("role", name); err != nil {
+		return 0, err
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {

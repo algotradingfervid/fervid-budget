@@ -182,7 +182,7 @@ func TestR1QueueBadgeQueriesUseIndexes(t *testing.T) {
 		{"my_payments", `SELECT COUNT(*) FROM payments WHERE voided_at IS NULL AND entered_by = 1`, "USING COVERING INDEX idx_payments_entered_by"},
 		{"receipts_missing", badgeExpr(t, "receipts_missing"), "USING COVERING INDEX"},
 	} {
-		plan := queryPlan(t, s, c.query)
+		plan := queueQueryPlan(t, s, c.query)
 		if !strings.Contains(plan, c.want) || strings.Contains(plan, "SCAN payments") || strings.Contains(plan, "SCAN p ") {
 			t.Fatalf("%s plan does not use %q:\n%s", c.name, c.want, plan)
 		}
@@ -205,7 +205,7 @@ func badgeExpr(t *testing.T, key string) string {
 	return ""
 }
 
-func queryPlan(t *testing.T, s *Store, query string) string {
+func queueQueryPlan(t *testing.T, s *Store, query string) string {
 	t.Helper()
 	rows, err := s.DB().QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query)
 	if err != nil {

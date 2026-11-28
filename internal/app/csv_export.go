@@ -15,9 +15,12 @@ import (
 
 // sendCSV answers with header and rows as a downloadable CSV file called
 // filename. The file is built in memory first, so a failure to build it can
-// still answer with an error page instead of half a file.
+// still answer with an error page instead of half a file. It starts with a
+// UTF-8 byte-order mark: without one, Excel reads the file in the system code
+// page and garbles ₹ and any name outside ASCII.
 func (a *App) sendCSV(w http.ResponseWriter, r *http.Request, filename string, header []string, rows [][]string) {
 	var body bytes.Buffer
+	body.WriteString("\uFEFF")
 	if err := csv.NewWriter(&body).WriteAll(append([][]string{header}, rows...)); err != nil {
 		a.respondError(w, r, http.StatusInternalServerError, "The export could not be generated.", err)
 		return
