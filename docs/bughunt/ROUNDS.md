@@ -29,7 +29,7 @@ The loop runs up to 5 rounds of hunting and fixing, started 2026-11-28 on main b
 
 Hunted on main 7405fd9. Raw notes: `.work/bughunt/r1-raw.md` (not committed).
 
-Status: fixing (wave 1, ten tasks).
+Status: closed (see "Round 1 close" below).
 
 ### Triage
 
@@ -80,3 +80,71 @@ Load at hunt time (main 7405fd9, second run, other hunters running alongside):
 - **R1-12 (ADM-03):** locking or unlocking a month never creates a plan and never moves the default month. Unlocking a month that isn't locked is refused.
 - **R1-13 (USR-04, USR-05):** status text matches the actions really available. A verbal pay-out awaiting its recorded approval shows that as pending to the manager. The partly-paid banner offers only the actions that exist.
 - **R1-14 (PERF-07, QUA-06):** the money-cap check stays in the database, but must not re-total a whole table on each row written. The cap uses `money.MaxAmount`.
+
+**Clarifications made during the fixes:**
+- **R1-9:** releasing a verbal pay-out to pending deletes every pending deduction line on the request. Under R1-10, those are only the lines the pay-out set.
+- **Duplicate override reason:** it is stored on the request, back-filled from the audit trail, and cleared when an edit changes the vendor, invoice number, invoice date, statutory category or statutory period. It is carried over on re-raise.
+- **Months:** months that the old code turned into empty plans on existing databases are left as they are.
+- **Badges:** the Accounts queue badge is counted fresh on every page. The other badges are cached per user for 15 s.
+
+### Fixes
+
+Wave 1 had ten tasks, each built test-first in its own worktree, reviewed by a fresh reviewer and merged one at a time after the full gate: vet, test, race, typecheck, e2e and the audit suite. A polish wave of two tasks then cleared the reviewers' minor points.
+
+| Task | Findings | Merge |
+|---|---|---|
+| BACKUP | JOB-02/INT-06, INT-minor | 33fa1ff |
+| LIST | PERF-05, QUA-01, QUA-02, QUA-04, DAT-05/INT-07, USR-06 | 6da0a2a (migration v23) |
+| ADMIN | DAT-07/ADM-01, ACC-01, ACC-02, ADM-02, ADM-06, ADM-07, DAT-06, the QA-docs lockout note | 97a4171 |
+| VEND | PERF-01, QUA-03, ADM-04, INP-02, INP-03, ADM-05 | 2cef598 |
+| QUEUE | PERF-02, PERF-03, PERF-04, USR-02, USR-03, QUA-05, USR-08 | 5a37633 (v24) |
+| UX | USR-04, USR-05, USR-07, USR-09, USR-10, USR-11 | d5e6871 |
+| MONTH | PERF-06, PERF-07, QUA-06, ADM-03 | 1ee549f (v25) |
+| MAIL | INT-02, JOB-01, PERF-09, JOB-03, JOB-04, JOB-05, INT-03, INT-04, INT-05, ADM-05 (settings) | 15a8c70 (v26) |
+| RERAISE | DAT-01, DAT-02 | d1eec51 (v27) |
+| REVIEW | USR-01, DAT-08, INP-01, INP-02 (review side) | a61fb9d |
+| POLISH-B | the reviewers' back-end minors: one payment-scope rule, indexed month filters, lockout writes removed, SQL assigned total | 95521a4 |
+| POLISH-A | the reviewers' UI minors: labels, plurals, cancellation offers, re-raise link, kept forms, rate parsing, sort-order refusals | fee7af6 |
+
+All 52 findings were fixed, except PERF-08, which was dropped as by design. The reviewers sent eight of the ten tasks back at least once. The issues they caught before merge were:
+- rupee and Indian-script text broken by byte slicing
+- a cached work badge that disagreed with its list
+- stored vendor modes that were silently cleared
+- duplicate-override reasons that were lost or went stale
+- a duplicated spend rule
+- duplicate sends across processes
+
+### Carried over
+- **Search is still a full scan.** `/requests` text search is a `LIKE '%x%'` over every row, taking about 450 ms at 150k. It needs a full-text index, which is a design decision.
+- **Queue tab counts.** The ten-column tab-count query costs about 90 ms on queue pages.
+- **`/months`.** It takes about 260 ms at 150k (the recoverable-deposit join), down from about 560 ms.
+- **Backups from the command line.** A `--backup` run and the server share no lock, so they can collide on "database is locked". Their folders no longer clash.
+- **Before any deploy:** check QA and prod for role, user, project and head names over 120 characters (`SELECT … WHERE length(name)>120`).
+
+### Round 1 close
+
+**Checks on main:** the full gate passed on the last merge (fee7af6): vet, test, race (no data race), typecheck, e2e (226 passed), and all nine audit areas green.
+
+**Load** (main fee7af6, fresh 150k seed, quiet machine at load 1.2):
+
+| Users | Pages p50 / p95 | Writes p95 | Bulk p95 | Errors | Result |
+|---:|---|---:|---:|---:|---|
+| 10 | 15 / 165 ms | 8 ms | 153 ms | 0% | all targets met |
+| 25 | 20 / 407 ms | 9 ms | 892 ms | 0% | all targets met |
+| 40 | 107 / 2,737 ms | 21 ms | 2,931 ms | 0% | pages p95 and bulk p95 miss |
+
+These compare with the round-1 hunt run (38/658, 1,041/4,779 and 1,709/7,070 ms pages; writes p95 193, 938 and 2,059 ms) and the baseline (45/519, 1,119/2,168 and 1,827/3,528 ms).
+- Throughput rose from about 15 to about 40 requests/s.
+- Writes improved roughly 100-fold.
+- 10 and 25 users now meet every target.
+
+The slowest endpoints at 40 users, carried into round 2's load hunt:
+- the full requests CSV export (19 s, unbounded by design)
+- `/requests` text search (p95 8.2 s)
+- `/months` (5.6 s)
+- `/requests` filters (4.8 s)
+- the 12-month reports (about 3 s)
+- `/accounts-queue` (3.4 s)
+- `/payments` month (3.2 s)
+
+**Lessons:** written to the repo's `CLAUDE.md`, under "Things that will bite you".
