@@ -86,7 +86,8 @@ type PageData struct {
 	ResetToken           string
 	VendorTab            string
 	VendorModeOptions    []string
-	VendorGSTError       string
+	VendorFieldErrors    map[string]string // form field name → message
+	VendorUnknownMode    string            // the vendor's stored mode when it is not a known mode
 	From                 string
 	To                   string
 	Mode                 string

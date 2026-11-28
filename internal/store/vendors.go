@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -158,18 +160,38 @@ func vendorSelect(withBank bool) string {
 	return vendorColumns
 }
 
-// vendorPaidThisYear is the list screen's "Paid this year" column: the sum of
-// this year's non-voided payments to the vendor. Payments are matched by
-// payments.vendor_id, so renaming a vendor keeps its history. Older payments
-// with no vendor_id fall back to an exact payee-name match (trimmed and
-// case-insensitive, never LIKE or a prefix), so a payment can be missed but is
-// never credited to the wrong vendor.
-const vendorPaidThisYear = `,COALESCE((SELECT SUM(py.amount) FROM payments py
-	WHERE py.voided_at IS NULL
-	  AND (py.vendor_id = v.id
-	       OR (py.vendor_id IS NULL
-	           AND lower(trim(COALESCE(py.vendor_payee,''))) = lower(trim(v.name))))
-	  AND substr(py.paid_on,1,4) = ?), 0)`
+// Which payments are a vendor's. One rule, shared by the list's "Paid this
+// year" (vendorPaidCTE) and the vendor's Payments tab (VendorPayments):
+//
+//   - a payment carrying vendor_id is that vendor's, whatever its payee text
+//     says, so renaming a vendor keeps its history;
+//   - a payment with no vendor_id (a direct ledger entry or a pre-v10 row) is
+//     the vendor's whose name equals its payee exactly, trimmed and
+//     case-insensitive — never LIKE or a prefix — so a payment can be missed
+//     but is never credited to the wrong vendor.
+//
+// paymentPayeeKey and vendorNameKey are the two sides of that comparison.
+const paymentPayeeKey = `lower(trim(COALESCE(py.vendor_payee,'')))`
+
+func vendorNameKey(name string) string { return `lower(trim(` + name + `))` }
+
+// vendorPaidCTE totals this year's non-voided payments per vendor, by the rule
+// above, in one pass over the ledger: linked payments grouped by vendor_id,
+// plus unlinked ones grouped by payee and joined to the vendor of that name.
+// Totalling once and joining keeps the list fast whatever the planner's
+// statistics say; a per-vendor subquery with an OR scanned the whole ledger
+// once per vendor. Both ? are the year.
+var vendorPaidCTE = `WITH vendor_paid(vendor_id, amount) AS MATERIALIZED (
+	SELECT vendor_id, SUM(amount) FROM (
+		SELECT py.vendor_id AS vendor_id, py.amount AS amount FROM payments py
+		 WHERE py.vendor_id IS NOT NULL AND py.voided_at IS NULL AND substr(py.paid_on,1,4) = ?
+		UNION ALL
+		SELECT nv.id, byname.amount FROM (
+			SELECT ` + paymentPayeeKey + ` AS payee, SUM(py.amount) AS amount FROM payments py
+			 WHERE py.vendor_id IS NULL AND py.voided_at IS NULL AND substr(py.paid_on,1,4) = ?
+			 GROUP BY 1) byname
+		JOIN vendors nv ON ` + vendorNameKey("nv.name") + ` = byname.payee)
+	GROUP BY vendor_id) `
 
 // vendorOpenRequests is the list screen's "Open requests" column: the vendor's
 // requests whose status is in requestBuckets["open"], the same set behind
@@ -234,20 +256,49 @@ func (s *Store) Vendor(ctx context.Context, id int64, perms PermissionSet) (Vend
 // Vendor: one screen cannot become a side door onto another's secret.
 func (s *Store) ListVendors(ctx context.Context, opt VendorListOptions, perms PermissionSet) ([]Vendor, error) {
 	withBank := canSeeBank(perms)
+	paidVisible, requestVisible := canSeeVendorTotals(perms)
+	query, args := vendorListQuery(opt, perms)
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Vendor
+	for rows.Next() {
+		v, err := scanVendor(rows, withBank, true)
+		if err != nil {
+			return nil, err
+		}
+		v.PaidTotalVisible, v.RequestTotalVisible = paidVisible, requestVisible
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// canSeeVendorTotals reports whether the list may show "Paid this year" and
+// "Open requests": each needs the matching view permission over all records.
+func canSeeVendorTotals(perms PermissionSet) (paid, requests bool) {
+	paid = perms != nil && perms.Can("payment", "view") && perms.Scope("payment") == ScopeAll
+	requests = perms != nil && perms.Can("request", "view") && perms.Scope("request") == ScopeAll
+	return paid, requests
+}
+
+// vendorListQuery builds ListVendors' SQL and its arguments.
+func vendorListQuery(opt VendorListOptions, perms PermissionSet) (string, []any) {
 	if opt.Limit <= 0 {
 		opt.Limit = 300
 	}
 
-	// Both totals are sub-selects in the projection, so their parameters bind
-	// before any WHERE parameter — the year first, then the open-status list, in
-	// the order the SELECT list names them.
+	// Parameters bind in the order the SQL text names them: the year (twice,
+	// in the WITH clause), then the open-status list in the projection, then
+	// the WHERE parameters.
 	var args []any
-	paidProjection, requestProjection := ",0", ",0"
-	paidVisible := perms != nil && perms.Can("payment", "view") && perms.Scope("payment") == ScopeAll
-	requestVisible := perms != nil && perms.Can("request", "view") && perms.Scope("request") == ScopeAll
+	with, paidProjection, paidJoin, requestProjection := "", ",0", "", ",0"
+	paidVisible, requestVisible := canSeeVendorTotals(perms)
 	if paidVisible {
-		paidProjection = vendorPaidThisYear
-		args = append(args, time.Now().Format("2006"))
+		with, paidProjection, paidJoin = vendorPaidCTE, ",COALESCE(vp.amount,0)", ` LEFT JOIN vendor_paid vp ON vp.vendor_id = v.id`
+		year := time.Now().Format("2006")
+		args = append(args, year, year)
 	}
 	if requestVisible {
 		requestProjection = vendorOpenRequests
@@ -279,28 +330,12 @@ func (s *Store) ListVendors(ctx context.Context, opt VendorListOptions, perms Pe
 		where = append(where, `trim(gstin)=''`)
 	}
 
-	query := `SELECT ` + vendorSelect(withBank) + paidProjection + requestProjection + ` FROM vendors v`
+	query := with + `SELECT ` + vendorSelect(canSeeBank(perms)) + paidProjection + requestProjection + ` FROM vendors v` + paidJoin
 	if len(where) > 0 {
 		query += ` WHERE ` + strings.Join(where, ` AND `)
 	}
 	query += ` ORDER BY name COLLATE NOCASE LIMIT ?`
-	args = append(args, opt.Limit)
-
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Vendor
-	for rows.Next() {
-		v, err := scanVendor(rows, withBank, true)
-		if err != nil {
-			return nil, err
-		}
-		v.PaidTotalVisible, v.RequestTotalVisible = paidVisible, requestVisible
-		out = append(out, v)
-	}
-	return out, rows.Err()
+	return query, append(args, opt.Limit)
 }
 
 // VendorStats is the header line and the missing-GSTIN banner on the list
@@ -414,6 +449,14 @@ func (s *Store) SearchVendors(ctx context.Context, q string, limit int) ([]Vendo
 	return out, rows.Err()
 }
 
+// CheckVendorInput runs the checks CreateVendor and UpdateVendor run, without
+// saving, so a form that refuses one field itself can still report every
+// other bad field in the same answer.
+func CheckVendorInput(in VendorInput) error {
+	_, err := normalizeVendorInput(in)
+	return err
+}
+
 // normalizeVendorInput trims every field and applies the two defaults the
 // approved form itself defaults to, then validates. Returning a cleaned copy
 // keeps the caller's value untouched.
@@ -452,10 +495,87 @@ func normalizeVendorInput(in VendorInput) (VendorInput, error) {
 	if !slices.Contains(vendorStatuses, in.Status) {
 		return in, wrapValidation("vendor status must be active or inactive")
 	}
-	if in.GSTIN != "" && len(in.GSTIN) != gstinLength {
-		return in, wrapValidation("a GSTIN is 15 characters; leave it blank if the vendor has none")
+	if in.Bank != nil {
+		bank := normalizedVendorBank(*in.Bank)
+		in.Bank = &bank
+	}
+	if fields := vendorFieldErrors(in); fields != nil {
+		return in, fmt.Errorf("%w: %w", ErrValidation, fields)
 	}
 	return in, nil
+}
+
+// The formats the vendor master accepts (R1-4). Every one may be left empty.
+// PAN and IFSC are upper-cased before they are checked.
+var (
+	panPattern     = regexp.MustCompile(`^[A-Z]{5}[0-9]{4}[A-Z]$`)
+	ifscPattern    = regexp.MustCompile(`^[A-Z]{4}0[A-Z0-9]{6}$`)
+	accountPattern = regexp.MustCompile(`^[0-9]{9,18}$`)
+	// A plain decimal. It keeps out NaN, Inf, exponents and signs, which
+	// ParseFloat would take.
+	tdsRatePattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+)
+
+const maxPaymentTermsDays = 365
+
+// PaymentTermsMessage is the refusal for payment terms outside 0–365 days. The
+// form shows it too, for a value that is not a whole number at all.
+const PaymentTermsMessage = "payment terms are whole days from 0 to 365"
+
+// validTDSRate reports whether rate is a finite decimal from 0 to 100,
+// optionally followed by the "%" the form's placeholder shows ("2%" or "2 %").
+func validTDSRate(rate string) bool {
+	rate = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(rate), "%"))
+	if !tdsRatePattern.MatchString(rate) {
+		return false
+	}
+	f, err := strconv.ParseFloat(rate, 64)
+	return err == nil && f <= 100
+}
+
+// vendorFieldErrors checks the formats of a normalised vendor and returns a
+// message for every field that is wrong, or nil. The bank block is checked
+// only when it is part of the save.
+func vendorFieldErrors(in VendorInput) VendorFieldErrors {
+	out := VendorFieldErrors{}
+	check := func(field, value string, ok bool, msg string) {
+		if value != "" && !ok {
+			out[field] = msg
+		}
+	}
+	check("gstin", in.GSTIN, len(in.GSTIN) == gstinLength, "a GSTIN is 15 characters; leave it blank if the vendor has none")
+	check("pan", in.PAN, panPattern.MatchString(in.PAN), "a PAN is five letters, four digits and a letter, such as AABCS1429B")
+	check("tds_rate", in.TDSRate, validTDSRate(in.TDSRate), "the TDS rate is a percentage from 0 to 100, such as 2 or 1.5")
+	if b := in.Bank; b != nil {
+		check("bank_account_number", b.AccountNumber, accountPattern.MatchString(b.AccountNumber), "an account number is 9 to 18 digits")
+		check("bank_ifsc", b.IFSC, ifscPattern.MatchString(b.IFSC), "an IFSC is four letters, a zero and six letters or digits, such as HDFC0000521")
+		check("default_payment_mode", b.DefaultPaymentMode, IsPaymentMode(b.DefaultPaymentMode), "choose a default payment mode from the list")
+		if b.PaymentTermsDays < 0 || b.PaymentTermsDays > maxPaymentTermsDays {
+			out["payment_terms_days"] = PaymentTermsMessage
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// VendorFieldErrors is a vendor save refused for the format of one or more
+// fields, keyed by the form field's name, so the form can mark each one.
+type VendorFieldErrors map[string]string
+
+// vendorFieldOrder is the order the checked fields appear on the form.
+var vendorFieldOrder = []string{"gstin", "pan", "tds_rate", "bank_account_number", "bank_ifsc", "default_payment_mode", "payment_terms_days"}
+
+// Error lists the messages in form order.
+func (e VendorFieldErrors) Error() string {
+	var msgs []string
+	for _, field := range vendorFieldOrder {
+		if msg := e[field]; msg != "" {
+			msgs = append(msgs, msg)
+		}
+	}
+	return strings.Join(msgs, "; ")
 }
 
 // wrapValidation returns msg as an ErrValidation error.
@@ -518,6 +638,9 @@ func (s *Store) CreateVendor(ctx context.Context, actor User, in VendorInput) (i
 // even see. Refusing the whole save would make the contact fields unusable to
 // exactly the people who maintain them.
 func (s *Store) UpdateVendor(ctx context.Context, actor User, id int64, in VendorInput, perms PermissionSet) error {
+	if !canEditBank(perms) {
+		in.Bank = nil // ignored, so neither checked nor written
+	}
 	in, err := normalizeVendorInput(in)
 	if err != nil {
 		return err
@@ -528,7 +651,7 @@ func (s *Store) UpdateVendor(ctx context.Context, actor User, id int64, in Vendo
 	}
 	defer tx.Rollback()
 
-	bankTouched := in.Bank != nil && canEditBank(perms)
+	bankTouched := in.Bank != nil
 	// Read the old values within the write transaction. Bank data is used only
 	// to compare an authorized edit and is never included in audit JSON.
 	beforeVendor, err := scanVendor(tx.QueryRowContext(ctx, `SELECT `+vendorSelect(bankTouched)+` FROM vendors WHERE id=?`, id), bankTouched, false)
@@ -625,4 +748,37 @@ func escapeLike(q string) string {
 		return ""
 	}
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
+}
+
+// VendorPayments is the vendor's Payments tab: the payments the shared rule
+// (see paymentPayeeKey) gives vendor v, voided ones included, newest first,
+// limited to the viewer's payment data scope exactly as ListPayments limits
+// the ledger: "own" and "assigned" keep the payments the viewer entered, only
+// ScopeAll is unrestricted, and any other scope reads no rows.
+func (s *Store) VendorPayments(ctx context.Context, v Vendor, scope string, viewerID int64, limit, offset int) ([]Payment, error) {
+	where := `(py.vendor_id = ? OR (py.vendor_id IS NULL AND ` + paymentPayeeKey + ` = ` + vendorNameKey("?") + `))`
+	args := []any{v.ID, v.Name}
+	switch scope {
+	case ScopeAll:
+	case "own", "assigned":
+		where += ` AND py.entered_by = ?`
+		args = append(args, viewerID)
+	default:
+		where += ` AND 0`
+	}
+	args = append(args, limit, max(offset, 0))
+	rows, err := s.db.QueryContext(ctx, paymentSelect+` WHERE `+where+` ORDER BY py.paid_on DESC, py.created_at DESC LIMIT ? OFFSET ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Payment
+	for rows.Next() {
+		p, err := scanPayment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
