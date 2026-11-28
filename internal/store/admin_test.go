@@ -104,14 +104,14 @@ func TestVendorAuditRecordsContactChangesWithoutFalseBankChanges(t *testing.T) {
 	actor := newRoleActor(t, s)
 	input := validVendorInput()
 	input.ContactPerson = "Old contact"
-	input.Bank = &VendorBank{AccountNumber: "secret-account-77", UPIID: "secret@upi", IFSC: "SBIN0001234"}
+	input.Bank = &VendorBank{AccountNumber: "770077007700", UPIID: "secret@upi", IFSC: "SBIN0001234"}
 	id, err := s.CreateVendor(ctx, actor, input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	input.ContactPerson = "New contact"
 	// Same bank values after the ordinary write normalization are not a bank edit.
-	input.Bank.AccountNumber = " secret-account-77 "
+	input.Bank.AccountNumber = " 770077007700 "
 	input.Bank.IFSC = "sbin0001234"
 	perms := NewPermissionSet([]Grant{{"vendor", "edit"}, {"vendor_bank", "edit"}, {"vendor_bank", "view"}}, nil)
 	if err = s.UpdateVendor(ctx, actor, id, input, perms); err != nil {
@@ -131,7 +131,7 @@ func TestVendorAuditRecordsContactChangesWithoutFalseBankChanges(t *testing.T) {
 			t.Fatal("after missing", want)
 		}
 	}
-	for _, secret := range []string{"secret-account-77", "secret@upi", "SBIN0001234"} {
+	for _, secret := range []string{"770077007700", "secret@upi", "SBIN0001234"} {
 		if strings.Contains(before+after, secret) {
 			t.Fatal("bank audit leaked", secret)
 		}

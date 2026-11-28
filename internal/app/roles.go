@@ -130,20 +130,16 @@ func (a *App) rolesSave(w http.ResponseWriter, r *http.Request) {
 			scopes = append(scopes, store.ScopeGrant{Resource: res, Scope: v})
 		}
 	}
-	// Check every grant before writing anything: the rename and the grants
-	// are two separate store writes, and an unknown grant must not leave the
-	// rename saved on its own. The store checks the grants again itself.
+	// An unknown grant gets a plain sentence. The store checks the grants and
+	// scopes again, and saves the name and the permissions in one transaction,
+	// so any refusal leaves the role exactly as it was.
 	for _, g := range grants {
 		if !store.ValidGrant(g.Resource, g.Action) {
 			a.respondError(w, r, http.StatusBadRequest, "That permission does not exist.", nil)
 			return
 		}
 	}
-	if err := a.st.UpdateRole(r.Context(), auth.CurrentUser(r), roleID, r.FormValue("name"), r.FormValue("description")); err != nil {
-		a.respondStoreError(w, r, err)
-		return
-	}
-	if err := a.st.UpdateRolePermissions(r.Context(), auth.CurrentUser(r), roleID, grants, scopes); err != nil {
+	if err := a.st.SaveRole(r.Context(), auth.CurrentUser(r), roleID, r.FormValue("name"), r.FormValue("description"), grants, scopes); err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}

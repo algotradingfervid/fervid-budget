@@ -145,6 +145,11 @@ func (a *App) requestRecordPayment(w http.ResponseWriter, r *http.Request) {
 // the store understands (LinkableOptions.Status).
 type queueTab struct{ Key, Label string }
 
+// queuePageSize is how many rows one queue page lists (R1-5): the Paid tab
+// alone holds most of the database, so every tab pages rather than listing
+// everything.
+const queuePageSize = 200
+
 // queueTabs are the payment queue's tabs, in display order. Each tab shows the
 // same set its count badge counts; "approved" means approved, unreserved and
 // not on hold.
@@ -202,6 +207,7 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query().Get("q")
 	set, err := a.st.LinkablePaymentRequests(r.Context(), store.LinkableOptions{
 		Scope: a.auth.Scope(u, "request"), ViewerID: u.ID, Status: tab, Query: query,
+		Limit: queuePageSize, Offset: int(parseID(r.URL.Query().Get("offset"))),
 	})
 	if err != nil {
 		a.respondStoreError(w, r, err)

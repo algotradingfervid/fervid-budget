@@ -206,9 +206,9 @@ func TestR1MonthReplaceOverCountsUntilTheNextOpen(t *testing.T) {
 	requireTotalsMatchTables(t, s)
 }
 
-// Migration v26 replaces the whole-table triggers on an existing database,
+// Migration v25 replaces the whole-table triggers on an existing database,
 // counts the totals from the rows already there and changes no row.
-func TestR1MonthMigrationV26RebuildsTriggersAndCountsExistingTotals(t *testing.T) {
+func TestR1MonthMigrationV25RebuildsTriggersAndCountsExistingTotals(t *testing.T) {
 	s := figuresFixture(t)
 	// Put the database back to its v22 shape: old triggers, no running totals.
 	installOldFinancialLimits(t, s)
@@ -235,7 +235,7 @@ func TestR1MonthMigrationV26RebuildsTriggersAndCountsExistingTotals(t *testing.T
 		t.Fatal(err)
 	}
 	var version int
-	if err := s.DB().QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 26 {
+	if err := s.DB().QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 25 {
 		t.Fatalf("user_version %d %v", version, err)
 	}
 	if after := snapshot(); after != before {

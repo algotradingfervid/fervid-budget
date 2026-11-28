@@ -60,7 +60,9 @@ type migration struct {
 //	    statutory columns, deduction / split / statutory category tables,
 //	    the accounts_review_enabled setting (off), new grants for Admin, the
 //	    Accounts Manager role, three notification rules
-//	v26 financial limits keep a running total per table (financial_totals)
+//	v23 idx_requests_list_order: the request lists' sort order as an index
+//	v24 index payments(entered_by, voided_at) for the "my payments" badge
+//	v25 financial limits keep a running total per table (financial_totals)
 //	    instead of re-adding the whole table on every row written; the
 //	    triggers are rebuilt and the totals counted from the existing rows
 var migrations = []migration{
@@ -389,7 +391,26 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 20, Name: "budget_lines", Up: upBudgetLines},
 	{Version: 21, Name: "verbal_approval", Up: upVerbalApproval},
 	{Version: 22, Name: "accounts_manager_statutory", Up: upAccountsManagerStatutory},
-	{Version: 26, Name: "financial_running_totals", Up: installFinancialLimitsTx},
+	{Version: 23, Name: "request_list_order_index", Up: upRequestListOrderIndex},
+	{Version: 24, Name: "payments_entered_by_index", Up: upPaymentsEnteredByIndex},
+	{Version: 25, Name: "financial_running_totals", Up: installFinancialLimitsTx},
+}
+
+// upPaymentsEnteredByIndex is migration v24: the "my payments" nav badge counts
+// a user's unvoided payments on every page, and without this index that read
+// every payment row.
+func upPaymentsEnteredByIndex(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_payments_entered_by ON payments(entered_by, voided_at)`)
+	return err
+}
+
+// upRequestListOrderIndex is migration v23. It indexes payment_requests in the
+// request lists' order (urgent first, then oldest, then id; see
+// requestListQuery), so a page of a list reads its rows off the index instead
+// of sorting every matching request first. Safe to re-run.
+func upRequestListOrderIndex(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_list_order ON payment_requests(urgent DESC, created_at, id)`)
+	return err
 }
 
 // upAccountsManagerStatutory is migration v22 (CR-03/05, Accounts review and

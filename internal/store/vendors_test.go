@@ -289,7 +289,7 @@ func TestUpdateVendorAppliesBankFieldsWithPermission(t *testing.T) {
 	in := validVendorInput()
 	in.Bank = &VendorBank{
 		AccountName:        "Sundaram Electricals Private Limited",
-		AccountNumber:      "99999999",
+		AccountNumber:      "999999999",
 		IFSC:               "ICIC0000042",
 		BankName:           "ICICI Bank",
 		Branch:             "Peenya",
@@ -317,7 +317,7 @@ func TestVendorAuditNeverRecordsBankValues(t *testing.T) {
 
 	editor := NewPermissionSet([]Grant{{"vendor", "edit"}, {"vendor_bank", "view"}, {"vendor_bank", "edit"}}, nil)
 	in := validVendorInput()
-	in.Bank = &VendorBank{AccountName: "Sundaram", AccountNumber: "12345678", IFSC: "ICIC0000042"}
+	in.Bank = &VendorBank{AccountName: "Sundaram", AccountNumber: "123456789012", IFSC: "ICIC0000042"}
 	if err := s.UpdateVendor(ctx, actor, id, in, editor); err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestVendorAuditNeverRecordsBankValues(t *testing.T) {
 	}
 	for _, e := range entries {
 		blob := e.Summary + e.BeforeJSON + e.AfterJSON
-		for _, secret := range []string{"ICIC0000042", "12345678", testIFSC, testAccountNumber} {
+		for _, secret := range []string{"ICIC0000042", "123456789012", testIFSC, testAccountNumber} {
 			if strings.Contains(blob, secret) {
 				t.Fatalf("audit entry leaked %q: %+v", secret, e)
 			}

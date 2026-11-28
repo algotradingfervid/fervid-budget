@@ -691,7 +691,8 @@ type LinkableOptions struct {
 	ViewerID int64
 	Status   string // "" (picker pool, including unavailable) | "approved" (unclaimed, not held) | "processing" | "hold" | "partial_review" | "paid" | "verbal" (pending urgent)
 	Query    string
-	Limit    int
+	Limit    int       // rows per page; 0 lists every matching row
+	Offset   int       // rows to skip: the start of the page
 	Now      time.Time // injected clock; zero means time.Now()
 }
 
@@ -718,6 +719,13 @@ type LinkableSet struct {
 	Available   []Request
 	Unavailable []Request
 	Counts      LinkableCounts
+	// Total is how many rows the tab and search match, ignoring Limit and
+	// Offset; Offset and Limit are as applied. Truncated reports that matching
+	// rows are on other pages, as on RequestPage.
+	Total     int
+	Offset    int
+	Limit     int
+	Truncated bool
 }
 
 // RequestComment is one message in a request's conversation.

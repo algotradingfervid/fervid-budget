@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -33,19 +34,85 @@ func (a *App) projects(w http.ResponseWriter, r *http.Request) {
 	a.render(w, r, "projects", PageData{Title: "Projects", Projects: projects})
 }
 
-// projectSave creates (no id) or updates a project.
+// projectSave creates (no id) or updates a project. Retiring a project that
+// open requests still use first shows a confirmation screen; a refused save
+// shows the screen again with what was typed.
 func (a *App) projectSave(w http.ResponseWriter, r *http.Request) {
 	id := parseID(r.FormValue("id"))
 	if !a.canSave(r, "project", id) {
 		a.respondStoreError(w, r, store.ErrForbidden)
 		return
 	}
-	sortOrder, _ := strconv.Atoi(r.FormValue("sort_order"))
-	if _, err := a.st.UpsertProject(r.Context(), id, r.FormValue("name"), r.FormValue("active") == "on", sortOrder, auth.CurrentUser(r)); err != nil {
+	if asked, err := a.projectRetirementNeedsConfirm(w, r, id); err != nil {
 		a.respondStoreError(w, r, err)
+		return
+	} else if asked {
+		return
+	}
+	form := postedMasterForm(r, id)
+	if _, err := a.st.UpsertProject(r.Context(), id, form.Name, form.Active, form.SortOrder, auth.CurrentUser(r)); err != nil {
+		if !correctable(err) {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		projects, loadErr := a.st.ListProjects(r.Context(), false)
+		if loadErr != nil {
+			a.respondStoreError(w, r, loadErr)
+			return
+		}
+		for i := range projects {
+			if projects[i].ID == id {
+				projects[i].Name, projects[i].Active, projects[i].SortOrder = form.Name, form.Active, form.SortOrder
+			}
+		}
+		pageError := form.refusal(err, "A project with this name already exists. Choose a different name.")
+		a.renderStatus(w, r, http.StatusBadRequest, "projects", PageData{Title: "Projects", Projects: projects, MasterForm: &form, Error: pageError})
 		return
 	}
 	http.Redirect(w, r, "/projects", http.StatusSeeOther)
+}
+
+// masterForm is a project or head save the store refused, shown back on its
+// screen with the values typed. ID 0 is the Add form; any other id is that
+// row, whose values the handler puts back into the list. NameError is set
+// only when the name itself was refused; other reasons are a form-level alert.
+type masterForm struct {
+	ID        int64
+	ProjectID int64
+	Name      string
+	DueDay    string
+	SortOrder int
+	Active    bool
+	NameError string
+}
+
+// postedMasterForm reads a project or head save's fields.
+func postedMasterForm(r *http.Request, id int64) masterForm {
+	sortOrder, _ := strconv.Atoi(r.FormValue("sort_order"))
+	return masterForm{ID: id, ProjectID: parseID(r.FormValue("project_id")), Name: r.FormValue("name"),
+		DueDay: r.FormValue("due_day"), SortOrder: sortOrder, Active: r.FormValue("active") == "on"}
+}
+
+// correctable reports whether a save was refused for something the person can
+// correct on the form (a duplicate or invalid value) rather than an error page.
+func correctable(err error) bool {
+	return errors.Is(err, store.ErrDuplicate) || errors.Is(err, store.ErrValidation)
+}
+
+// refusal places a refused save's reason. A name already taken (duplicate
+// is the sentence for it) or too long goes under the Name field; any other
+// reason is returned for the page's form-level alert.
+func (f *masterForm) refusal(err error, duplicate string) string {
+	var tooLong store.NameTooLongError
+	switch {
+	case errors.Is(err, store.ErrDuplicate):
+		f.NameError = duplicate
+	case errors.As(err, &tooLong):
+		f.NameError = friendly(err)
+	default:
+		return friendly(err)
+	}
+	return ""
 }
 
 // heads lists every head with the projects it can be filed under.
@@ -88,16 +155,31 @@ func (a *App) headSave(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, store.ErrForbidden)
 		return
 	}
-	projectID := parseID(r.FormValue("project_id"))
-	sortOrder, _ := strconv.Atoi(r.FormValue("sort_order"))
 	if asked, err := a.headDeactivationNeedsConfirm(w, r, id); err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	} else if asked {
 		return
 	}
-	if _, err := a.st.UpsertHead(r.Context(), id, projectID, r.FormValue("name"), r.FormValue("due_day"), r.FormValue("active") == "on", sortOrder, auth.CurrentUser(r)); err != nil {
-		a.respondStoreError(w, r, err)
+	form := postedMasterForm(r, id)
+	if _, err := a.st.UpsertHead(r.Context(), id, form.ProjectID, form.Name, form.DueDay, form.Active, form.SortOrder, auth.CurrentUser(r)); err != nil {
+		if !correctable(err) {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		data, loadErr := a.headsPageData(r.Context())
+		if loadErr != nil {
+			a.respondStoreError(w, r, loadErr)
+			return
+		}
+		for i := range data.Heads {
+			if h := &data.Heads[i]; h.ID == id {
+				h.ProjectID, h.Name, h.DueDay, h.Active, h.SortOrder = form.ProjectID, form.Name, form.DueDay, form.Active, form.SortOrder
+			}
+		}
+		data.Error = form.refusal(err, "A head with this name already exists in this project. Choose a different name.")
+		data.MasterForm = &form
+		a.renderStatus(w, r, http.StatusBadRequest, "heads", data)
 		return
 	}
 	http.Redirect(w, r, "/heads", http.StatusSeeOther)

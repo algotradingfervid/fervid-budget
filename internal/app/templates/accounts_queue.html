@@ -85,7 +85,7 @@
         <td class="t-lead" data-label="Request"><a href="/requests/{{.ID}}">{{.Number}}</a> <span class="t-sub">{{.RequesterName}} · approved {{datep .ApprovedAt}}</span></td>
         <td data-label="Payee">{{.Vendor}}</td>
         <td data-label="Project / head">{{if eq .Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span>{{else}}{{.Project}} / {{.Head}}{{end}}</td>
-        <td class="num" data-label="Amount">{{if or (eq .Status "approved") (eq .Status "processing")}}{{money (sub (approvedOf .) .PaidAmount)}}<span class="subline">remaining approved</span>{{else}}{{money (approvedOf .)}}{{end}}</td>
+        <td class="num" data-label="Amount">{{if or (eq .Status "approved") (eq .Status "processing")}}{{money (sub (approvedOf .) .PaidAmount)}}<span class="t-sub">remaining approved</span>{{else}}{{money (approvedOf .)}}{{end}}</td>
         <td data-label="Needed by">{{if .NeededBy}}{{dateLong .NeededBy}}{{else}}—{{end}}</td>
         <td data-label="Status">{{if .Urgent}}<span class="pill urgent">Urgent</span> {{end}}<span class="pill approved">Approved</span></td>
         <td class="c" data-label="Action">{{if $.Perms.Can "reservation" "reserve"}}
@@ -100,7 +100,7 @@
         <td class="t-lead" data-label="Request"><a href="/requests/{{.ID}}">{{.Number}}</a> <span class="t-sub">{{.RequesterName}} · approved {{datep .ApprovedAt}}</span></td>
         <td data-label="Payee">{{.Vendor}}</td>
         <td data-label="Project / head">{{if eq .Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span>{{else}}{{.Project}} / {{.Head}}{{end}}</td>
-        <td class="num" data-label="Amount">{{if or (eq .Status "approved") (eq .Status "processing")}}{{money (sub (approvedOf .) .PaidAmount)}}<span class="subline">remaining approved</span>{{else}}{{money (approvedOf .)}}{{end}}</td>
+        <td class="num" data-label="Amount">{{if or (eq .Status "approved") (eq .Status "processing")}}{{money (sub (approvedOf .) .PaidAmount)}}<span class="t-sub">remaining approved</span>{{else}}{{money (approvedOf .)}}{{end}}</td>
         <td data-label="Needed by">{{if .NeededBy}}{{dateLong .NeededBy}}{{else}}—{{end}}</td>
         <td data-label="Status">
           {{if and .Urgent (ne .Status "completed") (ne .Status "completed_partial")}}<span class="pill urgent">Urgent</span> {{end}}
@@ -131,6 +131,18 @@
   </table>
 </div>
 {{end}}
+{{/* Paging (R1-5), as on the requests list: a page lists a limited number of
+     rows, says so, and links to the rest. Both links keep the tab and the
+     search. The Paid tab is newest first, the work tabs oldest first. */}}
+{{with .Linkable}}{{if or .Truncated .Offset}}
+{{$shown := add (len .Available) (len .Unavailable)}}
+<div class="cluster" style="margin-top:14px">
+  <span class="muted small">Showing {{if $shown}}{{add .Offset 1}}–{{add .Offset $shown}}{{else}}0{{end}} of {{.Total}}</span>
+  <span class="row-end"></span>
+  {{if .Offset}}<a class="btn outline" href="/accounts-queue?tab={{$.Tab}}&amp;q={{urlquery $.Query}}&amp;offset={{sub0 .Offset .Limit}}">{{if eq $.Tab "paid"}}← Newer{{else}}← Previous{{end}}</a>{{end}}
+  {{if .Truncated}}<a class="btn outline" href="/accounts-queue?tab={{$.Tab}}&amp;q={{urlquery $.Query}}&amp;offset={{add .Offset $shown}}">{{if eq $.Tab "paid"}}Older →{{else}}Next →{{end}}</a>{{end}}
+</div>
+{{end}}{{end}}
 {{template "bottom" .}}
 {{end}}
 
