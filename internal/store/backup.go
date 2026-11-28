@@ -1,11 +1,18 @@
 // backup.go creates, prunes and restores backups.
 //
 // A backup is a folder backup-YYYYMMDD-HHMMSS (with a -NN suffix if that name
-// is taken) holding fervid.db, a consistent copy of the database made with
-// VACUUM INTO; attachments/, a copy of the attachment folder; and
-// manifest.json, which records where the attachments originally lived. It is
-// built in a ".tmp" folder and renamed when complete, so a crash never leaves
-// a backup that looks finished. Every file and folder is created owner-only.
+// is taken, or another backup is still being built under it) holding
+// fervid.db, a consistent copy of the database made with VACUUM INTO;
+// attachments/, a copy of the attachment folder; and manifest.json, which
+// records where the attachments originally lived. It is built in a ".tmp"
+// folder and renamed when complete, so a crash never leaves a backup that
+// looks finished. Every file and folder is created owner-only.
+//
+// Backups in one process run one at a time (the daily scheduler and "Back up
+// now" share backupMu). Each claims its name by creating its ".tmp" folder,
+// which fails if the folder exists, so a backup in another process (the
+// --backup command) never shares a folder either. A ".tmp" folder untouched
+// for staleTempAge is a crashed backup and is removed when the next starts.
 
 package store
 
@@ -17,9 +24,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,7 +37,18 @@ const (
 	backupAttachDir    = "attachments"     // the attachment folder inside a backup
 	backupManifestFile = "manifest.json"   // the manifest inside a backup
 	backupStampLayout  = "20060102-150405" // the time in a backup-<stamp> folder name
+	backupTempSuffix   = ".tmp"            // marks a backup folder still being built
+	staleTempAge       = time.Hour         // a .tmp folder this old is a crashed backup
 )
+
+// backupMu makes backups in this process run one at a time.
+var backupMu sync.Mutex
+
+// IsBackupName reports whether a folder name is a finished backup: backup-*,
+// but not a ".tmp" folder that is still being built or was left by a crash.
+func IsBackupName(name string) bool {
+	return strings.HasPrefix(name, "backup-") && !strings.HasSuffix(name, backupTempSuffix)
+}
 
 // BackupOptions says what to back up and where. Now overrides the clock that
 // names the backup; nil means time.Now.
@@ -67,7 +87,8 @@ func Backup(ctx context.Context, dbPath, attachmentDir, backupDir string) (Backu
 
 // CreateBackup writes a new backup folder under opts.BackupDir and returns its
 // paths. A missing attachment folder is backed up as an empty one. On any
-// failure the half-built ".tmp" folder is removed.
+// failure the half-built ".tmp" folder is removed. It waits for any backup
+// already running in this process, then removes stale ".tmp" folders.
 func CreateBackup(ctx context.Context, opts BackupOptions) (BackupInfo, error) {
 	if opts.DBPath == "" || opts.BackupDir == "" {
 		return BackupInfo{}, fmt.Errorf("%w: database path and backup directory are required", ErrValidation)
@@ -84,12 +105,11 @@ func CreateBackup(ctx context.Context, opts BackupOptions) (BackupInfo, error) {
 		return BackupInfo{}, err
 	}
 
-	finalPath := uniqueBackupPath(opts.BackupDir, createdAt)
-	tempPath := finalPath + ".tmp"
-	if err := os.RemoveAll(tempPath); err != nil {
-		return BackupInfo{}, err
-	}
-	if err := os.MkdirAll(tempPath, 0700); err != nil {
+	backupMu.Lock()
+	defer backupMu.Unlock()
+	removeStaleBackupTemps(ctx, opts.BackupDir, time.Now())
+	finalPath, tempPath, err := claimBackupPath(opts.BackupDir, createdAt)
+	if err != nil {
 		return BackupInfo{}, err
 	}
 	cleanup := true
@@ -256,7 +276,8 @@ func restoreDBSidecars(dbPath string, moved map[string]string) error {
 
 // PruneBackups applies the retention policy: every backup younger than keepDays is
 // kept, and so is the newest backup of each of the keepMonths calendar months
-// before the current one. Everything else named backup-* is removed. A backup's
+// before the current one. Every other finished backup is removed; ".tmp"
+// folders are left to CreateBackup's stale clean-up. A backup's
 // age is the timestamp in its folder name (the time CreateBackup stamped on it),
 // which survives a copy to another disk; a folder whose name carries no time
 // falls back to its mtime and is never a month's backup.
@@ -278,7 +299,7 @@ func PruneBackups(backupDir string, keepDays, keepMonths int, now time.Time) err
 	var backups []candidate
 	newestOfMonth := map[string]candidate{}
 	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "backup-") {
+		if !entry.IsDir() || !IsBackupName(entry.Name()) {
 			continue
 		}
 		c := candidate{name: entry.Name()}
@@ -312,7 +333,7 @@ func PruneBackups(backupDir string, keepDays, keepMonths int, now time.Time) err
 	return nil
 }
 
-// backupTimeFromName reads the time from a folder named by uniqueBackupPath:
+// backupTimeFromName reads the time from a folder named by claimBackupPath:
 // backup-YYYYMMDD-HHMMSS, optionally followed by a -NN collision suffix.
 func backupTimeFromName(name string, loc *time.Location) (time.Time, bool) {
 	const layout = backupStampLayout
@@ -399,17 +420,60 @@ func writeBackupManifest(dir string, manifest backupManifest) error {
 	return errors.Join(encodeErr, closeErr)
 }
 
-// uniqueBackupPath names a new backup folder for time t, adding -01, -02 ...
-// when a folder with that name already exists.
-func uniqueBackupPath(backupDir string, t time.Time) string {
+// claimBackupPath names a new backup folder for time t, adding -01, -02 ...
+// when a finished backup or another backup's ".tmp" folder has that name, and
+// claims the name by creating its ".tmp" folder.
+func claimBackupPath(backupDir string, t time.Time) (finalPath, tempPath string, err error) {
 	base := filepath.Join(backupDir, "backup-"+t.Format(backupStampLayout))
-	if _, err := os.Stat(base); os.IsNotExist(err) {
-		return base
+	for i := 0; ; i++ {
+		finalPath = base
+		if i > 0 {
+			finalPath = fmt.Sprintf("%s-%02d", base, i)
+		}
+		if _, err := os.Lstat(finalPath); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return "", "", err
+		}
+		tempPath = finalPath + backupTempSuffix
+		if err := os.Mkdir(tempPath, 0700); errors.Is(err, fs.ErrExist) {
+			continue
+		} else if err != nil {
+			return "", "", err
+		}
+		return finalPath, tempPath, nil
 	}
-	for i := 1; ; i++ {
-		candidate := fmt.Sprintf("%s-%02d", base, i)
-		if _, err := os.Stat(candidate); os.IsNotExist(err) {
-			return candidate
+}
+
+// removeStaleBackupTemps removes the ".tmp" folders in backupDir last changed
+// more than staleTempAge before now: backups that crashed part-way. Younger
+// ones may belong to a backup still running in another process. It assumes a
+// backup finishes within staleTempAge: the .tmp folder's mtime does not change
+// while files are written deeper inside it. A failure is only logged, so
+// clean-up never blocks the backup.
+func removeStaleBackupTemps(ctx context.Context, backupDir string, now time.Time) {
+	entries, err := os.ReadDir(backupDir)
+	if err != nil {
+		slog.WarnContext(ctx, "stale backup clean-up could not list the backup folder", "backup_dir", backupDir, "error", err)
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() || !strings.HasPrefix(name, "backup-") || !strings.HasSuffix(name, backupTempSuffix) {
+			continue
+		}
+		path := filepath.Join(backupDir, name)
+		info, err := entry.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			slog.WarnContext(ctx, "stale backup clean-up could not inspect a temp folder", "path", path, "error", err)
+			continue
+		}
+		if now.Sub(info.ModTime()) > staleTempAge {
+			if err := os.RemoveAll(path); err != nil {
+				slog.WarnContext(ctx, "stale backup clean-up could not remove a temp folder", "path", path, "error", err)
+			}
 		}
 	}
 }
