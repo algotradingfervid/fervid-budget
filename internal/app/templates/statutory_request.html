@@ -110,9 +110,9 @@
         hx-vals='{"split_op":"remove","split_index":"{{$i}}"}'>✕</button></div>
   </div>
   {{end}}
-  <div class="row" style="margin-top:10px"><button type="button" class="btn small outline"
+  <div class="row" style="margin-top:10px">{{if $f.CanAddSplit}}<button type="button" class="btn small outline"
       hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields"
-      hx-vals='{"split_op":"add"}'>＋ Add project</button></div>
+      hx-vals='{"split_op":"add"}'>＋ Add project</button>{{else}}<span class="hint">{{$f.SplitLimit}}</span>{{end}}</div>
   <div class="split-total{{if ne $f.Gap 0}} is-bad{{end}}" aria-live="polite">
     <span>Lines total {{money $f.LinesTotal}} of {{money $f.Amount}}</span>
     <span class="v">{{if gt $f.Gap 0}}{{money $f.Gap}} not split yet{{else if lt $f.Gap 0}}{{money $f.Excess}} more than the amount{{else}}Fully split{{end}}</span>

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -27,7 +28,8 @@ type AccountsReviewView struct {
 
 	// The review list (screen A).
 	Rows                        []AccountsReviewRow
-	Total                       int64
+	Total                       int64 // what the rows leave to pay
+	TotalPartPaid               bool  // some row is partly paid, so Total is "unpaid"
 	VerbalCount                 int
 	OldestWait, OldestNumber    string
 	OldestLong                  bool // the oldest has waited over a day: amber
@@ -44,7 +46,12 @@ type AccountsReviewView struct {
 	Verbal      bool // a pending urgent request on a verbal approval
 	Lines       []ReviewDeductionLine
 	Suggestion  string
-	Gross       int64
+	Approved    int64 // the approved amount the request completes at
+	PaidEarlier int64 // settled by earlier payments (installments)
+	// Applied are the deductions earlier payments carried, shown read-only
+	// (ruling R1-10); the lines typed now come off the unpaid balance.
+	Applied     []DeductionSummaryLine
+	Gross       int64 // what is left to pay: the deductions come off this
 	Summary     []DeductionSummaryLine
 	Net         int64
 	Candidates  []AssigneeOption
@@ -72,6 +79,9 @@ type AccountsReviewRow struct {
 	Statutory string // "Statutory · TDS" for a statutory payment request
 	Waited    string
 	LongWait  bool // waited more than a day: shown amber
+	// Unpaid is what is left to pay: the approved amount less earlier
+	// installments (ruling R1-10).
+	Unpaid int64
 }
 
 // ReviewDeductionLine is one deduction row of the review form, as typed.
@@ -161,13 +171,16 @@ func (a *App) accountsReviewList(w http.ResponseWriter, r *http.Request) {
 		if !store.RequestInScope(scope, u.ID, req) {
 			continue
 		}
-		row := AccountsReviewRow{Req: req, Verbal: verbalReviewable(req)}
+		row := AccountsReviewRow{Req: req, Verbal: verbalReviewable(req), Unpaid: approvedOf(req) - req.PaidAmount}
 		if req.Type == "statutory" {
 			row.Statutory = strings.TrimSuffix("Statutory · "+strings.ToUpper(req.StatutoryCategory), " · ")
 		}
 		row.Waited, row.LongWait = waitedText(waitedSince(req))
 		view.Rows = append(view.Rows, row)
-		view.Total += approvedOf(req)
+		view.Total += row.Unpaid
+		if req.PaidAmount > 0 {
+			view.TotalPartPaid = true
+		}
 		if row.Verbal {
 			view.VerbalCount++
 		}
@@ -233,8 +246,13 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 		return
 	}
 	u := auth.CurrentUser(r)
-	view := AccountsReviewView{Enabled: a.reviewEnabled(r), Verbal: verbalReviewable(req), Gross: approvedOf(req)}
+	view := AccountsReviewView{Enabled: a.reviewEnabled(r), Verbal: verbalReviewable(req), Approved: approvedOf(req),
+		PaidEarlier: req.PaidAmount, Gross: approvedOf(req) - req.PaidAmount}
 	view.Waited, _ = waitedText(waitedSince(req))
+	if view.Applied, err = a.appliedDeductions(r, req); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	cands, err := a.st.AssigneeCandidates(r.Context())
 	if err != nil {
 		a.respondStoreError(w, r, err)
@@ -262,6 +280,33 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 		data.RequestRevision = r.FormValue("revision") // a stale form stays stale
 	}
 	a.renderStatus(w, r, status, "accounts_review_page", data)
+}
+
+// appliedDeductions lists the deduction lines the request's live payments
+// carried, each with the day of its payment: "TDS 194C at 2% · paid 4
+// November 2026".
+func (a *App) appliedDeductions(r *http.Request, req store.Request) ([]DeductionSummaryLine, error) {
+	if req.PaidAmount == 0 {
+		return nil, nil
+	}
+	payments, err := a.st.RequestPayments(r.Context(), req.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []DeductionSummaryLine
+	for _, p := range payments {
+		if p.VoidedAt != nil || p.DeductionsTotal == 0 {
+			continue
+		}
+		ds, err := a.st.PaymentDeductions(r.Context(), p.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range ds {
+			out = append(out, DeductionSummaryLine{Label: store.DeductionLabel(d) + " · paid " + formatLongDate(p.PaidOn), Amount: d.Amount})
+		}
+	}
+	return out, nil
 }
 
 // assigneeOptions orders the picker: colleagues by fewest open requests (the
@@ -398,9 +443,10 @@ func (a *App) savedOrSuggestedLines(r *http.Request, req store.Request) ([]Revie
 }
 
 // vendorTDS is the TDS section and rate on the request's vendor, when both are
-// on file and the rate is a positive number. It offers nothing once a payment
-// exists: the deductions are then locked (C14), and the store would refuse a
-// suggested line as a change to them.
+// on file and the rate is a valid percentage above zero; a rate that is not
+// (text, NaN, over 100) is ignored (ruling R1-4). It offers nothing once a
+// payment exists: that payment's deductions are locked (C14), and no
+// suggested line is shown then (spec R7).
 func (a *App) vendorTDS(r *http.Request, req store.Request) (section, rate string, ok bool) {
 	if req.VendorID == nil || req.PaidAmount > 0 {
 		return "", "", false
@@ -410,10 +456,24 @@ func (a *App) vendorTDS(r *http.Request, req store.Request) (section, rate strin
 		return "", "", false
 	}
 	rate = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(v.TDSRate), "%"))
-	if f, err := strconv.ParseFloat(rate, 64); err != nil || f <= 0 {
+	if f, ok := ratePercent(rate); !ok || f == 0 {
 		return "", "", false
 	}
 	return strings.TrimSpace(v.TDSSection), rate, true
+}
+
+// rateText is a plain decimal: "2", "0.75", "10.5".
+var rateText = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+
+// ratePercent reads a rate typed as a plain decimal from 0 to 100 ("2",
+// "2%", "0.75"). Anything else, NaN, Inf and "1e2" among them, is not a rate.
+func ratePercent(rate string) (float64, bool) {
+	rate = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(rate), "%"))
+	if !rateText.MatchString(rate) {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(rate, 64)
+	return f, err == nil && f <= 100
 }
 
 // vendorSuggestion is the hint under a line pre-filled from the vendor master.
@@ -425,10 +485,11 @@ func (a *App) vendorSuggestion(r *http.Request, req store.Request) string {
 	return "Suggested from the vendor master: " + section + " at " + rate + "% of " + money.FormatPaise(approvedOf(req)) + ". Change it if this invoice is different."
 }
 
-// rateAmount is gross × rate %, rounded to the rupee (N3).
+// rateAmount is gross × rate %, rounded to the rupee (N3), or 0 for a rate
+// that is not a valid percentage.
 func rateAmount(gross int64, rate string) int64 {
-	f, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(rate), "%"), 64)
-	if err != nil || f <= 0 {
+	f, ok := ratePercent(rate)
+	if !ok {
 		return 0
 	}
 	return int64(math.Round(float64(gross)*f/100/100)) * 100
@@ -561,12 +622,16 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 				_, net := deductionSummary(v.Gross, v.Lines)
 				total := v.Gross - net
 				v.Error = strings.TrimSuffix(store.MsgNetNotPositive, ".")
-				v.ErrorBody = "The deductions add up to " + money.FormatPaise(total) + ", the whole approved amount. Correct the amount to approve."
+				of := "approved amount"
+				if v.PaidEarlier > 0 {
+					of = "unpaid balance"
+				}
+				v.ErrorBody = "The deductions add up to " + money.FormatPaise(total) + ", the whole " + of + ". Correct the amount to approve."
 				if total > v.Gross {
-					v.ErrorBody = "The deductions add up to " + money.FormatPaise(total) + ", more than the approved amount. Correct the amount to approve."
+					v.ErrorBody = "The deductions add up to " + money.FormatPaise(total) + ", more than the " + of + ". Correct the amount to approve."
 				}
 				if len(v.Lines) == 1 && v.Gross > 0 {
-					v.LineError = fmt.Sprintf("This is %d%% of the approved amount.", total*100/v.Gross)
+					v.LineError = fmt.Sprintf("This is %d%% of the %s.", total*100/v.Gross, of)
 					if v.Lines[0].Rate != "" {
 						v.LineError += " At " + strings.TrimSuffix(v.Lines[0].Rate, "%") + "% it would be " + money.FormatPaise(rateAmount(v.Gross, v.Lines[0].Rate)) + "."
 					}
@@ -658,16 +723,16 @@ func (a *App) accountsQueueReview(r *http.Request, data *PageData) {
 		return
 	}
 	for _, req := range append(append([]store.Request{}, data.Linkable.Available...), data.Linkable.Unavailable...) {
+		// The lines the next payment carries come off what is left to pay,
+		// after an installment too (ruling R1-10).
 		row := AssignedRow{Req: req, Net: approvedOf(req) - req.PaidAmount}
-		if req.PaidAmount == 0 {
-			if ds, err := a.st.RequestDeductions(r.Context(), req.ID); err == nil {
-				var parts []string
-				for _, d := range ds {
-					parts = append(parts, store.DeductionKindLabel(d.Kind)+" "+money.FormatPaise(d.Amount))
-					row.Net -= d.Amount
-				}
-				row.Deductions = strings.Join(parts, " + ")
+		if ds, err := a.st.RequestDeductions(r.Context(), req.ID); err == nil {
+			var parts []string
+			for _, d := range ds {
+				parts = append(parts, store.DeductionKindLabel(d.Kind)+" "+money.FormatPaise(d.Amount))
+				row.Net -= d.Amount
 			}
+			row.Deductions = strings.Join(parts, " + ")
 		}
 		data.AccountsReview.Assigned = append(data.AccountsReview.Assigned, row)
 		data.AccountsReview.AssignedTotal += row.Net

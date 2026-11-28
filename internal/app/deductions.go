@@ -19,12 +19,18 @@ type DeductionLine struct {
 }
 
 // DeductionsView is a request's deductions with the figures around them.
-// Pending is true while no live payment has carried them yet (the next
-// payment will); then Net is the net to transfer. Once paid, Payment is the
-// payment that carried them and Bank is what left the bank across the
-// request's live payments.
+// Pending is true for the lines the next payment will carry; then Gross is
+// what is left to pay (the approved amount less Earlier, the earlier
+// payments, ruling R1-10) and Net is the net to transfer. Once paid, Payment
+// is the first payment that carried deductions, Lines are those of every
+// live payment, and Bank is what left the bank across them.
 type DeductionsView struct {
-	Gross   int64
+	Gross    int64
+	Approved int64 // the approved amount the request completes at
+	Earlier  int64 // settled by earlier payments, while Pending
+	// Applied are the lines earlier payments carried, shown read-only on the
+	// request page while Pending (ruling R1-10).
+	Applied []DeductionSummaryLine
 	Lines   []DeductionLine
 	Total   int64
 	Net     int64
@@ -38,77 +44,83 @@ type DeductionsView struct {
 	Breakdown string
 	// Month is "November 2026" when one payment settled it.
 	Month string
-	// Outcome is what the payment being confirmed settles: bank plus
-	// deductions.
+	// Outcome is what the request has settled once the payment being
+	// confirmed is recorded: earlier payments, bank and deductions.
 	Outcome int64
 
 	deductions []store.Deduction
 }
 
-// deductionsView builds the view for req, or nil when the request carries no
-// deductions (the screens then show exactly what they did before). payments
-// are the request's payments in any order, voided ones included.
-func (a *App) deductionsView(r *http.Request, req store.Request, payments []store.Payment) (*DeductionsView, error) {
-	var live []store.Payment
-	for _, p := range payments {
-		if p.VoidedAt == nil {
-			live = append(live, p)
-		}
+// newDeductionsView fills the figures every view shares from ds, or returns
+// nil when ds is empty (the screens then show exactly what they did before).
+func newDeductionsView(req store.Request, ds []store.Deduction) *DeductionsView {
+	if len(ds) == 0 {
+		return nil
 	}
-	v := &DeductionsView{Gross: approvedOf(req), SetBy: req.AccountsReviewedByName, SetOn: longDateOf(req.AccountsReviewedAt)}
-	var ds []store.Deduction
-	var err error
-	if len(live) == 0 {
-		v.Pending = true
-		ds, err = a.st.RequestDeductions(r.Context(), req.ID)
-	} else {
-		for _, p := range live {
-			if p.DeductionsTotal > 0 {
-				v.Payment = p
-				ds, err = a.st.PaymentDeductions(r.Context(), p.ID)
-				break
-			}
-		}
-		for _, p := range live {
-			v.Bank += p.BankAmount()
-		}
-		if len(live) == 1 {
-			v.Month = monthLongOf(live[0].PaidOn)
-		}
-	}
-	if err != nil || len(ds) == 0 {
-		return nil, err
-	}
+	v := &DeductionsView{Gross: approvedOf(req), Approved: approvedOf(req), SetBy: req.AccountsReviewedByName,
+		SetOn: longDateOf(req.AccountsReviewedAt), deductions: ds, Total: store.DeductionsTotal(ds)}
 	for _, d := range ds {
 		v.Lines = append(v.Lines, DeductionLine{Label: store.DeductionLabel(d), Amount: d.Amount})
 	}
-	v.deductions = ds
-	v.Total = store.DeductionsTotal(ds)
-	v.Net = v.Gross - v.Total
-	if v.Pending {
-		v.Breakdown = store.BankPlusDeductions(v.Net, ds)
-	} else {
-		v.Breakdown = store.BankPlusDeductions(v.Bank, ds)
+	return v
+}
+
+// pendingDeductionsView is the view for payment entry and its confirm
+// window: the deductions the next payment will carry, taken off what is left
+// to pay, or nil when there are none.
+func (a *App) pendingDeductionsView(r *http.Request, req store.Request) (*DeductionsView, error) {
+	ds, err := a.st.RequestDeductions(r.Context(), req.ID)
+	v := newDeductionsView(req, ds)
+	if err != nil || v == nil {
+		return nil, err
 	}
+	v.Pending = true
+	v.Earlier = req.PaidAmount
+	v.Gross -= v.Earlier
+	v.Net = v.Gross - v.Total
+	v.Breakdown = store.BankPlusDeductions(v.Net, ds)
 	return v, nil
 }
 
-// requestDeductionsView loads req's payments and builds its view.
-func (a *App) requestDeductionsView(r *http.Request, req store.Request) (*DeductionsView, error) {
+// paidDeductionsView is the payment outcome: the deductions the request's
+// live payments carried, or nil when none carried any.
+func (a *App) paidDeductionsView(r *http.Request, req store.Request) (*DeductionsView, error) {
 	payments, err := a.st.RequestPayments(r.Context(), req.ID)
 	if err != nil {
 		return nil, err
 	}
-	return a.deductionsView(r, req, payments)
-}
-
-// pendingDeductionsView is the view for payment entry and its confirm
-// window: only deductions the next payment will carry.
-func (a *App) pendingDeductionsView(r *http.Request, req store.Request) (*DeductionsView, error) {
-	v, err := a.requestDeductionsView(r, req)
-	if err != nil || v == nil || !v.Pending {
-		return nil, err
+	var live []store.Payment
+	var first store.Payment
+	var ds []store.Deduction
+	for _, p := range payments {
+		if p.VoidedAt != nil {
+			continue
+		}
+		live = append(live, p)
+		if p.DeductionsTotal > 0 {
+			lines, err := a.st.PaymentDeductions(r.Context(), p.ID)
+			if err != nil {
+				return nil, err
+			}
+			ds = append(ds, lines...)
+			if first.ID == 0 || p.ID < first.ID {
+				first = p
+			}
+		}
 	}
+	v := newDeductionsView(req, ds)
+	if v == nil {
+		return nil, nil
+	}
+	v.Payment = first
+	for _, p := range live {
+		v.Bank += p.BankAmount()
+	}
+	if len(live) == 1 {
+		v.Month = monthLongOf(live[0].PaidOn)
+	}
+	v.Net = v.Gross - v.Total
+	v.Breakdown = store.BankPlusDeductions(v.Bank, ds)
 	return v, nil
 }
 
@@ -129,19 +141,23 @@ func (a *App) paymentDeductionsView(r *http.Request, p store.Payment) (*Deductio
 	return v, nil
 }
 
-// requestDetailDeductions is the view for the request page: the deductions
-// once a payment carried them, or, before that, the ones the assignee will
-// apply while the request is with Accounts. A draft left on a request that
-// went back for review is not shown here (Accounts review shows it).
+// requestDetailDeductions is the view for the request page: the ones the
+// assignee will apply while the request is with Accounts for payment, else
+// the deductions payments carried. A draft left on a request that went back
+// for review is not shown here (Accounts review shows it).
 func (a *App) requestDetailDeductions(r *http.Request, req store.Request) (*DeductionsView, error) {
-	v, err := a.requestDeductionsView(r, req)
-	if err != nil || v == nil {
-		return nil, err
+	if req.Status == "processing" || req.Status == "approved" {
+		v, err := a.pendingDeductionsView(r, req)
+		if err != nil {
+			return nil, err
+		}
+		if v != nil {
+			// Earlier payments' lines stay visible above the new ones (R1-10).
+			v.Applied, err = a.appliedDeductions(r, req)
+			return v, err
+		}
 	}
-	if v.Pending && req.Status != "processing" && req.Status != "approved" {
-		return nil, nil
-	}
-	return v, nil
+	return a.paidDeductionsView(r, req)
 }
 
 // settlementDeductions loads the deductions the payment being confirmed will
@@ -160,7 +176,7 @@ func (a *App) settlementDeductions(r *http.Request, req store.Request, p *Settle
 		p.Settlement = "settled"
 	}
 	v.Bank = p.Paid
-	v.Outcome = p.Paid + v.Total
+	v.Outcome = v.Earlier + p.Paid + v.Total
 	v.Breakdown = store.BankPlusDeductions(p.Paid, v.deductions)
 	return v, nil
 }

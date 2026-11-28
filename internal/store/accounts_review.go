@@ -93,19 +93,6 @@ func deductionPhrase(ds []Deduction) string {
 	return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
 }
 
-// sameDeductions reports whether two lists hold the same lines in order.
-func sameDeductions(a, b []Deduction) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 // alreadyDecided names who decided a request that has left Accounts review,
 // for the loser of two reviews at once.
 func alreadyDecided(req Request) error {
@@ -177,28 +164,10 @@ func assigneeTx(ctx context.Context, tx *sql.Tx, assigneeID int64) (string, erro
 	return name, nil
 }
 
-// saveDeductionsTx replaces a request's deduction lines, or, once a payment
-// exists, refuses any change to them (C14). On a locked request, posting no
-// lines leaves the saved ones as they are: they already travelled on the
-// first payment, and a later review only reassigns.
+// saveDeductionsTx makes ds the deduction lines the request's next payment
+// carries. Lines an earlier payment carried are that payment's and stay as
+// they were (C14, ruling R1-10).
 func saveDeductionsTx(ctx context.Context, tx *sql.Tx, requestID int64, ds []Deduction) error {
-	locked, err := deductionsLockedTx(ctx, tx, requestID)
-	if err != nil {
-		return err
-	}
-	if locked && len(ds) == 0 {
-		return nil
-	}
-	if locked {
-		current, err := queryDeductions(ctx, tx, `SELECT kind,section,rate,note,amount FROM request_deductions WHERE request_id=? ORDER BY sort_order,id`, requestID)
-		if err != nil {
-			return err
-		}
-		if !sameDeductions(current, ds) {
-			return fmt.Errorf("%w: Deductions are fixed once a payment is recorded.", ErrValidation)
-		}
-		return nil
-	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM request_deductions WHERE request_id=?`, requestID); err != nil {
 		return err
 	}
@@ -225,8 +194,8 @@ func decisionPhrase(actor User, assigneeID int64, assigneeName string, ds []Dedu
 }
 
 // AccountsApprove is the Accounts Manager approving a request in Accounts
-// review for payment: it saves the deductions and assigns the request to one
-// person, who then records the payment. authorized is the handler-resolved
+// review for payment: it saves the deductions the next payment carries and
+// assigns the request to one person, who then records the payment. authorized is the handler-resolved
 // accounts_review:approve and reservation:assign grants together; both are
 // checked again inside the transaction.
 func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d AccountsDecision, authorized bool) error {
@@ -252,7 +221,8 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 	if err != nil {
 		return err
 	}
-	ds, err := CleanDeductions(approvedOf(before), d.Deductions)
+	// After an installment the deductions come off the unpaid balance (R1-10).
+	ds, err := CleanDeductions(approvedOf(before)-before.PaidAmount, d.Deductions)
 	if err != nil {
 		return err
 	}

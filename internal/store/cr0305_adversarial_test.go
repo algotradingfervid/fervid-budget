@@ -100,14 +100,14 @@ func cr5Integrity(t *testing.T, s *Store) {
 			AND py.amount <> (SELECT SUM(amount) FROM payment_splits WHERE payment_id=py.id)`},
 		{"negative split share", `SELECT COUNT(*) FROM payment_splits WHERE amount<0`},
 		{"bank amount not positive", `SELECT COUNT(*) FROM payments WHERE amount - deductions_total <= 0`},
-		{"two live payments carrying deductions", `SELECT COUNT(*) FROM (SELECT request_id FROM payments WHERE voided_at IS NULL AND deductions_total>0
-			AND request_id IS NOT NULL GROUP BY request_id HAVING COUNT(*)>1)`},
 		{"paid over the approved amount", `SELECT COUNT(*) FROM payment_requests r WHERE
 			(SELECT COALESCE(SUM(amount),0) FROM payments WHERE request_id=r.id AND voided_at IS NULL) > COALESCE(r.approved_amount,r.amount)`},
 		{"processing with no holder", `SELECT COUNT(*) FROM payment_requests WHERE status='processing' AND processing_by IS NULL`},
 		{"in review but still held", `SELECT COUNT(*) FROM payment_requests WHERE status='accounts_review' AND (processing_by IS NOT NULL OR assigned_by IS NOT NULL)`},
-		{"payment deductions differ from the request's", `SELECT COUNT(*) FROM payments py WHERE py.deductions_total>0 AND py.deductions_total <>
-			(SELECT COALESCE(SUM(amount),0) FROM request_deductions WHERE request_id=py.request_id)`},
+		// R1-10: a payment takes its request's deduction lines over, so a
+		// settled request has none left for a later payment to carry again.
+		{"deduction lines left on a settled request", `SELECT COUNT(*) FROM request_deductions rd JOIN payment_requests r ON r.id=rd.request_id
+			WHERE r.status IN ('completed','completed_partial','partial_review')`},
 	}
 	for _, c := range checks {
 		var n int
@@ -498,8 +498,10 @@ func TestAdvInstallmentWithSwitchOnStaysOutOfOpenPool(t *testing.T) {
 // ---------------------------------------------------------- deductions
 
 // Review -> partial payment with deductions -> continue -> review again:
-// the deductions cannot change, the second payment carries none, the
-// request settles at the gross and the grid counts it once.
+// the first payment's deductions cannot change, a review with no new lines
+// sends the second payment with none, the request settles at the gross and
+// the grid counts it once. (Ruling R1-10: lines posted at the second review
+// would be new deductions on the balance; r1_review_deductions_test.go.)
 func TestAdvDeductionsLockedAcrossPartialAndContinue(t *testing.T) {
 	f := newReviewFixture(t)
 	f.enable(t, true)
@@ -519,25 +521,11 @@ func TestAdvDeductionsLockedAcrossPartialAndContinue(t *testing.T) {
 	if got := requestStatus(t, f.s, id); got != "accounts_review" {
 		t.Fatalf("continue after partial = %q, want accounts_review", got)
 	}
-	for name, try := range map[string][]Deduction{
-		"changed amount": {{Kind: "tds", Section: "194C", Rate: "2", Amount: 100000}, ds[1]},
-		"dropped line":   ds[:1],
-		"added line":     append(append([]Deduction(nil), ds...), Deduction{Kind: "gst", Amount: 1}),
-		// Posting no lines at all is accepted on a locked request (ruling R7,
-		// TestFxaLockedReviewAcceptsNoDeductions).
-	} {
-		err := f.s.AccountsApprove(ctx, f.am, id, AccountsDecision{AssigneeID: f.acc2.ID, Deductions: try, Revision: f.revision(t, id)}, true)
-		if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "fixed") {
-			t.Errorf("%s: %v, want the deductions-fixed refusal", name, err)
-		}
-		if got := requestStatus(t, f.s, id); got != "accounts_review" {
-			t.Fatalf("%s moved it to %q", name, got)
-		}
+	if err := f.s.AccountsApprove(ctx, f.am, id, AccountsDecision{AssigneeID: f.acc2.ID, Revision: f.revision(t, id)}, true); err != nil {
+		t.Fatalf("reassign with no new deductions: %v", err)
 	}
-	// Whitespace and case around the same lines are the same lines.
-	same := []Deduction{{Kind: " TDS ", Section: " 194C", Rate: "2 ", Amount: 200000}, {Kind: "Other", Note: " retention ", Amount: 300000}}
-	if err := f.s.AccountsApprove(ctx, f.am, id, AccountsDecision{AssigneeID: f.acc2.ID, Deductions: same, Revision: f.revision(t, id)}, true); err != nil {
-		t.Fatalf("reassign with the same deductions: %v", err)
+	if lines, _ := f.s.PaymentDeductions(ctx, first); len(lines) != 2 || DeductionsTotal(lines) != 500000 {
+		t.Fatalf("first payment's lines after the second review = %+v", lines)
 	}
 	// Bank over what is left is refused; the exact balance settles.
 	if _, err := f.s.RecordPaymentForRequest(ctx, f.acc2, id, PaymentInput{PaidOn: todayISO(), Amount: 5000001, PaymentMode: "neft", ReferenceNo: "UTR-P2"}, "settled", "", nil); !errors.Is(err, ErrValidation) {
@@ -615,7 +603,9 @@ func TestAdvMoneyInvariantsAcrossMixedRequests(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "accounts_review":
-				if err := f.s.AccountsApprove(ctx, f.am, id, AccountsDecision{AssigneeID: holder.ID, Deductions: ds, Revision: f.revision(t, id)}, true); err != nil {
+				// R1-10: the lines already went on the first installment;
+				// any posted now would come off the balance as well.
+				if err := f.s.AccountsApprove(ctx, f.am, id, AccountsDecision{AssigneeID: holder.ID, Revision: f.revision(t, id)}, true); err != nil {
 					t.Fatal(err)
 				}
 			}

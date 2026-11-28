@@ -19,11 +19,18 @@
 </div>
 {{end}}
 
+{{/* The gross the deductions come off. After an installment it is the unpaid
+     balance, shown under the approved amount and what was paid earlier
+     (ruling R1-10). Dot is the DeductionsView. */}}
+{{define "deductions_gross_rows"}}{{if .Earlier}}<div class="cmp-row"><span class="l">Approved</span><span class="v">{{money .Approved}}</span></div>
+  <div class="cmp-row"><span class="l">Paid earlier</span><span class="v">− {{money .Earlier}}</span></div>
+  <div class="cmp-row"><span class="l">Unpaid balance (gross)</span><span class="v">{{money .Gross}}</span></div>{{else}}<div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">{{money .Gross}}</span></div>{{end}}{{end}}
+
 {{/* Approved (gross) → one row per deduction → Net to transfer. Dot is the
      DeductionsView. */}}
 {{define "deductions_net_compare"}}
 <div class="compare">
-  <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">{{money .Gross}}</span></div>
+  {{template "deductions_gross_rows" .}}
   {{range .Lines}}<div class="cmp-row ded"><span class="l">{{.Label}}</span><span class="v">− {{money .Amount}}</span></div>
   {{end}}<div class="cmp-row net{{if le .Net 0}} is-bad{{end}}"><span class="l">Net to transfer</span><span class="v">{{money .Net}}</span></div>
 </div>
@@ -38,7 +45,7 @@
         <label for="net">Net to transfer</label>
         <input id="net" value="{{money $d.Net}}" readonly data-approved="{{$d.Net}}"
                data-diff-match="Matches the net to transfer" data-diff-less="less than the net to transfer" data-diff-over="{paid} is more than the net to transfer of {{money $d.Net}}.">
-        <span class="hint">Approved amount less the deductions {{if $d.SetBy}}{{$d.SetBy}}{{else}}Accounts review{{end}} set.</span>
+        <span class="hint">{{if $d.Earlier}}Unpaid balance{{else}}Approved amount{{end}} less the deductions {{if $d.SetBy}}{{$d.SetBy}}{{else}}Accounts review{{end}} set.</span>
       </div>
       <div class="field span-6 money-field">
         <label for="amount">Amount sent to the bank <span class="req" aria-hidden="true">*</span></label>
@@ -49,7 +56,7 @@
         <div class="banner good" id="diff-banner" style="margin:0">
           <span class="b-ico" aria-hidden="true">✓</span>
           <div><b id="diff-text">Matches the net to transfer</b>
-            <p id="diff-note" data-match-note="The request will complete at {{money $d.Gross}} ({{$d.Breakdown}})." data-less-note="You will be asked whether this settles the obligation in full or leaves a balance due.">The request will complete at {{money $d.Gross}} ({{$d.Breakdown}}).</p></div>
+            <p id="diff-note" data-match-note="The request will complete at {{money $d.Approved}} ({{$d.Breakdown}})." data-less-note="You will be asked whether this settles the obligation in full or leaves a balance due.">The request will complete at {{money $d.Approved}} ({{$d.Breakdown}}).</p></div>
         </div>
       </div>
       {{if .Perms.Can "reservation" "release"}}<div class="field span-12"><p class="hint" style="margin:0">Amount must differ? <a href="/requests/{{.Request2.ID}}/reservation">Release back to Accounts review</a> with a reason, and {{if $d.SetBy}}{{$d.SetBy}}{{else}}the Accounts Manager{{end}} will change the deductions.</p></div>{{end}}
@@ -58,11 +65,11 @@
 {{/* The confirm window's figures when the payment carries deductions. */}}
 {{define "settlement_deductions_compare"}}{{$d := .PayDeductions}}
       <div class="compare">
-        <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">{{money $d.Gross}}</span></div>
+        {{template "deductions_gross_rows" $d}}
         <div class="cmp-row"><span class="l">Sent to the bank{{with index .Settlement.Fields "paid_on"}} · {{dateLong .}}{{end}}</span><span class="v">{{money .Settlement.Paid}}</span></div>
         {{range $d.Lines}}<div class="cmp-row ded"><span class="l">{{.Label}}{{if $d.SetBy}}<small>set by {{$d.SetBy}}</small>{{end}}</span><span class="v">{{money .Amount}}</span></div>
         {{end}}{{if .Settlement.Match}}
-        <div class="cmp-row match"><span class="l">Outcome</span><span class="v">Completed at {{money $d.Gross}}<small>{{$d.Breakdown}}</small></span></div>
+        <div class="cmp-row match"><span class="l">Outcome</span><span class="v">Completed at {{money $d.Approved}}<small>{{$d.Breakdown}}</small></span></div>
         {{else if lt .Settlement.Difference 0}}
         <div class="cmp-row diff"><span class="l">Difference</span><span class="v">{{money .Settlement.Paid}} is more than the net to transfer of {{money $d.Net}} ⚠</span></div>
         {{else}}
@@ -78,7 +85,11 @@
 <section class="card" id="deductions-outcome" style="margin:14px 0">
   {{if $d.Pending}}
   <div class="card-head"><h2>What to transfer</h2></div>
-  <div style="padding:12px">{{template "deductions_net_compare" $d}}</div>
+  <div style="padding:12px" class="stack-12">
+    {{if $d.Applied}}<div data-applied-deductions><p class="hint" style="margin:0 0 6px">Already deducted on earlier payments. These can't be changed.</p>
+      <div class="compare">{{range $d.Applied}}<div class="cmp-row ded"><span class="l">{{.Label}}</span><span class="v">{{money .Amount}}</span></div>{{end}}</div></div>{{end}}
+    {{template "deductions_net_compare" $d}}
+  </div>
   {{else}}
   <div class="card-head"><h2>Payment outcome</h2>{{if and (eq $r.Status "completed") (eq $r.PaidAmount $d.Gross)}}<span class="pill completed no-dot">Settled in full</span>{{end}}</div>
   <div style="padding:12px" class="stack-12">

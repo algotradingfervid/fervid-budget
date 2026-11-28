@@ -152,8 +152,10 @@ func payVerbalLabel(v VerbalApproval) string {
 // releaseVerbalReservationTx sends a processing request that was taken on a
 // verbal approval, and has no payment and no recorded approval, back to
 // 'pending'. It clears the stand-in approval and the check; a verbal approval
-// the requester recorded is kept, one Accounts entered is cleared with it. It
-// reports false, changing nothing, for any other request.
+// the requester recorded is kept, one Accounts entered is cleared with it.
+// The deductions the pay-out set go too (ruling R1-9): no payment carried
+// them, and the next approval is reviewed afresh. It reports false, changing
+// nothing, for any other request.
 func releaseVerbalReservationTx(ctx context.Context, tx *sql.Tx, id int64) (bool, error) {
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='pending', processing_by=NULL, processing_at=NULL,
 		approved_amount=NULL, approved_by=NULL, approved_at=NULL, paid_on_verbal=0, verbal_checked_by=NULL,
@@ -167,6 +169,11 @@ func releaseVerbalReservationTx(ctx context.Context, tx *sql.Tx, id int64) (bool
 	if err != nil {
 		return false, err
 	}
-	n, err := res.RowsAffected()
-	return n == 1, err
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM request_deductions WHERE request_id=?`, id); err != nil {
+		return false, err
+	}
+	return true, nil
 }

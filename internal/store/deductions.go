@@ -1,8 +1,10 @@
 // deductions.go carries a request's deductions (CR-03/05) onto its payment.
 // payments.amount stays the settled (gross) amount and
 // payments.deductions_total holds what was withheld, so every existing sum
-// counts the gross once (spec C16). Only the first live payment carries the
-// deductions; after it they are locked (C14).
+// counts the gross once (spec C16). request_deductions holds only the lines
+// the next payment will carry: that payment takes them over into
+// payment_deductions, where they stay fixed (C14). After an installment the
+// next review may set new lines on the balance (ruling R1-10).
 
 package store
 
@@ -13,33 +15,33 @@ import (
 	"strings"
 )
 
-// deductionsLockedTx reports whether the request's deductions are fixed:
-// true once any payment that is not voided exists on the request. Accounts
-// review must refuse to change locked deductions.
+// deductionsLockedTx reports whether money has gone out on the request: true
+// once any payment that is not voided exists. The deductions that payment
+// carried are fixed, and the request can no longer be sent back.
 func deductionsLockedTx(ctx context.Context, tx *sql.Tx, requestID int64) (bool, error) {
 	var locked bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM payments WHERE request_id=? AND voided_at IS NULL)`, requestID).Scan(&locked)
 	return locked, err
 }
 
-// firstPaymentDeductionsTx returns the deduction lines the next payment on the
-// request carries: the request's lines when no live payment exists yet,
-// otherwise none.
-func firstPaymentDeductionsTx(ctx context.Context, tx *sql.Tx, requestID int64) ([]Deduction, error) {
-	locked, err := deductionsLockedTx(ctx, tx, requestID)
-	if err != nil || locked {
-		return nil, err
-	}
+// nextPaymentDeductionsTx returns the deduction lines the next payment on the
+// request carries: the lines Accounts review set that no payment has carried
+// yet.
+func nextPaymentDeductionsTx(ctx context.Context, tx *sql.Tx, requestID int64) ([]Deduction, error) {
 	return queryDeductions(ctx, tx, `SELECT kind,section,rate,note,amount FROM request_deductions
 		WHERE request_id=? ORDER BY sort_order,id`, requestID)
 }
 
-// copyDeductionsToPaymentTx copies the request's deduction lines onto the
-// payment, so each payment's deductions stay fixed in history, and sets the
-// payment's deductions_total. It returns that total.
+// copyDeductionsToPaymentTx moves the request's deduction lines onto the
+// payment, so each payment's deductions stay fixed in history and a later
+// payment never carries them again, and sets the payment's deductions_total.
+// It returns that total.
 func (s *Store) copyDeductionsToPaymentTx(ctx context.Context, tx *sql.Tx, requestID, paymentID int64) (int64, error) {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO payment_deductions(payment_id,kind,section,rate,amount,note)
 		SELECT ?,kind,section,rate,amount,note FROM request_deductions WHERE request_id=? ORDER BY sort_order,id`, paymentID, requestID); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM request_deductions WHERE request_id=?`, requestID); err != nil {
 		return 0, err
 	}
 	var total int64
