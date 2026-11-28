@@ -344,7 +344,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     expect(reqCountAfter, 'the requester who asked to cancel gets no row of their own from this event').toBe(reqCountBefore);
   });
 
-  // The rules screen lists the 28 seeded events in notify.AllEvents order.
+  // The rules screen lists the 29 seeded events in notify.AllEvents order.
   // This catches an event that is declared but never seeded, or seeded in the
   // wrong place.
   test('TC-F-010 — the admin rules screen renders exactly the seeded events, in notify.AllEvents order', async () => {
@@ -366,7 +366,9 @@ test.describe.serial('TC-F — notifications & reminders', () => {
       // CR-01: paid on verbal approval
       'request_verbal_approval', 'approval_to_record',
       // CR-03/05: Accounts review and assignment
-      'accounts_review_needed', 'request_assigned', 'request_sent_back'
+      'accounts_review_needed', 'request_assigned', 'request_sent_back',
+      // bug-hunt ruling R1-1: requests waiting in Accounts review are reminded
+      'reminder_accounts_review'
     ]);
   });
 
