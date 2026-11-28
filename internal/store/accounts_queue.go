@@ -407,11 +407,13 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 		return 0, fmt.Errorf("%w: another payment was recorded after this form opened; reopen the payment form to use the current balance", ErrValidation)
 	}
 	remaining := ceiling - previouslyPaid
-	// CR-03/05: the form's amount is what went to the bank. The first live
-	// payment also carries the request's deductions, and settles at bank plus
-	// deductions (C14, C16).
+	// CR-03/05: the form's amount is what went to the bank. The payment also
+	// carries the deduction lines Accounts review set for it, if any, and
+	// settles at bank plus deductions (C16). Recording it moves those lines
+	// onto the payment, so a later installment carries only lines set at a
+	// later review (C14, ruling R1-10).
 	bank := in.Amount
-	deductions, err := firstPaymentDeductionsTx(ctx, tx, requestID)
+	deductions, err := nextPaymentDeductionsTx(ctx, tx, requestID)
 	if err != nil {
 		return 0, err
 	}

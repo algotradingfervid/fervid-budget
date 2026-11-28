@@ -24,10 +24,10 @@ func deductionsLockedTx(ctx context.Context, tx *sql.Tx, requestID int64) (bool,
 	return locked, err
 }
 
-// firstPaymentDeductionsTx returns the deduction lines the next payment on the
+// nextPaymentDeductionsTx returns the deduction lines the next payment on the
 // request carries: the lines Accounts review set that no payment has carried
 // yet.
-func firstPaymentDeductionsTx(ctx context.Context, tx *sql.Tx, requestID int64) ([]Deduction, error) {
+func nextPaymentDeductionsTx(ctx context.Context, tx *sql.Tx, requestID int64) ([]Deduction, error) {
 	return queryDeductions(ctx, tx, `SELECT kind,section,rate,note,amount FROM request_deductions
 		WHERE request_id=? ORDER BY sort_order,id`, requestID)
 }
