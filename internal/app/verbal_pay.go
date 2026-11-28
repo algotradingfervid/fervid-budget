@@ -39,13 +39,21 @@ func (a *App) payVerbal(w http.ResponseWriter, r *http.Request) {
 	if typed != (store.VerbalApproval{}) {
 		v = &typed
 	}
-	err := a.st.PayOnVerbalApproval(r.Context(), u, req.ID, r.FormValue("checked") == "on", v, a.auth.Can(u, "payment", "pay_verbal"))
+	err := a.st.PayOnVerbalApproval(r.Context(), u, req.ID, r.FormValue("checked") == "on", v, r.FormValue("revision"), a.auth.Can(u, "payment", "pay_verbal"))
 	if err != nil {
-		if status, ok := userError(err); ok {
-			a.renderPayVerbal(w, r, status, req, typed, friendly(err))
+		status, ok := userError(err)
+		if !ok {
+			a.respondStoreError(w, r, err)
 			return
 		}
-		a.respondStoreError(w, r, err)
+		// Shown again as the request is now, with that revision: after a
+		// refused stale confirm the window shows the new amount and payee.
+		fresh, ferr := a.st.Request(r.Context(), req.ID)
+		if ferr != nil {
+			a.respondStoreError(w, r, ferr)
+			return
+		}
+		a.renderPayVerbal(w, r, status, fresh, typed, friendly(err))
 		return
 	}
 	a.fire(r, notify.EventApprovalToRecord, req.ID)
@@ -64,9 +72,21 @@ func (a *App) verbalIsReviewed(w http.ResponseWriter, r *http.Request, req store
 	return true
 }
 
+// renderPayVerbal draws the confirm window for req with the revision it
+// shows, which the confirm posts back (ruling R2-5).
 func (a *App) renderPayVerbal(w http.ResponseWriter, r *http.Request, status int, req store.Request, typed store.VerbalApproval, errMsg string) {
+	revision, err := a.st.RequestEditRevision(r.Context(), req)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	// A redraw for another reason still says when the request moved since
+	// the window was opened; a stale refusal already says so itself.
+	posted := r.FormValue("revision")
+	changed := r.Method == http.MethodPost && posted != revision && errMsg != store.MsgVerbalChanged
 	a.renderStatus(w, r, status, "verbal_pay", PageData{
-		Title: "Pay on verbal approval · " + req.Number, Request2: req, PayVerbal: typed, Error: errMsg,
+		Title: "Pay on verbal approval · " + req.Number, Request2: req, PayVerbal: typed, Error: errMsg, RequestRevision: revision,
+		PayVerbalChanged: changed,
 	})
 }
 
