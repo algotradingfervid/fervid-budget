@@ -148,3 +148,110 @@ The slowest endpoints at 40 users, carried into round 2's load hunt:
 - `/payments` month (3.2 s)
 
 **Lessons:** written to the repo's `CLAUDE.md`, under "Things that will bite you".
+
+## Round 2
+
+Main at 1fdd937, after round 1 and CR-06. Fresh hunters worked in 9 areas without seeing round 1's findings, and each reproduced every finding. The raw reports are in `.work/bughunt/r2/<AREA>.md`; repro scripts and evidence are in each hunter's worktree (`.work/r2-<AREA>/`).
+
+Status: fixing.
+
+### Triage
+
+| Area | Critical | High | Medium | Low |
+|---|---|---|---|---|
+| ACC | 0 | 0 | 3 | 0 |
+| INP | 0 | 1 | 4 | 8 |
+| DAT | 1 | 1 | 4 | 2 |
+| INT | 0 | 0 | 5 | 7 |
+| JOB | 0 | 0 | 4 | 1 |
+| USR | 0 | 1 | 9 | 5 |
+| ADM | 0 | 1 | 7 | 6 |
+| QUA | 0 | 0 | 7 | 5 |
+| PERF | 0 | 2 | 6 | 4 |
+| **Raw** | **1** | **6** | **49** | **38** |
+
+That is 94 raw findings.
+
+Seventeen duplicates were merged, with the primary id kept:
+- QUA-01 = INT-01
+- JOB-03 = INT-02
+- QUA-02 = INT-03 = ADM-09 = INP-07
+- ADM-01 = INT-05
+- QUA-04 = ADM-03
+- QUA-03 = USR-09
+- QUA-09 = USR-08 = PERF-05
+- QUA-06 = INP-02, with QUA-07 folded in
+- QUA-08 = PERF-01, raised to high
+- QUA-10 = INT-07
+- QUA-11 = INP-09
+- ADM-02 = DAT-08
+- ADM-14 = INT-11
+
+**Real findings: 77** (1 critical, 6 high, 38 medium, 32 low), against 33 in round 1. No finding was ruled "by design".
+
+Load at hunt time (150k seed): pages p50/p95 were 12/155 ms at 10 users, 15/242 ms at 25 users and 101/2,499 ms at 40 users. Bulk p95 was 137, 401 and 3,038 ms. 40 users still fails. The cause is PERF-02: `lower()` and `substr()` allocate memory for every row, and the SQLite driver's allocator takes a lock shared by the whole process.
+
+The critical is DAT-05. If the requester edits the amount after Accounts opens the pay-on-verbal confirmation, confirming pays the new amount and credits it to the manager's verbal approval. It was reproduced through to a completed ₹9,00,000 payment.
+
+### Rulings
+
+- **R2-1 (INP-01). The lifetime running-total cap must never block normal use.**
+  - Raise each table's cap to the largest value that still cannot overflow int64 in any query that adds tables together.
+  - Throttle request creation to 30 per user per 10 minutes, refused with a sentence.
+  - Reword "Financial limit exceeded." so the user can act on it.
+- **R2-2 (ACC-01/02). People can only be given work on requests they can see.**
+  - An assignee or reservation holder must have a request scope that reaches the request.
+  - An approver must hold `request:view` with a scope of assigned or all.
+  - Enforce this in the pickers and in the store, with one helper.
+- **R2-3 (ACC-03). Recoverable category grants are checked like projects and heads.** `recoverable_category:create` gates creating, `:edit` gates editing and `:view` gates the list.
+- **R2-4 (USR-01). Requesters can search every active vendor.**
+  - Holders of `request:create` may search active vendors, getting id and name only.
+  - The form uses this search for everyone.
+  - The no-JS select comes with a GET search box.
+- **R2-5 (DAT-05/02/07). Verbal approvals must still match the request.**
+  - Every verbal confirm or pay-out carries the revision it showed, and is refused if the request changed.
+  - Changing the amount, vendor or payee, approver or urgency voids a recorded verbal approval.
+  - Sending a request back to the approver clears its verbal approval.
+- **R2-6 (ADM-01). Request numbers never clash.**
+  - Number generation skips numbers already taken.
+  - Configuration refuses a format that would repeat issued numbers, and says why.
+  - A clash is reported as a request-number clash.
+- **R2-7 (INP-03). Request text has length limits, counted in characters.**
+  - Title 200, purpose 4,000, comments 4,000, reasons and notes 2,000, invoice number 64, reference 120.
+  - Multipart posts get the large cap for the file part only.
+- **R2-8 (INP-11). Dates must fall in a sensible range.**
+  - Invoice and expense dates: 2000-01-01 to today, in local time.
+  - Required-by: today to today plus 5 years.
+- **R2-9 (INP-12). Invisible characters don't count as content.** Unicode format characters (Cf) are stripped and whitespace folded in references, emails and invoice numbers before the blank and duplicate checks.
+- **R2-10 (QUA-06/07/08, PERF-01/09). Duplicate invoices are matched on one stored key.**
+  - A stored, indexed, normalised invoice key: NFKC, whitespace and Cf removed, Unicode case-folded.
+  - The warning and the save check share it.
+  - `DuplicateInvoices` and `SimilarRequests` run in SQL on indexes, with a LIMIT.
+  - The override reason length counts characters.
+- **R2-11 (INP-04). A file within the stated limit is accepted.**
+  - Re-encode at a quality that keeps the file no larger than the original.
+  - If it is still over the limit, return a 400 and keep the form.
+- **R2-12 (INP-05). Uploads are capped per user at 200 MiB per rolling 24 hours.** The quota messages give the limit.
+- **R2-13 (QUA-03). The receipts-missing badge is removed.**
+- **R2-14 (USR-12). The Approvals badge equals the "Needs me" count on /approvals.**
+- **R2-15 (USR-15). The list subtitle describes the sort order the list actually uses.**
+- **R2-16 (USR-14). The paid notification and the history line show the amount transferred and any deductions as well as the gross.**
+- **R2-17 (USR-03). Comments don't change a request's revision.**
+  - The revision covers decision fields only.
+  - An edit refused as stale is shown again with the typed values, the current revision, and what changed.
+- **R2-18 (USR-10). Every sheet action works without JavaScript.**
+- **R2-19 (ADM-08). Deactivating a vendor asks for confirmation and counts its open requests.**
+  - Request, review and payment screens show "Vendor inactive".
+  - Payment is not blocked.
+- **R2-20 (ADM-02/04/07). Deactivation confirm pages show everything the change affects.**
+  - They list held reservations, the users who have this person as default approver, and split lines on the head or project.
+  - The payment refusal names the inactive split line.
+- **R2-21 (DAT-06). An instalment equal to the balance is refused with "Pay the balance as a full settlement."**
+- **R2-22 (INT-10). Admins can retry or dismiss failed emails.**
+- **R2-23 (JOB-01). A reminder is claimed with a conditional update before anyone is notified.**
+- **R2-24 (JOB-03, INT-09). Restore refuses while the database is open elsewhere.** The Backups page shows the deployed binary's restore command.
+- **R2-25 (PERF-02/03). Search must not call `lower()` or `substr()` on every row.**
+  - Use plain LIKE, or a stored lower-case search column.
+  - Count all tabs in one pass.
+- **R2-26 (PERF-08). CSV exports stream rows to the response.**
+- **R2-27 (PERF-10). Static files get a version-stamped URL and a long max-age; HTML keeps no-store.** Responses are gzipped.
