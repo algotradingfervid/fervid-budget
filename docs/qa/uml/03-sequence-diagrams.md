@@ -101,6 +101,10 @@ sequenceDiagram
     H-->>B: 200 template login plus Set-Cookie fervid_csrf
 
     B->>O: POST /login with email and password
+    alt over the per-address or global sign-in limit for this minute
+        O-->>B: 429 Too many attempts — Retry-After 60, before any handler
+    end
+    Note over O: There is no per-account lockout; sign-in is throttled by client address
     O->>AM: ServeHTTP
     AM->>MUX: still no user
     MUX->>H: loginPost — no withCSRF wrapper
@@ -111,11 +115,7 @@ sequenceDiagram
     H->>ST: UserByEmail lowercased email
     ST->>DB: SELECT from users WHERE email = ?
     ST-->>H: store.User or ErrNotFound
-    H->>ST: LoginLocked email
-    alt account locked out
-        H->>ST: RecordAudit action login_failed
-        H-->>B: 200 template login — Too many failed attempts
-    else unknown user or inactive or bad bcrypt
+    alt unknown user or inactive or bad bcrypt
         H->>ST: RecordFailedLogin email
         H->>ST: RecordAudit action login_failed
         H-->>B: 200 template login — Invalid email or password
