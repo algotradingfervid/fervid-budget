@@ -49,8 +49,9 @@ const MsgNetNotPositive = "Net to transfer must be more than ₹0."
 // (INP-08). The review form marks the line it belongs to.
 const MsgBadDeductionRate = "Write each deduction's rate as a percentage from 0 to 100, such as 2 or 1.5."
 
-// CleanDeductions trims the lines, lower-cases their kinds and checks them
-// against the gross amount: a rate, if given, from 0 to 100 (stored without
+// CleanDeductions trims the lines, lower-cases their kinds, cleans their
+// section and note to one line within the name and reason limits, and checks
+// them against the gross amount: a rate, if given, from 0 to 100 (stored without
 // its "%"), no negative amount, no line above the entry cap, something left
 // to transfer, and ValidateDeductions' rules. It returns the cleaned lines.
 func CleanDeductions(gross int64, ds []Deduction) ([]Deduction, error) {
@@ -58,9 +59,15 @@ func CleanDeductions(gross int64, ds []Deduction) ([]Deduction, error) {
 	var total int64
 	for _, d := range ds {
 		d.Kind = strings.ToLower(strings.TrimSpace(d.Kind))
-		d.Section = strings.TrimSpace(d.Section)
+		d.Section = CleanLine(d.Section)
 		d.Rate = strings.TrimSpace(d.Rate)
-		d.Note = strings.TrimSpace(d.Note)
+		d.Note = CleanLine(d.Note)
+		if err := checkLengths(
+			lengthRule{"deduction section", d.Section, MaxNameLength},
+			lengthRule{"deduction note", d.Note, MaxReasonRunes},
+		); err != nil {
+			return nil, err
+		}
 		if d.Rate != "" {
 			if !validTDSRate(d.Rate) {
 				return nil, fmt.Errorf("%w: %s", ErrValidation, MsgBadDeductionRate)
@@ -232,6 +239,9 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 	if !authorized {
 		return fmt.Errorf("%w: approving for payment needs the Accounts review and Reservations: assign permissions", ErrForbidden)
 	}
+	if err := checkLength("note to the assignee", d.Note, MaxReasonRunes); err != nil {
+		return err
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
@@ -309,8 +319,11 @@ func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comm
 		return fmt.Errorf("%w: sending a request back needs the Accounts review permission", ErrForbidden)
 	}
 	comment = strings.TrimSpace(comment)
-	if utf8.RuneCountInString(comment) < 10 {
+	if visibleRunes(comment) < 10 {
 		return fmt.Errorf("%w: Write what needs fixing, in at least 10 characters.", ErrValidation)
+	}
+	if err := checkLength("comment", comment, MaxReasonRunes); err != nil {
+		return err
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
@@ -398,6 +411,9 @@ func verbalDecisionTx(ctx context.Context, tx *sql.Tx, actor User, req Request, 
 	}
 	if !ps.Can("reservation", "assign") {
 		return "", errNoAssignGrant
+	}
+	if err := checkLength("note to the assignee", d.Note, MaxReasonRunes); err != nil {
+		return "", err
 	}
 	name, err := assigneeTx(ctx, tx, d.AssigneeID, req)
 	if err != nil {

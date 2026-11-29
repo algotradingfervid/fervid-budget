@@ -557,6 +557,9 @@ func normalizeVendorInput(in VendorInput) (VendorInput, error) {
 	if in.Name == "" {
 		return in, wrapValidation("a vendor name is required")
 	}
+	if err := checkVendorText(in); err != nil {
+		return in, err
+	}
 	if !slices.Contains(vendorTypes, in.VendorType) {
 		return in, wrapValidation("vendor type must be company, proprietor or individual")
 	}

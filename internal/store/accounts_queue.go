@@ -138,7 +138,7 @@ func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason
 		return false, fmt.Errorf("%w: confirm that no payment was initiated before releasing", ErrValidation)
 	}
 	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	if IsBlank(reason) {
 		return false, fmt.Errorf("%w: a reason is required so the requester and approver know why", ErrValidation)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
@@ -232,7 +232,7 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 		return fmt.Errorf("%w: reassigning someone else's reservation needs the reassign permission", ErrForbidden)
 	}
 	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	if IsBlank(reason) {
 		return fmt.Errorf("%w: a reason is required when a reservation changes hands", ErrValidation)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
@@ -338,7 +338,7 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if settlement != "settled" && settlement != "partial" && settlement != "installment" {
 		return 0, fmt.Errorf("%w: choose how the remaining balance should be handled", ErrValidation)
 	}
-	if settlement == "partial" && partialReason == "" {
+	if settlement == "partial" && IsBlank(partialReason) {
 		return 0, fmt.Errorf("%w: a reason is required for a partial settlement", ErrValidation)
 	}
 	if attachment != nil {
@@ -478,7 +478,7 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 		}
 		in.Amount = bank + dedTotal
 	}
-	if in.Amount < remaining && settlement == "settled" && partialReason == "" {
+	if in.Amount < remaining && settlement == "settled" && IsBlank(partialReason) {
 		return 0, fmt.Errorf("%w: explain the deduction or agreed adjustment before closing a short payment", ErrValidation)
 	}
 	if in.Amount > remaining {
@@ -647,7 +647,7 @@ func (s *Store) AcceptPartial(ctx context.Context, actor User, id int64, note st
 // may raise one.
 func (s *Store) RaiseConcern(ctx context.Context, actor User, id int64, comment string) error {
 	comment = strings.TrimSpace(comment)
-	if comment == "" {
+	if IsBlank(comment) {
 		return fmt.Errorf("%w: a concern comment is required", ErrValidation)
 	}
 	if err := checkLength("concern", comment, MaxReasonRunes); err != nil {
@@ -734,7 +734,7 @@ func holdKeeper(ps PermissionSet, uid int64, r Request) bool {
 // Who may hold what is MayHold, checked on this transaction.
 func (s *Store) HoldRequest(ctx context.Context, actor User, id int64, reason string) error {
 	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	if IsBlank(reason) {
 		return fmt.Errorf("%w: a hold reason is required", ErrValidation)
 	}
 	if err := checkLength("hold reason", reason, MaxReasonRunes); err != nil {

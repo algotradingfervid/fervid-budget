@@ -70,10 +70,10 @@ func validateRequestInput(in RequestInput, rules map[string]recoverableRule) err
 	if in.Amount <= 0 || in.Amount > money.MaxAmount {
 		return fmt.Errorf("%w: a positive amount is required", ErrValidation)
 	}
-	if strings.TrimSpace(in.ShortTitle) == "" {
+	if IsBlank(in.ShortTitle) {
 		return fmt.Errorf("%w: a short title is required — it is what your approver sees in their list", ErrValidation)
 	}
-	if strings.TrimSpace(in.Purpose) == "" {
+	if IsBlank(in.Purpose) {
 		return fmt.Errorf("%w: purpose is required", ErrValidation)
 	}
 	if in.ManagerID <= 0 {
@@ -120,13 +120,13 @@ func validateRequestInput(in RequestInput, rules map[string]recoverableRule) err
 		if !validDate(in.ExpectedReturnDate) {
 			return fmt.Errorf("%w: expected return date is required for recoverables", ErrValidation)
 		}
-		if strings.TrimSpace(in.RepaymentNotes) == "" {
+		if IsBlank(in.RepaymentNotes) {
 			return fmt.Errorf("%w: repayment or refund terms are required for recoverables", ErrValidation)
 		}
 		if rule.RequiresProject && in.ProjectID <= 0 {
 			return fmt.Errorf("%w: this recoverable category always belongs to a project", ErrValidation)
 		}
-		if rule.RequiresCounterparty && strings.TrimSpace(in.Counterparty) == "" {
+		if rule.RequiresCounterparty && IsBlank(in.Counterparty) {
 			return fmt.Errorf("%w: this recoverable category needs a counterparty company", ErrValidation)
 		}
 		return nil
@@ -159,7 +159,7 @@ func validateRequestInput(in RequestInput, rules map[string]recoverableRule) err
 		if err := needsVendor(); err != nil {
 			return err
 		}
-		if strings.TrimSpace(in.AdvanceReason) == "" {
+		if IsBlank(in.AdvanceReason) {
 			return fmt.Errorf("%w: say what the advance is for", ErrValidation)
 		}
 	case "reimbursement":
@@ -167,7 +167,7 @@ func validateRequestInput(in RequestInput, rules map[string]recoverableRule) err
 			return fmt.Errorf("%w: the expense date is required", ErrValidation)
 		}
 	case "employee_advance":
-		if strings.TrimSpace(in.AdvanceReason) == "" {
+		if IsBlank(in.AdvanceReason) {
 			return fmt.Errorf("%w: say what the money is for", ErrValidation)
 		}
 		if in.Treatment == "budget" {
@@ -192,7 +192,7 @@ func validateRequestInput(in RequestInput, rules map[string]recoverableRule) err
 			return err
 		}
 		// The payee is free text but may not be blank: it is who Accounts pays.
-		if strings.TrimSpace(in.VendorPayee) == "" {
+		if IsBlank(in.VendorPayee) {
 			return fmt.Errorf("%w: say who receives the money — the counterparty company or the authority holding the deposit", ErrValidation)
 		}
 	}
@@ -415,6 +415,7 @@ func prepareRequestInput(ctx context.Context, q querier, actor User, in RequestI
 	}
 	in = scrubFieldsNotOwned(in)
 	in.InvoiceNo, in.ChallanRef = CleanToken(in.InvoiceNo), CleanToken(in.ChallanRef)
+	in.ShortTitle, in.VendorPayee, in.Counterparty = CleanLine(in.ShortTitle), CleanLine(in.VendorPayee), CleanLine(in.Counterparty)
 	rules, err := recoverableRules(ctx, q)
 	if err != nil {
 		return in, 0, err
@@ -516,7 +517,7 @@ func validateUrgency(in RequestInput, mode string) error {
 	case "free":
 		return nil
 	default:
-		if strings.TrimSpace(in.UrgencyReason) == "" {
+		if IsBlank(in.UrgencyReason) {
 			return ErrUrgencyReasonRequired
 		}
 	}
@@ -530,7 +531,7 @@ func validateAttachmentPolicy(required bool, attachmentCount int, exceptionReaso
 	if !required || attachmentCount > 0 {
 		return nil
 	}
-	if strings.TrimSpace(exceptionReason) == "" {
+	if IsBlank(exceptionReason) {
 		return fmt.Errorf("%w: attach a supporting document, or say why you cannot", ErrValidation)
 	}
 	return nil
@@ -547,10 +548,10 @@ func (s *Store) attachmentsRequired(ctx context.Context) (bool, error) {
 // characters, not bytes.
 const minDuplicateReasonRunes = 10
 
-// shortDuplicateReason reports whether reason, trimmed, is too short to
-// override a duplicate warning.
+// shortDuplicateReason reports whether reason has too few visible characters
+// to override a duplicate warning (R3-15).
 func shortDuplicateReason(reason string) bool {
-	return utf8.RuneCountInString(strings.TrimSpace(reason)) < minDuplicateReasonRunes
+	return visibleRunes(reason) < minDuplicateReasonRunes
 }
 
 // ErrDuplicateInvoice refuses a vendor invoice that is already on another live

@@ -349,15 +349,20 @@ var (
 	ErrLockReasonRequired = fmt.Errorf("%w: a reason is required to lock or unlock a month", ErrValidation)
 	ErrMonthNotLocked     = fmt.Errorf("%w: the month is not locked", ErrValidation)
 	ErrMonthAlreadyLocked = fmt.Errorf("%w: the month is already locked", ErrValidation)
+	ErrLockReasonTooLong  = fmt.Errorf("%w: keep the reason within %d characters", ErrValidation, MaxReasonRunes)
 )
 
-// checkLockInput refuses a lock or unlock of an invalid month or without a reason.
+// checkLockInput refuses a lock or unlock of an invalid month, without a
+// reason, or with a reason over the reason limit.
 func checkLockInput(month, reason string) error {
 	if !validMonth(month) {
 		return fmt.Errorf("%w: a valid month is required", ErrValidation)
 	}
-	if strings.TrimSpace(reason) == "" {
+	if IsBlank(reason) {
 		return ErrLockReasonRequired
+	}
+	if checkLength("reason", reason, MaxReasonRunes) != nil {
+		return ErrLockReasonTooLong
 	}
 	return nil
 }
@@ -367,6 +372,7 @@ func checkLockInput(month, reason string) error {
 // (ErrMonthAlreadyLocked). Locking never creates a month plan: a month without one is
 // listed by its lock alone.
 func (s *Store) LockMonth(ctx context.Context, actor User, month, reason string) error {
+	reason = CleanLine(reason)
 	if err := checkLockInput(month, reason); err != nil {
 		return err
 	}
@@ -401,6 +407,7 @@ func (s *Store) LockMonth(ctx context.Context, actor User, month, reason string)
 // UnlockMonth reopens a locked month. A reason is required, and a month that is
 // not locked is refused. Like locking, it never creates a month plan.
 func (s *Store) UnlockMonth(ctx context.Context, actor User, month, reason string) error {
+	reason = CleanLine(reason)
 	if err := checkLockInput(month, reason); err != nil {
 		return err
 	}

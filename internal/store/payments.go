@@ -137,7 +137,10 @@ func (s *Store) UpdatePaymentWithAttachment(ctx context.Context, actor User, id 
 // longer counts anywhere. Voiding an already-voided payment does nothing. A
 // payment linked to a request, or in a locked month, cannot be voided.
 func (s *Store) VoidPayment(ctx context.Context, actor User, id int64, reason string) error {
-	reason = strings.TrimSpace(reason)
+	reason = CleanLine(reason)
+	if err := checkLength("void reason", reason, MaxReasonRunes); err != nil {
+		return err
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
