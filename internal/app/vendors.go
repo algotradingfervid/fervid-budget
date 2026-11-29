@@ -27,7 +27,8 @@ const vendorListPageSize = 100
 // the totals of paid-this-year and open requests over every vendor the filter
 // matches, not only the page (QUA-04).
 func (a *App) vendorsList(w http.ResponseWriter, r *http.Request) {
-	perms := a.auth.Permissions(auth.CurrentUser(r))
+	u := auth.CurrentUser(r)
+	perms := a.auth.Permissions(u)
 	query := r.URL.Query()
 	opt := store.VendorListOptions{
 		Query:        query.Get("q"),
@@ -37,6 +38,7 @@ func (a *App) vendorsList(w http.ResponseWriter, r *http.Request) {
 		MissingGSTIN: query.Get("gap") == "gstin",
 		Limit:        vendorListPageSize,
 		Offset:       max(int(parseID(query.Get("offset"))), 0),
+		ViewerID:     u.ID,
 	}
 	vendors, totals, err := a.st.VendorListPage(r.Context(), opt, perms)
 	if err != nil {
@@ -468,7 +470,8 @@ func (a *App) vendorRelated(w http.ResponseWriter, r *http.Request) {
 		err = e
 		data.Requests, data.Page = page.Requests, page
 	case "payments":
-		// The same matching rule as the list's "Paid this year" (R1-11).
+		// The same matching and payment rules as the list's "Paid this
+		// year" (R1-11, R4-10).
 		data.Payments, err = a.st.VendorPayments(r.Context(), v, perms.Scope("payment"), perms.Scope("request"), u.ID, 51, offset)
 		if len(data.Payments) > 50 {
 			data.Page.Truncated = true
