@@ -4832,7 +4832,9 @@ test.describe('G · referential integrity', () => {
       default_approver_id: '0'
     });
     expect(refused.status, 'the save is refused — the role does not exist').toBe(400);
-    expect(refused.body, 'and names the role it could not find').toContain('unknown role 99999999');
+    // Store messages are shown as sentences (capital first letter), so match
+    // case-insensitively.
+    expect(refused.body, 'and names the role it could not find').toMatch(/unknown role 99999999/i);
 
     // The refusal is total. Neither half of the POST happened.
     await adminPage.goto('/users');
