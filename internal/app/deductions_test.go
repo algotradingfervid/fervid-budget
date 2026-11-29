@@ -18,7 +18,7 @@ func deductionsAppFixture(t *testing.T) (*appTestServer, int64) {
 	admin, headID := s.seedHead("Ded")
 	requester := s.seedRequester("sneha@example.test", "Sneha Pillai", "SnehaPass1234")
 	priya := s.seedColleague("priya@example.test", "Priya Nair", "PriyaPass1234")
-	reqID, _ := s.seedVendorRequest(141, requester.ID, admin.ID, headID, 10000000, "Sundaram Electricals Pvt Ltd")
+	reqID, _ := s.seedVendorRequest(141, requester.ID, s.accountsR3Approver(), headID, 10000000, "Sundaram Electricals Pvt Ltd")
 	if _, err := s.st.DB().Exec(`UPDATE payment_requests SET status='processing', processing_by=?, processing_at=CURRENT_TIMESTAMP,
 		assigned_by=?, accounts_reviewed_by=?, accounts_reviewed_at=CURRENT_TIMESTAMP, assign_note='Pay before Friday' WHERE id=?`,
 		admin.ID, priya.ID, priya.ID, reqID); err != nil {

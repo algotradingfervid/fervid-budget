@@ -45,6 +45,8 @@ type App struct {
 	// authLimits counts posts to /login and its sub-pages, per client and
 	// overall, for the rate limit in securityBoundary.
 	authLimits authLimiter
+	// refusedUploads counts each user's refused uploads (refusedUploadLimit).
+	refusedUploads refusedUploadLog
 }
 
 // New builds the HTTP server.
@@ -85,6 +87,9 @@ func build(cfg config.Config, st *store.Store) (*App, *http.Server, error) {
 		a.respondError(w, r, status, message, nil)
 	})
 	a.tpl = parseTemplates()
+	if cfg.BaseURL != "" && trustedResetBase(cfg.BaseURL) == "" {
+		a.log.Warn("FERVID_BASE_URL is not a usable site address, so emailed password reset is off. Use https://, or http:// only for localhost, 127.0.0.1 or [::1], with no path, query or user name", "FERVID_BASE_URL", cfg.BaseURL)
+	}
 	if err := bootstrapAdmin(cfg, st); err != nil {
 		return nil, nil, err
 	}

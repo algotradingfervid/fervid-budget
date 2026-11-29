@@ -186,6 +186,31 @@ async function ensureApprover(page: Page, runId: string) {
   return approver;
 }
 
+// One accountant per worker pays the requests the signed-in reader raised or
+// approved (settlePayment). `page` must be able to add users the first time.
+let payer: { email: string; name: string; password: string } | undefined;
+
+async function ensurePayer(page: Page) {
+  if (!payer) payer = await createAccountsUser(page, `payer-${process.pid}-${Date.now()}`);
+  return payer;
+}
+
+/**
+ * A page, sized like `page`, signed in as that accountant: for a spec that
+ * drives the payment screens of a request createApprovedRequest raised as
+ * `page` (ruling R3-5). `page` must be able to add users the first time.
+ * The caller closes it with `context().close()`.
+ */
+export async function payerPage(page: Page): Promise<Page> {
+  const browser = page.context().browser();
+  if (!browser) throw new Error('payerPage needs a browser-backed context');
+  const who = await ensurePayer(page);
+  const context = await browser.newContext({ viewport: page.viewportSize() ?? undefined });
+  const p = await context.newPage();
+  await login(p, who.email, who.password);
+  return p;
+}
+
 /**
  * The approver every request this runId raised was routed to.
  *
@@ -250,8 +275,12 @@ export async function pickVendor(page: Page, name: string) {
 export async function createApprovedRequest(
   page: Page,
   runId: string,
-  opts: { amount: string; payee?: string; neededBy?: string; head?: string }
+  opts: { amount: string; payee?: string; neededBy?: string; head?: string; raiseAs?: Page }
 ): Promise<{ number: string; id: number }> {
+  // `page` sets up the approver and the vendor; `raiseAs`, when given, is who
+  // raises the request, so `page` may then pay it (ruling R3-5: nobody pays
+  // a request they raised). It must be signed in and may raise requests.
+  const raiser = opts.raiseAs ?? page;
   const approver = await ensureApprover(page, runId);
   const payee = opts.payee ?? `Payee ${runId}`;
   await ensureVendor(page, payee);
@@ -261,35 +290,35 @@ export async function createApprovedRequest(
   const seq = (requestSeq.get(runId) ?? 0) + 1;
   requestSeq.set(runId, seq);
 
-  await page.goto('/requests/new?type=vendor_invoice');
-  await page.getByLabel('Short title').fill(`Supply ${seq} ${runId}`);
+  await raiser.goto('/requests/new?type=vendor_invoice');
+  await raiser.getByLabel('Short title').fill(`Supply ${seq} ${runId}`);
 
   // Choosing a project swaps #form-fields from the server and narrows the heads
   // to that project's own. Waiting for a head count would be guessing at the
   // seed; waiting for every remaining option to belong to the project is the
   // swap itself. Only the "Choose a head" placeholder survives the filter.
-  await page.locator('#project').selectOption({ label: projectLabel });
-  await expect(page.locator('#head option').filter({ hasNotText: `${projectLabel} /` })).toHaveCount(1);
-  await page.locator('#head').selectOption({ label: headLabel });
+  await raiser.locator('#project').selectOption({ label: projectLabel });
+  await expect(raiser.locator('#head option').filter({ hasNotText: `${projectLabel} /` })).toHaveCount(1);
+  await raiser.locator('#head').selectOption({ label: headLabel });
 
   // The combobox writes the vendor's id into the hidden input the form posts;
   // the visible text is never trusted by the server.
-  await page.locator('#vendor').pressSequentially(payee);
-  await page.locator('#vendor-options .co', { hasText: payee }).first().click();
-  await expect(page.locator('#vendor-id')).not.toHaveValue('');
+  await raiser.locator('#vendor').pressSequentially(payee);
+  await raiser.locator('#vendor-options .co', { hasText: payee }).first().click();
+  await expect(raiser.locator('#vendor-id')).not.toHaveValue('');
 
-  await page.getByLabel('Amount').fill(opts.amount);
-  await page.getByLabel('Invoice number').fill(`INV-${seq}-${runId}`);
-  await page.getByLabel('Invoice date').fill('2026-07-18');
-  if (opts.neededBy) await page.getByLabel('Needed by').fill(opts.neededBy);
-  await page.getByLabel('Purpose').fill(`Materials for ${runId}.`);
-  await page.getByLabel('Approver').selectOption({ label: approver.name });
-  await page.getByRole('button', { name: 'Submit request' }).click();
+  await raiser.getByLabel('Amount').fill(opts.amount);
+  await raiser.getByLabel('Invoice number').fill(`INV-${seq}-${runId}`);
+  await raiser.getByLabel('Invoice date').fill('2026-07-18');
+  if (opts.neededBy) await raiser.getByLabel('Needed by').fill(opts.neededBy);
+  await raiser.getByLabel('Purpose').fill(`Materials for ${runId}.`);
+  await raiser.getByLabel('Approver').selectOption({ label: approver.name });
+  await raiser.getByRole('button', { name: 'Submit request' }).click();
 
   // One POST creates, numbers and submits the request; there is no draft step.
-  await expect(page).toHaveURL(/\/requests\/\d+\/submitted$/);
-  const id = Number(new URL(page.url()).pathname.split('/')[2]);
-  const number = (await page.locator('.rh-no').first().innerText()).trim();
+  await expect(raiser).toHaveURL(/\/requests\/\d+\/submitted$/);
+  const id = Number(new URL(raiser.url()).pathname.split('/')[2]);
+  const number = (await raiser.locator('.rh-no').first().innerText()).trim();
 
   await approveInFull(page, approver, id, opts.amount);
 
@@ -370,6 +399,24 @@ export async function settlePayment(
 ): Promise<string> {
   await page.goto('/accounts-queue?tab=approved');
   const row = page.locator('tr').filter({ has: page.locator(`a[href="/requests/${requestId}"]`) });
+  // Nobody pays a request they raised or approved (ruling R3-5), and
+  // createApprovedRequest raises as `page`. Such a request is paid by an
+  // accountant of its own, after which `page` lands on the payment as before.
+  if (await row.getByText('You raised or approved it').count()) {
+    const browser = page.context().browser();
+    if (!browser) throw new Error('settlePayment needs a browser-backed context to sign the payer in');
+    const payer = await ensurePayer(page);
+    const context = await browser.newContext({ viewport: page.viewportSize() ?? undefined });
+    try {
+      const payerPage = await context.newPage();
+      await login(payerPage, payer.email, payer.password);
+      const path = await settlePayment(payerPage, requestId, opts);
+      await page.goto(path);
+      return path;
+    } finally {
+      await context.close();
+    }
+  }
   await row.getByRole('button', { name: 'Take for processing' }).click();
   await expect(page).toHaveURL(new RegExp(`/payments/new\\?request=${requestId}$`));
 

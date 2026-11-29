@@ -180,6 +180,9 @@ func (a *App) requestFormFields(w http.ResponseWriter, r *http.Request) {
 	data.Request2.ProjectID = optionalID(parseID(q.Get("project_id")))
 	data.Request2.HeadID = optionalID(parseID(q.Get("head_id")))
 	data.Request2.Counterparty = q.Get("counterparty")
+	// A counterparty is posted only from a drawn field; one drawn because
+	// the store would refuse it stays drawn across the swap (ruling R3-12).
+	data.Stored.Counterparty = data.Request2.Counterparty
 	data.Request2.ExpectedReturnDate = q.Get("expected_return_date")
 	data.Request2.RepaymentNotes = q.Get("repayment_notes")
 	a.renderPartial(w, r, "request_form_fields", data)
@@ -562,6 +565,44 @@ func requestInput(r *http.Request) (store.RequestInput, error) {
 	return in, nil
 }
 
+// keepUnshownFields gives in the stored value of each field the edit form did
+// not draw, so a save never clears a value it did not display (ruling R3-12).
+// A text input the form draws always posts, even blank, so a missing one was
+// not drawn. An unticked box posts nothing, so the urgent box posts
+// urgent_shown beside it; a post with neither a tick nor urgent_shown keeps
+// the stored urgency. The urgency reason input posts urgency_reason_shown
+// beside it, because the returned form carries the reason as a hidden copy
+// and a crafted post may send it blank: only a drawn reason posted blank is
+// a deliberate clear. A kept value belongs to the field values it was given
+// for, so it is kept only while they stay as they were:
+//   - the urgency reason (drawn only under the "reason" urgency policy) while
+//     the urgency is unchanged; the store clears it when urgency is turned off
+//   - the counterparty (drawn only while the category requires one) while the
+//     category is unchanged; a switch to a category that does not draw it
+//     drops it
+//   - the reason for having no document (drawn only while documents are
+//     required), which belongs to the attachment rule rather than to another
+//     field; while documents are required the form draws it
+//
+// The statutory forms draw none of these fields. Keeping the urgency also
+// keeps its verbal approval, which the store clears only when the urgency or
+// another field it was given for changes. A kept value the store refuses is
+// drawn on the refused form, so it can be seen and corrected.
+func keepUnshownFields(r *http.Request, in *store.RequestInput, stored store.Request) {
+	if !r.PostForm.Has("urgent") && !r.PostForm.Has("urgent_shown") {
+		in.Urgent = stored.Urgent
+	}
+	if !r.PostForm.Has("urgency_reason_shown") && in.Urgent == stored.Urgent {
+		in.UrgencyReason = stored.UrgencyReason
+	}
+	if !r.PostForm.Has("counterparty") && in.RecoverableCategory == stored.RecoverableCategory {
+		in.Counterparty = stored.Counterparty
+	}
+	if !r.PostForm.Has("attachment_exception_reason") {
+		in.AttachmentExceptionReason = stored.AttachmentExceptionReason
+	}
+}
+
 // effectiveScope lets a URL narrow the caller's scope and never widen it, so
 // "?scope=own" is a filter an admin may use and "?scope=all" is not a way in.
 func (a *App) effectiveScope(u store.User, requested string) string {
@@ -724,7 +765,7 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 		return PageData{}, err
 	}
 	data := PageData{Title: title, Request2: req, Thread: thread, RequestAtts: atts,
-		MayAskCancellation: a.mayAskCancellation(auth.CurrentUser(r), req)}
+		MayAskCancellation: a.mayAskCancellation(auth.CurrentUser(r), req), MayHold: a.mayHold(r, req), MayUnhold: a.mayUnhold(r, req), MayCloseBalance: a.mayCloseBalance(r, req)}
 	data.RequestRevision, err = a.st.RequestEditRevision(r.Context(), req)
 	if err != nil {
 		return PageData{}, err
@@ -793,6 +834,7 @@ func (a *App) requestEditForm(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	data.Stored = req
 	a.render(w, r, "request_edit", data)
 }
 
@@ -979,6 +1021,7 @@ func (a *App) requestEdit(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
 	resubmitting := r.FormValue("submit_action") == "resubmit"
 	in, err := requestInput(r)
+	keepUnshownFields(r, &in, req)
 	if req.Type == "statutory" && r.FormValue("split_op") != "" {
 		a.statutoryRedraw(w, r, in, &req) // a line button without JavaScript
 		return
@@ -1037,6 +1080,7 @@ func (a *App) renderRejectedEdit(w http.ResponseWriter, r *http.Request, stored 
 	// warning is based on the stored request.
 	noteLegacyDeposit(&data, stored)
 	data.Error = friendly(refusal)
+	data.Stored = stored
 	data.UrgencyReasonError = errors.Is(refusal, store.ErrUrgencyReasonRequired)
 	if _, err := a.refusedRevision(r, &data, stored, refusal); err != nil {
 		a.respondStoreError(w, r, err)
@@ -1222,8 +1266,7 @@ func editedRequest(stored store.Request, in store.RequestInput) store.Request {
 }
 
 // requestApprove approves a pending request, possibly for less than was
-// asked. Only the request's approver may; anyone else gets 404. Approval is
-// refused (409) when the needed-by month is locked. An amount the store
+// asked. Only the request's approver may; anyone else gets 404. An amount the store
 // refuses shows the approve sheet again with the message. The store also
 // refuses a requester approving their own request.
 func (a *App) requestApprove(w http.ResponseWriter, r *http.Request) {
@@ -1239,16 +1282,6 @@ func (a *App) requestApprove(w http.ResponseWriter, r *http.Request) {
 	amount, err := money.ParsePaise(r.FormValue("approved_amount"))
 	if err != nil {
 		a.refuseRequestApproval(w, r, amountRefusal("enter the amount you are approving", err), false)
-		return
-	}
-	locked, err := a.lockedApprovalMonth(r.Context(), req.NeededBy)
-	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
-	}
-	if locked != "" {
-		a.respondError(w, r, http.StatusConflict,
-			locked+" is locked, so this request cannot be approved for payment in it. Reopen the month, or ask for the required-by date to be changed.", nil)
 		return
 	}
 	if err := a.st.ApproveRequestAtRevision(r.Context(), u, req.ID, amount, r.FormValue("note"), r.FormValue("revision")); err != nil {
@@ -1434,27 +1467,6 @@ func movedOnMessage(req store.Request, viewerID int64) string {
 	default:
 		return "This request has moved on and is now " + strings.ToLower(requestStatusText(req.Status))
 	}
-}
-
-// lockedApprovalMonth returns the YYYY-MM month of neededBy when that month is
-// locked, or "" when it is open or neededBy is empty.
-//
-// Approving is a promise that the request can be paid, and no payment can be
-// recorded in a locked month, so an approval into a locked month is refused up
-// front instead of surprising the accountant later. The month checked is the
-// request's needed-by date, the only date a request carries. A failed lock read
-// is returned as an error (MonthIsLocked, not IsLocked), so the approval is
-// refused rather than let through.
-func (a *App) lockedApprovalMonth(ctx context.Context, neededBy string) (string, error) {
-	if len(neededBy) < 7 {
-		return "", nil
-	}
-	month := neededBy[:7]
-	locked, err := a.st.MonthIsLocked(ctx, month)
-	if err != nil || !locked {
-		return "", err
-	}
-	return month, nil
 }
 
 // requestChange is one store call that moves a request to a new state.

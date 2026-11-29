@@ -1,5 +1,5 @@
 import type { Page, Route } from '@playwright/test';
-import { capturePageErrors, createApprovedRequest, expect, test, today } from './fixtures';
+import { capturePageErrors, createApprovedRequest, expect, payerPage, test, today } from './fixtures';
 
 /**
  * Design-system behaviours (web/static/fervid-app.js).
@@ -40,8 +40,10 @@ test.describe('design system behaviours', () => {
     test.skip(test.info().project.name !== 'chromium', 'component pass runs once');
   });
 
-  test('payment entry rejects invalid amounts and blank references before opening its confirmation', async ({ adminPage, runId }) => {
-    const request = await createApprovedRequest(adminPage, runId, { amount: '100.01' });
+  test('payment entry rejects invalid amounts and blank references before opening its confirmation', async ({ adminPage: admin, runId }) => {
+    const request = await createApprovedRequest(admin, runId, { amount: '100.01' });
+    // The admin raised it, so an accountant pays it (ruling R3-5).
+    const adminPage = await payerPage(admin);
     await adminPage.goto(`/requests/${request.id}`);
     await adminPage.getByRole('button', { name: 'Record payment', exact: true }).click();
     const amount = adminPage.getByLabel('Amount actually paid');
@@ -78,6 +80,7 @@ test.describe('design system behaviours', () => {
     await adminPage.getByRole('button', { name: 'Confirm and save payment', exact: true }).click();
     await expect(adminPage).toHaveURL(/\/payments\/\d+$/);
     await expect(adminPage.getByText('COMPONENT-VALID-REFERENCE', { exact: true })).toBeVisible();
+    await adminPage.context().close();
   });
 
   test('app validation replaces required/email popups and preserves correction and submission', async ({ page }) => {

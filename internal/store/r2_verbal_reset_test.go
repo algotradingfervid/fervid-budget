@@ -61,7 +61,7 @@ func TestR2VerbalSendBackAfterARecordedApprovalForgetsIt(t *testing.T) {
 	if got := requestStatus(t, f.s, id); got != "accounts_review" {
 		t.Fatalf("after release status = %q", got)
 	}
-	if err := f.s.AccountsSendBack(ctx, f.am, id, "Approver must look at the bank change", f.revision(t, id), true); err != nil {
+	if err := f.s.AccountsSendBack(ctx, f.am, id, "Approver must look at the bank change", f.revision(t, id), 0, true); err != nil {
 		t.Fatal(err)
 	}
 	if left := r2VerbalLeftovers(t, f.s, id); len(left) != 0 {
@@ -102,7 +102,7 @@ func TestR2VerbalEveryResetPathClearsEveryVerbalColumn(t *testing.T) {
 		reset func(t *testing.T, f *reviewFixture, id int64) error
 	}{
 		{"accounts send back", r2VerbalEverything, func(t *testing.T, f *reviewFixture, id int64) error {
-			return f.s.AccountsSendBack(t.Context(), f.am, id, "Approver must look again", f.revision(t, id), true)
+			return f.s.AccountsSendBack(t.Context(), f.am, id, "Approver must look again", f.revision(t, id), 0, true)
 		}},
 		{"approver returns it", pending, func(t *testing.T, f *reviewFixture, id int64) error {
 			return f.s.ReturnRequest(t.Context(), f.manager, id, "Fix the invoice")

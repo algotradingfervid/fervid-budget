@@ -174,7 +174,17 @@ func (a *App) rolesSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := a.st.SaveRole(r.Context(), auth.CurrentUser(r), roleID, r.FormValue("name"), r.FormValue("description"), grants, scopes); err != nil {
+	// Grants that would leave a holder unable to decide or pay work they hold
+	// first show a confirmation screen (ruling R3-13). A refused save is
+	// refused here, before anything is asked.
+	asked, err := a.roleChangeNeedsConfirm(w, r, roleID, grants, scopes)
+	if asked {
+		return
+	}
+	if err == nil {
+		err = a.st.SaveRole(r.Context(), auth.CurrentUser(r), roleID, r.FormValue("name"), r.FormValue("description"), grants, scopes)
+	}
+	if err != nil {
 		// A refusal the caller can act on (a name that is taken, blank or too
 		// long, which an older role's name may already be, a grant or data
 		// scope the store does not know, or the role ceiling) shows the screen

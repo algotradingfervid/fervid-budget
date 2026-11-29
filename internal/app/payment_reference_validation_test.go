@@ -10,11 +10,11 @@ import (
 
 func TestLinkedPaymentReferencesRequireMeaningfulTextForEveryMode(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, head := s.seedHead("Reference validation")
+	_, head := s.seedHead("Reference validation")
 	s.loginAdmin()
 	for i, mode := range []string{"neft", "rtgs", "upi", "cheque", "cash", "card", "dd"} {
 		t.Run(mode, func(t *testing.T) {
-			id := s.seedApprovedRequest(i+1, admin.ID, admin.ID, head, 101)
+			id := s.seedApprovedRequest(i+1, s.accountsR3Raiser(), s.accountsR3Approver(), head, 101)
 			requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", id), url.Values{}), http.StatusSeeOther)
 			form := url.Values{"request_id": {strconvFormat(id)}, "amount": {"1.01"}, "paid_on": {"2026-06-15"}, "payment_mode": {mode}, "settlement": {"settled"}, "reference_no": {"   "}}
 			resp := s.postPayment(form)

@@ -324,7 +324,9 @@ func updateRoleTx(ctx context.Context, tx *sql.Tx, actor User, id int64, name, d
 	if err != nil {
 		return err
 	}
-	if sys == 1 && !strings.EqualFold(current, name) {
+	// Exactly the stored name: adminRoleSQL matches 'Admin' exactly, so even a
+	// change of case would take Admin rights away from everyone.
+	if sys == 1 && current != name {
 		return fmt.Errorf("%w: system roles cannot be renamed", ErrForbidden)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE roles SET name=?, description=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,

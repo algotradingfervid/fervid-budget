@@ -34,12 +34,13 @@ import {
   expect,
   admin,
   capturePageErrors,
-  createApprovedRequest,
+  createApprovedRequest as createApprovedRequestBy,
   login,
   settlePayment,
   thisMonth,
   today,
-  ensureVendor
+  ensureVendor,
+  payerPage
 } from './fixtures';
 import {
   asRole,
@@ -202,6 +203,36 @@ async function ownProjectHead(adminPage: Page, tag: string, runId: string) {
 // Request/approval helpers with more control than fixtures.ts offers
 // ---------------------------------------------------------------------------
 
+// The admin is this file's accountant, and nobody pays a request they raised
+// (ruling R3-5). So the requests the admin used to raise are raised by one
+// Requester of its own, signed in once.
+let raiserSession: Promise<{ page: Page; name: string }> | null = null;
+
+function raiserOf(adminPage: Page) {
+  if (!raiserSession) {
+    const browser = adminPage.context().browser();
+    if (!browser) throw new Error('raiser needs a browser-backed context');
+    const tag = `g-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    raiserSession = asRole(adminPage, browser, tag, ['Requester'], 'raiser').then(session => ({
+      page: session.page,
+      name: session.subject.name
+    }));
+  }
+  return raiserSession;
+}
+
+async function raiser(adminPage: Page): Promise<Page> {
+  return (await raiserOf(adminPage)).page;
+}
+
+async function createApprovedRequest(
+  page: Page,
+  runId: string,
+  opts: { amount: string; payee?: string; neededBy?: string; head?: string }
+) {
+  return createApprovedRequestBy(page, runId, { ...opts, raiseAs: await raiser(page) });
+}
+
 interface RaiseOptions {
   amount: string;
   project?: string;
@@ -210,12 +241,13 @@ interface RaiseOptions {
   title: string;
   invoiceNo: string;
   invoiceDate?: string;
-  /** The month an approval commits to. The approve handler's locked-month
-   *  check reads it and nothing else, so a request without one names no
-   *  period at all. */
+  /** The required-by date. Approval does not check its month's lock (R3-4). */
   neededBy?: string;
   purpose?: string;
   approverName: string;
+  /** A page sent to the raised request's submitted screen afterwards: the
+   *  admin, when `raiser` raised it for them (ruling R3-5). */
+  follow?: Page;
 }
 
 /** Creates a vendor by name. Idempotent-ish: a duplicate name lands on the
@@ -252,6 +284,7 @@ async function raiseVendorRequest(page: Page, opts: RaiseOptions): Promise<{ id:
   await expect(page).toHaveURL(/\/requests\/\d+\/submitted$/);
   const id = Number(new URL(page.url()).pathname.split('/')[2]);
   const number = (await page.locator('.rh-no').first().innerText()).trim();
+  if (opts.follow) await opts.follow.goto(page.url());
   return { id, number };
 }
 
@@ -275,6 +308,7 @@ async function raiseRecoverable(
     advanceReason?: string;
     purpose?: string;
     approverName: string;
+    follow?: Page;
   }
 ): Promise<{ id: number; number: string }> {
   const category = opts.category ?? 'employee_advance';
@@ -305,6 +339,7 @@ async function raiseRecoverable(
   await expect(page).toHaveURL(/\/requests\/\d+\/submitted$/);
   const id = Number(new URL(page.url()).pathname.split('/')[2]);
   const number = (await page.locator('.rh-no').first().innerText()).trim();
+  if (opts.follow) await opts.follow.goto(page.url());
   return { id, number };
 }
 
@@ -648,43 +683,50 @@ test.describe('G · the money trail', () => {
     );
 
     // Hop 9 — the entry screen: "Approved amount" and the prefilled paid field.
-    await queueRow.getByRole('button', { name: 'Take for processing' }).click();
-    await expect(adminPage).toHaveURL(new RegExp(`/payments/new\\?request=${id}$`));
+    // The admin raised it, so an accountant takes and pays it (ruling R3-5).
+    const pay = await payerPage(adminPage);
+    const payErrors = capturePageErrors(pay);
+    await pay.goto(`/accounts-queue?tab=approved&q=${encodeURIComponent(number)}`);
+    await pay.locator('tbody tr', { hasText: number }).getByRole('button', { name: 'Take for processing' }).click();
+    await expect(pay).toHaveURL(new RegExp(`/payments/new\\?request=${id}$`));
     await expect(
-      adminPage.locator('#approved'),
+      pay.locator('#approved'),
       'hop 9a — the readonly ceiling on the entry screen'
     ).toHaveValue(MONEY);
     await expect(
-      adminPage.locator('#amount'),
+      pay.locator('#amount'),
       'hop 9b — Amount actually paid is prefilled with the approved figure'
     ).toHaveValue(PLAIN);
     await expectMoney(
-      adminPage,
+      pay,
       '.dl div:has(dt:text-is("Approved amount")) dd',
       MONEY,
       'hop 9c — "What was approved" card'
     );
 
     // Hop 10 — the settlement sheet compares approved against paid.
-    await adminPage.getByLabel('Paid on').fill(today());
-    await adminPage.getByLabel('Payment mode').selectOption('neft');
-    await adminPage.getByLabel('Transaction / UTR reference').fill(`UTR-T1-${runId}`);
-    await adminPage.getByLabel('Processing note').fill(`Trail one ${runId}`);
-    await adminPage.getByRole('button', { name: /Payment settled/ }).click();
-    const settle = adminPage.locator('.overlay .sheet');
+    await pay.getByLabel('Paid on').fill(today());
+    await pay.getByLabel('Payment mode').selectOption('neft');
+    await pay.getByLabel('Transaction / UTR reference').fill(`UTR-T1-${runId}`);
+    await pay.getByLabel('Processing note').fill(`Trail one ${runId}`);
+    await pay.getByRole('button', { name: /Payment settled/ }).click();
+    const settle = pay.locator('.overlay .sheet');
     await expect(settle).toBeVisible();
-    await expectMoney(adminPage, '.compare .cmp-row:has(.l:text-is("Remaining before this payment")) .v', MONEY, 'hop 10a — sheet remaining approval');
+    await expectMoney(pay, '.compare .cmp-row:has(.l:text-is("Remaining before this payment")) .v', MONEY, 'hop 10a — sheet remaining approval');
     await expectMoney(
-      adminPage,
+      pay,
       '.compare .cmp-row:has(.l:text-is("Actually paid")) .v',
       MONEY,
       'hop 10b — sheet Actually paid'
     );
-    await expectMoney(adminPage, '.compare .cmp-row.match .v', '₹0.00', 'hop 10c — sheet Difference');
+    await expectMoney(pay, '.compare .cmp-row.match .v', '₹0.00', 'hop 10c — sheet Difference');
     await settle.locator('input[name="settlement"][value="settled"]').check();
     await settle.getByRole('button', { name: 'Confirm and save payment' }).click();
-    await expect(adminPage).toHaveURL(/\/payments\/\d+$/);
-    const paymentPath = new URL(adminPage.url()).pathname;
+    await expect(pay).toHaveURL(/\/payments\/\d+$/);
+    const paymentPath = new URL(pay.url()).pathname;
+    expectNoRuntimeErrors(payErrors, 'no console error, page error or 5xx while paying');
+    await pay.context().close();
+    await adminPage.goto(paymentPath);
 
     // Hop 11 — the payment detail. A LINKED payment renders the `payment_detail`
     // branch, whose money lives in `.rh-amt` and the `.compare` block; the
@@ -791,7 +833,7 @@ test.describe('G · the money trail', () => {
     const approver = await asRole(adminPage, browser, runId, ['Manager'], `mgr2-${runId}`);
     const payee = `Paise Vendor ${runId}`;
     await ensureVendor(adminPage, payee);
-    const raised = await raiseVendorRequest(adminPage, {
+    const raised = await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
       amount: '1234567.89',
       project: own.project,
       head: own.label,
@@ -877,7 +919,7 @@ test.describe('G · the money trail', () => {
     const approver = await asRole(adminPage, browser, runId, ['Manager'], `mgr3-${runId}`);
     const payee = `Adjust Vendor ${runId}`;
     await ensureVendor(adminPage, payee);
-    const raised = await raiseVendorRequest(adminPage, {
+    const raised = await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
       amount: '50000.00',
       project: own.project,
       head: own.label,
@@ -1094,7 +1136,7 @@ test.describe('G · payee, project, head, invoice', () => {
     const payee = `Payee Propagation ${runId}`;
     await ensureVendor(adminPage, payee);
 
-    const raised = await raiseVendorRequest(adminPage, {
+    const raised = await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
       amount: '6400.00',
       vendor: payee,
       title: `Payee trail ${runId}`,
@@ -1371,7 +1413,7 @@ test.describe('G · the audit trail', () => {
     const approver = await asRole(adminPage, browser, runId, ['Manager'], `mgra-${runId}`);
     const payee = `Audit Vendor ${runId}`;
     await ensureVendor(adminPage, payee);
-    const raised = await raiseVendorRequest(adminPage, {
+    const raised = await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
       amount: '9500.00',
       vendor: payee,
       title: `Audit trail ${runId}`,
@@ -1400,11 +1442,14 @@ test.describe('G · the audit trail', () => {
     );
     expect(approveRows[0].summary).toContain('₹9,500.00');
 
-    // The admin raised, reserved and settled, so those three are theirs.
+    // The raiser raised it and the admin reserved and settled it (nobody pays
+    // a request they raised, ruling R3-5), so each row names its own actor.
+    const raiserRows = await auditRows(adminPage, (await raiserOf(adminPage)).name, 'payment_request', raised.id);
     const adminRows = await auditRows(adminPage, 'Fervid Admin', 'payment_request', raised.id);
-    const forThis = adminRows.filter(r => r.summary.includes(raised.number) || r.summary.includes(runId));
+    const forThis = raiserRows.filter(r => r.summary.includes(raised.number) || r.summary.includes(runId));
+    expect(new Set(raiserRows.map(r => r.action)).has('submit'), 'the log must carry a "submit" row for this lifecycle').toBe(true);
     const actions = new Set(adminRows.map(r => r.action));
-    for (const action of ['submit', 'process', 'settle']) {
+    for (const action of ['process', 'settle']) {
       expect(actions.has(action), `the log must carry a "${action}" row for this lifecycle`).toBe(true);
     }
     expect(
@@ -1431,7 +1476,7 @@ test.describe('G · the audit trail', () => {
     const approver = await asRole(adminPage, browser, runId, ['Manager'], `mgrb-${runId}`);
     const payee = `Diff Vendor ${runId}`;
     await ensureVendor(adminPage, payee);
-    const raised = await raiseVendorRequest(adminPage, {
+    const raised = await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
       amount: '20000.00',
       vendor: payee,
       title: `Audit diff ${runId}`,
@@ -1672,8 +1717,8 @@ test.describe('G · the audit trail', () => {
   /**
    * `audit:view` is an Admin grant, and nothing else in the seed carries it.
    *
-   * `Store.Audit` still receives no viewer — the row scope is applied above it, in
-   * `auditWithinRequestScope` — so this gate is the first of the log's two
+   * The row scope is applied in SQL, from the viewer's grants and scopes that
+   * `auditLog` hands to `Store.AuditPage` (`AuditReader`), so this gate is the first of the log's two
    * defences and the only one the seeded roles ever exercise. TC-G-055 is the
    * other: what a custom role holding `audit:view` with `request=own` actually
    * gets.
@@ -1719,7 +1764,7 @@ test.describe('G · the audit trail', () => {
     const approver = await asRole(adminPage, browser, runId, ['Manager'], `mgrx-${runId}`);
     const payee = `Render Vendor ${runId}`;
     await ensureVendor(adminPage, payee);
-    const raised = await raiseVendorRequest(adminPage, {
+    const raised = await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
       amount: '1000.00',
       vendor: payee,
       title: `Audit render ${runId}`,
@@ -1969,8 +2014,11 @@ test.describe('G · the same fact in several places', () => {
     await adminPage.goto('/accounts-queue?tab=approved');
     const badge = Number(await adminPage.locator('.segmented a:has-text("Approved") .n').innerText());
     const rows = await dataRows(adminPage);
+    // A request the admin raised or approved is listed with no Take button and
+    // says why (ruling R3-5); every other row offers one.
     const takeable = await adminPage.getByRole('button', { name: 'Take for processing' }).count();
-    expect(badge, 'the Approved badge is the takeable set, and equals the takeable buttons').toBe(takeable);
+    const own = await adminPage.locator('tbody tr', { hasText: 'You raised or approved it' }).count();
+    expect(badge, 'the Approved badge is the takeable set, and equals the takeable buttons plus the reader\'s own rows').toBe(takeable + own);
     expect(rows, 'and the Approved badge equals the rows beneath it too').toBe(badge);
     await expect(
       adminPage.locator('tbody tr', { hasText: taken.number }),
@@ -1990,7 +2038,7 @@ test.describe('G · the same fact in several places', () => {
     const approver = await asRole(adminPage, browser, runId, ['Manager'], `mgrn-${runId}`);
     const payee = `Notify Vendor ${runId}`;
     await ensureVendor(adminPage, payee);
-    await raiseVendorRequest(adminPage, {
+    await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
       amount: '1300.00',
       vendor: payee,
       title: `Notify me ${runId}`,
@@ -2180,7 +2228,7 @@ test.describe('G · the same fact in several places', () => {
     const approver = await asRole(adminPage, browser, runId, ['Manager'], `mgrv-${runId}`);
     const payee = `Open Requests Vendor ${runId}`;
     await ensureVendor(adminPage, payee);
-    const raised = await raiseVendorRequest(adminPage, {
+    const raised = await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
       amount: '5000.00',
       vendor: payee,
       title: `Open against vendor ${runId}`,
@@ -2242,7 +2290,7 @@ test.describe('G · the same fact in several places', () => {
     const approver = await asRole(adminPage, browser, runId, ['Manager'], `mgrrec-${runId}`);
 
     // A recoverable, raised through the form's own fields.
-    const { id, number } = await raiseRecoverable(adminPage, {
+    const { id, number } = await raiseRecoverable(await raiser(adminPage), { follow: adminPage,
       title: `Recoverable ${runId}`,
       amount: '60000.00',
       category: 'icd',
@@ -2316,7 +2364,7 @@ test.describe('G · the same fact in several places', () => {
     const errors = capturePageErrors(adminPage);
     const approver = await asRole(adminPage, browser, runId, ['Manager'], `mgrrp-${runId}`);
 
-    const { id, number } = await raiseRecoverable(adminPage, {
+    const { id, number } = await raiseRecoverable(await raiser(adminPage), { follow: adminPage,
       title: `Recoverable ${runId}`,
       amount: '45000.00',
       category: 'icd',
@@ -2416,7 +2464,7 @@ test.describe('G · the same fact in several places', () => {
     const approver = await asRole(adminPage, browser, runId, ['Manager'], `mgrbg-${runId}`);
     const payee = `Badge Vendor ${runId}`;
     await ensureVendor(adminPage, payee);
-    await raiseVendorRequest(adminPage, {
+    await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
       amount: '1700.00',
       vendor: payee,
       title: `Badge me ${runId}`,
@@ -3291,11 +3339,13 @@ test.describe('G · confinement', () => {
    *
    * The log withholds the ROWS rather than blanking their evidence: every
    * request change must keep a history, and a history whose before/after has
-   * been redacted is not one. `auditWithinRequestScope` drops a
+   * been redacted is not one. The log's SQL scope (`AuditReader`) drops a
    * `payment_request` row whose request the caller's scope does not reach,
-   * exactly as `loadViewableRequest` withholds the request — and touches
-   * nothing else, so a payment, budget or user row is unaffected and a caller
-   * with `request=all` sees every row.
+   * exactly as `loadViewableRequest` withholds the request. A `payment` row
+   * follows the payment's own page (ruling R3-6): it needs payment:view, a
+   * payment scope that reaches the payment and a request scope that reaches its
+   * request. Budget, user and other rows are unaffected, and a caller with
+   * request and payment scope `all` and both view grants sees every row.
    *
    * Both halves are asserted: the row is gone for the narrow caller, and every
    * other entity's rows are still there, or "scoped" would have quietly become
@@ -3740,7 +3790,7 @@ test.describe('G · idempotence', () => {
     const approver = await asRole(adminPage, browser, runId, ['Manager'], `mgrap2-${runId}`);
     const payee = `Twice Vendor ${runId}`;
     await ensureVendor(adminPage, payee);
-    const raised = await raiseVendorRequest(adminPage, {
+    const raised = await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
       amount: '2600.00',
       vendor: payee,
       title: `Approve twice ${runId}`,
@@ -3916,15 +3966,13 @@ test.describe('G · a locked month', () => {
    *
    * Locking and unlocking redirect to `/grid?month=`, the one screen that renders
    * the lock and its reason. A locked-month settlement and budget save are
-   * refused, the budget save with 409 like every other locked-month refusal. And
-   * approving a request whose needed-by falls in a locked month is refused with
-   * 409 rather than creating an obligation nobody can discharge.
+   * refused, the budget save with 409 like every other locked-month refusal.
    *
-   * A request naming no period is deliberately unaffected — needed_by is the only
-   * date a request carries — and both halves are asserted, because "refuses
-   * everything" would be the wrong fix.
+   * Approval is not a ledger write (ruling R3-4): a request is approved whether
+   * or not it names a needed-by date in the locked month, and both are asserted.
+   * The payment's month is its paid_on, which the settlement refusal covers.
    */
-  test('TC-G-070 — a locked month refuses a settlement, a budget edit and an approval dated into it', async ({
+  test('TC-G-070 — a locked month refuses a settlement and a budget edit, and still approves a request needed in it', async ({
     adminPage,
     browser,
     runId
@@ -4019,12 +4067,11 @@ test.describe('G · a locked month', () => {
       ).toBe(409);
       expect(budget.body, 'and says the month is locked').toContain('month is locked');
 
-      // A request that names no period is still accepted and approved into a
-      // locked month, deliberately: needed_by is the only date a request carries,
-      // and without one there is nothing to test against the lock.
+      // A request that names no needed-by date is accepted and approved while the
+      // month is locked.
       const payee = `Locked Vendor ${runId}`;
       await ensureVendor(adminPage, payee);
-      const raised = await raiseVendorRequest(adminPage, {
+      const raised = await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
         amount: '5200.00',
         vendor: payee,
         title: `Into a locked month ${runId}`,
@@ -4036,10 +4083,10 @@ test.describe('G · a locked month', () => {
       await adminPage.goto(`/requests/${raised.id}`);
       await expect(adminPage.locator('.rh-status'), 'and is approved normally').toContainText('Approved');
 
-      // But a request that DOES name the locked month cannot be approved into it:
-      // an approval is a promise the request can be paid, and a payment dated
-      // inside the lock would be refused.
-      const dated = await raiseVendorRequest(adminPage, {
+      // A request that DOES name the locked month is approved too (ruling R3-4):
+      // approval writes nothing into the needed-by month. The payment's month is
+      // its paid_on, and the settlement above shows that lock still refuses.
+      const dated = await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
         amount: '5300.00',
         vendor: payee,
         title: `Needed in a locked month ${runId}`,
@@ -4047,37 +4094,19 @@ test.describe('G · a locked month', () => {
         neededBy: today(),
         approverName: approver.subject.name
       });
-      const refusedApproval = await probePost(approver.page, `/requests/${dated.id}/approve`, {
+      const datedApproval = await probePost(approver.page, `/requests/${dated.id}/approve`, {
         approved_amount: '5300.00',
         revision: await requestRevision(approver.page, dated.id)
       });
-      expect(
-        refusedApproval.status,
-        'approving into a locked month is a 409, the same answer every other locked-month refusal gives'
-      ).toBe(409);
-      expect(
-        refusedApproval.body,
-        'and it names the month and what to do about it, rather than failing at the settlement weeks later'
-      ).toContain(MONTH);
+      expect(datedApproval.status, 'approving a request needed by a locked month is a 303').toBe(303);
       await adminPage.goto(`/requests/${dated.id}`);
-      await expect(
-        adminPage.locator('.rh-status'),
-        'so no approved obligation nobody can discharge was created'
-      ).toContainText('Awaiting');
+      await expect(adminPage.locator('.rh-status'), 'and it is approved normally').toContainText('Approved');
 
       // Unlocking restores the write, which proves the refusal was the lock.
       const unlocked = await probePost(adminPage, `/months/${MONTH}/unlock`, { reason: `Audit G unlock ${runId}` });
       expect(unlocked.status, 'unlocking is a 303').toBe(303);
       locked = false;
       expect(unlocked.location, 'unlock lands on the grid too').toBe(`/grid?month=${MONTH}`);
-
-      // And the approval the lock refused now goes through, which is what makes the
-      // 409 above a lock refusal rather than a broken route.
-      const nowAllowed = await probePost(approver.page, `/requests/${dated.id}/approve`, {
-        approved_amount: '5300.00',
-        revision: await requestRevision(approver.page, dated.id)
-      });
-      expect(nowAllowed.status, 'the same approval succeeds once the month is open').toBe(303);
 
       // The reservation survived the locked-month refusal, so the request is
       // still `processing` and no longer in the takeable set — `settlePayment`
@@ -4237,7 +4266,7 @@ test.describe('G · referential integrity', () => {
     });
     expect(created.status, 'the head is created').toBe(303);
 
-    const raised = await raiseVendorRequest(adminPage, {
+    const raised = await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
       amount: '6600.00',
       vendor: payee,
       head: `Operations / ${headName}`,
@@ -4332,7 +4361,7 @@ test.describe('G · referential integrity', () => {
     const approver = await asRole(adminPage, browser, runId, ['Manager'], `mgrvd-${runId}`);
     const payee = `Deactivate Vendor ${runId}`;
     await ensureVendor(adminPage, payee);
-    const raised = await raiseVendorRequest(adminPage, {
+    const raised = await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
       amount: '7700.00',
       vendor: payee,
       title: `Retired vendor ${runId}`,
@@ -4425,7 +4454,7 @@ test.describe('G · referential integrity', () => {
     const approver = await asRole(adminPage, browser, runId, ['Manager'], `mgrdz-${runId}`);
     const payee = `Strand Vendor ${runId}`;
     await ensureVendor(adminPage, payee);
-    const raised = await raiseVendorRequest(adminPage, {
+    const raised = await raiseVendorRequest(await raiser(adminPage), { follow: adminPage,
       amount: '8800.00',
       vendor: payee,
       title: `Stranded approval ${runId}`,

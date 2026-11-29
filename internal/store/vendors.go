@@ -179,14 +179,16 @@ func vendorNameKey(name string) string { return `lower(trim(` + name + `))` }
 // statistics say; a per-vendor subquery with an OR scanned the whole ledger
 // once per vendor. The year is a paid_on range, not substr(paid_on,…), so
 // idx_payments_paid_on serves it: each pair of ? is the year and the next year.
+// The unary + on the IS NULL tests keeps the planner off idx_payments_voided
+// and idx_payments_vendor, whose NULLs cover most of the ledger.
 var vendorPaidCTE = `WITH vendor_paid(vendor_id, amount) AS MATERIALIZED (
 	SELECT vendor_id, SUM(amount) FROM (
 		SELECT py.vendor_id AS vendor_id, py.amount AS amount FROM payments py
-		 WHERE py.vendor_id IS NOT NULL AND py.voided_at IS NULL AND py.paid_on >= ? AND py.paid_on < ?
+		 WHERE py.vendor_id IS NOT NULL AND +py.voided_at IS NULL AND py.paid_on >= ? AND py.paid_on < ?
 		UNION ALL
 		SELECT nv.id, byname.amount FROM (
 			SELECT ` + paymentPayeeKey + ` AS payee, SUM(py.amount) AS amount FROM payments py
-			 WHERE py.vendor_id IS NULL AND py.voided_at IS NULL AND py.paid_on >= ? AND py.paid_on < ?
+			 WHERE +py.vendor_id IS NULL AND +py.voided_at IS NULL AND py.paid_on >= ? AND py.paid_on < ?
 			 GROUP BY 1) byname
 		JOIN vendors nv ON ` + vendorNameKey("nv.name") + ` = byname.payee)
 	GROUP BY vendor_id) `
@@ -511,7 +513,7 @@ func (s *Store) SearchVendorNames(ctx context.Context, q string, limit int) ([]V
 // OpenRequestsForVendor lists the vendor's requests that can still end in a
 // payment, which deactivating the vendor leaves payable but unpickable for new
 // work (R2-19).
-func (s *Store) OpenRequestsForVendor(ctx context.Context, vendorID int64) ([]OpenRequest, error) {
+func (s *Store) OpenRequestsForVendor(ctx context.Context, vendorID int64) (OpenRequestList, error) {
 	return s.openRequests(ctx, `vendor_id=? AND status IN (`+headOpenStatuses+`)`, vendorID)
 }
 

@@ -1,4 +1,4 @@
-import { test, expect, capturePageErrors, createApprovedRequest, today } from './fixtures';
+import { test, expect, capturePageErrors, createApprovedRequest, payerPage, today } from './fixtures';
 
 /**
  * The accounts journey, on a phone.
@@ -28,10 +28,13 @@ test.beforeEach(async ({}, testInfo) => {
 });
 
 test.describe('payment linking and settlement', () => {
-  test('accountant reserves from the queue, confirms in the sheet, and the payment is immutable', async ({ adminPage, runId }) => {
+  test('accountant reserves from the queue, confirms in the sheet, and the payment is immutable', async ({ adminPage: admin, runId }) => {
+    const adminErrors = capturePageErrors(admin);
+    await admin.setViewportSize({ width: 390, height: 850 });
+    const request = await createApprovedRequest(admin, runId, { amount: '5000.00' });
+    // The admin raised it, so an accountant takes and pays it (ruling R3-5).
+    const adminPage = await payerPage(admin);
     const errors = capturePageErrors(adminPage);
-    await adminPage.setViewportSize({ width: 390, height: 850 });
-    const request = await createApprovedRequest(adminPage, runId, { amount: '5000.00' });
 
     // Entry point: the queue's "Take for processing" reserves the request
     // atomically. The queue's default tab is "approved".
@@ -107,10 +110,14 @@ test.describe('payment linking and settlement', () => {
     // Chromium reports the deliberately exercised HTTP400 as a resource error.
     // Exactly that expected response is allowed; script and all other errors fail.
     expect(errors).toEqual(['console: Failed to load resource: the server responded with a status of 400 (Bad Request)']);
+    expect(adminErrors).toEqual([]);
+    await adminPage.context().close();
   });
 
-  test('a second accountant gets the conflict screen, not an error page', async ({ adminPage, secondPage, runId }) => {
-    const request = await createApprovedRequest(adminPage, runId, { amount: '2500.00' });
+  test('a second accountant gets the conflict screen, not an error page', async ({ adminPage: admin, secondPage, runId }) => {
+    const request = await createApprovedRequest(admin, runId, { amount: '2500.00' });
+    // The admin raised it, so another accountant takes it (ruling R3-5).
+    const adminPage = await payerPage(admin);
     await adminPage.goto('/accounts-queue');
     await adminPage.locator('tr', { hasText: request.number })
       .getByRole('button', { name: 'Take for processing' }).click();

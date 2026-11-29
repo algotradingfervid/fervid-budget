@@ -89,23 +89,43 @@ func TestAuditLogFiltersEveryRowAndPages(t *testing.T) {
 	}
 }
 
-// The scoped reader's path pages in Go; it clamps an offset past the end the
-// same way the SQL path does.
-func TestPageAuditEntriesClampsAnOffsetPastTheEnd(t *testing.T) {
-	entries := make([]store.AuditEntry, 2*auditPageSize+50)
-	page := pageAuditEntries(entries, 9000)
-	if page.Offset != 2*auditPageSize || len(page.Entries) != 50 || page.Truncated || page.Total != len(entries) {
-		t.Fatalf("offset past the end = offset %d, %d rows, truncated %v, total %d; want the last page of 50",
-			page.Offset, len(page.Entries), page.Truncated, page.Total)
+// A scoped reader's log is paged in SQL like everyone else's, so an offset
+// past the end lands on their last page with rows, and a request row they may
+// not see neither shows nor counts.
+func TestScopedAuditReaderClampsAnOffsetPastTheEnd(t *testing.T) {
+	s := newAppTestServer(t)
+	admin, headID := s.seedHead("Scoped paging")
+	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 100000)
+	if err := s.st.RecordAudit(s.ctx, store.AuditInput{ActorName: "Test Admin", Action: "approve", EntityType: "payment_request",
+		EntityID: &reqID, Summary: "HIDDEN-REQUEST-ROW"}); err != nil {
+		t.Fatal(err)
 	}
-	if page := pageAuditEntries(entries, len(entries)); page.Offset != 2*auditPageSize || len(page.Entries) != 50 {
-		t.Fatalf("offset exactly past the end = offset %d, %d rows", page.Offset, len(page.Entries))
+	floodAudit(t, s, 2*auditPageSize+48)
+	s.seedProbeUser("pager@example.test", "Pager", "PagerPass123", "own-audit",
+		[]store.Grant{{Resource: "audit", Action: "view"}, {Resource: "request", Action: "view"}},
+		[]store.ScopeGrant{{Resource: "request", Scope: "own"}})
+	s.login("pager@example.test", "PagerPass123")
+	// Every row but the hidden request row.
+	whole, err := s.st.AuditPage(s.ctx, store.AuditQuery{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if page := pageAuditEntries(nil, 9000); page.Offset != 0 || len(page.Entries) != 0 || page.Truncated {
-		t.Fatalf("no rows at all = offset %d, %d rows, truncated %v", page.Offset, len(page.Entries), page.Truncated)
+	total := whole.Total - 1
+	if total <= 2*auditPageSize || total > 3*auditPageSize {
+		t.Fatalf("fixture is wrong: %d visible rows do not end on a third page", total)
 	}
-	if page := pageAuditEntries(entries, -5); page.Offset != 0 || len(page.Entries) != auditPageSize || !page.Truncated {
-		t.Fatalf("negative offset = offset %d, %d rows, truncated %v", page.Offset, len(page.Entries), page.Truncated)
+	lastPage := fmt.Sprintf("Showing %d–%d of %d", 2*auditPageSize+1, total, total)
+	for _, offset := range []int{9000, total} {
+		body := s.get(fmt.Sprintf("/audit?offset=%d", offset))
+		if !strings.Contains(body, lastPage) || !strings.Contains(body, "Created project Facilities") {
+			t.Fatalf("offset %d does not land on the last page (want %q)", offset, lastPage)
+		}
+		if strings.Contains(body, "HIDDEN-REQUEST-ROW") {
+			t.Fatal("a request outside the reader's scope shows in the audit log")
+		}
+	}
+	if body := s.get("/audit?offset=-5"); !strings.Contains(body, fmt.Sprintf("Showing 1–%d of %d", auditPageSize, total)) {
+		t.Fatal("a negative offset does not show the first page")
 	}
 }
 

@@ -16,7 +16,8 @@ import (
 // auditLog shows the audit log, newest first, one page of auditPageSize
 // rows at a time. The filters (entity type and id, action, actor, and a
 // from/to range of local days, both inclusive) all run in SQL over the whole
-// log. An offset past the last page shows the last page instead.
+// log, and so does hiding the rows the reader may not see (auditReader). An
+// offset past the last page shows the last page instead.
 func (a *App) auditLog(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
 	q := store.AuditQuery{
@@ -31,26 +32,9 @@ func (a *App) auditLog(w http.ResponseWriter, r *http.Request) {
 	if !to.IsZero() {
 		q.To = to.AddDate(0, 0, 1) // up to the end of the "to" day
 	}
-	seesAll := a.seesWholeAudit(auth.CurrentUser(r))
-	fetch := func(offset int) (store.AuditPage, error) {
-		if seesAll {
-			q.Limit, q.Offset = auditPageSize, offset
-			return a.st.AuditPage(r.Context(), q)
-		}
-		// For a reader with a narrower scope, rows are filtered in Go, so every
-		// matching row is read and the page is cut afterwards; that keeps the
-		// total and the paging right.
-		page, err := a.st.AuditPage(r.Context(), store.AuditQuery{EntityType: q.EntityType, EntityID: q.EntityID,
-			Action: q.Action, Actor: q.Actor, From: q.From, To: q.To})
-		if err != nil {
-			return page, err
-		}
-		return pageAuditEntries(a.auditWithinRequestScope(r, page.Entries), offset), nil
-	}
-	page, err := fetch(q.Offset)
-	if err == nil && len(page.Entries) == 0 && page.Total > 0 && q.Offset > 0 {
-		page, err = fetch(lastAuditPageOffset(page.Total))
-	}
+	q.Reader = a.auditReader(auth.CurrentUser(r))
+	q.Limit = auditPageSize
+	page, err := a.st.AuditPage(r.Context(), q)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -73,6 +57,19 @@ func (a *App) seesWholeAudit(u store.User) bool {
 		a.auth.Can(u, "request", "view") && a.auth.Can(u, "payment", "view")
 }
 
+// auditReader is what u may see of the requests and payments behind audit
+// rows, which the store applies in SQL (store.AuditReader); nil for a reader
+// who sees the whole log.
+func (a *App) auditReader(u store.User) *store.AuditReader {
+	if a.seesWholeAudit(u) {
+		return nil
+	}
+	return &store.AuditReader{
+		ViewerID: u.ID, RequestView: a.auth.Can(u, "request", "view"), RequestScope: a.auth.Scope(u, "request"),
+		Payment: store.PaymentAccess{View: a.auth.Can(u, "payment", "view"), Scope: a.auth.Scope(u, "payment"), ViewerID: u.ID},
+	}
+}
+
 // auditPageSize is how many audit rows one /audit page shows.
 const auditPageSize = 100
 
@@ -84,81 +81,6 @@ func auditDay(v string) time.Time {
 		return time.Time{}
 	}
 	return d
-}
-
-// lastAuditPageOffset is the offset of the last /audit page that still has a
-// row on it; 0 when there are none.
-func lastAuditPageOffset(total int) int {
-	if total <= 0 {
-		return 0
-	}
-	return (total - 1) / auditPageSize * auditPageSize
-}
-
-// pageAuditEntries cuts one /audit page out of an already-filtered list. An
-// offset past the end is clamped to the last page with rows, as the SQL path
-// in auditLog does.
-func pageAuditEntries(entries []store.AuditEntry, offset int) store.AuditPage {
-	page := store.AuditPage{Total: len(entries), Limit: auditPageSize}
-	if offset < 0 {
-		offset = 0
-	}
-	if offset >= len(entries) {
-		offset = lastAuditPageOffset(len(entries))
-	}
-	end := min(offset+auditPageSize, len(entries))
-	page.Offset, page.Entries = offset, entries[offset:end]
-	page.Truncated = end < len(entries)
-	return page
-}
-
-// auditWithinRequestScope removes the audit rows the reader may not see. Rows
-// are hidden, not blanked: an audit row about a request or payment carries
-// the whole record (number, people, amounts), so showing it would reveal
-// exactly what the record's own page refuses to show.
-//
-//   - A payment row stays when canReadPayment allows that payment.
-//   - A request row stays when the reader has request:view and their request
-//     scope reaches that request. A request row without an id is dropped.
-//   - Every other row (budgets, users, settings …) always stays.
-//
-// A reader who sees everything gets the list back unchanged. Otherwise each
-// distinct request is looked up once.
-func (a *App) auditWithinRequestScope(r *http.Request, entries []store.AuditEntry) []store.AuditEntry {
-	u := auth.CurrentUser(r)
-	if a.seesWholeAudit(u) {
-		return entries
-	}
-	scope := a.auth.Scope(u, "request")
-	visible := map[int64]bool{}
-	out := entries[:0]
-	for _, entry := range entries {
-		if entry.EntityType == "payment" {
-			if entry.EntityID != nil {
-				p, err := a.st.Payment(r.Context(), *entry.EntityID)
-				if err == nil && a.canReadPayment(r, p) {
-					out = append(out, entry)
-				}
-			}
-			continue
-		}
-		if entry.EntityType != "payment_request" {
-			out = append(out, entry)
-			continue
-		}
-		if entry.EntityID == nil {
-			continue
-		}
-		id := *entry.EntityID
-		if _, known := visible[id]; !known {
-			req, err := a.st.Request(r.Context(), id)
-			visible[id] = err == nil && a.auth.Can(u, "request", "view") && store.RequestInScope(scope, u.ID, req)
-		}
-		if visible[id] {
-			out = append(out, entry)
-		}
-	}
-	return out
 }
 
 // auditActionInfo is how one audit action is shown. On the audit log it has

@@ -176,8 +176,11 @@ func assigneeTx(ctx context.Context, tx *sql.Tx, assigneeID int64, req Request) 
 }
 
 // payerTx refuses, inside tx, to give the payment of req to the user
-// payerID (named name) unless CanPayRequest allows it (ruling R2-2).
+// payerID (named name) unless CanPayRequest allows it (rulings R2-2, R3-5).
 func payerTx(ctx context.Context, tx *sql.Tx, payerID int64, name string, req Request) error {
+	if req.RaisedOrApprovedBy(payerID) {
+		return fmt.Errorf("%w: %s raised or approved this request. Choose someone else to pay it.", ErrValidation, name)
+	}
 	ps, err := effectivePermissionsQ(ctx, tx, payerID)
 	if err != nil {
 		return err
@@ -241,6 +244,9 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 	if !ps.Can("reservation", "assign") {
 		return errNoAssignGrant
 	}
+	if before.OnHold {
+		return fmt.Errorf("%w: This request is on hold. Release the hold before approving it for payment.", ErrValidation)
+	}
 	if err := requireRevision(ctx, tx, before, d.Revision, "this request changed while you were reviewing it. Nothing was saved. Look at it again before approving"); err != nil {
 		return err
 	}
@@ -293,7 +299,12 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 // is refused, because a request with a payment cannot go back to awaiting
 // approval; it is released or reassigned instead. authorized is the
 // handler-resolved accounts_review:return grant.
-func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comment, revision string, authorized bool) error {
+//
+// When the approver can no longer approve (approverSQL), the send-back is
+// refused unless newApproverID names someone who can (ruling R3-13); it then
+// goes to them. Nobody else is chosen while the approver still can, so
+// newApproverID is then ignored.
+func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comment, revision string, newApproverID int64, authorized bool) error {
 	if !authorized {
 		return fmt.Errorf("%w: sending a request back needs the Accounts review permission", ErrForbidden)
 	}
@@ -318,14 +329,18 @@ func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comm
 	} else if paid {
 		return fmt.Errorf("%w: Money has already gone out on this request. Release or reassign it instead of sending it back.", ErrValidation)
 	}
+	approverID, err := sendBackApproverTx(ctx, tx, actor, before, newApproverID)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM request_deductions WHERE request_id=?`, id); err != nil {
 		return err
 	}
 	// The approver decides again, so a verbal approval of the old version no
 	// longer stands (ruling R2-5), as on a return.
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='pending', approved_amount=NULL, approved_by=NULL, approved_at=NULL,
-		decision_reason=?, reminder_last_sent=NULL, `+clearVerbalApprovalSQL+`updated_at=CURRENT_TIMESTAMP
-		WHERE id=? AND status='accounts_review' AND manager_id=?`, comment, id, before.ManagerID)
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='pending', manager_id=?, approved_amount=NULL, approved_by=NULL, approved_at=NULL,
+		decision_reason=?, reminder_last_sent=NULL, on_hold=0, hold_reason='', `+clearVerbalApprovalSQL+`updated_at=CURRENT_TIMESTAMP
+		WHERE id=? AND status='accounts_review' AND manager_id=?`, approverID, comment, id, before.ManagerID)
 	if err != nil {
 		return err
 	}
@@ -338,11 +353,32 @@ func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comm
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
 		Action: "accounts_return", EntityType: "payment_request", EntityID: &id,
-		Summary: actor.Name + " sent it back to " + before.ManagerName + ": " + comment,
+		Summary: actor.Name + " sent it back to " + after.ManagerName + ": " + comment,
 		Before:  before, After: after}); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// sendBackApproverTx is who a send-back of req goes to: its approver while
+// they may still approve it, else newApproverID, who must be able to approve
+// (requireApprover) and be neither the requester nor the actor, as on a
+// reassignment.
+func sendBackApproverTx(ctx context.Context, tx *sql.Tx, actor User, req Request, newApproverID int64) (int64, error) {
+	_, eligible, err := approverStanding(ctx, tx, req.ManagerID)
+	if err != nil || eligible {
+		return req.ManagerID, err
+	}
+	if newApproverID <= 0 {
+		return 0, fmt.Errorf("%w: %s can no longer approve requests. Choose who approves it now.", ErrValidation, req.ManagerName)
+	}
+	if newApproverID == req.RequesterID || newApproverID == actor.ID {
+		return 0, fmt.Errorf("%w: Choose an approver other than the requester and yourself.", ErrValidation)
+	}
+	if err := requireApprover(ctx, tx, newApproverID); err != nil {
+		return 0, err
+	}
+	return newApproverID, nil
 }
 
 // PayOnVerbalAndAssign is PayOnVerbalApproval for the Accounts Manager (C11,
@@ -366,9 +402,6 @@ func verbalDecisionTx(ctx context.Context, tx *sql.Tx, actor User, req Request, 
 	name, err := assigneeTx(ctx, tx, d.AssigneeID, req)
 	if err != nil {
 		return "", err
-	}
-	if d.AssigneeID == req.RequesterID {
-		return "", fmt.Errorf("%w: a request paid on a verbal approval cannot be handed to its own requester", ErrForbidden)
 	}
 	ds, err := CleanDeductions(req.Amount, d.Deductions)
 	if err != nil {

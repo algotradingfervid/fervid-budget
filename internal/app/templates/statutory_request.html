@@ -189,10 +189,24 @@
         {{template "attachment_not_kept" .}}
       </div>
     </div>
-    {{if eq (index .Settings "require_attachments") "1"}}
+    {{/* The statutory form draws no urgency, but an urgent request that keeps
+         a reason the store would refuse gets the field, so it can be seen and
+         corrected (ruling R3-12). */}}
+    {{if and .Request2.Urgent .Stored.UrgencyReasonRefused}}
+    {{$required := eq (index .Settings "urgency_mode") "reason"}}
     <div class="field span-12">
-      <label for="att-exception">If you cannot attach a document, say why <span class="req" aria-hidden="true">*</span></label>
-      <input id="att-exception" name="attachment_exception_reason" aria-required="true" value="{{.Request2.AttachmentExceptionReason}}" maxlength="2000">{{template "you_typed" (dict "Page" $ "Field" "attachment_exception_reason")}}
+      <input type="hidden" name="urgency_reason_shown" value="1">
+      <label for="ureason">Why is it urgent {{if $required}}<span class="req" aria-hidden="true">*</span>{{else}}<span class="opt" aria-hidden="true">optional</span>{{end}}</label>
+      <input id="ureason" name="urgency_reason" {{if $required}}aria-required="true" {{end}}value="{{.Request2.UrgencyReason}}" maxlength="2000">{{template "you_typed" (dict "Page" $ "Field" "urgency_reason")}}
+    </div>
+    {{end}}
+    {{/* Also drawn when the request keeps a reason the store would refuse, so
+         it can be seen and corrected (ruling R3-12). */}}
+    {{$docsRequired := eq (index .Settings "require_attachments") "1"}}
+    {{if or $docsRequired .Stored.AttachmentReasonRefused}}
+    <div class="field span-12">
+      <label for="att-exception">If you cannot attach a document, say why {{if $docsRequired}}<span class="req" aria-hidden="true">*</span>{{else}}<span class="opt">optional</span>{{end}}</label>
+      <input id="att-exception" name="attachment_exception_reason" {{if $docsRequired}}aria-required="true" {{end}}value="{{.Request2.AttachmentExceptionReason}}" maxlength="2000">{{template "you_typed" (dict "Page" $ "Field" "attachment_exception_reason")}}
     </div>
     {{end}}
   </div>

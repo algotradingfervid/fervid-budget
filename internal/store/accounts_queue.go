@@ -32,6 +32,34 @@ var (
 	ErrRequestNotApproved = fmt.Errorf("%w: only an approved request can be taken for processing", ErrForbidden)
 )
 
+// The refusals of someone paying a request they raised or approved (ruling
+// R3-5), named so a handler can show them on the request's page instead of
+// the reservation conflict screen.
+var (
+	ErrPayOwnRaised   = fmt.Errorf("%w: you cannot pay a request you raised yourself", ErrForbidden)
+	ErrPayOwnApproved = fmt.Errorf("%w: you are the approver of this request, so someone else must pay it", ErrForbidden)
+)
+
+// RaisedOrApprovedBy reports whether uid raised r, is the approver it is
+// routed to, or recorded its approval. Such a person may not take, be given
+// or record its payment (ruling R3-5): the person paid, or the person who
+// said yes, would be the only one to confirm the money went out.
+func (r Request) RaisedOrApprovedBy(uid int64) bool {
+	return r.RequesterID == uid || r.ManagerID == uid || (r.ApprovedBy != nil && *r.ApprovedBy == uid)
+}
+
+// refuseOwnPayment is RaisedOrApprovedBy as the refusal the actor uid reads
+// when they try to pay r themselves, or nil.
+func refuseOwnPayment(uid int64, r Request) error {
+	switch {
+	case r.RequesterID == uid:
+		return ErrPayOwnRaised
+	case r.RaisedOrApprovedBy(uid):
+		return ErrPayOwnApproved
+	}
+	return nil
+}
+
 // ReserveRequest atomically moves an approved, unclaimed, not-on-hold request to
 // 'processing' reserved by actor. The single conditional UPDATE is the
 // concurrency guarantee: only the first committer matches, so a losing caller
@@ -44,6 +72,13 @@ func (s *Store) ReserveRequest(ctx context.Context, actor User, id int64) error 
 	}
 	defer tx.Rollback()
 	if err := paymentRequestScopeTx(ctx, tx, actor.ID, id); err != nil {
+		return err
+	}
+	req, err := requestInTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if err := refuseOwnPayment(actor.ID, req); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests
@@ -67,8 +102,8 @@ func (s *Store) ReserveRequest(ctx context.Context, actor User, id int64) error 
 			return err
 		}
 		switch {
-		// on_hold=1 implies status='approved', so the order cannot misname a
-		// held request as taken or vice versa.
+		// A held request says so first: whether or not someone holds it, the
+		// hold is what keeps it from being taken.
 		case onHold == 1:
 			return ErrRequestOnHold
 		case status == "processing" || processingBy.Valid:
@@ -134,6 +169,24 @@ func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason
 	if err != nil {
 		return false, err
 	}
+	before, after := map[string]any{"processing_by": processingBy.Int64}, map[string]any(nil)
+	// One whose approval has since been recorded keeps it, but nothing was
+	// paid on the verbal approval, so the pay-out is forgotten: every verbal
+	// column, as on a return (DAT-07). A later ordinary payment is then not
+	// reported as paid on a verbal approval.
+	if !back {
+		res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET `+clearVerbalApprovalSQL+`updated_at=CURRENT_TIMESTAMP
+			WHERE id=? AND paid_on_verbal=1
+			AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.request_id=payment_requests.id AND p.voided_at IS NULL)`, id)
+		if err != nil {
+			return false, err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return false, err
+		} else if n == 1 {
+			before["paid_on_verbal"], after = 1, map[string]any{"paid_on_verbal": 0}
+		}
+	}
 	// Every path below leaves the request with nobody holding it, so the
 	// Accounts Manager's assignment and note to the holder go too: the next
 	// assignment writes its own.
@@ -156,7 +209,7 @@ func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason
 			return false, err
 		}
 	}
-	if err := recordAuditTx(ctx, tx, auditBy(actor, "release", "payment_request", &id, summary+reason).withChange(map[string]any{"processing_by": processingBy.Int64}, nil)); err != nil {
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "release", "payment_request", &id, summary+reason).withChange(before, after)); err != nil {
 		return false, err
 	}
 	return back, tx.Commit()
@@ -209,9 +262,6 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 	mayAssign = mayAssign && ps.Can("reservation", "assign")
 	if !mayReassign && (!assigned || !mayAssign) {
 		return fmt.Errorf("%w: reassigning someone else's reservation needs the reassign permission", ErrForbidden)
-	}
-	if req.PaidOnVerbal && toUserID == req.RequesterID {
-		return fmt.Errorf("%w: a request paid on a verbal approval cannot be handed to its own requester", ErrForbidden)
 	}
 	if holderID == toUserID {
 		return fmt.Errorf("%w: that person already holds this reservation", ErrValidation)
@@ -306,9 +356,9 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	var approvedAt, submittedAt sql.NullTime
 	var requested int64
 	var approved sql.NullInt64
-	var paidOnVerbal, urgent int // CR-01: paying on a verbal approval
+	var paidOnVerbal, urgent, onHold int // CR-01: paying on a verbal approval
 	var verbalOn string
-	var requesterID int64
+	var owner Request // who raised and approved it (ruling R3-5)
 	// The display payee, exactly as Request() resolves it: a vendor_invoice
 	// names its payee with vendor_id and leaves the snapshot empty.
 	//
@@ -317,10 +367,10 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	// matching the payee text.
 	if err := tx.QueryRowContext(ctx, `SELECT r.status, r.processing_by, r.amount, r.approved_amount,
 		r.treatment, r.head_id, r.vendor_id, COALESCE(NULLIF(v.name,''), r.vendor_payee, ''), COALESCE(r.invoice_no,''),
-		r.approved_at, r.paid_on_verbal, COALESCE(r.verbal_on,''), r.urgent, r.submitted_at, r.requester_id
+		r.approved_at, r.paid_on_verbal, COALESCE(r.verbal_on,''), r.urgent, r.submitted_at, r.requester_id, r.manager_id, r.approved_by, r.on_hold
 		FROM payment_requests r LEFT JOIN vendors v ON v.id=r.vendor_id
 		WHERE r.id=?`, requestID).Scan(&status, &processingBy, &requested, &approved, &treatment, &headID, &vendorID, &displayPayee, &invoiceNo, &approvedAt,
-		&paidOnVerbal, &verbalOn, &urgent, &submittedAt, &requesterID); err != nil {
+		&paidOnVerbal, &verbalOn, &urgent, &submittedAt, &owner.RequesterID, &owner.ManagerID, &owner.ApprovedBy, &onHold); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrNotFound
 		}
@@ -341,6 +391,12 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	}
 	if status != "processing" || !processingBy.Valid || processingBy.Int64 != actor.ID {
 		return 0, fmt.Errorf("%w: reserve this request before recording its payment", ErrForbidden)
+	}
+	if err := refuseOwnPayment(actor.ID, owner); err != nil {
+		return 0, err
+	}
+	if onHold == 1 {
+		return 0, ErrPayHeld
 	}
 	// Overwrite, never compare: the form's copies of these fields are display
 	// values from the entry screen, not input.
@@ -380,11 +436,6 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 		auditBefore = map[string]any{"paid_on_verbal": 0}
 		auditAfter = map[string]any{"paid_on_verbal": 1, "verbal_how": v.How, "verbal_on": v.On, "verbal_note": v.Note,
 			"verbal_recorded_by": actor.ID, "verbal_checked_by": actor.ID, "approval_recorded_at": approvedAt.Time}
-	}
-	// Money paid on a verbal approval has no in-app approval to stop the
-	// requester paying themselves, so the requester never may.
-	if paidOnVerbal == 1 && requesterID == actor.ID {
-		return 0, fmt.Errorf("%w: you cannot pay a request you raised yourself", ErrForbidden)
 	}
 	// approved_at is stored in UTC, but paid_on is a local calendar day (see
 	// validatePaymentTx), so the approval is converted to the server's local
@@ -635,8 +686,52 @@ func (s *Store) RaiseConcern(ctx context.Context, actor User, id int64, comment 
 	return tx.Commit()
 }
 
-// HoldRequest pauses an approved, not-already-held request so it cannot be
-// taken for processing. reason is required.
+// HoldStatuses are the statuses a hold applies to (ruling R3-10): an
+// approved request with Accounts review off, and with it on, one in Accounts
+// review or assigned for payment. A held request in any of them is paused:
+// nobody reserves, approves for payment or pays it until the hold is lifted.
+var HoldStatuses = []string{"approved", "accounts_review", "processing"}
+
+// ErrPayHeld refuses the payment of a request on hold.
+var ErrPayHeld = fmt.Errorf("%w: this request is on hold. Release the hold before recording its payment", ErrValidation)
+
+// heldSQL is the SQL test for a request r in effect on hold.
+const heldSQL = `r.on_hold=1 AND r.status IN ('approved','accounts_review','processing')`
+
+// MayHold reports whether a person holding payment:hold, with perms ps,
+// may put r on hold themselves (ruling R3-10): any approved request; one in
+// Accounts review if they are an Accounts Manager (accounts_review:approve);
+// one in processing if it is assigned to them. reviewOn is whether Accounts
+// review is switched on; the last two need it.
+func MayHold(ps PermissionSet, uid int64, r Request, reviewOn bool) bool {
+	return !r.OnHold && (r.Status == "approved" || reviewOn) && holdKeeper(ps, uid, r)
+}
+
+// MayUnhold reports whether that person may lift r's hold: the same people
+// as may place it (MayHold), whether or not review is still on, so a hold
+// placed while it was on can always be lifted by whoever placed it.
+func MayUnhold(ps PermissionSet, uid int64, r Request) bool {
+	return r.OnHold && holdKeeper(ps, uid, r)
+}
+
+// holdKeeper is who keeps holds on r in its status: anyone for an approved
+// request, an Accounts Manager for one in review, its assignee for one in
+// processing.
+func holdKeeper(ps PermissionSet, uid int64, r Request) bool {
+	switch r.Status {
+	case "approved":
+		return true
+	case "accounts_review":
+		return ps.Can("accounts_review", "approve")
+	case "processing":
+		return r.ProcessingBy != nil && *r.ProcessingBy == uid
+	}
+	return false
+}
+
+// HoldRequest pauses a request so it cannot be reserved, approved for
+// payment or paid, and asks the requester a question. reason is required.
+// Who may hold what is MayHold, checked on this transaction.
 func (s *Store) HoldRequest(ctx context.Context, actor User, id int64, reason string) error {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
@@ -650,14 +745,27 @@ func (s *Store) HoldRequest(ctx context.Context, actor User, id int64, reason st
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET on_hold=1, hold_reason=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='approved' AND on_hold=0`, reason, id)
+	req, ps, err := requestVisibleTx(ctx, tx, actor.ID, id)
 	if err != nil {
 		return err
 	}
-	if n, err := res.RowsAffected(); err != nil {
+	if !ps.Can("payment", "hold") {
+		return fmt.Errorf("%w: putting a request on hold needs the payment hold permission", ErrForbidden)
+	}
+	reviewOn, err := appSetting(ctx, tx, SettingAccountsReview)
+	if err != nil {
 		return err
-	} else if n == 0 {
-		return fmt.Errorf("%w: only an approved, not-already-held request can be held", ErrForbidden)
+	}
+	if !MayHold(ps, actor.ID, req, reviewOn == "1") {
+		return fmt.Errorf("%w: only an approved, not-already-held request can be held; with Accounts review on, the Accounts Manager can hold one in review and the assignee one assigned to them", ErrForbidden)
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET on_hold=1, hold_reason=?, updated_at=CURRENT_TIMESTAMP
+		WHERE id=? AND status=? AND on_hold=0 AND processing_by IS ?`, reason, id, req.Status, req.ProcessingBy)
+	if err != nil {
+		return err
+	}
+	if err := affectedOne(res); err != nil {
+		return err
 	}
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "hold", "payment_request", &id, actor.Name+" put the request on hold: "+reason)); err != nil {
 		return err
@@ -665,22 +773,31 @@ func (s *Store) HoldRequest(ctx context.Context, actor User, id int64, reason st
 	return tx.Commit()
 }
 
-// UnholdRequest lifts a hold. The route's permission (payment.hold) limits this
-// to Accounts.
+// UnholdRequest lifts a hold, for whoever MayUnhold allows, checked on this
+// transaction. The route also needs payment:hold, as placing one does.
 func (s *Store) UnholdRequest(ctx context.Context, actor User, id int64) error {
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET on_hold=0, hold_reason='', updated_at=CURRENT_TIMESTAMP WHERE id=? AND on_hold=1`, id)
+	req, ps, err := requestVisibleTx(ctx, tx, actor.ID, id)
 	if err != nil {
 		return err
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
+	if !req.OnHold {
 		return fmt.Errorf("%w: request is not on hold", ErrForbidden)
+	}
+	if !ps.Can("payment", "hold") || !MayUnhold(ps, actor.ID, req) {
+		return fmt.Errorf("%w: only whoever may hold this request can lift its hold: the Accounts Manager while it is in review, the assignee while it is being paid", ErrForbidden)
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET on_hold=0, hold_reason='', updated_at=CURRENT_TIMESTAMP
+		WHERE id=? AND on_hold=1 AND status=? AND processing_by IS ?`, id, req.Status, req.ProcessingBy)
+	if err != nil {
+		return err
+	}
+	if err := affectedOne(res); err != nil {
+		return err
 	}
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "unhold", "payment_request", &id, actor.Name+" lifted the hold")); err != nil {
 		return err
@@ -700,14 +817,14 @@ func accountsQueueCountsSQL(scope string, viewerID int64, staleCutoff string) (s
 		COALESCE(SUM(CASE WHEN r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0 THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0 THEN MAX(0,COALESCE(r.approved_amount, r.amount)-(SELECT COALESCE(SUM(ip.amount),0) FROM payments ip WHERE ip.request_id=r.id AND ip.voided_at IS NULL)) ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.on_hold=1 AND r.status='approved' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN ` + heldSQL + ` THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='partial_review' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by IS NOT NULL AND r.processing_by<>? THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? AND r.processing_at IS NOT NULL AND r.processing_at<=? THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='pending' AND r.urgent=1 THEN 1 ELSE 0 END),0),
 		(SELECT COUNT(*) FROM payment_requests r WHERE r.status IN ('completed','completed_partial') AND ` + scopeSQL + `)
-		FROM payment_requests r WHERE r.status IN ('approved','processing','partial_review','pending') AND ` + scopeSQL
+		FROM payment_requests r WHERE r.status IN ('approved','accounts_review','processing','partial_review','pending') AND ` + scopeSQL
 	args := []any{viewerID, viewerID, viewerID, staleCutoff}
 	args = append(args, scopeArgs...)
 	args = append(args, scopeArgs...)
@@ -774,11 +891,12 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		q += `r.status='processing' AND r.processing_by=?`
 		args = append(args, opts.ViewerID)
 	case "hold":
-		// A hold pauses an approved request and every writer that moves a
-		// request off 'approved' clears it, so the status test is belt and
-		// braces: it stops a row written before that rule existed from sitting
-		// in this tab for ever, being offered a reply that can change nothing.
-		q += `r.on_hold=1 AND r.status='approved'`
+		// A hold pauses a request in one of HoldStatuses, and every writer
+		// that moves a request out of them clears it, so the status test is
+		// belt and braces: it stops a row written before that rule existed
+		// from sitting in this tab for ever, being offered a reply that can
+		// change nothing.
+		q += heldSQL
 	case "partial_review":
 		q += `r.status='partial_review'`
 	case "paid":

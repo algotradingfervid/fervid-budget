@@ -149,7 +149,8 @@ func TestR2AdmformNotificationRuleNoChangeNoAudit(t *testing.T) {
 func TestR2AdmformNotificationRuleAuditHasBeforeAfter(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
-	actor, _, _ := seedRequestActors(t, s)
+	// The Admin makes the edit: only the Admin may change the Cc (R3-1).
+	_, actor, _ := seedRequestActors(t, s)
 	rule, err := s.NotificationSetting(ctx, "request_urgent")
 	if err != nil {
 		t.Fatal(err)

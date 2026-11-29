@@ -25,8 +25,8 @@ import (
 
 func TestReservationEntryPointReservesAndRedirects(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Reserve")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 500000)
+	_, headID := s.seedHead("Reserve")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 500000)
 	s.loginAdmin()
 
 	resp := s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{})
@@ -45,7 +45,7 @@ func TestReservationEntryPointReservesAndRedirects(t *testing.T) {
 func TestReservationConflictRendersScreenNotErrorPage(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Taken")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 3350000)
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 3350000)
 	// Someone already reserved it.
 	if err := s.st.ReserveRequest(s.ctx, admin, reqID); err != nil {
 		t.Fatal(err)
@@ -89,9 +89,9 @@ func TestReservationConflictRendersScreenNotErrorPage(t *testing.T) {
 func TestAccountsQueueRendersMetricsTabsAndRowActions(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Queue")
-	open := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 23500000)
-	mine := s.seedApprovedRequest(2, admin.ID, admin.ID, headID, 10000000)
-	held := s.seedApprovedRequest(3, admin.ID, admin.ID, headID, 2500000)
+	open := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 23500000)
+	mine := s.seedApprovedRequest(2, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 10000000)
+	held := s.seedApprovedRequest(3, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 2500000)
 	if err := s.st.ReserveRequest(s.ctx, admin, mine); err != nil {
 		t.Fatal(err)
 	}
@@ -207,9 +207,9 @@ func TestAccountsQueueSearchNarrowsRows(t *testing.T) {
 
 func TestPaymentPickerRendersComboAndTakenRows(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Picker")
-	open := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 10000000)
-	taken := s.seedApprovedRequest(2, admin.ID, admin.ID, headID, 3350000)
+	_, headID := s.seedHead("Picker")
+	open := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 10000000)
+	taken := s.seedApprovedRequest(2, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 3350000)
 	deepak := s.seedColleague("deepak@example.test", "Deepak Menon", "DeepakPass1234")
 	if err := s.st.ReserveRequest(s.ctx, deepak, taken); err != nil {
 		t.Fatal(err)
@@ -259,7 +259,7 @@ func TestPaymentPickerListsOnlyYourOwnRecentPayments(t *testing.T) {
 	admin, headID := s.seedHead("Recent")
 	deepak := s.seedColleague("deepak@example.test", "Deepak Menon", "DeepakPass1234")
 	// Deepak settles one; the admin must never see it under "paid by you".
-	theirs := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 500000)
+	theirs := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 500000)
 	if err := s.st.ReserveRequest(s.ctx, deepak, theirs); err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestPaymentPickerListsOnlyYourOwnRecentPayments(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The admin settles their own.
-	mine := s.seedApprovedRequest(2, admin.ID, admin.ID, headID, 400000)
+	mine := s.seedApprovedRequest(2, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 400000)
 	if err := s.st.ReserveRequest(s.ctx, admin, mine); err != nil {
 		t.Fatal(err)
 	}
@@ -298,8 +298,8 @@ func TestPaymentPickerListsOnlyYourOwnRecentPayments(t *testing.T) {
 
 func TestPaymentEntryScreenShowsReservationApprovalAndRule(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Entry")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 10000000)
+	_, headID := s.seedHead("Entry")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 10000000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 
@@ -396,8 +396,8 @@ func TestPaymentCreateRequiresReservedRequest(t *testing.T) {
 
 func TestSettlementPreviewWritesNothingAndRendersTheSheet(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Preview")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 10000000)
+	_, headID := s.seedHead("Preview")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 10000000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 
@@ -439,8 +439,8 @@ func TestSettlementPreviewWritesNothingAndRendersTheSheet(t *testing.T) {
 
 func TestSettlementPreviewMatchesRowAndNoJSFullPage(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("PreviewExact")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 500000)
+	_, headID := s.seedHead("PreviewExact")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 500000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	form := url.Values{"amount": {"5000.00"}, "paid_on": {"2026-07-25"}, "payment_mode": {"bank_transfer"}, "reference_no": {"N1"}}
@@ -469,7 +469,7 @@ func TestSettlementPreviewMatchesRowAndNoJSFullPage(t *testing.T) {
 func TestSettlementPreviewRefusesWhenTheReservationIsGone(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("PreviewLost")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 500000)
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 500000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	// An authorised colleague takes it away mid-flow.
@@ -489,8 +489,8 @@ func TestSettlementPreviewRefusesWhenTheReservationIsGone(t *testing.T) {
 
 func TestSettlementFlowCompletesAndShowsPaymentDetail(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Settle")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 10000000)
+	_, headID := s.seedHead("Settle")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 10000000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 
@@ -540,8 +540,8 @@ func TestSettlementFlowCompletesAndShowsPaymentDetail(t *testing.T) {
 
 func TestDoubleConfirmLandsOnTheExistingPayment(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Double")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 500000)
+	_, headID := s.seedHead("Double")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 500000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	form := url.Values{"submission_key": {"double-confirm-fixture"}, "request_id": {strconvFormat(reqID)}, "head_id": {strconvFormat(headID)}, "paid_on": {"2026-07-25"}, "amount": {"5000.00"}, "vendor_payee": {"Acme"}, "settlement": {"settled"}, "reference_no": {"N1"}}
@@ -566,8 +566,8 @@ func TestDoubleConfirmLandsOnTheExistingPayment(t *testing.T) {
 
 func TestPartialSettlementRoutesToReview(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Partial")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 500000)
+	_, headID := s.seedHead("Partial")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 500000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	form := url.Values{"request_id": {strconvFormat(reqID)}, "head_id": {strconvFormat(headID)}, "paid_on": {"2026-06-15"}, "amount": {"3000.00"}, "vendor_payee": {"Acme Landlord"}, "settlement": {"partial"}, "partial_reason": {"balance later"}, "reference_no": {"N2"}}
@@ -670,9 +670,9 @@ func TestPickerOffersNoTakeControlWithoutTheReservationGrant(t *testing.T) {
 // must not be offered to somebody the payment route would turn away.
 func TestRequesterReadsThePaymentOutcomeOnTheirOwnRequest(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Outcome")
+	_, headID := s.seedHead("Outcome")
 	requester := s.seedRequester("ravi@example.test", "Ravi Kumar", "RequesterPass123")
-	reqID := s.seedApprovedRequest(1, requester.ID, admin.ID, headID, 10000000)
+	reqID := s.seedApprovedRequest(1, requester.ID, s.accountsR3Approver(), headID, 10000000)
 
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
@@ -763,8 +763,10 @@ func TestAuditGlyphsStayMonochrome(t *testing.T) {
 func TestPaymentDetailHeadTrailAndProofReadLikeTheMockup(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Reads")
-	s.loginAdmin()
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 500000)
+	// The admin approved it and reads "Waiting on you"; a colleague pays it,
+	// since an approver may not (ruling R3-5).
+	s.accountsR3LoginPayer()
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), admin.ID, headID, 500000)
 	if _, err := s.st.DB().Exec(`INSERT INTO request_attachments(request_id,original_name,stored_path,mime_type,size_bytes,uploaded_by) VALUES(?,?,?,?,?,?)`,
 		reqID, "SE-26-27-1184.pdf", "req/SE.pdf", "application/pdf", 219136, admin.ID); err != nil {
 		t.Fatal(err)
@@ -781,6 +783,7 @@ func TestPaymentDetailHeadTrailAndProofReadLikeTheMockup(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	s.loginAdmin()
 	body := s.get(fmt.Sprintf("/payments/%d", payID))
 	mustContain(t, "payment detail", body,
 		// The waiting line is waitingOn's, so it says "you" to the manager it
@@ -802,11 +805,14 @@ func TestPaymentDetailHeadTrailAndProofReadLikeTheMockup(t *testing.T) {
 func TestPartialReviewScreenAndManagerDecision(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Review")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 9500000)
-	s.loginAdmin()
+	// The admin approved it and makes the partial decision; a colleague pays
+	// it, since an approver may not (ruling R3-5).
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), admin.ID, headID, 9500000)
+	s.accountsR3LoginPayer()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	form := url.Values{"request_id": {strconvFormat(reqID)}, "head_id": {strconvFormat(headID)}, "paid_on": {"2026-07-23"}, "amount": {"60000.00"}, "vendor_payee": {"Nova Print Works"}, "settlement": {"partial"}, "partial_reason": {"Vendor delivered 700 of the 1,000 copies."}, "reference_no": {"N9912"}}
 	requireStatus(t, s.postPayment(form), http.StatusSeeOther)
+	s.loginAdmin()
 
 	body := s.get(fmt.Sprintf("/requests/%d/partial-review", reqID))
 	mustContain(t, "partial review", body,
@@ -862,8 +868,10 @@ func TestPartialReviewScreenAndManagerDecision(t *testing.T) {
 func TestPartialReviewDecisionsBelongToTheRequestsOwnManager(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Owner")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 9500000)
-	s.loginAdmin()
+	// The admin is the request's manager; a colleague pays it, since an
+	// approver may not (ruling R3-5).
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), admin.ID, headID, 9500000)
+	s.accountsR3LoginPayer()
 	s.seedPartialReview(reqID, headID, "Vendor delivered 700 of the 1,000 copies.")
 
 	// A second person holding every verb and seeing every request, who simply
@@ -894,15 +902,18 @@ func TestPartialReviewDecisionsBelongToTheRequestsOwnManager(t *testing.T) {
 func TestPartialReviewThreadIsOneChronologicalStream(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Stream")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 9500000)
+	// The admin is the request's manager; a colleague pays it, since an
+	// approver may not (ruling R3-5).
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), admin.ID, headID, 9500000)
 	// A comment written long before the payment. Its own timestamp is the only
 	// thing that may decide where in the story it belongs.
 	if _, err := s.st.DB().Exec(`INSERT INTO request_comments(request_id,author_id,body,created_at) VALUES(?,?,?,?)`,
 		reqID, admin.ID, "EARLYWORD the invoice is already with the vendor", "2026-07-01 09:00:00"); err != nil {
 		t.Fatal(err)
 	}
-	s.loginAdmin()
+	s.accountsR3LoginPayer()
 	s.seedPartialReview(reqID, headID, "Vendor delivered 700 of the 1,000 copies.")
+	s.loginAdmin()
 
 	path := fmt.Sprintf("/requests/%d/partial-review", reqID)
 	body := s.get(path)
@@ -940,8 +951,8 @@ func TestPartialReviewThreadIsOneChronologicalStream(t *testing.T) {
 
 func TestReservationScreenReleaseAndReassign(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Release")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 10000000)
+	_, headID := s.seedHead("Release")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 10000000)
 	hash, _ := auth.HashPassword("DeepakPass1234")
 	deepakID, err := s.st.CreateUser(s.ctx, "deepak@example.test", "Deepak Menon", hash, "admin", true)
 	if err != nil {
@@ -995,8 +1006,8 @@ func TestReservationScreenReleaseAndReassign(t *testing.T) {
 // The reassign target is revealed by data-when; hidden is not validation.
 func TestReassignRefusesWithoutATargetServerSide(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("ReassignGuard")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 500000)
+	_, headID := s.seedHead("ReassignGuard")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 500000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	resp := s.postForm(fmt.Sprintf("/requests/%d/reassign", reqID), url.Values{"action": {"reassign"}, "reason": {"someone else"}, "confirm": {"on"}})
@@ -1014,8 +1025,8 @@ func TestReassignRefusesWithoutATargetServerSide(t *testing.T) {
 // than on a request they no longer hold.
 func TestReleaseReturnsTheRequestToTheQueue(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Released")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 4200000)
+	_, headID := s.seedHead("Released")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 4200000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 
@@ -1060,8 +1071,8 @@ func reservationHolder(t *testing.T, s *appTestServer, reqID int64) int64 {
 // permissions, so the screen must open for a role that holds only reassign.
 func TestReservationScreenOpensForAReassignOnlyRole(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("ReassignOnly")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 900000)
+	_, headID := s.seedHead("ReassignOnly")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 900000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 
@@ -1103,7 +1114,7 @@ func TestReservationScreenOpensForAReassignOnlyRole(t *testing.T) {
 func TestReservationScreenRefusesARequestTheCallerMayNotRead(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Scoped")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 700000)
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 700000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	deepak := s.seedColleague("deepak@example.test", "Deepak Menon", "DeepakPass1234")
@@ -1141,7 +1152,7 @@ func TestReservationScreenRefusesARequestTheCallerMayNotRead(t *testing.T) {
 func TestReassignOffersOnlyPeopleWhoCanWorkTheAccountsQueue(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Candidates")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 600000)
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 600000)
 	bystander := s.seedRequester("bystander@example.test", "Bystander Bhat", "BystanderPass1234")
 	colleague := s.seedColleague("deepak@example.test", "Deepak Menon", "DeepakPass1234")
 	s.loginAdmin()
@@ -1173,8 +1184,8 @@ func TestReassignOffersOnlyPeopleWhoCanWorkTheAccountsQueue(t *testing.T) {
 // posting to /reassign with no target and losing the typed reason.
 func TestReleaseIsTheReservationFormsDefaultButton(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("DefaultButton")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 300000)
+	_, headID := s.seedHead("DefaultButton")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 300000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 
@@ -1239,8 +1250,8 @@ func TestApprovalReassignmentIsNotAReservationEvent(t *testing.T) {
 // queue to the hold tab, and unholding moves it back.
 func TestHoldAndUnholdMoveTheRequestThroughTheQueue(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Hold")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 2500000)
+	_, headID := s.seedHead("Hold")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 2500000)
 	s.loginAdmin()
 
 	body := s.get("/accounts-queue")
@@ -1270,8 +1281,8 @@ func TestHoldAndUnholdMoveTheRequestThroughTheQueue(t *testing.T) {
 
 func TestStaleReservationScreenOffersTheFourChoices(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Stale")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 7800000)
+	_, headID := s.seedHead("Stale")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 7800000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	if _, err := s.st.DB().Exec(`UPDATE payment_requests SET processing_at=datetime('now','-26 hours') WHERE id=?`, reqID); err != nil {
@@ -1385,9 +1396,9 @@ func TestTheHoldBannerIsTheOnlyBannerOnAHeldRequest(t *testing.T) {
 // Resume on that row goes to the nudge, not back to the payment form.
 func TestTheQueueLinksAStaleReservationToTheNudgeScreen(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("StaleLink")
-	fresh := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 4400000)
-	old := s.seedApprovedRequest(2, admin.ID, admin.ID, headID, 7800000)
+	_, headID := s.seedHead("StaleLink")
+	fresh := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 4400000)
+	old := s.seedApprovedRequest(2, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 7800000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", fresh), url.Values{}), http.StatusSeeOther)
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", old), url.Values{}), http.StatusSeeOther)
@@ -1416,8 +1427,8 @@ func TestTheQueueLinksAStaleReservationToTheNudgeScreen(t *testing.T) {
 // exists while the request is reserved.
 func TestStaleScreenOffersFourChoicesThatAllLandSomewhereUsable(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("StaleFour")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 7800000)
+	_, headID := s.seedHead("StaleFour")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 7800000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	if _, err := s.st.DB().Exec(`UPDATE payment_requests SET processing_at=datetime('now','-26 hours') WHERE id=?`, reqID); err != nil {
@@ -1461,9 +1472,9 @@ func TestStaleScreenOffersFourChoicesThatAllLandSomewhereUsable(t *testing.T) {
 // is written with no payee at all, and the payment detail renders an empty h1.
 func TestTheVendorNameSurvivesTheWholeSettlementFlow(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Payee")
+	_, headID := s.seedHead("Payee")
 	const vendorName = "Sundaram Electricals Pvt Ltd"
-	reqID, _ := s.seedVendorRequest(1, admin.ID, admin.ID, headID, 500000, vendorName)
+	reqID, _ := s.seedVendorRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 500000, vendorName)
 	s.loginAdmin()
 
 	// The queue names the vendor, and searching for it finds the row.
@@ -1515,11 +1526,11 @@ func TestTheVendorNameSurvivesTheWholeSettlementFlow(t *testing.T) {
 // you".
 func TestTheConflictScreenNamesTheRealRefusal(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Conflict causes")
+	_, headID := s.seedHead("Conflict causes")
 	requester := s.seedRequester("conflict@example.test", "Conflict Requester", "ConflictPass123")
 
 	s.loginAdmin()
-	held := s.seedApprovedRequest(998, requester.ID, admin.ID, headID, 100000)
+	held := s.seedApprovedRequest(998, requester.ID, s.accountsR3Approver(), headID, 100000)
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/hold", held),
 		url.Values{"reason": {"Which cost centre is this?"}}), http.StatusSeeOther)
 	resp := s.postForm(fmt.Sprintf("/requests/%d/record-payment", held), url.Values{})

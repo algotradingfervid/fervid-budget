@@ -65,6 +65,10 @@ type Config struct {
 	// (and the SMTP password) to (FERVID_SMTP_ALLOWED_HOSTS, comma-separated,
 	// default none, which means no email is sent).
 	SMTPAllowedHosts []string
+	// BaseURL is the site address password-reset links are built from
+	// (FERVID_BASE_URL, such as https://budget.example.com). When it is unset
+	// they use the base URL saved on the notification rules screen.
+	BaseURL string
 	// AttachmentQuotaBytes caps the total size of stored attachments
 	// (FERVID_ATTACHMENT_QUOTA_MB, in megabytes, default 1024).
 	AttachmentQuotaBytes int64
@@ -104,6 +108,7 @@ func Load() Config {
 		SMTPPassword:         env("FERVID_SMTP_PASSWORD", ""),
 		TrustedProxies:       envList("FERVID_TRUSTED_PROXIES"),
 		SMTPAllowedHosts:     envList("FERVID_SMTP_ALLOWED_HOSTS"),
+		BaseURL:              strings.TrimSpace(os.Getenv("FERVID_BASE_URL")),
 		AttachmentQuotaBytes: int64(envInt("FERVID_ATTACHMENT_QUOTA_MB", 1024)) * 1024 * 1024,
 		LoginLimitPerIP:      envPositiveInt("FERVID_LOGIN_LIMIT_PER_IP", 30),
 		LoginLimitGlobal:     envPositiveInt("FERVID_LOGIN_LIMIT_GLOBAL", 300),

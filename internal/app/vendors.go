@@ -256,7 +256,7 @@ func (a *App) vendorDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Requ
 	if err != nil || stored.Status != "active" {
 		return false, err
 	}
-	open, err := a.st.OpenRequestsForVendor(r.Context(), id)
+	list, err := a.st.OpenRequestsForVendor(r.Context(), id)
 	if err != nil {
 		return false, err
 	}
@@ -265,24 +265,25 @@ func (a *App) vendorDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Requ
 		name = stored.Name
 	}
 	lead, consequence := "No open request names this vendor.", "New requests cannot choose an inactive vendor."
-	switch n := len(open); {
+	switch n := list.Total; {
 	case n == 1:
 		lead = "1 open request names this vendor."
 	case n > 1:
 		lead = fmt.Sprintf("%d open requests name this vendor.", n)
 	}
-	if len(open) > 0 {
+	if list.Total > 0 {
 		consequence = "They can still be approved and paid, and their screens will say the vendor is inactive. " + consequence
 	}
 	path := "/vendors/" + strconv.FormatInt(id, 10)
 	a.confirmDeactivation(w, r, DeactivationConfirm{
-		Heading:     "Deactivate " + name + "?",
-		Lead:        lead,
-		Consequence: consequence,
-		ConfirmText: "Deactivate this vendor",
-		Action:      path,
-		Back:        path,
-		Requests:    open,
+		Heading:       "Deactivate " + name + "?",
+		Lead:          lead,
+		Consequence:   consequence,
+		ConfirmText:   "Deactivate this vendor",
+		Action:        path,
+		Back:          path,
+		Requests:      list.Rows,
+		RequestsTotal: list.Total,
 	})
 	return true, nil
 }
@@ -469,6 +470,7 @@ func (a *App) vendorRelated(w http.ResponseWriter, r *http.Request) {
 		data.Audit = page.Entries
 		data.Page.Truncated = page.Truncated
 		data.Page.Total = page.Total
+		data.Page.Offset = page.Offset // an offset past the end shows the last page
 	}
 	if err != nil {
 		a.respondStoreError(w, r, err)

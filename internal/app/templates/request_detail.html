@@ -328,10 +328,10 @@
 {{template "request_thread" .}}
 
 {{$mine := eq .Request2.RequesterID .User.ID}}{{$mineToDecide := eq .Request2.ManagerID .User.ID}}
-{{$mayHold := .Perms.Can "payment" "hold"}}{{$held := activeHold .Request2}}
+{{$held := activeHold .Request2}}
 <div class="action-bar">
   {{/* The hold note joins this action bar; the screen only ever has one bar. */}}
-  {{if $held}}{{if $mayHold}}<span class="ab-note d-only">Releasing returns it to Approved — awaiting payment.</span>{{else}}<span class="ab-note d-only">Only Accounts can take this off hold.</span>{{end}}{{end}}
+  {{if $held}}{{if .MayUnhold}}<span class="ab-note d-only">{{if eq .Request2.Status "approved"}}Releasing returns it to Approved — awaiting payment.{{else}}Releasing the hold lets its payment go ahead.{{end}}</span>{{else}}<span class="ab-note d-only">Only Accounts can take this off hold.</span>{{end}}{{end}}
   <span class="row-end"></span>
   {{/* One action bar only: at phone width it sticks to the bottom of the viewport,
        so a second would sit on top of it. The payment link joins this bar. */}}
@@ -378,17 +378,23 @@
   {{/* Only Accounts places and lifts holds. "Keep on hold" means the accountant
        read the answer and decided it was not enough, so it just reloads this
        page rather than posting anything. */}}
-  {{if and $held $mayHold}}
+  {{if .MayUnhold}}
     <a class="btn outline" href="/requests/{{.Request2.ID}}">Keep on hold</a>
     <form method="post" action="/requests/{{.Request2.ID}}/unhold"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">Release hold</button></form>
   {{end}}
-  {{if and (not $held) (eq .Request2.Status "approved") $mayHold}}
+  {{/* An approved request, or with Accounts review on one in review (the
+       Accounts Manager) or assigned to the reader (ruling R3-10): .MayHold. */}}
+  {{if .MayHold}}
     <button class="btn outline" type="button" data-open="hold-sheet" popovertarget="hold-sheet">Put on hold</button>
+  {{end}}
+  {{/* A partly paid request whose balance will not be paid (ruling R3-3). */}}
+  {{if .MayCloseBalance}}
+    <button class="btn danger outline" type="button" data-open="close-balance-sheet" popovertarget="close-balance-sheet">Close: the balance will not be paid</button>
   {{end}}
   {{/* "Record payment" on the request itself when it is approved, unclaimed and
        not on hold. It posts to the same reservation route the payments queue
-       uses. */}}
-  {{if and (not $held) (eq .Request2.Status "approved") (not .Request2.ProcessingBy) (.Perms.Can "reservation" "reserve")}}
+       uses. Whoever raised or approved it may not pay it (ruling R3-5). */}}
+  {{if and (not $held) (eq .Request2.Status "approved") (not .Request2.ProcessingBy) (.Perms.Can "reservation" "reserve") (not (.Request2.RaisedOrApprovedBy .User.ID))}}
     <form method="post" action="/requests/{{.Request2.ID}}/record-payment"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">Record payment</button></form>
   {{end}}
   {{/* Hands the approval to a different approver, with a reason and a history
@@ -440,7 +446,7 @@
 
 {{/* Placing a hold uses the same .overlay > .sheet as every other reason on this
      page. The store refuses an empty reason, which is what the asterisk means. */}}
-{{if and (not $held) (eq .Request2.Status "approved") $mayHold}}
+{{if .MayHold}}
 <div class="overlay" id="hold-sheet" popover>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/hold">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -458,6 +464,32 @@
       <p class="hint" style="margin:0">{{.Request2.RequesterName}} is asked to answer. Nobody in Accounts can reserve or pay this until you release it.</p>
     </div>
     {{template "sheet_foot" (dict "ID" "hold-sheet" "Back" "Back" "Tone" "primary" "Submit" "Put on hold")}}
+  </form>
+</div>
+{{end}}
+
+{{/* Closing a partly paid request (ruling R3-3). A refused reason draws the
+     page again with this sheet open and the reason kept. */}}
+{{if .MayCloseBalance}}
+<div class="overlay" id="close-balance-sheet" {{template "decision_sheet_open" (dict "Page" . "ID" "close-balance-sheet")}}>
+  <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/close-balance">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="sh-head">
+      <div>
+        <h2>Close {{.Request2.Number}}</h2>
+        <p class="sh-sub">{{money .Request2.PaidAmount}} paid of {{money (approvedOf .Request2)}} approved · {{money (sub (approvedOf .Request2) .Request2.PaidAmount)}} will not be paid</p>
+      </div>
+      {{template "sheet_close" (dict "ID" "close-balance-sheet")}}
+    </div>
+    <div class="sh-body stack-12">
+      <div class="field">
+        <label for="cb-reason">Why the balance will not be paid <span class="req" aria-hidden="true">*</span></label><textarea id="cb-reason" name="reason" required minlength="10" maxlength="2000" placeholder="For example: the vendor cancelled the rest of the order. Everyone who can see this request reads it.">{{if eq .DecisionSheet "close-balance-sheet"}}{{.DecisionText}}{{end}}</textarea>
+        {{template "decision_sheet_error" (dict "Page" . "ID" "close-balance-sheet")}}
+        <span class="hint">At least 10 characters.</span>
+      </div>
+      <p class="hint" style="margin:0">The request closes with its balance written off, and the history records that you closed it and why. The payments already recorded stand, no new payment is made, and the balance leaves the payment queue.</p>
+    </div>
+    {{template "sheet_foot" (dict "ID" "close-balance-sheet" "Back" "Back" "Tone" "danger" "Submit" "Close the request")}}
   </form>
 </div>
 {{end}}

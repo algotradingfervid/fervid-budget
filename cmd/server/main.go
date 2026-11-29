@@ -93,13 +93,23 @@ func run(logger *slog.Logger) error {
 
 	if *restore != "" {
 		if err := store.Restore(context.Background(), *restore, cfg.DBPath, cfg.AttachmentDir); err != nil {
+			var refused *store.RestoreRefusedError
+			if errors.As(err, &refused) {
+				fmt.Fprintln(os.Stderr, "Restore refused: "+refused.Reason)
+			} else {
+				fmt.Fprintf(os.Stderr, "Restore failed: %v\n", err)
+			}
 			return fail("restore failed", err, "backup_path", *restore)
 		}
 		fmt.Printf("Restored backup from %s\n", *restore)
+		fmt.Println("Email that was waiting to be sent when the backup was taken is not sent again by itself: it is listed under failed emails on the Notifications screen, to retry or dismiss.")
 		return nil
 	}
 
 	db, err := store.Open(cfg.DBPath)
+	if errors.Is(err, store.ErrDatabaseTooNew) {
+		return fail("refusing to start: the database is newer than this build", err, "db_path", cfg.DBPath)
+	}
 	if err != nil {
 		return fail("database open failed", err)
 	}

@@ -487,6 +487,9 @@ type PaymentListOptions struct {
 	// PaidOnVerbal keeps only payments whose request was paid on a verbal
 	// approval: the ledger's "Paid on verbal approval" filter.
 	PaidOnVerbal bool
+	// ToMonth, when it is a later month than Month, widens the list to the
+	// range Month..ToMonth: one query for a whole report period.
+	ToMonth string
 }
 
 // Request is one payment request with the names its screens show joined in.

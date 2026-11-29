@@ -87,6 +87,8 @@ type migration struct {
 //	    invoice date; and an index on created_at for the similar-request
 //	    window (R2-10)
 //	v34 the "hold answered" notification rule, to the Accounts group (R2 USR-06)
+//	v35 index payments(head_id, paid_on) for a head's payments over a report
+//	    period (R3 PERF-04)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -425,6 +427,16 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 32, Name: "caps_indexes", Up: upCapsIndexes},
 	{Version: 33, Name: "request_invoice_key", Up: upInvoiceKey},
 	{Version: 34, Name: "hold_answered_notification", Up: upHoldAnsweredNotification},
+	{Version: 35, Name: "payments_head_paid_on_index", Up: upPaymentsHeadPaidOnIndex},
+}
+
+// upPaymentsHeadPaidOnIndex is migration v35, safe to re-run. A one-head
+// report lists that head's payments over the whole period; this index reads
+// just those, where idx_payments_paid_on would read every head's payments in
+// the period.
+func upPaymentsHeadPaidOnIndex(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_payments_head_paid_on ON payments(head_id, paid_on)`)
+	return err
 }
 
 // upCapsIndexes is migration v32, safe to re-run. The request-creation
@@ -1106,13 +1118,28 @@ func assignDefaultRoleTx(ctx context.Context, tx *sql.Tx, userID int64, legacyRo
 	return err
 }
 
-// migrate applies every registered migration whose Version is greater than the
-// database's current PRAGMA user_version, each inside its own transaction, then
-// stamps user_version. Re-running against a migrated DB is a no-op.
+// ErrDatabaseTooNew refuses a database whose user_version is above the newest
+// migration this build knows: a newer build has migrated it, and this one
+// would write rows that miss that build's columns and back-fills (JOB-03).
+var ErrDatabaseTooNew = errors.New("the database was migrated by a newer build of Fervid Budget")
+
+// migrate creates the base schema (schema.go), then applies every registered
+// migration whose Version is greater than the database's current PRAGMA
+// user_version, each inside its own transaction, then stamps user_version.
+// Re-running against a migrated DB is a no-op. A database newer than the
+// newest migration is refused with ErrDatabaseTooNew before any schema or row
+// is written. Only its journal mode may change: Open's DSN switches it to WAL
+// before migrate runs.
 func migrate(db *sql.DB) error {
 	var current int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&current); err != nil {
 		return fmt.Errorf("read user_version: %w", err)
+	}
+	if latest := migrations[len(migrations)-1].Version; current > latest {
+		return fmt.Errorf("%w: its schema version is %d, and the newest this build knows is %d. Run the newer build, or restore a backup taken before it was deployed", ErrDatabaseTooNew, current, latest)
+	}
+	if _, err := db.Exec(schemaSQL); err != nil {
+		return err
 	}
 	for _, m := range migrations {
 		if m.Version <= current {

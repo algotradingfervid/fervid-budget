@@ -128,6 +128,9 @@ type PageData struct {
 	ReportURL            string
 	ReportContext        string
 	ErrorCode            int
+	// ReportPaymentsPrevURL and ReportPaymentsNextURL page the payments listed
+	// under a one-head report ("" when there is no page that way).
+	ReportPaymentsPrevURL, ReportPaymentsNextURL string
 	// UrgencyReasonError marks .Error as the missing urgency reason, so the
 	// shell ties the alert to that field (data-server-error-for) for the script.
 	UrgencyReasonError bool
@@ -190,8 +193,12 @@ type PageData struct {
 
 	// Payment requests. Request2 is the request a screen is about (named so
 	// it is not confused with the *http.Request every handler holds).
-	Requests   []store.Request
-	Request2   store.Request
+	Requests []store.Request
+	Request2 store.Request
+	// Stored is, on the request edit screens, the request as it is stored.
+	// A field the form keeps without drawing is drawn when its stored value
+	// would be refused, so it can be seen and corrected (ruling R3-12).
+	Stored     store.Request
 	ReraisedAs int64 // the request a rejected Request2 was re-raised as, or 0
 	Similar    []store.Request
 	Settings   map[string]string
@@ -215,6 +222,10 @@ type PageData struct {
 	// cancelled (mayAskCancellation): the request page's one rule for its
 	// Request cancellation button and the lock banner's offer.
 	MayAskCancellation bool
+	// MayHold, MayUnhold and MayCloseBalance are whether the reader may put
+	// Request2 on hold or lift it (ruling R3-10), or close its unpaid balance
+	// (ruling R3-3): the request page's one rule for each button and sheet.
+	MayHold, MayUnhold, MayCloseBalance bool
 	// RecCategory is the recoverable category the form is on. Its Requires
 	// flags decide whether the project and counterparty fields are shown.
 	RecCategory store.RecoverableCategory
@@ -294,6 +305,9 @@ type PageData struct {
 	NotifOffset   int
 	NotifSettings []store.NotificationSetting
 	MailCfg       store.MailSettings
+	// MailAdmin is whether the viewer is the built-in Admin, the only one who
+	// may change the mail settings and the rules' fixed To and Cc (R3-1).
+	MailAdmin bool
 	// MailPortText is a refused SMTP port exactly as typed, shown in place of
 	// MailCfg.SMTPPort when it was not a number.
 	MailPortText string

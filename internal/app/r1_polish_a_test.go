@@ -51,8 +51,8 @@ func r1PolishAAllRequests(labels []string) []string {
 // payment is short.
 func TestR1PolishADeductionReasonStarFollowsTheStoreRule(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Star")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 5000000)
+	_, headID := s.seedHead("Star")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 5000000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	preview := func(amount string) string {

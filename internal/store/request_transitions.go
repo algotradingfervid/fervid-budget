@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"fervidbudget/internal/money"
 )
@@ -44,7 +45,7 @@ func affectedOne(res sql.Result) error {
 // requestStatuses lists every value payment_requests.status can hold, in
 // workflow order. There is no 'draft': a request exists only once submitted,
 // and the table's CHECK constraint forbids the value. 'On hold' is not a status
-// either: it is the on_hold flag on an approved request.
+// either: it is the on_hold flag on a request in one of HoldStatuses.
 var requestStatuses = map[string]bool{
 	"pending": true, "returned": true, "approved": true, "accounts_review": true, "rejected": true,
 	"withdrawn": true, "cancellation_requested": true, "cancelled": true,
@@ -64,13 +65,14 @@ var legalTransitions = map[string]map[string]bool{
 	// while it is off.
 	"pending": {"approved": true, "accounts_review": true, "returned": true, "rejected": true, "withdrawn": true},
 	// After approval the requester may ask for cancellation (freezing payment),
-	// or the approver may cancel outright.
-	"approved": {"cancellation_requested": true, "cancelled": true},
+	// or the approver may cancel outright. A partly paid one whose balance
+	// will not be paid closes as completed_partial (CloseBalance, ruling R3-3).
+	"approved": {"cancellation_requested": true, "cancelled": true, "completed_partial": true},
 	// In Accounts review the Accounts Manager may send the request back to its
 	// approver (-> pending), the requester may ask for cancellation and the
 	// approver may cancel, as on an approved request. Approve-and-assign moves
 	// it to 'processing' with its own guarded UPDATE, like a reservation.
-	"accounts_review": {"pending": true, "cancellation_requested": true, "cancelled": true},
+	"accounts_review": {"pending": true, "cancellation_requested": true, "cancelled": true, "completed_partial": true},
 	// cancellation_requested -> approved (or -> accounts_review, whichever it
 	// left) is used only when the approver declines the cancellation
 	// (DecideCancellation), never by ApproveRequest.
@@ -255,9 +257,10 @@ func (s *Store) WithdrawRequest(ctx context.Context, actor User, id int64) error
 // ApproveRequest records the approver's approval and the amount approved.
 // Only the request's approver may approve, never the requester, and only from
 // 'pending'. The approved amount is the most Accounts may pay, so it may be
-// lower than the amount asked for but never higher. A request whose required-by
-// month is locked cannot be approved. revisions binds the decision to the
-// request as the approver saw it (see checkDecisionRevision).
+// lower than the amount asked for but never higher. The lock of the
+// required-by month is not checked (R3-4): approving writes nothing into that
+// month, and the payment is judged by its own paid_on. revisions binds the
+// decision to the request as the approver saw it (see checkDecisionRevision).
 func (s *Store) ApproveRequest(ctx context.Context, actor User, id, approvedAmount int64, note string, revisions ...string) error {
 	if approvedAmount <= 0 {
 		return fmt.Errorf("%w: approved amount must be positive", ErrValidation)
@@ -298,15 +301,6 @@ func (s *Store) ApproveRequest(ctx context.Context, actor User, id, approvedAmou
 	}
 	if err := checkDecisionRevision(ctx, tx, before, revisions); err != nil {
 		return err
-	}
-	if len(before.NeededBy) >= 7 {
-		locked, e := isLocked(ctx, tx, before.NeededBy[:7])
-		if e != nil {
-			return e
-		}
-		if locked {
-			return ErrLockedMonth
-		}
 	}
 	// While Accounts review is switched on (CR-03/05), every approval goes to
 	// the Accounts Manager first instead of straight to Accounts.
@@ -412,7 +406,9 @@ func (s *Store) RejectRequest(ctx context.Context, actor User, id int64, reason 
 // reassignableStatuses are the states in which a request is waiting on its
 // approver, and so can be handed to another. They match the states the
 // deactivate-user warning lists (approverOpenStatuses), so every request that
-// warning tells the administrator to reassign can in fact be reassigned.
+// warning tells the administrator to reassign can in fact be reassigned. The
+// one exception is accounts_review: the warning lists it, but its approver is
+// replaced when it is sent back (AccountsSendBack), not reassigned.
 var reassignableStatuses = map[string]bool{
 	"pending": true, "returned": true, "cancellation_requested": true, "partial_review": true,
 }
@@ -759,8 +755,8 @@ func (s *Store) RequestCancellation(ctx context.Context, actor User, id int64, r
 	if err := refuseIfPaid(before); err != nil {
 		return err
 	}
-	// An Accounts hold is suspended, not removed. on_hold=1 must imply
-	// status='approved' (the hold tab, the hold pill and ReserveRequest rely on
+	// An Accounts hold is suspended, not removed. on_hold=1 must imply one of
+	// HoldStatuses (the hold tab, the hold pill and ReserveRequest rely on
 	// it), so the flag is cleared. hold_reason is kept: it is the accountant's
 	// unanswered question, and DecideCancellation restores the hold from it if
 	// the cancellation is declined. Screens show a hold only when on_hold=1, so
@@ -831,15 +827,15 @@ func (s *Store) DecideCancellation(ctx context.Context, actor User, id int64, ac
 		return fmt.Errorf("%w: there is no cancellation to decide on %s", ErrValidation, statusPhrase(before.Status))
 	}
 	// A declined cancellation returns the request to where it was asked from:
-	// approved, or Accounts review (CR-03/05). Only an approved request can
-	// have had a hold.
+	// approved, or Accounts review (CR-03/05), with its hold, if it had one
+	// (ruling R3-10).
 	if !accept {
 		var prev string
 		if err := tx.QueryRowContext(ctx, `SELECT pre_cancel_status FROM payment_requests WHERE id=?`, id).Scan(&prev); err != nil {
 			return err
 		}
 		if prev == "accounts_review" {
-			to, holdSQL = prev, `, on_hold=0`
+			to = prev
 		}
 	}
 	if accept {
@@ -983,6 +979,79 @@ func (s *Store) ContinuePartial(ctx context.Context, actor User, id int64, note 
 		return err
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name, Action: "continue_payment", EntityType: "payment_request", EntityID: &id, Summary: actor.Name + " kept the approved balance payable: " + strings.TrimSpace(note)}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// MinCloseReasonRunes is the shortest reason CloseBalance accepts.
+const MinCloseReasonRunes = 10
+
+// BalanceClosable reports whether r is a partly paid request with a balance
+// still to pay and nobody paying it: approved, or in Accounts review while
+// that is on. CloseBalance can close it (ruling R3-3).
+func (r Request) BalanceClosable() bool {
+	return r.AwaitingPayment() && r.PaidAmount > 0 && r.PaidAmount < approvedOf(r)
+}
+
+// MayCloseBalance reports whether a person with permissions ps may close
+// r's balance: its approver holding approval:accept_partial, as for
+// accepting a shortfall, or anyone holding payment:settle.
+func MayCloseBalance(ps PermissionSet, uid int64, r Request) bool {
+	return (r.ManagerID == uid && ps.Can("approval", "accept_partial")) || ps.Can("payment", "settle")
+}
+
+// CloseBalance closes a partly paid request whose balance will not be paid
+// (ruling R3-3), say because the vendor cancelled the rest of the order. It
+// becomes completed_partial, as an accepted shortfall does, with no new
+// payment: the payments already recorded stand and the balance is written
+// off. The request leaves every payable queue and total, and any hold and any
+// deduction lines set for its next payment go with it. The reason, of at
+// least MinCloseReasonRunes characters, is recorded in its history.
+func (s *Store) CloseBalance(ctx context.Context, actor User, id int64, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if utf8.RuneCountInString(reason) < MinCloseReasonRunes {
+		return fmt.Errorf("%w: Write why the balance will not be paid, in at least %d characters.", ErrValidation, MinCloseReasonRunes)
+	}
+	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
+		return err
+	}
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	before, ps, err := requestVisibleTx(ctx, tx, actor.ID, id)
+	if err != nil {
+		return err
+	}
+	if !MayCloseBalance(ps, actor.ID, before) {
+		return fmt.Errorf("%w: only the approver, or Accounts with the settle permission, can close the balance", ErrForbidden)
+	}
+	if !canTransition(before.Status, "completed_partial") || !before.BalanceClosable() {
+		return fmt.Errorf("%w: only an approved request that is partly paid, with a balance left and nobody paying it, can be closed this way", ErrValidation)
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='completed_partial', on_hold=0, hold_reason='',
+		assigned_by=NULL, assign_note='', updated_at=CURRENT_TIMESTAMP
+		WHERE id=? AND status=? AND processing_by IS NULL
+		AND EXISTS (SELECT 1 FROM payments p WHERE p.request_id=payment_requests.id AND p.voided_at IS NULL)`, id, before.Status)
+	if err != nil {
+		return err
+	}
+	if err := affectedOne(res); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM request_deductions WHERE request_id=?`, id); err != nil {
+		return err
+	}
+	after, err := requestInTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
+		Action: "close_balance", EntityType: "payment_request", EntityID: &id,
+		Summary: actor.Name + " closed the request with " + money.FormatPaise(approvedOf(before)-before.PaidAmount) + " not paid: " + reason,
+		Before:  before, After: after}); err != nil {
 		return err
 	}
 	return tx.Commit()

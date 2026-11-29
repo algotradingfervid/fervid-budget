@@ -178,6 +178,9 @@ func (a *App) routes(mux *http.ServeMux) {
 	read("GET /requests/{id}/partial-review", "request", "view", a.requestPartialReview)
 	write("POST /requests/{id}/accept-partial", "approval", "accept_partial", a.requestAcceptPartial)
 	write("POST /requests/{id}/raise-concern", "approval", "accept_partial", a.requestRaiseConcern)
+	// R3-3: the approver or Accounts closes a partly paid request whose
+	// balance will not be paid; the store checks which of them the caller is.
+	signedInForm("POST /requests/{id}/close-balance", a.requestCloseBalance)
 
 	// Accounts review (CR-03/05): the Accounts Manager approves a request for
 	// payment with its deductions and assigns it, or sends it back.

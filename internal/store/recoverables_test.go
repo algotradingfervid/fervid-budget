@@ -773,6 +773,9 @@ func TestRecoverableRequestClosesOnPaymentRetainingClassification(t *testing.T) 
 	ctx := context.Background()
 	s := newTestStore(t)
 	actor, headID := seedActorAndHead(t, s)
+	// Somebody else pays it: nobody pays a request they raised or approved
+	// (ruling R3-5).
+	payer := seedUser(t, s, "payer@example.com", "Pat Payer", "admin")
 	catID := recoverableCategoryID(t, s, "emd")
 	// An approved + reserved (processing) recoverable request, ready to settle.
 	reqID := insertRequestRow(t, s, requestRow{
@@ -780,10 +783,10 @@ func TestRecoverableRequestClosesOnPaymentRetainingClassification(t *testing.T) 
 		"recoverable_category": "emd", "recoverable_category_id": catID, "project_id": nil, "head_id": headID, "amount": 500000,
 		"purpose": "Tender EMD", "expected_return_date": "2027-06-30", "repayment_notes": "Refund on award",
 		"requester_id": actor.ID, "manager_id": actor.ID, "approved_amount": 500000, "approved_by": actor.ID, "approved_at": sqlNow,
-		"processing_by": actor.ID, "processing_at": sqlNow, "submitted_at": sqlNow,
+		"processing_by": payer.ID, "processing_at": sqlNow, "submitted_at": sqlNow,
 	})
 
-	if _, err := historicalSettlement(ctx, s, actor, reqID,
+	if _, err := historicalSettlement(ctx, s, payer, reqID,
 		PaymentInput{HeadID: headID, PaidOn: "2026-02-20", Amount: 500000, VendorPayee: "State PWD"}, "settled", "", nil); err != nil {
 		t.Fatalf("RecordPaymentForRequest: %v", err)
 	}

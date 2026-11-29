@@ -39,7 +39,7 @@ var (
 func TestPaymentEditFormOffersTheSettlementModeList(t *testing.T) {
 	s := newAppTestServer(t)
 	actor, head := s.seedHead("Mode list")
-	reqID, _ := s.seedVendorRequest(881, actor.ID, actor.ID, head, 10000, "Mode List Supplier")
+	reqID, _ := s.seedVendorRequest(881, s.accountsR3Raiser(), s.accountsR3Approver(), head, 10000, "Mode List Supplier")
 	// "Bank transfer" is how older rows spell it, and it is not in the seeded
 	// "Payment modes offered" setting.
 	payID, err := s.st.CreatePayment(s.ctx, actor, store.PaymentInput{HeadID: head, PaidOn: "2026-06-15", Amount: 5000, VendorPayee: "Legacy", PaymentMode: "Bank transfer"})

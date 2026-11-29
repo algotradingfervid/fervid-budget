@@ -186,6 +186,11 @@ func RestoreBackup(ctx context.Context, opts RestoreOptions) error {
 	if _, err := os.Stat(backupDB); err != nil {
 		return err
 	}
+	if info, err := os.Stat(backupAttachments); errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()) {
+		return &RestoreRefusedError{Reason: fmt.Sprintf("the backup %s has no attachments folder, so restoring it would delete every attachment file. Nothing was changed. Copy the whole backup folder, including attachments, and run the restore again.", opts.BackupPath)}
+	} else if err != nil {
+		return err
+	}
 	unlock, err := lockLiveDB(ctx, opts.DBPath)
 	if err != nil {
 		return err
@@ -216,7 +221,7 @@ func RestoreBackup(ctx context.Context, opts RestoreOptions) error {
 
 	// Relocation changes the directory serving files. Rewrite metadata only in
 	// this private staging copy; the immutable backup and the live DB are untouched.
-	if err := rebaseRestoredAttachments(ctx, newDB, opts.BackupPath, opts.AttachmentDir); err != nil {
+	if err := prepareRestoredDB(ctx, newDB, opts.BackupPath, newAttachments, opts.AttachmentDir); err != nil {
 		return errors.Join(err, os.Remove(newDB), os.RemoveAll(newAttachments))
 	}
 
@@ -250,6 +255,13 @@ func RestoreBackup(ctx context.Context, opts RestoreOptions) error {
 	}
 	return errors.Join(cleanupErrs...)
 }
+
+// RestoreRefusedError refuses a restore because the backup is incomplete:
+// restoring it would lose attachment files (ruling R3-2). Nothing live has
+// been changed when it is returned. Reason is a sentence for the operator.
+type RestoreRefusedError struct{ Reason string }
+
+func (e *RestoreRefusedError) Error() string { return "restore refused: " + e.Reason }
 
 // ErrDatabaseInUse refuses a restore while the live database is open in
 // another process, such as the running server.
@@ -354,7 +366,10 @@ func restoreDBSidecars(dbPath string, moved map[string]string) error {
 // PruneBackups applies the retention policy: every backup younger than keepDays is
 // kept, and so is the newest backup of each of the keepMonths calendar months
 // before the current one. Every other finished backup is removed; ".tmp"
-// folders are left to CreateBackup's stale clean-up. A backup's
+// folders are left to CreateBackup's stale clean-up. A backup stamped after
+// now (a clock that ran ahead, a folder copied from a host whose time is
+// ahead, or a clock that jumped back) is kept, because now itself may be the
+// wrong time, but it is never a month's backup. A backup's
 // age is the timestamp in its folder name (the time CreateBackup stamped on it),
 // which survives a copy to another disk; a folder whose name carries no time
 // falls back to its mtime and is never a month's backup.
@@ -389,7 +404,7 @@ func PruneBackups(backupDir string, keepDays, keepMonths int, now time.Time) err
 			c.at = info.ModTime()
 		}
 		backups = append(backups, c)
-		if c.fromName && keepMonths > 0 && !c.at.Before(firstMonth) {
+		if c.fromName && keepMonths > 0 && !c.at.Before(firstMonth) && !c.at.After(now) {
 			month := c.at.Format("2006-01")
 			if cur, ok := newestOfMonth[month]; !ok || c.at.After(cur.at) || (c.at.Equal(cur.at) && c.name > cur.name) {
 				newestOfMonth[month] = c
@@ -672,12 +687,15 @@ func rollbackReplace(target, oldPath string) error {
 	return nil
 }
 
-// rebaseRestoredAttachments rewrites every stored attachment path in the
-// database copy at dbPath so it points under targetDir, keeping each file's
-// path relative to the attachment folder recorded in the backup's manifest.
-// A path outside that folder is a validation error, which stops the restore
-// before anything live is touched.
-func rebaseRestoredAttachments(ctx context.Context, dbPath, backupPath, targetDir string) error {
+// prepareRestoredDB readies the staged database copy at dbPath, in one
+// transaction, before anything live is touched:
+//   - Every stored attachment path is rewritten to point under targetDir,
+//     keeping each file's path relative to the attachment folder recorded in
+//     the backup's manifest. A path outside that folder is a validation error.
+//   - Each of those files must be in the staged attachment copy
+//     (stagedAttachments), or the restore is refused (ruling R3-2).
+//   - Mail still queued or sending is marked failed (holdRestoredMailTx).
+func prepareRestoredDB(ctx context.Context, dbPath, backupPath, stagedAttachments, targetDir string) error {
 	contents, err := os.ReadFile(filepath.Join(backupPath, backupManifestFile))
 	if err != nil {
 		return fmt.Errorf("read restore manifest: %w", err)
@@ -704,6 +722,7 @@ func rebaseRestoredAttachments(ctx context.Context, dbPath, backupPath, targetDi
 		return err
 	}
 	defer tx.Rollback()
+	missing, firstMissing := 0, ""
 	for _, table := range []string{"payment_attachments", "request_attachments"} {
 		var exists int
 		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&exists); err != nil {
@@ -733,6 +752,15 @@ func rebaseRestoredAttachments(ctx context.Context, dbPath, backupPath, targetDi
 				rows.Close()
 				return fmt.Errorf("%w: attachment %d in %s is outside the recorded backup attachment root", ErrValidation, id, table)
 			}
+			if info, err := os.Lstat(filepath.Join(stagedAttachments, relative)); err != nil || !info.Mode().IsRegular() {
+				if err != nil && !errors.Is(err, fs.ErrNotExist) {
+					rows.Close()
+					return err
+				}
+				if missing++; firstMissing == "" {
+					firstMissing = relative
+				}
+			}
 			updates = append(updates, update{id, filepath.Join(targetRoot, relative)})
 		}
 		if err = rows.Err(); err != nil {
@@ -746,7 +774,36 @@ func rebaseRestoredAttachments(ctx context.Context, dbPath, backupPath, targetDi
 			}
 		}
 	}
+	if missing > 0 {
+		what := "a stored attachment has no file in the backup's attachments folder (" + firstMissing + ")"
+		if missing > 1 {
+			what = fmt.Sprintf("%d stored attachments have no file in the backup's attachments folder (the first is %s)", missing, firstMissing)
+		}
+		return &RestoreRefusedError{Reason: what + ", so restoring it would lose attachment files. Nothing was changed. Use a complete copy of the backup folder and run the restore again."}
+	}
+	if err = holdRestoredMailTx(ctx, tx, time.Now()); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// MsgMailHeldByRestore is the last error of mail a restore held back.
+const MsgMailHeldByRestore = "Held back by a restore: this email may already have been sent before the restore. Retry it only if it is still needed, or dismiss it."
+
+// holdRestoredMailTx marks mail that was queued or sending in the backup as
+// failed at now, so a restore never sends it again by itself: the admin
+// retries or dismisses it on the Notifications screen (ruling R3-2). A held
+// password-reset email drops its link, as one given up on does. A backup made
+// before the outbox existed has nothing to hold.
+func holdRestoredMailTx(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='mail_outbox'`).Scan(&exists); err != nil || exists == 0 {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE mail_outbox SET status='failed', failed_at=?, last_error=?, claim_token='',
+		body=CASE WHEN event=? THEN '' ELSE body END
+		WHERE status IN ('queued','sending')`, now.UTC(), MsgMailHeldByRestore, MailEventPasswordReset)
+	return err
 }
 
 // relativeToSourceRoot returns stored's path relative to the attachment folder

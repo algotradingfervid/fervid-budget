@@ -160,16 +160,14 @@ func (a *App) takePaymentOutcome(w http.ResponseWriter, r *http.Request, payID i
 // older payment without a request shows its own history and whether its month
 // is locked.
 //
-// Whoever may not read the payment gets the same 404 as for a missing one: for
-// a linked payment that is anyone whose request scope does not reach the
-// request, otherwise anyone whose payment scope does not reach the payment.
+// Whoever may not read the payment (canReadPayment) gets the same 404 as for a
+// missing one.
 func (a *App) paymentDetail(w http.ResponseWriter, r *http.Request) {
-	id := pathID(r)
-	p, err := a.st.Payment(r.Context(), id)
-	if err != nil {
-		a.respondStoreError(w, r, err)
+	p, ok := a.loadReadablePayment(w, r)
+	if !ok {
 		return
 	}
+	id := p.ID
 	atts, err := a.st.Attachments(r.Context(), id)
 	if err != nil {
 		a.respondStoreError(w, r, err)
@@ -179,11 +177,6 @@ func (a *App) paymentDetail(w http.ResponseWriter, r *http.Request) {
 		req, rerr := a.st.Request(r.Context(), *p.RequestID)
 		if rerr != nil {
 			a.respondStoreError(w, r, rerr)
-			return
-		}
-		if !a.canSeeRequest(r, req) {
-			a.respondError(w, r, http.StatusNotFound, "The requested record was not found.",
-				fmt.Errorf("payment %d belongs to request %d, outside the caller's data scope", p.ID, req.ID))
 			return
 		}
 		trail, terr := a.mergedTrail(r, req.ID)
@@ -205,12 +198,6 @@ func (a *App) paymentDetail(w http.ResponseWriter, r *http.Request) {
 			Title: "Payment · " + req.Number, Payment: p, Request2: req, PayDeductions: ded,
 			Attachments: atts, RequestAtts: reqAtts, Audit: trail, Outcome: a.takePaymentOutcome(w, r, p.ID),
 		})
-		return
-	}
-	u := auth.CurrentUser(r)
-	if !store.PaymentScopeReaches(a.auth.Scope(u, "payment"), u.ID, p) {
-		a.respondError(w, r, http.StatusNotFound, "The requested record was not found.",
-			fmt.Errorf("payment %d is outside the caller's payment scope", p.ID))
 		return
 	}
 	audit, err := a.st.Audit(r.Context(), "payment", id, 50)

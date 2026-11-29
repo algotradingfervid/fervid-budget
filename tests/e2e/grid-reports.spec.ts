@@ -9,6 +9,7 @@ import {
   createApproverUser,
   login,
   openNewUserSheet,
+  payerPage,
   settlePayment,
   thisMonth,
   today
@@ -123,31 +124,35 @@ test('recoverables-1/-2, grid-2, grid-1 — a recoverable never reaches the grid
   await adminPage.goto('/payments/new');
   const pickRow = adminPage.locator('.co', { has: adminPage.locator(`text=EMD ${runId}`) }).first();
   if (await pickRow.count()) assertNoDanglingSlash(await pickRow.innerText(), 'the payment picker row');
-  await adminPage.goto('/accounts-queue?tab=approved');
-  await adminPage
+  // The admin raised it, so an accountant takes and pays it (ruling R3-5).
+  const pay = await payerPage(adminPage);
+  await pay.goto('/accounts-queue?tab=approved');
+  await pay
     .locator('tr')
-    .filter({ has: adminPage.locator(`a[href="/requests/${id}"]`) })
+    .filter({ has: pay.locator(`a[href="/requests/${id}"]`) })
     .getByRole('button', { name: 'Take for processing' })
     .click();
-  await expect(adminPage).toHaveURL(new RegExp(`/payments/new\\?request=${id}$`));
-  const chargeTo = adminPage.locator('dt', { hasText: 'Charge to' }).locator('xpath=following-sibling::dd[1]');
+  await expect(pay).toHaveURL(new RegExp(`/payments/new\\?request=${id}$`));
+  const chargeTo = pay.locator('dt', { hasText: 'Charge to' }).locator('xpath=following-sibling::dd[1]');
   await expect(chargeTo, 'a recoverable is named on the reservation screen').toContainText('Recoverable');
   assertNoDanglingSlash(await chargeTo.innerText(), 'Charge to');
-  await shoot(adminPage, 'rec2-reserve-1440');
-  await adminPage.setViewportSize(PHONE);
-  await shoot(adminPage, 'rec2-reserve-390');
-  await adminPage.setViewportSize(DESKTOP);
+  await shoot(pay, 'rec2-reserve-1440');
+  await pay.setViewportSize(PHONE);
+  await shoot(pay, 'rec2-reserve-390');
+  await pay.setViewportSize(DESKTOP);
 
-  await adminPage.getByLabel('Amount actually paid').fill(amount);
-  await adminPage.getByLabel('Paid on').fill(today());
-  await adminPage.getByLabel('Payment mode').selectOption('neft');
-  await adminPage.getByLabel('Transaction / UTR reference').fill(`UTR${id}`);
-  await adminPage.getByRole('button', { name: /Payment settled/ }).click();
-  const sheet = adminPage.locator('.overlay .sheet');
+  await pay.getByLabel('Amount actually paid').fill(amount);
+  await pay.getByLabel('Paid on').fill(today());
+  await pay.getByLabel('Payment mode').selectOption('neft');
+  await pay.getByLabel('Transaction / UTR reference').fill(`UTR${id}`);
+  await pay.getByRole('button', { name: /Payment settled/ }).click();
+  const sheet = pay.locator('.overlay .sheet');
   await sheet.locator('input[name="settlement"][value="settled"]').check();
   await sheet.getByRole('button', { name: 'Confirm and save payment' }).click();
-  await expect(adminPage).toHaveURL(/\/payments\/\d+$/);
-  const payPath = new URL(adminPage.url()).pathname;
+  await expect(pay).toHaveURL(/\/payments\/\d+$/);
+  const payPath = new URL(pay.url()).pathname;
+  await pay.context().close();
+  await adminPage.goto(payPath);
 
   const meta = adminPage.locator('.req-head .rh-meta').first();
   await expect(meta, 'the payment detail names the recoverable').toContainText('Recoverable · Operations');

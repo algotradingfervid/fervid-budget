@@ -81,10 +81,6 @@ func Open(path string) (*Store, error) {
 	// after a while bounds the damage. Closing a connection rolls its transaction
 	// back.
 	db.SetConnMaxLifetime(5 * time.Minute)
-	if _, err := db.Exec(schemaSQL); err != nil {
-		db.Close()
-		return nil, err
-	}
 	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, err

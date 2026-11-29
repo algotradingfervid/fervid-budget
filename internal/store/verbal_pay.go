@@ -62,11 +62,8 @@ func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked b
 	} else if on == "1" && !ps.Can("accounts_review", "approve") {
 		return fmt.Errorf("%w: while Accounts review is on, only an Accounts Manager may pay on a verbal approval", ErrForbidden)
 	}
-	if req.RequesterID == actor.ID {
-		return fmt.Errorf("%w: you cannot pay a request you raised yourself", ErrForbidden)
-	}
-	if req.ManagerID == actor.ID {
-		return fmt.Errorf("%w: you are the approver — approve it in the app instead", ErrForbidden)
+	if err := refuseOwnPayment(actor.ID, req); err != nil {
+		return err
 	}
 	if req.Status != "pending" {
 		return fmt.Errorf("%w: only a request awaiting approval can be paid on a verbal approval", ErrForbidden)
@@ -78,16 +75,6 @@ func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked b
 	// showed (ruling R2-5): an edit since then refuses the payment.
 	if err := requireRevision(ctx, tx, req, revision, MsgVerbalChanged); err != nil {
 		return err
-	}
-	// The stand-in is an approval, so it obeys ApproveRequest's month lock.
-	if len(req.NeededBy) >= 7 {
-		locked, err := isLocked(ctx, tx, req.NeededBy[:7])
-		if err != nil {
-			return err
-		}
-		if locked {
-			return ErrLockedMonth
-		}
 	}
 	how, on, note := req.VerbalHow, req.VerbalOn, req.VerbalNote
 	var recordedBy any // NULL stays NULL
@@ -165,11 +152,12 @@ func payVerbalLabel(v VerbalApproval) string {
 // 'pending'. It clears the stand-in approval and the check; a verbal approval
 // the requester recorded is kept, one Accounts entered is cleared with it.
 // The deductions the pay-out set go too (ruling R1-9): no payment carried
-// them, and the next approval is reviewed afresh. It reports false, changing
-// nothing, for any other request.
+// them, and the next approval is reviewed afresh. A hold goes as well: a
+// pending request cannot be on hold. It reports false, changing nothing, for
+// any other request.
 func releaseVerbalReservationTx(ctx context.Context, tx *sql.Tx, id int64) (bool, error) {
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='pending', processing_by=NULL, processing_at=NULL,
-		approved_amount=NULL, approved_by=NULL, approved_at=NULL, `+verbalPayoutResetSQL+`
+		approved_amount=NULL, approved_by=NULL, approved_at=NULL, on_hold=0, hold_reason='', `+verbalPayoutResetSQL+`
 		verbal_how=CASE WHEN verbal_recorded_by=requester_id THEN verbal_how ELSE '' END,
 		verbal_on=CASE WHEN verbal_recorded_by=requester_id THEN verbal_on ELSE NULL END,
 		verbal_note=CASE WHEN verbal_recorded_by=requester_id THEN verbal_note ELSE '' END,

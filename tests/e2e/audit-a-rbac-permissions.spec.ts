@@ -412,17 +412,20 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     { id: 'RT-19', method: 'POST', path: () => `/payments/${W.payId}/attachments`, gate: 'attachment:create' }
   ]);
   // RT-20 serves *payment* documents and nothing else, and it resolves the
-  // attachment to its payment before serving it: `canReadPayment` applies the
-  // request's own row scope, the same rule `paymentDetail` runs, so a document
-  // is never a way around the request's visibility. A Requester holds
-  // attachment:view, so the gate opens and the ownership check does the work:
-  // the bank advice on somebody else's request is refused as **404**, because
+  // attachment to its payment before serving it: `canReadPayment` is the one
+  // payment rule (ruling R3-6), the same one `paymentDetail` and the ledger
+  // run: payment:view, a payment scope that reaches the payment, and a request
+  // scope that reaches its request. So a document is never a way around the
+  // payment's or the request's visibility. A Requester and a Manager hold
+  // attachment:view, so the gate opens and the rule does the work: the
+  // Requester cannot see the request, and the Manager, who can, holds no
+  // payment:view or payment scope. Both are refused as **404**, because
   // attachment ids are small sequential integers and a distinguishable refusal
   // would let a caller enumerate the whole table.
   matrixTest('TC-A-M14', 'attachment:view', () => [
     {
       id: 'RT-20', method: 'GET', path: () => `/attachments/${W.payAttId}`, gate: 'attachment:view',
-      over: { 'C-req': 404 }
+      over: { 'C-req': 404, 'C-mgr': 404 }
     }
   ]);
 
@@ -1284,15 +1287,31 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     ).toBe(true);
   });
 
-  test('TC-A-93 — a Manager reads the same attachment, and the scope check is what still guards it', async () => {
-    // The Manager role holds attachment:view so an approver can open the
-    // documents on the request they are asked to approve. The grant is not a
-    // skeleton key: attachmentDownload still asks canReadPayment, which for a
-    // request-linked payment defers to whether the caller may see that request.
-    // A Manager may, so this resolves; the verb opens the door and the scope
-    // decides who walks through it.
+  test('TC-A-93 — a Manager who can see the request is still refused the bank advice, because the payment rule guards it', async () => {
+    // The Manager role holds attachment:view, and its request scope reaches the
+    // request. The grant is not a skeleton key: attachmentDownload asks
+    // canReadPayment, the one payment rule the ledger also follows (ruling
+    // R3-6): payment:view, a payment scope that reaches the payment, and a
+    // request scope that reaches its request. A Manager holds no payment:view
+    // and no payment scope, so a bank advice the ledger would never show them
+    // is refused as not-found, like any id they may not read.
     const probe = await probeGet(W.callers['C-mgr'].page, `/attachments/${W.payAttId}`);
-    expect(probe.status, 'an approver can read the documents on a request they can see').toBe(200);
+    expect(probe.status, 'a Manager has no payment access, so the bank advice answers 404').toBe(404);
+    expect(
+      probe.body.includes(`bank-advice-${W.runId}`),
+      'and no part of the file comes back with the refusal'
+    ).toBe(false);
+
+    // The control: an accountant, whose payment scope is all, is served the
+    // same file over the same URL.
+    const acc = await W.callers['C-acc'].page.request.get(new URL(`/attachments/${W.payAttId}`, W.baseURL).toString(), {
+      maxRedirects: 0, failOnStatusCode: false
+    });
+    expect(acc.status(), 'an accountant with payment scope all is served the bank advice').toBe(200);
+    expect(
+      (acc.headers()['content-disposition'] ?? '').includes(`bank-advice-${W.runId}`),
+      'and it is the real bank advice, so the 404 above is the payment rule'
+    ).toBe(true);
   });
 
   test('TC-A-94 — the Download link on a request document resolves to that document and nothing else', async () => {
