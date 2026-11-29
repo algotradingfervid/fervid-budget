@@ -708,6 +708,7 @@
      recorded in the same year. request_error_summary lists field errors as links
      to their fields; request_duplicates is the possible-match warning. */}}
 {{define "duplicate_override"}}{{if eq .Request2.Type "vendor_invoice"}}
+  {{if .Similar}}{{template "request_duplicates" .}}{{end}}
   <div class="field">
     <label for="duplicate-reason">Duplicate invoice override reason</label><textarea id="duplicate-reason" name="duplicate_reason" maxlength="2000">{{.DuplicateReason}}</textarea><span class="hint">Only needed when changing this to a vendor invoice already recorded in the same year. Explain why in at least 10 characters.</span>
   </div>
@@ -726,7 +727,7 @@
 <div class="banner warn">
   <span class="b-ico" aria-hidden="true">⚠</span>
   <div>
-    <b>{{if eq (len .Similar) 1}}A similar request already exists{{else}}{{len .Similar}} similar requests already exist{{end}}</b>
+    <b>{{if eq (len .Similar) 1}}A similar request already exists{{else}}Similar requests already exist{{end}}</b>
     <p>Review these possible matches before submitting. An existing vendor invoice in the same year requires a written override reason. Continue installments on the existing approval.</p>
     <div class="req-list" style="margin-top:8px">
       {{range .Similar}}

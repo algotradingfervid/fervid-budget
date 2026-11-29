@@ -808,4 +808,8 @@ type SimilarRequestOptions struct {
 	InvoiceNo string
 	Days      int // default 30
 	Limit     int // default 5
+	// Scope and ViewerID limit the matches to the requests the viewer may
+	// open (requestScopeSQL), before Limit is applied.
+	Scope    string
+	ViewerID int64
 }

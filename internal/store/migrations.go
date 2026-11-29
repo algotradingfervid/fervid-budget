@@ -74,6 +74,10 @@ type migration struct {
 //	    request_splits(head_id), (project_id) for the deactivation listing
 //	v29 payment_requests.submission_key, unique per requester, so one press
 //	    of the new-request form raises one request (R2 DAT-01)
+//	v33 payment_requests.invoice_key (the normalised invoice number every
+//	    duplicate check compares, back-filled), indexed with vendor and
+//	    invoice date; and an index on created_at for the similar-request
+//	    window (R2-10)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -407,6 +411,52 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 27, Name: "reraise_link", Up: upReraiseLink},
 	{Version: 28, Name: "head_project_request_indexes", Up: upHeadProjectRequestIndexes},
 	{Version: 29, Name: "request_submission_key", Up: upRequestSubmissionKey},
+	{Version: 33, Name: "request_invoice_key", Up: upInvoiceKey},
+}
+
+// upInvoiceKey is migration v33 (R2-10). invoice_key holds InvoiceKey of the
+// invoice number, so the duplicate warning and the save check match on one
+// stored, indexed value instead of lower() in SQL or EqualFold in Go. The key
+// needs Unicode normalisation, which SQL cannot do, so existing rows are filled
+// here in Go. Safe to re-run: it fills only rows whose key is out of date.
+func upInvoiceKey(tx *sql.Tx) error {
+	if err := addColumnIfMissing(tx, "payment_requests", "invoice_key", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	rows, err := tx.Query(`SELECT id, invoice_no, invoice_key FROM payment_requests WHERE invoice_no<>''`)
+	if err != nil {
+		return err
+	}
+	keys := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var no, key string
+		if err := rows.Scan(&id, &no, &key); err != nil {
+			rows.Close()
+			return err
+		}
+		if k := InvoiceKey(no); k != key {
+			keys[id] = k
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	update, err := tx.Prepare(`UPDATE payment_requests SET invoice_key=? WHERE id=?`)
+	if err != nil {
+		return err
+	}
+	defer update.Close()
+	for id, k := range keys {
+		if _, err := update.Exec(k, id); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(`
+CREATE INDEX IF NOT EXISTS idx_requests_invoice_key ON payment_requests(vendor_id, invoice_key, invoice_date);
+CREATE INDEX IF NOT EXISTS idx_requests_created ON payment_requests(created_at);`)
+	return err
 }
 
 // upHeadProjectRequestIndexes is migration v28 (R2-20). Retiring a head or

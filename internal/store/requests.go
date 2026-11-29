@@ -279,8 +279,8 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
   vendor_id,vendor_payee,short_title,amount,purpose,needed_by,invoice_no,invoice_date,expense_date,
   advance_reason,counterparty,expected_return_date,repayment_notes,urgent,urgency_reason,
   attachment_exception_reason,requester_id,manager_id,submitted_at,
-  statutory_category,statutory_period,challan_ref,penalty_amount,duplicate_override_reason,submission_key)
- VALUES(?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?,?,?,?,?,?)`,
+  statutory_category,statutory_period,challan_ref,penalty_amount,duplicate_override_reason,submission_key,invoice_key)
+ VALUES(?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?,?,?,?,?,?,?)`,
 		number, in.Treatment, in.Type, in.RecoverableCategory, categoryID,
 		nullableID(in.ProjectID), nullableID(in.HeadID),
 		nullableID(in.VendorID), in.VendorPayee, strings.TrimSpace(in.ShortTitle),
@@ -290,7 +290,7 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 		boolInt(in.Urgent), in.UrgencyReason, in.AttachmentExceptionReason,
 		actor.ID, in.ManagerID,
 		in.StatutoryCategory, in.StatutoryPeriod, strings.TrimSpace(in.ChallanRef), in.PenaltyAmount,
-		strings.TrimSpace(in.DuplicateReason), nullableText(in.SubmissionKey))
+		strings.TrimSpace(in.DuplicateReason), nullableText(in.SubmissionKey), InvoiceKey(in.InvoiceNo))
 	if err != nil {
 		return 0, classify(err)
 	}
@@ -512,7 +512,7 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 	// Pending edits reset the reminder timer and reroute to the chosen approver.
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET `+reasonSQL+`
  treatment=?, type=?, recoverable_category=?, recoverable_category_id=?, project_id=?, head_id=?, vendor_id=?, vendor_payee=?,
- short_title=?, amount=?, purpose=?, needed_by=?, invoice_no=?, invoice_date=?, expense_date=?,
+ short_title=?, amount=?, purpose=?, needed_by=?, invoice_no=?, invoice_key=?, invoice_date=?, expense_date=?,
  advance_reason=?, counterparty=?, expected_return_date=?, repayment_notes=?, urgent=?,
  urgency_reason=?, attachment_exception_reason=?, manager_id=?, reminder_last_sent=NULL, `+clear+`
  statutory_category=?, statutory_period=?, challan_ref=?, penalty_amount=?,
@@ -521,7 +521,7 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 		strings.TrimSpace(in.DuplicateReason),
 		in.Treatment, in.Type, in.RecoverableCategory, categoryID, nullableID(in.ProjectID), nullableID(in.HeadID),
 		nullableID(in.VendorID), in.VendorPayee, strings.TrimSpace(in.ShortTitle),
-		in.Amount, in.Purpose, nullableText(in.NeededBy), in.InvoiceNo,
+		in.Amount, in.Purpose, nullableText(in.NeededBy), in.InvoiceNo, InvoiceKey(in.InvoiceNo),
 		nullableText(in.InvoiceDate), nullableText(in.ExpenseDate), in.AdvanceReason,
 		in.Counterparty, nullableText(in.ExpectedReturnDate), in.RepaymentNotes,
 		boolInt(in.Urgent), in.UrgencyReason, in.AttachmentExceptionReason, in.ManagerID,
