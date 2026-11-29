@@ -90,7 +90,8 @@ type AccountsReviewRow struct {
 // ReviewDeductionLine is one deduction row of the review form, as typed.
 type ReviewDeductionLine struct {
 	Kind, Section, Rate, Amount, Note string
-	Bad                               bool
+	Bad                               bool // the amount is refused
+	BadRate                           bool // the rate is refused (INP-08)
 }
 
 // DeductionSummaryLine is one "TDS 194C at 2%  − ₹2,000" row of the net block.
@@ -563,7 +564,7 @@ func deductionLabel(kind, section, rate string) string {
 	if section != "" {
 		label += " " + section
 	}
-	if rate != "" {
+	if _, ok := ratePercent(rate); ok { // a refused rate is not repeated (INP-08)
 		label += " at " + strings.TrimSuffix(rate, "%") + "%"
 	}
 	return label
@@ -617,7 +618,10 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 		err = fmt.Errorf("%w: %s", store.ErrValidation, msgChooseDeductions)
 	}
 	d := store.AccountsDecision{AssigneeID: parseID(r.FormValue("assignee_id")), Deductions: ds, Note: r.FormValue("note"), Revision: r.FormValue("revision")}
-	verbal := verbalReviewable(req)
+	// A pending request can only be taken on its verbal approval. It goes to
+	// that path even when its verbal approval no longer stands, so the store
+	// says why the page is out of date (ruling R2-5).
+	verbal := req.Status == "pending"
 	if err == nil {
 		mayAssign := a.auth.Can(u, "reservation", "assign")
 		if verbal {
@@ -639,8 +643,15 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !reviewable(fresh) {
-			// Someone else decided it meanwhile: say so on the request page.
-			a.respondError(w, r, http.StatusConflict, friendly(err), nil)
+			// Someone else decided it meanwhile, or an edit voided its verbal
+			// approval: say so on the request page.
+			data, derr := a.requestDetailData(r, fresh, fresh.Number)
+			if derr != nil {
+				a.respondStoreError(w, r, derr)
+				return
+			}
+			data.Error = friendly(err)
+			a.renderStatus(w, r, http.StatusConflict, "request_detail", data)
 			return
 		}
 		a.renderReview(w, r, status, fresh, func(v *AccountsReviewView) {
@@ -679,6 +690,13 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 			}
 			if strings.Contains(v.Error, "can't be negative") {
 				markAmounts(v.Lines, func(p int64) bool { return p < 0 })
+			}
+			if v.Error == store.MsgBadDeductionRate {
+				for i := range v.Lines {
+					if _, ok := ratePercent(v.Lines[i].Rate); v.Lines[i].Rate != "" && !ok {
+						v.Lines[i].BadRate = true
+					}
+				}
 			}
 		})
 		return
@@ -770,16 +788,21 @@ func (a *App) accountsQueueReview(r *http.Request, data *PageData) error {
 		return err
 	}
 	data.AccountsReview.AssignedTotal = total
-	for _, req := range append(append([]store.Request{}, data.Linkable.Available...), data.Linkable.Unavailable...) {
+	reqs := append(append([]store.Request{}, data.Linkable.Available...), data.Linkable.Unavailable...)
+	ids := make([]int64, len(reqs))
+	for i, req := range reqs {
+		ids[i] = req.ID
+	}
+	deductions, err := a.st.RequestDeductionsFor(r.Context(), ids)
+	if err != nil {
+		return err
+	}
+	for _, req := range reqs {
 		// The lines the next payment carries come off what is left to pay,
 		// after an installment too (ruling R1-10).
 		row := AssignedRow{Req: req, Net: approvedOf(req) - req.PaidAmount}
-		ds, err := a.st.RequestDeductions(r.Context(), req.ID)
-		if err != nil {
-			return err
-		}
 		var parts []string
-		for _, d := range ds {
+		for _, d := range deductions[req.ID] {
 			parts = append(parts, store.DeductionKindLabel(d.Kind)+" "+money.FormatPaise(d.Amount))
 			row.Net -= d.Amount
 		}

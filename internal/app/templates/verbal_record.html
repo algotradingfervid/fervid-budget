@@ -32,6 +32,7 @@
 <div class="overlay" id="record-approval-sheet" hidden>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/record-approval">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="revision" value="{{.RequestRevision}}">
     <div class="sh-head">
       <div>
         <h2>Record your approval</h2>
@@ -47,7 +48,7 @@
         <div class="cmp-row match"><span class="l">You approve (requested amount)</span><span class="v">{{money (approvedOf .Request2)}}</span></div>
       </div>
       <div class="field">
-        <label for="ra-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="ra-note" name="note" placeholder="e.g. Confirmed. Approved by phone on {{dateLong .Request2.VerbalOn}}."></textarea>
+        <label for="ra-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="ra-note" name="note" placeholder="e.g. Confirmed. Approved by phone on {{dateLong .Request2.VerbalOn}}.">{{.ApprovalNote}}</textarea>
       </div>
       <p class="hint" style="margin:0">Your approval goes on the request's history{{if $paidOn}} with how many days after payment it was recorded{{end}}. Nothing is paid again.</p>
     </div>

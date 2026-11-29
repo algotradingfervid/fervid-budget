@@ -34,9 +34,9 @@ export default page({
       { text: `Restart and verify representative requests, budgets, payments and attachment downloads before resuming work.` },
     ]),
 
-    prose(`The operator command uses the supported server \`--restore\` path with explicit database and
-       attachment destinations, and is run from the Fervid Budget project directory with the application
-       stopped. For an installed binary, the operator replaces \`go run ./cmd/server\` with that binary.
+    prose(`The operator command runs the installed server binary's \`--restore\` with explicit database and
+       attachment destinations. It is run on the server, as the account the application runs as, with
+       the application stopped; the restore refuses to start while the database is in use.
        Do not substitute guessed production paths.`),
 
     section(`Copies and retention`),

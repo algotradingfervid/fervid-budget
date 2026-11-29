@@ -40,6 +40,7 @@
 {{$r := .Request2}}
 <form method="post" action="/requests/{{$r.ID}}/pay-verbal">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="revision" value="{{.RequestRevision}}">
 <div class="overlay" id="pay-verbal-sheet">
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pay-verbal-title">
     <div class="sh-head">
@@ -47,6 +48,10 @@
       <a class="sh-close" href="/accounts-queue?tab=verbal" aria-label="Close">✕</a>
     </div>
     <div class="sh-body stack-12">
+      {{if .PayVerbalChanged}}
+      <div class="banner warn" style="margin:0"><span class="b-ico" aria-hidden="true">!</span>
+        <div><b>This request changed since you opened it</b><p>Check the amount, payee and verbal approval below before paying.</p></div></div>
+      {{end}}
       {{if .Error}}
       <div class="banner bad" style="margin:0"><span class="b-ico" aria-hidden="true">✕</span>
         <div><b>{{.Error}}</b><p>Nothing has been saved.</p></div></div>

@@ -364,7 +364,7 @@ func (s *Store) decideRequest(ctx context.Context, actor User, id int64, to, act
 	// approval of the old version no longer stands (CR-01).
 	clear := ``
 	if to == "returned" {
-		clear = clearVerbalSQL
+		clear = clearVerbalApprovalSQL
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?, decision_reason=?, `+clear+`updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status=? AND manager_id=?`, to, reason, id, before.Status, actor.ID)
@@ -459,7 +459,7 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 	// the reason is in the audit row either way.
 	// While pending, the verbal approval was the old approver's, so it goes
 	// (CR-01). Later, the approval to record keeps its paid-on-verbal facts.
-	reasonSQL := `decision_reason=?, ` + clearVerbalSQL
+	reasonSQL := `decision_reason=?, ` + clearVerbalApprovalSQL
 	args := []any{newManagerID, reason, id, before.Status, before.ManagerID}
 	if before.Status != "pending" {
 		reasonSQL = ``
