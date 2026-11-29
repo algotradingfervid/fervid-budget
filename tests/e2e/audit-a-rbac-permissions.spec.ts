@@ -659,7 +659,14 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
   ]);
   matrixTest('TC-A-M63', 'report:export (statutory)', () => [
     { id: 'RT-108', method: 'GET', path: () => '/reports/statutory.csv', gate: 'report:export' },
-    { id: 'RT-109', method: 'GET', path: () => '/reports/statutory/comparison.csv', gate: 'report:export' }
+    { id: 'RT-109', method: 'GET', path: () => '/reports/statutory/comparison.csv', gate: 'report:export' },
+    // R4 PERF-03: every deduction line behind one comparison row. Like RT-108
+    // it also needs payment:view, which both report:export holders (Accounts,
+    // Admin) have, so the gate decides every cell.
+    {
+      id: 'RT-112', method: 'GET', path: () => '/reports/statutory/deductions.csv?period=2026-10&kind=tds',
+      gate: 'report:export'
+    }
   ]);
   matrixTest('TC-A-M64', 'config:edit (Accounts review switch)', () => [
     { id: 'RT-110', method: 'POST', path: () => '/configuration/accounts-review', gate: 'config:edit' }

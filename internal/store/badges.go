@@ -35,7 +35,7 @@ type badgeSpec struct {
 var badgeSpecs = []badgeSpec{
 	{
 		Key: "open_months", Resource: "month", Action: "view",
-		Expr: `SELECT COUNT(*) FROM budget_months WHERE status = 'open'`,
+		Expr: openMonthsCountSQL,
 	},
 }
 

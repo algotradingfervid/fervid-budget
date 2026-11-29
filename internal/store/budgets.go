@@ -277,8 +277,9 @@ func (s *Store) LatestPlannedMonth(ctx context.Context) (string, error) {
 }
 
 // MonthPlanPageSize is how many months one page of the monthly plans screen
-// lists.
-const MonthPlanPageSize = 24
+// lists: a year. The page's figures re-total every payment in its months, so
+// the page size sets the cost of a view (R4 PERF-05).
+const MonthPlanPageSize = 12
 
 // plannedMonthsSQL lists the months that have a plan, a budget or a payment.
 // The payment months are found by seeking idx_payments_paid_on once per month
@@ -292,6 +293,19 @@ const plannedMonthsSQL = `WITH RECURSIVE paid_month(month) AS (
 			SELECT month FROM budget_months
 			UNION SELECT month FROM budgets
 			UNION SELECT month FROM paid_month WHERE month IS NOT NULL)`
+
+// monthStatusSQL is a listed month's status on the monthly plans screen,
+// over its plan row bm and its lock row ml (either may be missing): "locked"
+// when it is locked, the plan's status when it has a plan, and "noplan" for a
+// month listed only for its payments or budgets (R4 ADM-07).
+const monthStatusSQL = `CASE WHEN ml.month IS NOT NULL THEN 'locked' ELSE COALESCE(bm.status,'noplan') END`
+
+// openMonthsCountSQL counts the months ListMonthPlans marks Open, by its own
+// status rule (monthStatusSQL). Only a month with a plan can be Open, and
+// every plan is listed, so it reads the plans alone. The Monthly plans badge
+// is this count, so it equals the Open pills of the list it links to (R4-9).
+const openMonthsCountSQL = `SELECT COUNT(*) FROM budget_months bm LEFT JOIN month_locks ml ON ml.month=bm.month
+		WHERE ` + monthStatusSQL + `='open'`
 
 // ListMonthPlans lists one page of the months that have a plan, a budget, a
 // payment or a lock, newest first from offset, with their budget-versus-actual
@@ -346,7 +360,7 @@ var monthPlansSQL = plannedMonthsSQL + `,
 			LEFT JOIN head_month hs ON hs.head_id=h.id AND hs.month=m.month
 			WHERE ` + gridRowRule + `
 			GROUP BY m.month)
-		SELECT m.month,COALESCE(bm.status,''),COALESCE(bm.source_month,''),COALESCE(u.name,''),bm.created_at,ml.locked_at,COALESCE(ml.reason,''),
+		SELECT m.month,` + monthStatusSQL + `,COALESCE(bm.source_month,''),COALESCE(u.name,''),bm.created_at,ml.locked_at,COALESCE(ml.reason,''),
 			pl.month IS NULL,COALESCE(f.budget,0),COALESCE(f.actual,0),COALESCE(f.heads,0)
 		FROM months m
 		LEFT JOIN planned pl ON pl.month=m.month
@@ -373,9 +387,6 @@ func (s *Store) monthPlans(ctx context.Context, first, last, from, to string) ([
 			&plan.LockOnly, &plan.Budget, &plan.Actual, &plan.HeadCount); err != nil {
 			return nil, err
 		}
-		if plan.Status == "" {
-			plan.Status = "open"
-		}
 		if createdAt.Valid {
 			t := createdAt.Time
 			plan.CreatedAt = &t
@@ -384,7 +395,6 @@ func (s *Store) monthPlans(ctx context.Context, first, last, from, to string) ([
 			t := lockedAt.Time
 			plan.Locked = true
 			plan.LockedAt = &t
-			plan.Status = "locked"
 		}
 		plan.Variance = plan.Budget - plan.Actual
 		if plan.Budget <= 0 && plan.Actual > 0 {
