@@ -239,7 +239,7 @@
           <td data-label="Recovery">
             <details>
               <summary>Operator restore command</summary>
-              <p>Run from the Fervid Budget project directory on the server, with the application stopped. Follow the checks below first.</p>
+              <p>Run on the server as the account the application runs as, with the application stopped; the restore refuses to start while the database is in use. Follow the checks below first.</p>
               <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{.RestoreCommand}}</pre>
             </details>
           </td>
@@ -259,7 +259,7 @@
     <li>Copy the selected backup folder to protected storage. Verify it contains <code>fervid.db</code>, <code>attachments/</code> and <code>manifest.json</code>.</li>
     <li>Test the restore into a separate database and attachment directory. Compare expected records, totals and attachment downloads before touching production.</li>
     <li>Stop the application and its schedulers. Preserve the current database, SQLite sidecar files and attachment directory together as a rollback copy.</li>
-    <li>Run the selected command on the server. The command targets database <code>{{.BackupDBPath}}</code> and attachments <code>{{.BackupAttachmentPath}}</code>. For an installed binary, replace <code>go run ./cmd/server</code> with that binary.</li>
+    <li>Run the selected command on the server. The command targets database <code>{{.BackupDBPath}}</code> and attachments <code>{{.BackupAttachmentPath}}</code>.</li>
     <li>Restart with the same configuration. Sign in and verify totals, requests and attachments. If validation fails, stop and have the operator restore the preserved rollback copy.</li>
   </ol>
   <p>Configuration and external secrets are managed separately. Record the last successful restore test in your operations log; “files present” is not evidence of recoverability.</p>

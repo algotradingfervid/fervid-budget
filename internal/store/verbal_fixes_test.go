@@ -96,7 +96,7 @@ func TestPayOnVerbalApprovalRefusesTheApprover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s.PayOnVerbalApproval(ctx, manager, id, true, nil, true)
+	err = s.PayOnVerbalApproval(ctx, manager, id, true, nil, r2VerbalRevision(t, s, id), true)
 	if !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "you are the approver") {
 		t.Fatalf("approver pays on their own verbal approval: err = %v, want the approver refusal", err)
 	}
@@ -115,7 +115,7 @@ func TestPayOnVerbalApprovalRefusesALockedMonth(t *testing.T) {
 	if err := s.LockMonth(ctx, acc, "2026-10", "closed"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PayOnVerbalApproval(ctx, acc, id, true, nil, true); !errors.Is(err, ErrLockedMonth) {
+	if err := s.PayOnVerbalApproval(ctx, acc, id, true, nil, r2VerbalRevision(t, s, id), true); !errors.Is(err, ErrLockedMonth) {
 		t.Fatalf("pay on verbal in a locked month: err = %v, want ErrLockedMonth", err)
 	}
 	if got := requestStatus(t, s, id); got != "pending" {
@@ -136,7 +136,7 @@ func TestMarkUrgentAndRecordApprovalFailClosedWithoutTheGrant(t *testing.T) {
 	s2 := newTestStore(t)
 	p := seedVerbalParty(t, s2)
 	paid := plantVerbalPaid(t, s2, p, 1, "2026-11-18")
-	if err := s2.RecordApproval(ctx, p.manager, paid, "", false); !errors.Is(err, ErrForbidden) {
+	if err := s2.RecordApproval(ctx, p.manager, paid, "", r2VerbalRevision(t, s2, paid), false); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("RecordApproval unauthorized: err = %v, want ErrForbidden", err)
 	}
 	if r, _ := s2.Request(ctx, paid); !r.ApprovalToRecord() {
@@ -165,7 +165,7 @@ func TestPayOnVerbalApprovalChecksTheGrantInTheStore(t *testing.T) {
 	if _, err := s.DB().Exec(`INSERT INTO user_roles(user_id,role_id) VALUES(?,?)`, viewer.ID, roleID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PayOnVerbalApproval(ctx, viewer, id, true, nil, true); !errors.Is(err, ErrForbidden) {
+	if err := s.PayOnVerbalApproval(ctx, viewer, id, true, nil, r2VerbalRevision(t, s, id), true); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("pay without the grant in the store: err = %v, want ErrForbidden", err)
 	}
 	if got := requestStatus(t, s, id); got != "pending" {

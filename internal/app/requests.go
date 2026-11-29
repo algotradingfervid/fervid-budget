@@ -116,8 +116,45 @@ func (a *App) requestNew(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	if data.SubmissionKey, err = submissionKeyFor(r); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.render(w, r, "request_form", data)
 }
+
+// submissionKeyFor is the one-time key a new-request form carries (DAT-01):
+// the key a refused form posted, so its next press is still the same
+// submission, or a fresh key for a new form.
+func submissionKeyFor(r *http.Request) (string, error) {
+	if key := r.PostFormValue("submission_key"); store.ValidSubmissionKey(key) {
+		return key, nil
+	}
+	return newFormToken()
+}
+
+// droppedAttachmentName is the name of the file a refused form posted, or ""
+// when none was chosen. A browser cannot refill a file input, so a refused form
+// names the file the person has to choose again (USR-04). A refusal of the file
+// itself already asks for it again, so it gets "" too.
+func droppedAttachmentName(r *http.Request, refusal error) string {
+	var fileRefused attachmentRefusal
+	if r.MultipartForm == nil || errors.As(refusal, &fileRefused) {
+		return ""
+	}
+	for _, h := range r.MultipartForm.File["attachment"] {
+		if name := strings.TrimSpace(h.Filename); name != "" {
+			return name
+		}
+	}
+	return ""
+}
+
+// attachmentRefusal marks a refusal of the chosen file itself, whose message
+// already asks for the file again.
+type attachmentRefusal struct{ error }
+
+func (e attachmentRefusal) Unwrap() error { return e.error }
 
 // requestFormFields returns the middle of the request form (the part that
 // depends on treatment and category) as an htmx fragment. The browser asks for
@@ -216,6 +253,8 @@ func (a *App) requestCreate(w http.ResponseWriter, r *http.Request) {
 		attachment, stagedPath, err = a.stageUploadedAttachment(r)
 		if err == nil && attachment != nil {
 			in.Attachments = []store.AttachmentInput{*attachment}
+		} else if err != nil {
+			err = attachmentRefusal{err}
 		}
 	}
 	var id int64
@@ -224,6 +263,12 @@ func (a *App) requestCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		removeStagedAttachment(a.log, r, stagedPath)
+		if errors.Is(err, store.ErrAlreadySubmitted) {
+			if first, lookErr := a.st.RequestBySubmission(r.Context(), auth.CurrentUser(r).ID, in.SubmissionKey); lookErr == nil {
+				http.Redirect(w, r, fmt.Sprintf("/requests/%d/submitted?again=1", first), http.StatusSeeOther)
+				return
+			}
+		}
 		if status, ok := userError(err); ok {
 			a.renderRejectedRequestForm(w, r, status, in, err)
 		} else {
@@ -275,6 +320,11 @@ func (a *App) renderRejectedRequestForm(w http.ResponseWriter, r *http.Request, 
 	data.Error = message
 	data.UrgencyReasonError = errors.Is(refusal, store.ErrUrgencyReasonRequired)
 	data.DuplicateReason = in.DuplicateReason
+	data.DroppedAttachment = droppedAttachmentName(r, refusal)
+	if data.SubmissionKey, err = submissionKeyFor(r); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	data.RequestRawAmount = r.FormValue("amount")
 	data.RequestFieldErrors = requestFieldErrors(in)
 	addStoreFieldError(data.RequestFieldErrors, refusal)
@@ -335,7 +385,11 @@ func (a *App) requestSubmitted(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	a.render(w, r, "request_submitted", PageData{Title: "Request submitted", Request2: req, Reminders: thresholds})
+	data := PageData{Title: "Request submitted", Request2: req, Reminders: thresholds}
+	if r.URL.Query().Get("again") == "1" {
+		data.Notice = "This form was already submitted; this is the request it raised."
+	}
+	a.render(w, r, "request_submitted", data)
 }
 
 // canSeeRequest reports whether the signed-in user's request data scope
@@ -458,6 +512,7 @@ func requestInput(r *http.Request) (store.RequestInput, error) {
 		UrgencyReason:             r.FormValue("urgency_reason"),
 		AttachmentExceptionReason: r.FormValue("attachment_exception_reason"),
 		ManagerID:                 parseID(r.FormValue("manager_id")),
+		SubmissionKey:             r.PostFormValue("submission_key"),
 	}
 	if in.Type == "statutory" {
 		if err := readStatutoryFields(r, &in); err != nil {
@@ -468,7 +523,7 @@ func requestInput(r *http.Request) (store.RequestInput, error) {
 	amount, err := money.ParsePaise(r.FormValue("amount"))
 	in.Amount = amount
 	if err != nil {
-		return in, fmt.Errorf("%w: enter the amount you are requesting", store.ErrValidation)
+		return in, amountRefusal("enter the amount you are requesting", err)
 	}
 	return in, nil
 }
@@ -909,7 +964,9 @@ func (a *App) requestEdit(w http.ResponseWriter, r *http.Request) {
 	var attachment *store.AttachmentInput
 	var stagedPath string
 	if err == nil {
-		attachment, stagedPath, err = a.stageUploadedAttachment(r)
+		if attachment, stagedPath, err = a.stageUploadedAttachment(r); err != nil {
+			err = attachmentRefusal{err}
+		}
 	}
 	if err == nil {
 		err = a.st.EditRequest(r.Context(), u, req.ID, store.RequestEdit{
@@ -957,6 +1014,7 @@ func (a *App) renderRejectedEdit(w http.ResponseWriter, r *http.Request, stored 
 	data.UrgencyReasonError = errors.Is(refusal, store.ErrUrgencyReasonRequired)
 	data.RequestRevision = r.FormValue("revision") // keep the posted revision, so a stale form stays stale
 	data.RequestRawAmount = r.FormValue("amount")
+	data.DroppedAttachment = droppedAttachmentName(r, refusal)
 	data.RequestFieldErrors = requestFieldErrors(in)
 	addStoreFieldError(data.RequestFieldErrors, refusal)
 	data.DuplicateReason = in.DuplicateReason
@@ -1000,7 +1058,7 @@ func (a *App) requestApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	amount, err := money.ParsePaise(r.FormValue("approved_amount"))
 	if err != nil {
-		a.refuseRequestApproval(w, r, "Enter the amount you are approving.", false)
+		a.refuseRequestApproval(w, r, sentence(friendly(amountRefusal("enter the amount you are approving", err))), false)
 		return
 	}
 	locked, err := a.lockedApprovalMonth(r.Context(), req.NeededBy)
@@ -1055,7 +1113,7 @@ func (a *App) refuseRequestApproval(w http.ResponseWriter, r *http.Request, mess
 		return
 	}
 	data.RequestRevision = r.FormValue("revision") // keep the posted revision, so a stale form stays stale
-	data.ApprovalError = message
+	data.ApprovalError = sentence(message)
 	data.ApprovalRawAmount = r.FormValue("approved_amount")
 	data.ApprovalNote = r.FormValue("note")
 	a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
@@ -1237,6 +1295,10 @@ func (a *App) requestComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := a.st.AddRequestComment(r.Context(), auth.CurrentUser(r), req.ID, r.FormValue("body")); err != nil {
+		if errors.Is(err, store.ErrValidation) && r.FormValue("return_to") != "partial-review" {
+			a.renderRefusedComment(w, r, req, err)
+			return
+		}
 		a.respondStoreError(w, r, err)
 		return
 	}
@@ -1247,6 +1309,19 @@ func (a *App) requestComment(w http.ResponseWriter, r *http.Request) {
 		dest += "/partial-review"
 	}
 	http.Redirect(w, r, dest, http.StatusSeeOther)
+}
+
+// renderRefusedComment shows the request page again with the refusal and the
+// comment as it was typed (400), so a comment that is too long is not lost.
+func (a *App) renderRefusedComment(w http.ResponseWriter, r *http.Request, req store.Request, refusal error) {
+	data, err := a.requestDetailData(r, req, req.Number)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	data.Error = friendly(refusal)
+	data.CommentBody = r.FormValue("body")
+	a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
 }
 
 // requestAttachmentUpload adds one document to a request that Accounts has put
@@ -1399,8 +1474,7 @@ func (a *App) approvals(w http.ResponseWriter, r *http.Request) {
 	counts := map[string]int{}
 	var page store.RequestPage
 	for _, tab := range approvalTabs {
-		opts := store.RequestListOptions{Scope: a.auth.Scope(u, "request"), ViewerID: u.ID,
-			RoutedToViewer: true, Statuses: tab.Statuses, OrApprovalToRecord: tab.Key == "to-approve", Query: query}
+		opts := approvalTabOptions(tab, a.auth.Scope(u, "request"), u.ID, query)
 		if tab.Key != bucket {
 			n, err := a.st.CountRequests(r.Context(), opts)
 			if err != nil {

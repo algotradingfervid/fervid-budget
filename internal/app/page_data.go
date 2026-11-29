@@ -64,6 +64,8 @@ type PageData struct {
 	RequestVendorID      int64
 	RequestRawAmount     string
 	ApprovalError        string
+	DroppedAttachment    string // the file a refused request form had chosen, which the browser will not post again (USR-04)
+	CommentBody          string // a refused comment, shown again in the comment box
 	ApprovalRawAmount    string
 	ApprovalNote         string
 	RequestRevision      string
@@ -209,13 +211,14 @@ type PageData struct {
 	// queue's selected tab; Settlement is what the confirmation sheet shows
 	// (nothing is saved from it); Holder names whoever holds a reservation the
 	// reader does not.
-	Linkable    store.LinkableSet
-	Tab         string
-	PayVerbal   store.VerbalApproval // the pay-on-verbal window's typed fields (CR-01)
-	RecentPaid  []PaidRequestRow
-	Settlement  SettlementPreview
-	ReserveMine bool
-	Holder      string
+	Linkable         store.LinkableSet
+	Tab              string
+	PayVerbal        store.VerbalApproval // the pay-on-verbal window's typed fields (CR-01)
+	PayVerbalChanged bool                 // the redrawn window shows a request that changed since it was opened
+	RecentPaid       []PaidRequestRow
+	Settlement       SettlementPreview
+	ReserveMine      bool
+	Holder           string
 	// ConflictCause is why the reservation conflict screen is shown: "taken",
 	// "hold" or "not-approved" (the store's three refusals), or "unclaimed"
 	// when the request is free but the reader has not reserved it.

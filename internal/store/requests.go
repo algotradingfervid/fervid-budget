@@ -224,9 +224,12 @@ func nullableText(s string) any {
 // start: there are no drafts. The row, its number and any documents staged on
 // the form are written in one transaction, and the new id is returned.
 func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) (int64, error) {
-	in, categoryID, err := prepareRequestInput(ctx, s.db, actor, in)
+	in, categoryID, err := prepareRequestInput(ctx, s.db, actor, in, false)
 	if err != nil {
 		return 0, err
+	}
+	if in.SubmissionKey != "" && !ValidSubmissionKey(in.SubmissionKey) {
+		return 0, fmt.Errorf("%w: this form has expired; check it and submit it again", ErrValidation)
 	}
 	required, err := s.attachmentsRequired(ctx)
 	if err != nil {
@@ -247,6 +250,13 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 		return 0, err
 	}
 	defer tx.Rollback()
+	// The lookup runs under the write lock, so of two presses in flight the
+	// second always sees the first.
+	if _, err := requestBySubmission(ctx, tx, actor.ID, in.SubmissionKey); err == nil {
+		return 0, ErrAlreadySubmitted
+	} else if !errors.Is(err, ErrNotFound) {
+		return 0, err
+	}
 	if err := requireApproverChoice(ctx, tx, actor.ID, in.ManagerID, 0); err != nil {
 		return 0, err
 	}
@@ -269,8 +279,8 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
   vendor_id,vendor_payee,short_title,amount,purpose,needed_by,invoice_no,invoice_date,expense_date,
   advance_reason,counterparty,expected_return_date,repayment_notes,urgent,urgency_reason,
   attachment_exception_reason,requester_id,manager_id,submitted_at,
-  statutory_category,statutory_period,challan_ref,penalty_amount,duplicate_override_reason)
- VALUES(?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?,?,?,?,?)`,
+  statutory_category,statutory_period,challan_ref,penalty_amount,duplicate_override_reason,submission_key)
+ VALUES(?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?,?,?,?,?,?)`,
 		number, in.Treatment, in.Type, in.RecoverableCategory, categoryID,
 		nullableID(in.ProjectID), nullableID(in.HeadID),
 		nullableID(in.VendorID), in.VendorPayee, strings.TrimSpace(in.ShortTitle),
@@ -280,7 +290,7 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 		boolInt(in.Urgent), in.UrgencyReason, in.AttachmentExceptionReason,
 		actor.ID, in.ManagerID,
 		in.StatutoryCategory, in.StatutoryPeriod, strings.TrimSpace(in.ChallanRef), in.PenaltyAmount,
-		strings.TrimSpace(in.DuplicateReason))
+		strings.TrimSpace(in.DuplicateReason), nullableText(in.SubmissionKey))
 	if err != nil {
 		return 0, classify(err)
 	}
@@ -341,7 +351,7 @@ var editableStatuses = map[string]bool{"returned": true, "pending": true}
 // UpdateRequest saves the requester's corrections to a pending or returned
 // request, validated exactly as a new request is.
 func (s *Store) UpdateRequest(ctx context.Context, actor User, id int64, in RequestInput) error {
-	in, categoryID, err := prepareRequestInput(ctx, s.db, actor, in)
+	in, categoryID, err := prepareRequestInput(ctx, s.db, actor, in, false)
 	if err != nil {
 		return err
 	}
@@ -351,6 +361,9 @@ func (s *Store) UpdateRequest(ctx context.Context, actor User, id int64, in Requ
 	}
 	defer tx.Rollback()
 	if err := s.updateRequestTx(ctx, tx, actor, id, in, categoryID); err != nil {
+		return err
+	}
+	if err := requirePendingAttachmentPolicyTx(ctx, tx, id); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -411,7 +424,7 @@ func requireRevision(ctx context.Context, tx *sql.Tx, req Request, revision, msg
 // attachment policy counts the request's documents: a request whose only
 // document is the one being uploaded must pass.
 func (s *Store) EditRequest(ctx context.Context, actor User, id int64, e RequestEdit) error {
-	in, categoryID, err := prepareRequestInput(ctx, s.db, actor, e.Input)
+	in, categoryID, err := prepareRequestInput(ctx, s.db, actor, e.Input, false)
 	if err != nil {
 		return err
 	}
@@ -449,6 +462,9 @@ func (s *Store) EditRequest(ctx context.Context, actor User, id int64, e Request
 			return err
 		}
 	}
+	if err := requirePendingAttachmentPolicyTx(ctx, tx, id); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -478,11 +494,13 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 	if err := checkStatutoryTx(ctx, tx, &in, id); err != nil {
 		return err
 	}
-	// A verbal approval was given by this approver, for this amount, for an
-	// urgent request; changing any of those makes it stale (CR-01).
+	// A verbal approval was given by this approver, for this amount, to this
+	// payee, for an urgent request; changing any of those makes it stale
+	// (CR-01, ruling R2-5).
 	clear := ``
-	if in.ManagerID != before.ManagerID || in.Amount != before.Amount || (before.Urgent && !in.Urgent) {
-		clear = clearVerbalSQL
+	if in.ManagerID != before.ManagerID || in.Amount != before.Amount || (before.Urgent && !in.Urgent) ||
+		!sameVendor(before.VendorID, in.VendorID) || in.VendorPayee != before.VendorPayee {
+		clear = clearVerbalApprovalSQL
 	}
 	// A duplicate override reason covers one invoice or statutory period. An
 	// edit that keeps it and gives no reason keeps the stored one; an edit that
@@ -528,6 +546,15 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 		Before:  before, After: after})
 }
 
+// sameVendor reports whether a stored vendor (nil for none) is the vendor id
+// an edit gives (0 for none).
+func sameVendor(stored *int64, id int64) bool {
+	if stored == nil {
+		return id == 0
+	}
+	return *stored == id
+}
+
 // duplicateKeyChanged reports whether an edit changes anything the duplicate
 // checks match on: the vendor, invoice number or invoice date
 // (requireDuplicateReasonTx), or the statutory category or period
@@ -557,6 +584,9 @@ func (s *Store) AddRequestComment(ctx context.Context, actor User, requestID int
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return 0, fmt.Errorf("%w: comment cannot be empty", ErrValidation)
+	}
+	if err := checkLength("comment", body, MaxCommentRunes); err != nil {
+		return 0, err
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
@@ -690,4 +720,66 @@ func addRequestAttachmentTx(ctx context.Context, tx *sql.Tx, actor User, request
 		return 0, err
 	}
 	return id, nil
+}
+
+// ValidSubmissionKey reports whether key could be a key the new-request form
+// was given: 16 to 128 letters, digits, '-' or '_'.
+func ValidSubmissionKey(key string) bool {
+	if len(key) < 16 || len(key) > 128 {
+		return false
+	}
+	for _, c := range key {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// ErrAlreadySubmitted refuses a new request whose form was already submitted
+// (same requester, same submission key). The handler then shows the request
+// the first press made.
+var ErrAlreadySubmitted = fmt.Errorf("%w: this request form was already submitted", ErrValidation)
+
+// RequestBySubmission returns the id of the request the requester raised with
+// this submission key, or ErrNotFound (also for a blank key).
+func (s *Store) RequestBySubmission(ctx context.Context, requesterID int64, key string) (int64, error) {
+	return requestBySubmission(ctx, s.db, requesterID, key)
+}
+
+// requestBySubmission is RequestBySubmission through q, so CreateRequest can
+// look inside its write transaction.
+func requestBySubmission(ctx context.Context, q rowQuerier, requesterID int64, key string) (int64, error) {
+	if key == "" {
+		return 0, ErrNotFound
+	}
+	var id int64
+	err := q.QueryRowContext(ctx, `SELECT id FROM payment_requests WHERE requester_id=? AND submission_key=?`, requesterID, key).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return id, err
+}
+
+// requirePendingAttachmentPolicyTx applies the attachment policy to request
+// id as an edit left it inside tx. A pending request is live with its
+// approver, so an edit may not leave it with neither a document nor a reason
+// (DAT-03). A returned request is checked when it is resubmitted
+// (submitRequestTx).
+func requirePendingAttachmentPolicyTx(ctx context.Context, tx *sql.Tx, id int64) error {
+	var status, reason string
+	var documents int
+	if err := tx.QueryRowContext(ctx, `SELECT status, attachment_exception_reason,
+ (SELECT COUNT(*) FROM request_attachments a WHERE a.request_id=r.id) FROM payment_requests r WHERE id=?`, id).
+		Scan(&status, &reason, &documents); err != nil {
+		return err
+	}
+	if status != "pending" {
+		return nil
+	}
+	required, err := appSetting(ctx, tx, "require_attachments")
+	if err != nil {
+		return err
+	}
+	return validateAttachmentPolicy(required == "1", documents, reason)
 }

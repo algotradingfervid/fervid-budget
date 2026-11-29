@@ -228,7 +228,7 @@ func (a *App) pickerData(r *http.Request) (PageData, error) {
 	u := auth.CurrentUser(r)
 	q := r.URL.Query().Get("q")
 	set, err := a.st.LinkablePaymentRequests(r.Context(), store.LinkableOptions{
-		Scope: a.auth.Scope(u, "request"), ViewerID: u.ID, Query: q, Limit: 20,
+		Scope: a.auth.Scope(u, "request"), ViewerID: u.ID, Query: q, Limit: 20, NoCounts: true,
 	})
 	if err != nil {
 		return PageData{}, err

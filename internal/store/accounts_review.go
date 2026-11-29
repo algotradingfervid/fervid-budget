@@ -45,10 +45,14 @@ var ErrOwnReview = fmt.Errorf("%w: You raised or approved this request, so anoth
 // transfer. The handler shows it as the banner's title.
 const MsgNetNotPositive = "Net to transfer must be more than ₹0."
 
+// MsgBadDeductionRate refuses a deduction rate that is not a percentage
+// (INP-08). The review form marks the line it belongs to.
+const MsgBadDeductionRate = "Write each deduction's rate as a percentage from 0 to 100, such as 2 or 1.5."
+
 // CleanDeductions trims the lines, lower-cases their kinds and checks them
-// against the gross amount: no negative amount, no line above the entry cap,
-// something left to transfer, and ValidateDeductions' rules. It returns the
-// cleaned lines.
+// against the gross amount: a rate, if given, from 0 to 100 (stored without
+// its "%"), no negative amount, no line above the entry cap, something left
+// to transfer, and ValidateDeductions' rules. It returns the cleaned lines.
 func CleanDeductions(gross int64, ds []Deduction) ([]Deduction, error) {
 	out := make([]Deduction, 0, len(ds))
 	var total int64
@@ -57,6 +61,12 @@ func CleanDeductions(gross int64, ds []Deduction) ([]Deduction, error) {
 		d.Section = strings.TrimSpace(d.Section)
 		d.Rate = strings.TrimSpace(d.Rate)
 		d.Note = strings.TrimSpace(d.Note)
+		if d.Rate != "" {
+			if !validTDSRate(d.Rate) {
+				return nil, fmt.Errorf("%w: %s", ErrValidation, MsgBadDeductionRate)
+			}
+			d.Rate = strings.TrimSpace(strings.TrimSuffix(d.Rate, "%"))
+		}
 		if d.Amount < 0 {
 			return nil, fmt.Errorf("%w: A deduction can't be negative.", ErrValidation)
 		}
@@ -299,8 +309,10 @@ func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comm
 	if _, err := tx.ExecContext(ctx, `DELETE FROM request_deductions WHERE request_id=?`, id); err != nil {
 		return err
 	}
+	// The approver decides again, so a verbal approval of the old version no
+	// longer stands (ruling R2-5), as on a return.
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='pending', approved_amount=NULL, approved_by=NULL, approved_at=NULL,
-		decision_reason=?, reminder_last_sent=NULL, updated_at=CURRENT_TIMESTAMP
+		decision_reason=?, reminder_last_sent=NULL, `+clearVerbalApprovalSQL+`updated_at=CURRENT_TIMESTAMP
 		WHERE id=? AND status='accounts_review' AND manager_id=?`, comment, id, before.ManagerID)
 	if err != nil {
 		return err
@@ -325,7 +337,7 @@ func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comm
 // spec §7.4): in one step they take the urgent request on its verbal
 // approval, save its deductions and assign it to d.AssigneeID.
 func (s *Store) PayOnVerbalAndAssign(ctx context.Context, actor User, id int64, checked bool, v *VerbalApproval, d AccountsDecision, authorized bool) error {
-	return s.payOnVerbal(ctx, actor, id, checked, v, &d, authorized)
+	return s.payOnVerbal(ctx, actor, id, checked, v, d.Revision, &d, authorized)
 }
 
 // verbalDecisionTx applies an Accounts Manager's decision to a request just
@@ -371,8 +383,7 @@ func verbalDecisionTx(ctx context.Context, tx *sql.Tx, actor User, req Request, 
 // longest wait. q narrows by number, requester, payee, project, head or
 // approver.
 func (s *Store) AccountsReviewQueue(ctx context.Context, q string) ([]Request, error) {
-	query := requestSelect + `
-		WHERE (r.status='accounts_review' OR (r.status='pending' AND r.urgent=1 AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>''))`
+	query := requestSelect + ` WHERE ` + accountsReviewWaitingSQL
 	var args []any
 	if search := strings.ToLower(strings.TrimSpace(q)); search != "" {
 		needle := "%" + escapeLike(search) + "%"
@@ -444,6 +455,35 @@ func (s *Store) AssigneeCandidates(ctx context.Context) ([]AssigneeLoad, error) 
 		return out[i].User.Name < out[j].User.Name
 	})
 	return out, nil
+}
+
+// RequestDeductionsFor reads the deduction lines of every request in ids in
+// one query, each request's lines in their saved order. A request with no
+// lines is absent from the map.
+func (s *Store) RequestDeductionsFor(ctx context.Context, ids []int64) (map[int64][]Deduction, error) {
+	out := map[int64][]Deduction{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT request_id,kind,section,rate,note,amount FROM request_deductions
+		WHERE request_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`) ORDER BY request_id,sort_order,id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var d Deduction
+		if err := rows.Scan(&id, &d.Kind, &d.Section, &d.Rate, &d.Note, &d.Amount); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], d)
+	}
+	return out, rows.Err()
 }
 
 // approvedOf is the amount a request may be paid: the approved amount, or

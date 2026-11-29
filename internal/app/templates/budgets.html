@@ -45,7 +45,7 @@
     <tbody>
       {{range .MonthPlans}}
         <tr>
-          <td class="t-lead" data-label="Month"><strong>{{.Month}}</strong><br><small>{{.HeadCount}} {{plural .HeadCount "head" "heads"}}</small></td>
+          <td class="t-lead" data-label="Month"><strong>{{.Month}}</strong>{{if not .LockOnly}}<br><small>{{.HeadCount}} {{plural .HeadCount "head" "heads"}}</small>{{end}}</td>
           <td data-label="Status"><span><span class="pill {{.Status}}">{{planStatusText .Status}}</span>{{if .LockedAt}}<br><small>{{datep .LockedAt}}</small>{{end}}</span></td>
           <td data-label="Source">{{if .LockOnly}}<span class="muted">Locked only</span>{{else if .SourceMonth}}{{.SourceMonth}}{{else}}<span class="muted">Manual</span>{{end}}</td>
           <td class="num" data-label="Budget">{{money .Budget}}</td>

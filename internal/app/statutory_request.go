@@ -123,6 +123,10 @@ func (a *App) statutoryNew(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	if data.SubmissionKey, err = submissionKeyFor(r); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.render(w, r, "statutory_request_form", data)
 }
 
@@ -419,6 +423,11 @@ func (a *App) statutoryRejectedNew(w http.ResponseWriter, r *http.Request, statu
 		return
 	}
 	applyStatutoryRefusal(&data, in, refusal)
+	data.DroppedAttachment = droppedAttachmentName(r, refusal)
+	if data.SubmissionKey, err = submissionKeyFor(r); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.renderStatus(w, r, status, "statutory_request_form", data)
 }
 
@@ -451,6 +460,7 @@ func (a *App) statutoryRejectedEdit(w http.ResponseWriter, r *http.Request, stor
 	}
 	applyStatutoryRefusal(&data, in, refusal)
 	data.RequestRevision = r.FormValue("revision") // a stale form stays stale
+	data.DroppedAttachment = droppedAttachmentName(r, refusal)
 	a.renderStatus(w, r, status, "statutory_request_edit", data)
 }
 

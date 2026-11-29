@@ -20,7 +20,7 @@ func (s *Store) HasUsers(ctx context.Context) (bool, error) {
 // concurrent startups cannot each add an administrator under different names.
 // Its role assignment commits together with the account.
 func (s *Store) BootstrapAdminIfEmpty(ctx context.Context, email, name, hash string) error {
-	email = strings.ToLower(strings.TrimSpace(email))
+	email = strings.ToLower(CleanToken(email))
 	name = strings.TrimSpace(name)
 	if err := validateUserFields(email, name, "admin"); err != nil {
 		return err
