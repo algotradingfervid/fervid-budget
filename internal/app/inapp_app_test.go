@@ -224,7 +224,7 @@ func TestAdminNotificationsScreenSavesAndBlocksUnprivileged(t *testing.T) {
 
 	// SMTP settings save, and no password key is ever written.
 	resp = s.postForm("/admin/notifications/smtp", url.Values{
-		"smtp_host": {"smtp.example.test"}, "smtp_port": {"2525"}, "base_url": {"https://budget.example.test"},
+		"smtp_host": {"smtp.example.test"}, "smtp_port": {"465"}, "base_url": {"https://budget.example.test"},
 	})
 	requireStatus(t, resp, http.StatusSeeOther)
 	_ = responseBody(t, resp)
@@ -232,7 +232,7 @@ func TestAdminNotificationsScreenSavesAndBlocksUnprivileged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mail.SMTPHost != "smtp.example.test" || mail.SMTPPort != 2525 {
+	if mail.SMTPHost != "smtp.example.test" || mail.SMTPPort != 465 {
 		t.Fatalf("smtp settings = %#v", mail)
 	}
 }

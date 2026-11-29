@@ -17,7 +17,7 @@ func TestSMTPMailerBuildsMessageAndUsesEnvPassword(t *testing.T) {
 	st := openTestStore(t)
 	actor := testActor(t, st)
 	must(t, st.SetMailSettings(ctx, actor, store.MailSettings{
-		SMTPHost: "smtp.example.test", SMTPPort: 2525, SMTPUsername: "mailer@example.test",
+		SMTPHost: "smtp.example.test", SMTPPort: 465, SMTPUsername: "mailer@example.test",
 		SMTPFromName: "Fervid", SMTPFromAddr: "noreply@example.test",
 	}))
 	m := NewSMTPMailer(st, "s3cr3t-from-env", []string{"smtp.example.test"})
@@ -33,8 +33,8 @@ func TestSMTPMailerBuildsMessageAndUsesEnvPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotAddr != "smtp.example.test:2525" {
-		t.Fatalf("addr = %q, want smtp.example.test:2525", gotAddr)
+	if gotAddr != "smtp.example.test:465" {
+		t.Fatalf("addr = %q, want smtp.example.test:465", gotAddr)
 	}
 	if gotFrom != "noreply@example.test" {
 		t.Fatalf("envelope from = %q, want noreply@example.test", gotFrom)
@@ -110,7 +110,7 @@ func TestSMTPMailerSkipsEmptyRecipients(t *testing.T) {
 func TestBuildRFC822EncodesNonASCIIHeaders(t *testing.T) {
 	subject := "PR-2026-000002 needs your approval — ₹2,250.50 to Rhea Requester"
 	raw := buildRFC822(Message{From: "Fervid Bügets <noreply@x.test>", To: []string{"a@x.test"},
-		Subject: subject, Body: "Body ₹1.00"})
+		Subject: subject, Body: "Body ₹1.00"}, time.Now(), "<t@x.test>")
 	head, body, ok := strings.Cut(raw, "\r\n\r\n")
 	if !ok {
 		t.Fatalf("no header/body separator:\n%s", raw)
@@ -121,7 +121,8 @@ func TestBuildRFC822EncodesNonASCIIHeaders(t *testing.T) {
 		}
 	}
 	var gotSubject, gotFrom string
-	for _, line := range strings.Split(head, "\r\n") {
+	// A long header is folded (INT-12): unfold it before reading it.
+	for _, line := range strings.Split(strings.ReplaceAll(head, "\r\n ", " "), "\r\n") {
 		if v, ok := strings.CutPrefix(line, "Subject: "); ok {
 			gotSubject = v
 		}
@@ -139,7 +140,7 @@ func TestBuildRFC822EncodesNonASCIIHeaders(t *testing.T) {
 		t.Fatalf("body = %q, want it untouched", body)
 	}
 	// ASCII headers stay exactly as they were.
-	plain := buildRFC822(Message{From: "Fervid <noreply@x.test>", To: []string{"a@x.test"}, Subject: "Hi"})
+	plain := buildRFC822(Message{From: "Fervid <noreply@x.test>", To: []string{"a@x.test"}, Subject: "Hi"}, time.Now(), "<t@x.test>")
 	for _, want := range []string{"From: Fervid <noreply@x.test>\r\n", "Subject: Hi\r\n"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("ASCII header changed; missing %q in:\n%s", want, plain)

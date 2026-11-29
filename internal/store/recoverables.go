@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // recoverableCategorySeed is the six default categories. code is the stable
@@ -60,6 +61,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_recoverable_categories_name_nocase ON reco
 	return backfillRecoverableCategoryIDs(tx)
 }
 
+// upRecoverableIndexes is migration v31 (PERF-04, PERF-11), safe to re-run.
+// idx_requests_recoverable holds only recoverable requests, so the register
+// reads about a tenth of payment_requests; it is partial so that no other
+// query's plan changes. idx_requests_recoverable_category serves the
+// Configuration screen's "In use" counts and the delete guard.
+func upRecoverableIndexes(tx *sql.Tx) error {
+	_, err := tx.Exec(`
+CREATE INDEX IF NOT EXISTS idx_requests_recoverable ON payment_requests(id) WHERE treatment='recoverable';
+CREATE INDEX IF NOT EXISTS idx_requests_recoverable_category ON payment_requests(recoverable_category_id) WHERE recoverable_category_id IS NOT NULL;`)
+	return err
+}
+
 // backfillRecoverableCategoryIDs sets recoverable_category_id on requests
 // written before the categories table existed, matching on the stored category
 // code. The register joins on the id, so without this older requests would show
@@ -90,14 +103,16 @@ func (c RecoverableCategory) Requires() string {
 }
 
 // categoryCode derives the stable code for a newly added category from its
-// name. Existing rows keep the code they were created with, so renaming a
-// category never orphans the requests pointing at it.
+// name: its letters, combining marks and digits in any script (the vowel signs
+// of an Indian script are marks), lower-cased, with an underscore for each run
+// of anything else. Existing rows keep the code they were created with, so
+// renaming a category never orphans the requests pointing at it.
 func categoryCode(name string) string {
 	var b strings.Builder
 	lastUnderscore := true // trims leading separators
 	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
 		switch {
-		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
+		case unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r):
 			b.WriteRune(r)
 			lastUnderscore = false
 		case !lastUnderscore:
@@ -106,6 +121,20 @@ func categoryCode(name string) string {
 		}
 	}
 	return strings.Trim(b.String(), "_")
+}
+
+// freeCategoryCode is base, or base with the first free "_2", "_3" … suffix.
+// A renamed category keeps its code, so a new category may take the old name
+// (or a name that derives the same code) and still needs a code of its own.
+func freeCategoryCode(ctx context.Context, tx *sql.Tx, base string) (string, error) {
+	code := base
+	for n := 2; ; n++ {
+		var taken bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM recoverable_categories WHERE code=?)`, code).Scan(&taken); err != nil || !taken {
+			return code, err
+		}
+		code = fmt.Sprintf("%s_%d", base, n)
+	}
 }
 
 // recoverableRules is the rule set validateRequestInput enforces, read from the
@@ -201,6 +230,16 @@ func (s *Store) UpsertRecoverableCategory(ctx context.Context, actor User, id in
 		return 0, err
 	}
 	defer tx.Rollback()
+	// The name clash is checked here, in the write transaction, the same way
+	// the unique index on lower(name) compares names, so it is reported as a
+	// taken name rather than read back from whichever index a write failed on.
+	var taken bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM recoverable_categories WHERE lower(name)=lower(?) AND id<>?)`, name, id).Scan(&taken); err != nil {
+		return 0, err
+	}
+	if taken {
+		return 0, fmt.Errorf("%w: a recoverable category named %s already exists", ErrDuplicate, name)
+	}
 	var savedID int64
 	var before map[string]any
 	action := "update"
@@ -208,6 +247,9 @@ func (s *Store) UpsertRecoverableCategory(ctx context.Context, actor User, id in
 		code := categoryCode(name)
 		if code == "" {
 			return 0, fmt.Errorf("%w: recoverable category name must contain a letter or digit", ErrValidation)
+		}
+		if code, err = freeCategoryCode(ctx, tx, code); err != nil {
+			return 0, err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO recoverable_categories(code,name,requires_project,requires_counterparty,active,sort_order) VALUES(?,?,?,?,?,?)`,
 			code, name, boolInt(requiresProject), boolInt(requiresCounterparty), boolInt(active), sortOrder)
@@ -333,8 +375,13 @@ const recoverableAmount = `COALESCE(py.amount,0)-COALESCE(re.amount,0)`
 
 // recoverableJoins adds, per request, the paid total, first payment id and
 // date (py) and the recovered total (re). Payments are summed before the join,
-// so a request paid in installments still appears once.
-const recoverableJoins = ` LEFT JOIN (SELECT request_id,MIN(id) AS id,SUM(amount) AS amount,MIN(paid_on) AS paid_on FROM payments WHERE voided_at IS NULL GROUP BY request_id) py ON py.request_id=pr.id
+// so a request paid in installments still appears once. Only recoverable
+// requests' payments are summed: the CROSS JOIN makes SQLite walk
+// idx_requests_recoverable and look each one's payments up by request, rather
+// than read every unvoided payment in the ledger (PERF-04).
+const recoverableJoins = ` LEFT JOIN (SELECT rq.id AS request_id,MIN(pay.id) AS id,SUM(pay.amount) AS amount,MIN(pay.paid_on) AS paid_on
+   FROM payment_requests rq CROSS JOIN payments pay
+   WHERE rq.treatment='recoverable' AND pay.request_id=rq.id AND pay.voided_at IS NULL GROUP BY rq.id) py ON py.request_id=pr.id
  LEFT JOIN (SELECT request_id,SUM(amount) AS amount FROM recovery_events GROUP BY request_id) re ON re.request_id=pr.id `
 
 // recoverableCounterparty is who owes the money back: the employee for an
@@ -374,38 +421,33 @@ func recoverableAgeing(paidOn, expectedReturn string, onHold bool, days int) (la
 	}
 }
 
-// RecoverableReport lists the recoverables the viewer may see, with what was
-// paid out, what has come back, what is outstanding and how the expected return
-// date compares to AsOf (today when zero). Filters combine with AND: a payment
-// month range (From/To), category, counterparty, an ageing bucket and a
-// free-text search. Order picks the sort; the default puts overdue rows first,
-// then the soonest expected return.
-func (s *Store) RecoverableReport(ctx context.Context, opts RecoverableReportOptions) ([]RecoverableRow, error) {
-	asOf := opts.AsOf
-	if asOf.IsZero() {
-		asOf = time.Now()
+// recoverableToday is the date ageing is measured against: opts.AsOf, or
+// today when it is zero.
+func recoverableToday(opts RecoverableReportOptions) string {
+	if opts.AsOf.IsZero() {
+		return time.Now().Format("2006-01-02")
 	}
-	today := asOf.Format("2006-01-02")
+	return opts.AsOf.Format("2006-01-02")
+}
 
-	q := `SELECT pr.id, pr.number, COALESCE(rc.name,''), ` + recoverableCounterparty + `, COALESCE(p.name,''),
-		` + recoverableAmount + ` AS amt, COALESCE(py.amount,0), COALESCE(re.amount,0),
-		COALESCE(py.paid_on,''), COALESCE(pr.expected_return_date,''), COALESCE(pr.repayment_notes,''),
-		pr.status, COALESCE(u.name,''), COALESCE(pr.on_hold,0),
-		pr.processing_by, COALESCE(pu.name,''), COALESCE(pr.concern_open,0),
-		CAST(julianday(COALESCE(NULLIF(pr.expected_return_date,''),?)) - julianday(?) AS INTEGER) AS days
-		FROM payment_requests pr
+// recoverableReportFrom is the FROM and WHERE of the register for opts, shared
+// by the rows query and the page's count and total so the two always agree.
+// Filters combine with AND: one request (RequestID), a payment month range
+// (From/To), category, counterparty, an ageing bucket and a free-text search.
+func recoverableReportFrom(opts RecoverableReportOptions, today string) (string, []any) {
+	scopeClause, args := recoverableScope(opts.Viewer)
+	q := ` FROM payment_requests pr
 		` + recoverableJoins + `
 		LEFT JOIN recoverable_categories rc ON rc.id=pr.recoverable_category_id
 		LEFT JOIN projects p ON p.id=pr.project_id
 		LEFT JOIN users u ON u.id=pr.requester_id
 		LEFT JOIN users pu ON pu.id=pr.processing_by
-		WHERE ` + recoverableBaseWhere
-	args := []any{today, today}
+		WHERE ` + recoverableBaseWhere + scopeClause
 
-	scopeClause, scopeArgs := recoverableScope(opts.Viewer)
-	q += scopeClause
-	args = append(args, scopeArgs...)
-
+	if opts.RequestID > 0 {
+		q += ` AND pr.id=?`
+		args = append(args, opts.RequestID)
+	}
 	if validMonth(opts.From) || validMonth(opts.To) {
 		from, to := opts.From, opts.To
 		if !validMonth(from) {
@@ -456,6 +498,23 @@ func (s *Store) RecoverableReport(ctx context.Context, opts RecoverableReportOpt
 		needle := "%" + search + "%"
 		args = append(args, needle, needle, needle, needle, needle)
 	}
+	return q, args
+}
+
+// recoverableReportQuery is the register's rows query for opts: the columns
+// RecoverableReport scans, in the order opts.Order picks (by default overdue
+// first, then the soonest expected return), and one page of them when
+// opts.Limit is set.
+func recoverableReportQuery(opts RecoverableReportOptions) (string, []any) {
+	today := recoverableToday(opts)
+	from, fromArgs := recoverableReportFrom(opts, today)
+	q := `SELECT pr.id, pr.number, COALESCE(rc.name,''), ` + recoverableCounterparty + `, COALESCE(p.name,''),
+		` + recoverableAmount + ` AS amt, COALESCE(py.amount,0), COALESCE(re.amount,0),
+		COALESCE(py.paid_on,''), COALESCE(pr.expected_return_date,''), COALESCE(pr.repayment_notes,''),
+		pr.status, COALESCE(u.name,''), COALESCE(pr.on_hold,0),
+		pr.processing_by, COALESCE(pu.name,''), COALESCE(pr.concern_open,0),
+		CAST(julianday(COALESCE(NULLIF(pr.expected_return_date,''),?)) - julianday(?) AS INTEGER) AS days` + from
+	args := append([]any{today, today}, fromArgs...)
 	switch opts.Order {
 	case "amount":
 		q += ` ORDER BY amt DESC, pr.number`
@@ -469,7 +528,38 @@ func (s *Store) RecoverableReport(ctx context.Context, opts RecoverableReportOpt
 			COALESCE(NULLIF(pr.expected_return_date,''),'9999-12-31'), pr.number`
 		args = append(args, today)
 	}
+	if opts.Limit > 0 {
+		q += ` LIMIT ? OFFSET ?`
+		args = append(args, opts.Limit, max(opts.Offset, 0))
+	}
+	return q, args
+}
 
+// RecoverableReportPage is one page of RecoverableReport (opts.Limit rows from
+// opts.Offset) with the count and outstanding total of every row the filter
+// matches.
+func (s *Store) RecoverableReportPage(ctx context.Context, opts RecoverableReportOptions) (RecoverablePage, error) {
+	opts.Offset = max(opts.Offset, 0)
+	page := RecoverablePage{Offset: opts.Offset, Limit: opts.Limit}
+	from, args := recoverableReportFrom(opts, recoverableToday(opts))
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(`+recoverableAmount+`),0)`+from, args...).
+		Scan(&page.Total, &page.Outstanding); err != nil {
+		return RecoverablePage{}, err
+	}
+	var err error
+	if page.Rows, err = s.RecoverableReport(ctx, opts); err != nil {
+		return RecoverablePage{}, err
+	}
+	page.Truncated = opts.Offset+len(page.Rows) < page.Total
+	return page, nil
+}
+
+// RecoverableReport lists the recoverables the viewer may see, with what was
+// paid out, what has come back, what is outstanding and how the expected return
+// date compares to AsOf (today when zero). See recoverableReportFrom for the
+// filters and recoverableReportQuery for the order and paging.
+func (s *Store) RecoverableReport(ctx context.Context, opts RecoverableReportOptions) ([]RecoverableRow, error) {
+	q, args := recoverableReportQuery(opts)
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -509,38 +599,41 @@ func (s *Store) RecoverableReport(ctx context.Context, opts RecoverableReportOpt
 
 // RecoverableMetrics totals the register for the dashboard tiles: the
 // outstanding balance, the part overdue, the part due within 30 days of asOf,
-// and what was paid out on recoverables in asOf's month. It sums the same rows
-// RecoverableReport lists, so the tiles and the list always agree.
+// and what was paid out on recoverables in asOf's month. It totals, in SQL,
+// the same rows RecoverableReport lists (recoverableReportFrom), so the tiles
+// and the list always agree. Calendar ageing stays independent of an
+// operational payment hold.
 func (s *Store) RecoverableMetrics(ctx context.Context, asOf time.Time, viewer RecoverableViewer) (RecoverableMetrics, error) {
 	if asOf.IsZero() {
 		asOf = time.Now()
 	}
-	rows, err := s.RecoverableReport(ctx, RecoverableReportOptions{AsOf: asOf, Viewer: viewer})
+	var m RecoverableMetrics
+	q, qArgs := recoverableTilesQuery(viewer, asOf.Format("2006-01-02"))
+	err := s.db.QueryRowContext(ctx, q, qArgs...).
+		Scan(&m.OutstandingAmount, &m.OutstandingCount, &m.OverdueAmount, &m.OverdueCount, &m.DueIn30Amount, &m.DueIn30Count)
 	if err != nil {
 		return RecoverableMetrics{}, err
 	}
-	var m RecoverableMetrics
-	for _, r := range rows {
-		if r.Amount <= 0 {
-			continue
-		}
-		m.OutstandingAmount += r.Amount
-		m.OutstandingCount++
-		// Calendar ageing stays independent of an operational payment hold.
-		if r.HasReturnDate && r.DaysToReturn < 0 {
-			m.OverdueAmount += r.Amount
-			m.OverdueCount++
-		}
-		if r.HasReturnDate && r.DaysToReturn >= 0 && r.DaysToReturn <= 30 {
-			m.DueIn30Amount += r.Amount
-			m.DueIn30Count++
-		}
-	}
 	scope, args := recoverableScope(viewer)
-	from, to := monthBounds(asOf.Format("2006-01"))
-	args = append([]any{from, to}, args...)
+	monthFrom, monthTo := monthBounds(asOf.Format("2006-01"))
+	args = append([]any{monthFrom, monthTo}, args...)
 	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(py.amount),0),COUNT(*) FROM payments py JOIN payment_requests pr ON pr.id=py.request_id WHERE py.voided_at IS NULL AND py.paid_on>=? AND py.paid_on<? AND `+recoverableBaseWhere+scope, args...).Scan(&m.PaidThisMonthAmount, &m.PaidThisMonthCount)
 	return m, err
+}
+
+// recoverableTilesQuery is the one aggregate behind the outstanding, overdue
+// and due-in-30-days tiles: amounts and counts, in that order, over the rows
+// RecoverableReport lists for viewer, aged against today. It returns a single
+// row however many recoverables match.
+func recoverableTilesQuery(viewer RecoverableViewer, today string) (string, []any) {
+	from, fromArgs := recoverableReportFrom(RecoverableReportOptions{Viewer: viewer}, today)
+	return `SELECT
+		COALESCE(SUM(CASE WHEN amt>0 THEN amt END),0), COUNT(CASE WHEN amt>0 THEN 1 END),
+		COALESCE(SUM(CASE WHEN amt>0 AND ret<>'' AND days<0 THEN amt END),0), COUNT(CASE WHEN amt>0 AND ret<>'' AND days<0 THEN 1 END),
+		COALESCE(SUM(CASE WHEN amt>0 AND ret<>'' AND days BETWEEN 0 AND 30 THEN amt END),0), COUNT(CASE WHEN amt>0 AND ret<>'' AND days BETWEEN 0 AND 30 THEN 1 END)
+		FROM (SELECT ` + recoverableAmount + ` AS amt, COALESCE(pr.expected_return_date,'') AS ret,
+			CAST(julianday(COALESCE(NULLIF(pr.expected_return_date,''),?)) - julianday(?) AS INTEGER) AS days` + from + `)`,
+		append([]any{today, today}, fromArgs...)
 }
 
 // RecoverableRollups groups the outstanding recoverables by "category" or

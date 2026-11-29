@@ -16,7 +16,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
+
+	"fervidbudget/internal/money"
 
 	_ "modernc.org/sqlite"
 )
@@ -26,6 +29,10 @@ type Store struct {
 	db *sql.DB
 	// badges memoises nav badge counts per user (see BadgeCounts).
 	badges badgeMemo
+	// createLimit is how many requests one person may raise in
+	// requestCreateWindow (see requireRequestCreateRate). It is atomic
+	// because a test may change it while handlers read it.
+	createLimit atomic.Int64
 }
 
 // Open opens (or creates) the SQLite database at path with owner-only file
@@ -92,7 +99,9 @@ func Open(path string) (*Store, error) {
 			return nil, err
 		}
 	}
-	return &Store{db: db}, nil
+	s := &Store{db: db}
+	s.createLimit.Store(requestCreateLimit)
+	return s, nil
 }
 
 // Close closes the database.
@@ -147,14 +156,21 @@ func boolInt(v bool) int {
 
 // classify turns SQLite constraint failures into the store's sentinel errors so
 // handlers answer 400 (with the user's form kept) instead of 500: a tripped
-// financial-limit trigger and a foreign-key failure become ErrValidation, a
-// UNIQUE failure ErrDuplicate. Other errors pass through unchanged.
+// financial-limit trigger, a request-number clash and a foreign-key failure
+// become ErrValidation with a sentence saying what to do, any other UNIQUE
+// failure ErrDuplicate. Other errors pass through unchanged.
 func classify(err error) error {
 	if err == nil {
 		return nil
 	}
+	if strings.Contains(err.Error(), financialLimitRow) {
+		return fmt.Errorf("%w: an amount can be at most %s. Enter a smaller amount", ErrValidation, money.FormatPaise(money.MaxAmount))
+	}
 	if strings.Contains(err.Error(), "financial limit") {
-		return fmt.Errorf("%w: financial limit exceeded", ErrValidation)
+		return fmt.Errorf("%w: the app's running total for these records has reached its safety limit, so this was not saved. Ask an administrator to contact support", ErrValidation)
+	}
+	if strings.Contains(err.Error(), "UNIQUE constraint failed: payment_requests.number") {
+		return fmt.Errorf("%w: the next request number is already in use (a request-number clash), so the request was not saved. Ask an administrator to check the request numbering on Configuration", ErrValidation)
 	}
 	if strings.Contains(err.Error(), "UNIQUE") {
 		return fmt.Errorf("%w: %v", ErrDuplicate, err)

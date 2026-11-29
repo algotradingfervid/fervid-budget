@@ -305,7 +305,7 @@ and **RT-78a** (`POST /requests/{id}/reassign-approver`). See the correction in
 | RT-44 | POST | `/heads` | **`head:edit`** | yes | `headSave` | `UpsertHead` — `id==0` means **create** | `app.go:428`. `head:create` is never checked. |
 | RT-45 | GET | `/vendors` | `vendor:view` | n/a | `vendorsList` | perms handed to the store; bank columns are **not selected** without `vendor_bank:view` (`store/vendors.go:130-149`) | `app.go:431`. |
 | RT-46 | GET | `/vendors/new` | `vendor:create` | n/a | `vendorNew` | empty `Bank` block only for `vendor_bank:view` (`vendors.go:73-75`) | `app.go:432`. |
-| RT-47 | GET | `/vendors/search` | `vendor:view` | n/a | `vendorSearch` | `SearchVendors` selects `vendorColumns` only — **never bank** (`store/vendors.go:349`) | `app.go:433`. |
+| RT-47 | GET | `/vendors/search` | `vendor:view`, or `request:create` for names only (R2-4) | n/a | `vendorSearch` | `SearchVendors` selects `vendorColumns` only — **never bank** (`store/vendors.go:349`) | `app.go:433`. |
 | RT-48 | GET | `/vendors/{id}` | `vendor:view` | n/a | `vendorDetail` | `VendorEditable = Can(vendor,edit)`; bank via perms | `app.go:434`. |
 | RT-49 | POST | `/vendors` | `vendor:create` | yes | `vendorCreate` | bank block read only for `vendor_bank:edit` (`vendors.go:172-184`) | `app.go:435`. |
 | RT-50 | POST | `/vendors/{id}` | `vendor:edit` | yes | `vendorUpdate` | bank gate applied twice — form-read and `UpdateVendor(perms)` (`vendors.go:147-150`) | `app.go:436`. |
@@ -602,7 +602,7 @@ says otherwise, and every refusal is a route-gate 403.
 | PM-44 | `POST /heads` | 303→/login | 403 | 403 | 403 | 303→/heads |
 | PM-45 | `GET /vendors` | 303→/login | 403 | 403 | **403** ᵃᵗ | 200* ᵃᵘ |
 | PM-46 | `GET /vendors/new` | 303→/login | 403 | 403 | 403 | 200* ᵃᵘ |
-| PM-47 | `GET /vendors/search` | 303→/login | 403 | 403 | 403 | 200 ᵃᵛ |
+| PM-47 | `GET /vendors/search` | 303→/login | 200 (names only, R2-4) | 403 | 403 | 200 ᵃᵛ |
 | PM-48 | `GET /vendors/{OBJ-VEN}` | 303→/login | 403 | 403 | 403 | 200* ᵃᵘ |
 | PM-49 | `POST /vendors` | 303→/login | 403 | 403 | 403 | 303→/vendors/{id} ᵃʷ |
 | PM-50 | `POST /vendors/{OBJ-VEN}` | 303→/login | 403 | 403 | 403 | 303→/vendors/{id} ᵃʷ |

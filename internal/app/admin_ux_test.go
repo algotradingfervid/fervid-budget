@@ -27,7 +27,7 @@ func TestPasswordResetEmailWorkflowAndGenericResponse(t *testing.T) {
 	s := newAppTestServer(t)
 	am, _ := auth.New(s.cfg, s.st)
 	mailer := &resetTestMailer{}
-	a := &App{cfg: s.cfg, st: s.st, auth: am, log: slog.Default(), mailer: mailer, tpl: template.Must(template.New("test").Parse(`{{define "login_help"}}{{.Notice}}{{end}}{{define "password_reset"}}{{.Error}}{{end}}{{define "login"}}{{.Notice}}{{end}}`))}
+	a := &App{cfg: s.cfg, st: s.st, auth: am, log: slog.Default(), mailer: mailer, notify: notify.NewService(s.st, mailer), tpl: template.Must(template.New("test").Parse(`{{define "login_help"}}{{.Notice}}{{end}}{{define "password_reset"}}{{.Error}}{{end}}{{define "login"}}{{.Notice}}{{end}}`))}
 	actor, _ := s.st.UserByEmail(s.ctx, s.cfg.AdminEmail)
 	if err := s.st.SetMailSettings(s.ctx, actor, store.MailSettings{SMTPHost: "localhost", SMTPFromAddr: "noreply@example.test", BaseURL: "https://budget.example.test"}); err != nil {
 		t.Fatal(err)
@@ -44,6 +44,14 @@ func TestPasswordResetEmailWorkflowAndGenericResponse(t *testing.T) {
 	unknown := send("unknown@example.test")
 	if known != unknown || !strings.Contains(known, "If an active account matches") {
 		t.Fatalf("account enumeration: %q vs %q", known, unknown)
+	}
+	// The reset link is queued, not sent inside the request (QUA-01); the
+	// mail worker sends it.
+	if len(mailer.messages) != 0 {
+		t.Fatalf("sent %d emails inside the request, want 0", len(mailer.messages))
+	}
+	if err := a.notify.DeliverQueuedMail(s.ctx, time.Now().UTC()); err != nil {
+		t.Fatal(err)
 	}
 	if len(mailer.messages) != 1 {
 		t.Fatalf("messages=%d", len(mailer.messages))

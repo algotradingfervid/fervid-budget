@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"fervidbudget/internal/notify"
@@ -106,7 +107,9 @@ func TestReraiseRouteRefusesARetiredHead(t *testing.T) {
 	s.login("rhea@example.test", "RheaPass12345")
 	resp := s.postForm(fmt.Sprintf("/requests/%d/reraise", rejected), url.Values{})
 	requireStatus(t, resp, http.StatusBadRequest)
-	mustContain(t, "refused re-raise", responseBody(t, resp), "that budget head has been retired")
+	// The refusal is the request page's banner, which capitalises store
+	// messages, so match without case.
+	mustContain(t, "refused re-raise", strings.ToLower(responseBody(t, resp)), "that budget head has been retired")
 	var n int
 	if err := s.st.DB().QueryRowContext(s.ctx, `SELECT COUNT(*) FROM payment_requests`).Scan(&n); err != nil {
 		t.Fatal(err)

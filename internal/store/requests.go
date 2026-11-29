@@ -35,29 +35,73 @@ func settingInTx(tx *sql.Tx, key, def string) (string, error) {
 }
 
 // requestNumberYear resolves the year segment of a request number from the
-// number_year_mode setting: "calendar" (2026), "financial" (2025-26, April
-// start) or "none" (empty segment).
+// number_year_mode setting (see yearSegment).
 func requestNumberYear(tx *sql.Tx, now time.Time) (string, error) {
 	mode, err := settingInTx(tx, "number_year_mode", "calendar")
 	if err != nil {
 		return "", err
 	}
+	return yearSegment(mode, now), nil
+}
+
+// yearSegment is the year segment for a number_year_mode at now: "calendar"
+// (2026), "financial" (2025-26, April start) or "none" (empty segment). An
+// unknown mode means calendar.
+func yearSegment(mode string, now time.Time) string {
 	switch mode {
 	case "none":
-		return "", nil
+		return ""
 	case "financial":
 		start := now.Year()
 		if now.Month() < time.April {
 			start--
 		}
-		return fmt.Sprintf("%d-%02d", start, (start+1)%100), nil
+		return fmt.Sprintf("%d-%02d", start, (start+1)%100)
 	default:
-		return now.Format("2006"), nil
+		return now.Format("2006")
 	}
+}
+
+// requestNumberFormat is the configured shape of a request number: the
+// prefix, then the year segment if there is one, then the running number
+// zero-padded to width digits, joined by hyphens.
+type requestNumberFormat struct {
+	prefix string
+	width  int
+}
+
+// numberFormat reads the number_prefix and number_width settings the way
+// numbering uses them: a blank prefix means "PR", and a width that is not a
+// whole number from 1 to 12 means 6.
+func numberFormat(prefix, widthText string) requestNumberFormat {
+	if strings.TrimSpace(prefix) == "" {
+		prefix = "PR"
+	}
+	width, err := strconv.Atoi(strings.TrimSpace(widthText))
+	if err != nil || width < 1 || width > 12 {
+		width = 6
+	}
+	return requestNumberFormat{prefix: prefix, width: width}
+}
+
+// stem is everything before the running number: "PR-2026-", or "PR-" with no
+// year segment.
+func (f requestNumberFormat) stem(year string) string {
+	if year == "" {
+		return f.prefix + "-"
+	}
+	return f.prefix + "-" + year + "-"
+}
+
+// number is the request number with running number n.
+func (f requestNumberFormat) number(year string, n int64) string {
+	return fmt.Sprintf("%s%0*d", f.stem(year), f.width, n)
 }
 
 // NextRequestNumber reserves the next monotonic request number for a year
 // inside the caller's transaction and returns it as <prefix>-<year>-NNNNNN.
+// A number that is already taken (a format change can make an earlier
+// format's numbers again) is skipped, so it is never handed out twice (R2-6).
 func NextRequestNumber(tx *sql.Tx, year string) (string, error) {
 	prefix, err := settingInTx(tx, "number_prefix", "PR")
 	if err != nil {
@@ -67,21 +111,28 @@ func NextRequestNumber(tx *sql.Tx, year string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	width, err := strconv.Atoi(strings.TrimSpace(widthText))
-	if err != nil || width < 1 || width > 12 {
-		width = 6
-	}
+	f := numberFormat(prefix, widthText)
 	if _, err := tx.Exec(`INSERT INTO request_number_seq(year,last) VALUES(?,0) ON CONFLICT(year) DO NOTHING`, year); err != nil {
 		return "", err
 	}
-	var last int64
-	if err := tx.QueryRow(`UPDATE request_number_seq SET last=last+1 WHERE year=? RETURNING last`, year).Scan(&last); err != nil {
-		return "", err
+	// The loop ends: each pass moves the sequence up by one, and only a
+	// finite number of issued numbers can be taken, so it passes them all
+	// and stops at the first free one. The sequence keeps every skipped
+	// number, so the skip happens once, not on every request.
+	for {
+		var last int64
+		if err := tx.QueryRow(`UPDATE request_number_seq SET last=last+1 WHERE year=? RETURNING last`, year).Scan(&last); err != nil {
+			return "", err
+		}
+		number := f.number(year, last)
+		var taken bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM payment_requests WHERE number=?)`, number).Scan(&taken); err != nil {
+			return "", err
+		}
+		if !taken {
+			return number, nil
+		}
 	}
-	if year == "" {
-		return fmt.Sprintf("%s-%0*d", prefix, width, last), nil
-	}
-	return fmt.Sprintf("%s-%s-%0*d", prefix, year, width, last), nil
 }
 
 // requestSelect reads one full Request, with the names of its project, head,
@@ -89,7 +140,7 @@ func NextRequestNumber(tx *sql.Tx, year string) (string, error) {
 // excluded). Callers append a WHERE clause; scanRequest reads each row.
 const requestSelect = `SELECT r.id,r.number,r.status,r.treatment,r.type,r.recoverable_category,r.recoverable_category_id,
  r.project_id,COALESCE(p.name,''),r.head_id,COALESCE(h.name,''),
- r.vendor_id,COALESCE(NULLIF(v.name,''),r.vendor_payee),COALESCE(v.gstin,''),r.vendor_payee,r.short_title,
+ r.vendor_id,COALESCE(NULLIF(v.name,''),r.vendor_payee),COALESCE(v.gstin,''),COALESCE(v.status='inactive',0),r.vendor_payee,r.short_title,
  r.amount,r.purpose,COALESCE(r.needed_by,''),
  r.invoice_no,COALESCE(r.invoice_date,''),COALESCE(r.expense_date,''),r.advance_reason,
  r.counterparty,COALESCE(r.expected_return_date,''),r.repayment_notes,
@@ -122,10 +173,10 @@ func scanRequest(sc rowScanner) (Request, error) {
 	var r Request
 	var catID, projID, headID, vendorID, approvedAmt, approvedBy, processingBy, verbalRecordedBy, verbalCheckedBy, reviewedBy, assignedBy sql.NullInt64
 	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt sql.NullTime
-	var urgent, onHold, concernOpen, paidOnVerbal, requesterInactive int
+	var urgent, onHold, concernOpen, paidOnVerbal, requesterInactive, vendorInactive int
 	err := sc.Scan(&r.ID, &r.Number, &r.Status, &r.Treatment, &r.Type, &r.RecoverableCategory, &catID,
 		&projID, &r.Project, &headID, &r.Head,
-		&vendorID, &r.Vendor, &r.VendorGSTIN, &r.VendorPayee, &r.ShortTitle,
+		&vendorID, &r.Vendor, &r.VendorGSTIN, &vendorInactive, &r.VendorPayee, &r.ShortTitle,
 		&r.Amount, &r.Purpose, &r.NeededBy,
 		&r.InvoiceNo, &r.InvoiceDate, &r.ExpenseDate, &r.AdvanceReason,
 		&r.Counterparty, &r.ExpectedReturnDate, &r.RepaymentNotes,
@@ -146,6 +197,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 	}
 	r.Urgent = urgent == 1
 	r.RequesterInactive = requesterInactive == 1
+	r.VendorInactive = vendorInactive == 1
 	r.OnHold = onHold == 1
 	r.ConcernOpen = concernOpen == 1
 	r.PaidOnVerbal = paidOnVerbal == 1
@@ -266,6 +318,9 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 	if err := checkStatutoryTx(ctx, tx, &in, 0); err != nil {
 		return 0, err
 	}
+	if err := s.requireRequestCreateRate(ctx, tx, actor.ID); err != nil {
+		return 0, err
+	}
 	year, err := localRequestNumberYear(tx, time.Now())
 	if err != nil {
 		return 0, err
@@ -279,8 +334,8 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
   vendor_id,vendor_payee,short_title,amount,purpose,needed_by,invoice_no,invoice_date,expense_date,
   advance_reason,counterparty,expected_return_date,repayment_notes,urgent,urgency_reason,
   attachment_exception_reason,requester_id,manager_id,submitted_at,
-  statutory_category,statutory_period,challan_ref,penalty_amount,duplicate_override_reason,submission_key)
- VALUES(?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?,?,?,?,?,?)`,
+  statutory_category,statutory_period,challan_ref,penalty_amount,duplicate_override_reason,submission_key,invoice_key)
+ VALUES(?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?,?,?,?,?,?,?)`,
 		number, in.Treatment, in.Type, in.RecoverableCategory, categoryID,
 		nullableID(in.ProjectID), nullableID(in.HeadID),
 		nullableID(in.VendorID), in.VendorPayee, strings.TrimSpace(in.ShortTitle),
@@ -290,7 +345,7 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 		boolInt(in.Urgent), in.UrgencyReason, in.AttachmentExceptionReason,
 		actor.ID, in.ManagerID,
 		in.StatutoryCategory, in.StatutoryPeriod, strings.TrimSpace(in.ChallanRef), in.PenaltyAmount,
-		strings.TrimSpace(in.DuplicateReason), nullableText(in.SubmissionKey))
+		strings.TrimSpace(in.DuplicateReason), nullableText(in.SubmissionKey), InvoiceKey(in.InvoiceNo))
 	if err != nil {
 		return 0, classify(err)
 	}
@@ -512,7 +567,7 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 	// Pending edits reset the reminder timer and reroute to the chosen approver.
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET `+reasonSQL+`
  treatment=?, type=?, recoverable_category=?, recoverable_category_id=?, project_id=?, head_id=?, vendor_id=?, vendor_payee=?,
- short_title=?, amount=?, purpose=?, needed_by=?, invoice_no=?, invoice_date=?, expense_date=?,
+ short_title=?, amount=?, purpose=?, needed_by=?, invoice_no=?, invoice_key=?, invoice_date=?, expense_date=?,
  advance_reason=?, counterparty=?, expected_return_date=?, repayment_notes=?, urgent=?,
  urgency_reason=?, attachment_exception_reason=?, manager_id=?, reminder_last_sent=NULL, `+clear+`
  statutory_category=?, statutory_period=?, challan_ref=?, penalty_amount=?,
@@ -521,7 +576,7 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 		strings.TrimSpace(in.DuplicateReason),
 		in.Treatment, in.Type, in.RecoverableCategory, categoryID, nullableID(in.ProjectID), nullableID(in.HeadID),
 		nullableID(in.VendorID), in.VendorPayee, strings.TrimSpace(in.ShortTitle),
-		in.Amount, in.Purpose, nullableText(in.NeededBy), in.InvoiceNo,
+		in.Amount, in.Purpose, nullableText(in.NeededBy), in.InvoiceNo, InvoiceKey(in.InvoiceNo),
 		nullableText(in.InvoiceDate), nullableText(in.ExpenseDate), in.AdvanceReason,
 		in.Counterparty, nullableText(in.ExpectedReturnDate), in.RepaymentNotes,
 		boolInt(in.Urgent), in.UrgencyReason, in.AttachmentExceptionReason, in.ManagerID,

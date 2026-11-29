@@ -184,7 +184,7 @@ func validateStatutoryTx(ctx context.Context, tx *sql.Tx, in *RequestInput) erro
 // vendor-invoice guard it is a warning: an override reason of at least 10
 // characters lets it through. excludeID is the request being edited.
 func requireStatutoryDuplicateReasonTx(ctx context.Context, tx *sql.Tx, in RequestInput, excludeID int64) error {
-	if in.Type != "statutory" || len(strings.TrimSpace(in.DuplicateReason)) >= 10 {
+	if in.Type != "statutory" || !shortDuplicateReason(in.DuplicateReason) {
 		return nil
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id,number FROM payment_requests WHERE id<>? AND type='statutory'

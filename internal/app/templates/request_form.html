@@ -270,43 +270,7 @@
   <fieldset>
     <legend>Vendor and {{if eq .FormType "vendor_invoice"}}invoice{{else}}advance{{end}}</legend>
     <div class="form-grid">
-      <div class="field span-6">
-        <label for="vendor">Vendor <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "vendor"}}<span class="field-error-message" id="error-vendor">{{.}}</span>{{end}}
-        {{/* The combobox is offered only to somebody allowed to call GET /vendors/search.
-             Everyone else, and any browser without JavaScript, gets a plain select
-             posting the same vendor_id. The visible text is never trusted: the server
-             reads the hidden id, which comes from the vendor master. */}}
-        {{if .Perms.Can "vendor" "view"}}
-        <span class="combo">
-          <input class="combo-input" id="vendor" name="q" aria-required="true" autocomplete="off" value="{{.Request2.Vendor}}"
-                 placeholder="Type a name, GSTIN or city"
-                 hx-get="/vendors/search" hx-trigger="input changed delay:250ms" hx-target="#vendor-options" {{if index .RequestFieldErrors "vendor"}}aria-invalid="true" aria-describedby="error-vendor"{{end}}>
-          <span class="combo-caret" aria-hidden="true">▾</span>
-        </span>
-        <div id="vendor-options"></div>
-        <noscript>
-          <label for="vendor-plain">Or pick from the list</label>
-          <select id="vendor-plain" name="vendor_id" required>
-            <option value="">Choose a vendor</option>
-            {{range .Vendors}}
-              <option value="{{.ID}}" {{if eq (deref $.Request2.VendorID) .ID}}selected{{end}}>{{if .DisplayName}}{{.DisplayName}}{{if ne .DisplayName .Name}} ({{.Name}}){{end}}{{else}}{{.Name}}{{end}}</option>
-            {{end}}
-          </select>
-        </noscript>
-        {{/* Last, so that with scripting off the <noscript> select above is the
-             first vendor_id in the body and therefore the one that wins. */}}
-        <input type="hidden" name="vendor_id" id="vendor-id" data-combo-value value="{{deref .Request2.VendorID}}">
-        <span class="hint">Type to search the vendor master. Bank details stay in the vendor record — never on this form.</span>
-        {{else}}
-        <select id="vendor" name="vendor_id" required {{if index .RequestFieldErrors "vendor"}}aria-invalid="true" aria-describedby="error-vendor"{{end}}>
-          <option value="">Choose a vendor</option>
-          {{range .Vendors}}
-            <option value="{{.ID}}" {{if eq (deref $.Request2.VendorID) .ID}}selected{{end}}>{{if .DisplayName}}{{.DisplayName}}{{if ne .DisplayName .Name}} ({{.Name}}){{end}}{{else}}{{.Name}}{{end}}</option>
-          {{end}}
-        </select>
-        <span class="hint">Bank details stay in the vendor record — never on this form.</span>
-        {{end}}
-      </div>
+      {{template "request_vendor_field" .}}
       {{if eq .FormType "vendor_invoice"}}
       <div class="field span-3 m-half">
         <label for="invoice-no">Invoice number <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "invoice-no"}}<span class="field-error-message" id="error-invoice-no">{{.}}</span>{{end}}
@@ -441,6 +405,7 @@
     <button class="btn primary" type="submit" {{if $routingUnavailable}}disabled{{end}}>Submit request</button>
   </div>
 </form>
+{{template "request_vendor_search" .}}
 {{template "bottom" .}}
 {{end}}
 
@@ -462,20 +427,23 @@
 </fieldset>
 {{end}}
 
-{{/* The vendor control used by the edit screen, with the same rules as the
-     new-request form's: the combobox only for somebody allowed to call
-     GET /vendors/search, a plain select for everyone else and for no-JavaScript
-     browsers. The server reads the hidden id, never the visible text. */}}
+{{/* The vendor control on the new-request and edit screens. Everyone who may
+     raise a request can search active vendors (R2-4), so everyone gets the
+     combobox; GET /vendors/search gives a requester names only. Without
+     JavaScript a plain select lists up to 200 active vendors, always with the
+     one the form already names, and a GET search box (form="vendor-search",
+     drawn after the main form by "request_vendor_search") narrows it to the
+     vendors matching what was typed. The server reads the hidden id, never the
+     visible text. */}}
 {{define "request_vendor_field"}}
 <div class="field span-6">
   <label for="vendor">Vendor <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "vendor"}}<span class="field-error-message" id="error-vendor">{{.}}</span>{{end}}
-  {{if .Perms.Can "vendor" "view"}}
   <span class="combo">
     {{/* The input must be named q: htmx sends the triggering element's own
          name/value with hx-get, and vendor search reads q. Without a name every
          search would come back empty. */}}
     <input class="combo-input" id="vendor" name="q" aria-required="true" autocomplete="off" value="{{.Request2.Vendor}}"
-           placeholder="Type a name, GSTIN or city"
+           placeholder="{{if .Perms.Can "vendor" "view"}}Type a name, GSTIN or city{{else}}Type a vendor name{{end}}"
            hx-get="/vendors/search" hx-trigger="input changed delay:250ms" hx-target="#vendor-options" {{if index .RequestFieldErrors "vendor"}}aria-invalid="true" aria-describedby="error-vendor"{{end}}>
     <span class="combo-caret" aria-hidden="true">▾</span>
   </span>
@@ -485,23 +453,26 @@
     <select id="vendor-plain" name="vendor_id" required>
       <option value="">Choose a vendor</option>
       {{range .Vendors}}
-        <option value="{{.ID}}" {{if eq (deref $.Request2.VendorID) .ID}}selected{{end}}>{{if .DisplayName}}{{.DisplayName}}{{if ne .DisplayName .Name}} ({{.Name}}){{end}}{{else}}{{.Name}}{{end}}</option>
+        <option value="{{.ID}}" {{if eq (deref $.Request2.VendorID) .ID}}selected{{end}}>{{if .DisplayName}}{{.DisplayName}}{{if ne .DisplayName .Name}} ({{.Name}}){{end}}{{else}}{{.Name}}{{end}}{{if eq .Status "inactive"}} (inactive){{end}}</option>
       {{end}}
     </select>
+    <label for="vendor-q">Not listed? Search vendors</label>
+    <span class="cluster"><input id="vendor-q" name="vendor_q" form="vendor-search" type="search" value="{{.VendorQuery}}"><button class="btn outline" type="submit" form="vendor-search">Search</button></span>
+    <span class="hint">The list shows up to 200 vendors. Searching reloads this form, so search before you fill in the rest.</span>
   </noscript>
+  {{/* Last, so that with scripting off the <noscript> select above is the
+       first vendor_id in the body and therefore the one that wins. */}}
   <input type="hidden" name="vendor_id" id="vendor-id" data-combo-value value="{{deref .Request2.VendorID}}">
-  <span class="hint">Bank details stay in the vendor record — never on this form.</span>
-  {{else}}
-  <select id="vendor" name="vendor_id" required {{if index .RequestFieldErrors "vendor"}}aria-invalid="true" aria-describedby="error-vendor"{{end}}>
-    <option value="">Choose a vendor</option>
-    {{range .Vendors}}
-      <option value="{{.ID}}" {{if eq (deref $.Request2.VendorID) .ID}}selected{{end}}>{{if .DisplayName}}{{.DisplayName}}{{if ne .DisplayName .Name}} ({{.Name}}){{end}}{{else}}{{.Name}}{{end}}</option>
-    {{end}}
-  </select>
-  <span class="hint">Bank details stay in the vendor record — never on this form.</span>
-  {{end}}
+  <span class="hint">Type to search the vendor master. Bank details stay in the vendor record — never on this form.</span>
 </div>
 {{end}}
+
+{{/* The no-JavaScript vendor search box's own GET form. Forms cannot nest, so
+     it sits after the request form and the box joins it with form="vendor-search".
+     It reloads the screen it is on with vendor_q. */}}
+{{define "request_vendor_search"}}{{if or (eq .FormType "vendor_invoice") (eq .FormType "vendor_advance")}}
+<noscript><form id="vendor-search" method="get" action="{{if .Request2.ID}}/requests/{{.Request2.ID}}/edit{{else}}/requests/new{{end}}">{{if not .Request2.ID}}<input type="hidden" name="type" value="{{.FormType}}">{{end}}</form></noscript>
+{{end}}{{end}}
 
 {{/* form_warnings renders each caution a form carries as its own banner with its
      own heading. On a legacy-category request it also links to the deposit form
@@ -700,6 +671,7 @@
     <button class="btn primary" type="submit" data-follows-select="apr" data-follows-text="Save and notify {name}"{{if eq .Request2.Status "returned"}} name="submit_action" value="resubmit"{{end}}>Save and notify {{.Request2.ManagerName}}</button>
   </div>
 </form>
+{{template "request_vendor_search" .}}
 {{template "bottom" .}}
 {{end}}
 
@@ -708,6 +680,7 @@
      recorded in the same year. request_error_summary lists field errors as links
      to their fields; request_duplicates is the possible-match warning. */}}
 {{define "duplicate_override"}}{{if eq .Request2.Type "vendor_invoice"}}
+  {{if .Similar}}{{template "request_duplicates" .}}{{end}}
   <div class="field">
     <label for="duplicate-reason">Duplicate invoice override reason</label><textarea id="duplicate-reason" name="duplicate_reason" maxlength="2000">{{.DuplicateReason}}</textarea><span class="hint">Only needed when changing this to a vendor invoice already recorded in the same year. Explain why in at least 10 characters.</span>
   </div>
@@ -726,7 +699,7 @@
 <div class="banner warn">
   <span class="b-ico" aria-hidden="true">⚠</span>
   <div>
-    <b>{{if eq (len .Similar) 1}}A similar request already exists{{else}}{{len .Similar}} similar requests already exist{{end}}</b>
+    <b>{{if eq (len .Similar) 1}}A similar request already exists{{else}}Similar requests already exist{{end}}</b>
     <p>Review these possible matches before submitting. An existing vendor invoice in the same year requires a written override reason. Continue installments on the existing approval.</p>
     <div class="req-list" style="margin-top:8px">
       {{range .Similar}}

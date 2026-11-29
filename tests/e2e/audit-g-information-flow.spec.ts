@@ -4346,7 +4346,12 @@ test.describe('G · referential integrity', () => {
     await adminPage.goto(href!);
     await adminPage.locator('#v-status').selectOption('inactive');
     await adminPage.getByRole('button', { name: 'Save vendor' }).click();
-    await adminPage.waitForURL(url => !url.pathname.endsWith('/new'));
+    // R2-19: deactivating a vendor asks first and counts its open requests.
+    await expect(adminPage.locator('.banner.warn')).toContainText('1 open request names this vendor.');
+    await adminPage.getByLabel('Deactivate this vendor').check();
+    await adminPage.getByRole('button', { name: 'Deactivate anyway' }).click();
+    await adminPage.waitForURL(/\/vendors\/\d+$/);
+    await expect(adminPage.locator('.page-banner .sub')).toContainText('Inactive');
 
     // The request keeps the name: the COALESCE has no status test.
     await adminPage.goto(`/requests/${raised.id}`);
@@ -4827,7 +4832,8 @@ test.describe('G · referential integrity', () => {
       default_approver_id: '0'
     });
     expect(refused.status, 'the save is refused — the role does not exist').toBe(400);
-    // The refusal is shown as a sentence (capitalised), so match it in any case.
+    // Store messages are shown as sentences (capital first letter), so match
+    // case-insensitively.
     expect(refused.body, 'and names the role it could not find').toMatch(/unknown role 99999999/i);
 
     // The refusal is total. Neither half of the POST happened.

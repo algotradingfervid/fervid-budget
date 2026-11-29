@@ -6,6 +6,7 @@ package app
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,9 +14,9 @@ import (
 	"fervidbudget/internal/store"
 )
 
-// newRoleForm is the "New role" drawer when a create is refused: shown open
-// with the error and what was typed, while the screen keeps the role that was
-// selected.
+// newRoleForm is the "New role" or "Copy role" drawer when a create or copy is
+// refused: shown open with the error and what was typed, while the screen
+// keeps the role that was selected.
 type newRoleForm struct {
 	Open        bool
 	Error       string
@@ -59,11 +60,7 @@ func (a *App) rolesPageData(r *http.Request, selected int64) (PageData, error) {
 	if err != nil {
 		return PageData{}, err
 	}
-	users, err := a.st.ListUsers(r.Context())
-	if err != nil {
-		return PageData{}, err
-	}
-	sets, err := a.userRoleSets(r.Context(), users)
+	sets, err := a.st.UserRoleSets(r.Context())
 	if err != nil {
 		return PageData{}, err
 	}
@@ -86,40 +83,71 @@ func (a *App) rolesPageData(r *http.Request, selected int64) (PageData, error) {
 // rolesSave saves a role's name, description and permission matrix.
 //
 // The ticked "perm" boxes (resource:action, from the Advanced view) are the
-// grants. A ticked matrix "cell" adds every action behind it, but only when
-// none of its Advanced boxes was sent: that is the form without JavaScript,
-// where ticking a cell cannot tick its boxes. Anything not ticked is revoked,
-// because the store replaces the role's whole grant set.
+// grants. A ticked matrix "cell" adds every action behind it when none of its
+// Advanced boxes was sent. Anything not ticked is revoked, because the store
+// replaces the role's whole grant set.
+//
+// Without JavaScript, ticking or clearing a cell leaves its Advanced boxes as
+// they were drawn, so the form also says how each cell was drawn ("cell_was",
+// "<cell>=on" or "=off"). A cell whose state changed while its boxes did not
+// follow wins: drawn on, now clear, with every box still ticked revokes them
+// all; drawn off, now ticked, with some box clear grants them all. With
+// JavaScript the boxes always follow the cell, so the boxes decide.
 func (a *App) rolesSave(w http.ResponseWriter, r *http.Request) {
 	roleID := parseID(r.FormValue("role_id"))
-	var grants []store.Grant
-	seen := map[store.Grant]bool{}
-	for _, raw := range r.Form["perm"] {
-		parts := strings.SplitN(raw, ":", 2)
-		if len(parts) != 2 {
-			continue
+	held := map[store.Grant]bool{}
+	var order []store.Grant
+	grant := func(g store.Grant) {
+		if !held[g] {
+			held[g] = true
+			order = append(order, g)
 		}
-		g := store.Grant{Resource: parts[0], Action: parts[1]}
-		if seen[g] {
-			continue
-		}
-		seen[g] = true
-		grants = append(grants, g)
 	}
-	for _, raw := range r.Form["cell"] {
-		behind := cellGrants(raw)
-		spoken := false
+	for _, raw := range r.Form["perm"] {
+		resource, action, ok := strings.Cut(raw, ":")
+		if ok {
+			grant(store.Grant{Resource: resource, Action: action})
+		}
+	}
+	drawn := map[string]bool{}
+	for _, raw := range r.Form["cell_was"] {
+		if cell, state, ok := strings.Cut(raw, "="); ok {
+			drawn[cell] = state == "on"
+		}
+	}
+	ticked := map[string]bool{}
+	cells := slices.Clone(r.Form["cell"])
+	for _, cell := range cells {
+		ticked[cell] = true
+	}
+	for cell := range drawn {
+		if !ticked[cell] {
+			cells = append(cells, cell)
+		}
+	}
+	for _, cell := range cells {
+		behind := cellGrants(cell)
+		sent := 0
 		for _, g := range behind {
-			if seen[g] {
-				spoken = true
-				break
+			if held[g] {
+				sent++
 			}
 		}
-		if spoken {
-			continue
+		wasOn, wasDrawn := drawn[cell]
+		switch {
+		case ticked[cell] && (sent == 0 || (wasDrawn && !wasOn)):
+			for _, g := range behind {
+				grant(g)
+			}
+		case !ticked[cell] && wasDrawn && wasOn && sent == len(behind):
+			for _, g := range behind {
+				delete(held, g)
+			}
 		}
-		for _, g := range behind {
-			seen[g] = true
+	}
+	var grants []store.Grant
+	for _, g := range order {
+		if held[g] {
 			grants = append(grants, g)
 		}
 	}
@@ -147,13 +175,19 @@ func (a *App) rolesSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := a.st.SaveRole(r.Context(), auth.CurrentUser(r), roleID, r.FormValue("name"), r.FormValue("description"), grants, scopes); err != nil {
-		// A duplicate or validation refusal (a name that is taken, blank or
-		// too long, which an older role's name may already be, or a grant or
-		// data scope the store does not know) shows the screen again with the
-		// reason and everything that was posted, to a caller who may view it.
-		// The headings keep the stored name; the posted one is only in its field.
-		if !correctable(err) || !a.auth.Can(auth.CurrentUser(r), "role", "view") {
+		// A refusal the caller can act on (a name that is taken, blank or too
+		// long, which an older role's name may already be, a grant or data
+		// scope the store does not know, or the role ceiling) shows the screen
+		// again with the reason and everything that was posted, to a caller who
+		// may view it; anyone else gets the reason on the error page. The
+		// headings keep the stored name; the posted one is only in its field.
+		status, message, ok := roleRefusal(err)
+		if !ok {
 			a.respondStoreError(w, r, err)
+			return
+		}
+		if !a.auth.Can(auth.CurrentUser(r), "role", "view") {
+			a.respondError(w, r, status, message, nil)
 			return
 		}
 		data, loadErr := a.rolesPageData(r, roleID)
@@ -163,52 +197,91 @@ func (a *App) rolesSave(w http.ResponseWriter, r *http.Request) {
 		}
 		data.RolePosted = &postedRole{Name: r.FormValue("name"), Description: r.FormValue("description")}
 		data.PermMatrix = buildPermMatrix(grants, scopes)
-		data.Error = roleRefusal(err)
-		a.renderStatus(w, r, http.StatusBadRequest, "roles", data)
+		data.Error = message
+		a.renderStatus(w, r, status, "roles", data)
 		return
 	}
 	http.Redirect(w, r, "/roles?role="+strconv.FormatInt(roleID, 10), http.StatusSeeOther)
 }
 
-// roleRefusal is the sentence for a role name the store refused.
-func roleRefusal(err error) string {
-	if errors.Is(err, store.ErrDuplicate) {
-		return "A role with this name already exists. Choose a different name."
-	}
-	return friendly(err)
+// roleCeilingRefusal is the sentence for a role copy or save the role ceiling
+// refuses: someone who is not an administrator may only work with roles whose
+// permissions are all within their own.
+const roleCeilingRefusal = "You can only copy or change roles whose permissions are all within your own. System roles and the Admin role are changed by an administrator."
+
+// roleRefusal is the status and sentence for a role create, copy or save the
+// store refused for a reason the caller can act on, and false for any other
+// failure.
+func roleRefusal(err error) (int, string, bool) {
+	return adminRefusal(err, "A role with this name already exists. Choose a different name.", roleCeilingRefusal)
 }
 
-// roleCreate creates an empty role and selects it. A duplicate or invalid
-// name shows the screen again with the New role drawer open (when the caller
-// can view roles); any other failure is an error page.
+// adminRefusal is the status and sentence for a users or roles write the
+// store refused for a reason the caller can act on: a duplicate (duplicate is
+// its sentence), invalid input, or a refusal. The role ceiling refuses with
+// the bare ErrForbidden, and ceiling is its sentence; any other refusal
+// carries its own reason. Any other failure answers false.
+func adminRefusal(err error, duplicate, ceiling string) (int, string, bool) {
+	switch {
+	case errors.Is(err, store.ErrDuplicate):
+		return http.StatusBadRequest, duplicate, true
+	case errors.Is(err, store.ErrValidation):
+		return http.StatusBadRequest, sentence(friendly(err)), true
+	case err == store.ErrForbidden:
+		return http.StatusForbidden, ceiling, true
+	case errors.Is(err, store.ErrForbidden):
+		return http.StatusForbidden, sentence(friendly(err)), true
+	}
+	return 0, "", false
+}
+
+// roleCreate creates an empty role and selects it. A refusal the caller can
+// act on shows the screen again with the New role drawer open.
 func (a *App) roleCreate(w http.ResponseWriter, r *http.Request) {
 	id, err := a.st.CreateRole(r.Context(), auth.CurrentUser(r), r.FormValue("name"), r.FormValue("description"))
 	if err != nil {
-		if (errors.Is(err, store.ErrDuplicate) || errors.Is(err, store.ErrValidation)) && a.auth.Can(auth.CurrentUser(r), "role", "view") {
-			data, loadErr := a.rolesPageData(r, parseID(r.FormValue("selected_role_id")))
-			if loadErr != nil {
-				a.respondStoreError(w, r, loadErr)
-				return
-			}
-			data.NewRole = newRoleForm{Open: true, Error: roleRefusal(err), Name: r.FormValue("name"), Description: r.FormValue("description")}
-			a.renderStatus(w, r, http.StatusBadRequest, "roles", data)
-			return
-		}
-		a.respondStoreError(w, r, err)
+		a.refuseRoleSheet(w, r, err, parseID(r.FormValue("selected_role_id")), func(data *PageData, form newRoleForm) {
+			form.Description = r.FormValue("description")
+			data.NewRole = form
+		})
 		return
 	}
 	http.Redirect(w, r, "/roles?role="+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
 // roleCopy creates a new role with the given name and the path role's
-// permissions, and selects it.
+// permissions, and selects it. A refusal the caller can act on shows the
+// screen again on the source role with the Copy drawer open.
 func (a *App) roleCopy(w http.ResponseWriter, r *http.Request) {
 	id, err := a.st.CopyRole(r.Context(), auth.CurrentUser(r), pathID(r), r.FormValue("name"))
 	if err != nil {
-		a.respondStoreError(w, r, err)
+		a.refuseRoleSheet(w, r, err, pathID(r), func(data *PageData, form newRoleForm) { data.CopyRole = form })
 		return
 	}
 	http.Redirect(w, r, "/roles?role="+strconv.FormatInt(id, 10), http.StatusSeeOther)
+}
+
+// refuseRoleSheet answers a refused create or copy with the roles screen on
+// the selected role, and open puts the sheet back with the reason and the
+// typed name. A caller who may not view roles gets the reason on the error
+// page, and any other failure the error page.
+func (a *App) refuseRoleSheet(w http.ResponseWriter, r *http.Request, err error, selected int64, open func(*PageData, newRoleForm)) {
+	status, message, ok := roleRefusal(err)
+	if !ok {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if !a.auth.Can(auth.CurrentUser(r), "role", "view") {
+		a.respondError(w, r, status, message, nil)
+		return
+	}
+	data, loadErr := a.rolesPageData(r, selected)
+	if loadErr != nil {
+		a.respondStoreError(w, r, loadErr)
+		return
+	}
+	open(&data, newRoleForm{Open: true, Error: message, Name: r.FormValue("name")})
+	a.renderStatus(w, r, status, "roles", data)
 }
 
 // roleDelete deletes a role. The store refuses a system role and a role that
