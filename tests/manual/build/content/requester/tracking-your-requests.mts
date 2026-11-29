@@ -14,7 +14,7 @@ export default page({
 
     shot('requester/requests-open', 'My requests on the Open tab. The line under the heading says how many are shown and how they are sorted.'),
 
-    prose(`The heading is followed by *N shown · sorted by who is holding them up*. That sort is
+    prose(`The heading is followed by *N shown · urgent first, then oldest*. That sort is
        literal: urgent requests come first, and after them the oldest, because the request nobody
        has touched for a fortnight is the one that needs finding. At the top right sit **⤓ Export
        CSV** and **+ New request**.`),

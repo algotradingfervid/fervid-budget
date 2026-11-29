@@ -1735,7 +1735,7 @@ func TestListRequestsPageReportsTheTotalAndTheTruncation(t *testing.T) {
 	}
 }
 
-// "Sorted by who is holding them up" means the longest-waiting request comes
+// "Urgent first, then oldest" means the longest-waiting request comes
 // first (created_at ascending). CURRENT_TIMESTAMP is second-resolution, so id
 // breaks the tie.
 func TestListRequestsPutsTheLongestWaitingFirst(t *testing.T) {

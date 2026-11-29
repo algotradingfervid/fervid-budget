@@ -14,10 +14,11 @@ import (
 // missing here fails at startup, not when the page is first opened.
 func templateFuncs() template.FuncMap {
 	return template.FuncMap{
-		"money": money.FormatPaise,
-		"short": money.FormatShort,
-		"date":  dateText,
-		"datep": datepText,
+		"money":  money.FormatPaise,
+		"static": staticURL,
+		"short":  money.FormatShort,
+		"date":   dateText,
+		"datep":  datepText,
 		"select": func(a, b string) template.HTMLAttr {
 			if a == b {
 				return "selected"

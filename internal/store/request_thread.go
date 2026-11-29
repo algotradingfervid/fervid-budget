@@ -12,17 +12,25 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // initials renders "Arun Mehta" as "AM" for the avatar dot in the history.
+// Each initial is a whole character, so a name in an Indian script is not cut
+// mid-character (QUA-11).
 func initials(name string) string {
 	parts := strings.Fields(name)
 	if len(parts) == 0 {
 		return "?"
 	}
-	out := strings.ToUpper(parts[0][:1])
+	first := func(word string) string {
+		r, _ := utf8.DecodeRuneInString(word)
+		return string(unicode.ToUpper(r))
+	}
+	out := first(parts[0])
 	if len(parts) > 1 {
-		out += strings.ToUpper(parts[len(parts)-1][:1])
+		out += first(parts[len(parts)-1])
 	}
 	return out
 }
