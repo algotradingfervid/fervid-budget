@@ -23,15 +23,18 @@ type DailyBackup struct {
 }
 
 // RunIfDue makes today's backup once now has reached today's Hour, unless a
-// backup stamped at or after that moment already exists — an earlier tick, the
-// run before a restart, or an admin's Create Backup. That makes it safe to call
-// as often as the scheduler likes: at most one automated backup a day.
+// backup stamped between that moment and now already exists — an earlier
+// tick, the run before a restart, or an admin's Create Backup. That makes it
+// safe to call as often as the scheduler likes: at most one automated backup
+// a day. A backup stamped after now (a clock that ran ahead or jumped back,
+// or a folder copied from a host whose time is ahead) is not today's: it is
+// logged as a warning and kept (PruneBackups).
 func (d DailyBackup) RunIfDue(ctx context.Context, now time.Time) (BackupInfo, bool, error) {
 	due := time.Date(now.Year(), now.Month(), now.Day(), d.Hour, 0, 0, 0, now.Location())
 	if now.Before(due) {
 		return BackupInfo{}, false, nil
 	}
-	made, err := d.backupSince(due)
+	made, err := d.backupBetween(ctx, due, now)
 	if err != nil || made {
 		return BackupInfo{}, false, err
 	}
@@ -49,8 +52,9 @@ func (d DailyBackup) RunIfDue(ctx context.Context, now time.Time) (BackupInfo, b
 	return info, true, nil
 }
 
-// backupSince reports whether a finished backup stamped at or after t exists.
-func (d DailyBackup) backupSince(t time.Time) (bool, error) {
+// backupBetween reports whether a finished backup stamped from start to end
+// exists. When none does, each one stamped after end is logged as a warning.
+func (d DailyBackup) backupBetween(ctx context.Context, start, end time.Time) (bool, error) {
 	entries, err := os.ReadDir(d.BackupDir)
 	if os.IsNotExist(err) {
 		return false, nil
@@ -58,14 +62,23 @@ func (d DailyBackup) backupSince(t time.Time) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	var future []string
 	for _, entry := range entries {
 		name := entry.Name()
 		if !entry.IsDir() || !IsBackupName(name) {
 			continue
 		}
-		if at, ok := backupTimeFromName(name, t.Location()); ok && !at.Before(t) {
+		at, ok := backupTimeFromName(name, start.Location())
+		switch {
+		case !ok || at.Before(start):
+		case at.After(end):
+			future = append(future, name)
+		default:
 			return true, nil
 		}
+	}
+	for _, name := range future {
+		d.logger().WarnContext(ctx, "a backup folder is stamped after the current time, so it does not count as today's backup; check the server clock", "backup", name, "now", end)
 	}
 	return false, nil
 }
