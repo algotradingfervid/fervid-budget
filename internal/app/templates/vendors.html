@@ -145,7 +145,7 @@
   {{with index $e "payment_terms_days"}}<li><a href="#b-terms">{{.}}</a></li>{{end}}
 </ul></div>{{end}}
 <form method="post" action="{{if .Vendor.ID}}/vendors/{{.Vendor.ID}}{{else}}/vendors{{end}}">
-  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">{{if .Vendor.ID}}<input type="hidden" name="revision" value="{{.Vendor.Revision}}">{{end}}
 
   <fieldset {{if not .VendorEditable}}disabled{{end}}>
     <legend>Identity</legend>

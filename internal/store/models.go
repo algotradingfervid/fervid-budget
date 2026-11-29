@@ -70,6 +70,7 @@ type Project struct {
 	Active    bool
 	SortOrder int
 	CreatedAt time.Time
+	Revision  string // the row's form revision (ruling R4-3), set by ListProjects
 }
 
 // Head is a budget line inside a project that budgets and payments are
@@ -83,6 +84,7 @@ type Head struct {
 	Active    bool
 	SortOrder int
 	CreatedAt time.Time
+	Revision  string // the row's form revision (ruling R4-3), set by ListHeads
 }
 
 // RecoverableCategory is one admin-configurable kind of recoverable payment.
