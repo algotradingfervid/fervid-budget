@@ -257,7 +257,7 @@
       {{if ne (index .Settings "urgency_mode") "disabled"}}
       <div class="field span-12">
         <label class="checkline"><input type="checkbox" name="urgent" {{check .Request2.Urgent}}> Mark this urgent</label>
-        <span class="hint">Urgent requests follow the same approval rules. They send an immediate email to your approver, and to Accounts once approved.</span>
+        <span class="hint">Urgent requests follow the same approval rules. Your approver is notified at once, and Accounts once it is approved.</span>
       </div>
       {{if eq (index .Settings "urgency_mode") "reason"}}
       <div class="field span-12" data-when="urgent:on" {{if not .Request2.Urgent}}hidden{{end}}>

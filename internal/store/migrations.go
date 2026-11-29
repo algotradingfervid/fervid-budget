@@ -89,6 +89,8 @@ type migration struct {
 //	v34 the "hold answered" notification rule, to the Accounts group (R2 USR-06)
 //	v35 index payments(head_id, paid_on) for a head's payments over a report
 //	    period (R3 PERF-04)
+//	v37 the "balance closed unpaid" notification rule, to the requester and
+//	    the approver (R3 ACCOUNTS-Q3)
 //	v40 payment_requests.reminder_wait_from, so an edit, a reassignment or a
 //	    send-back restarts the reminder wait (R3 JOB-01); and the
 //	    record-approval reminder rule (R3 JOB-07)
@@ -438,6 +440,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 33, Name: "request_invoice_key", Up: upInvoiceKey},
 	{Version: 34, Name: "hold_answered_notification", Up: upHoldAnsweredNotification},
 	{Version: 35, Name: "payments_head_paid_on_index", Up: upPaymentsHeadPaidOnIndex},
+	{Version: 37, Name: "balance_closed_notification", Up: upBalanceClosedNotification},
 	{Version: 40, Name: "reminder_wait_from", Up: upReminderWait},
 	{Version: 41, Name: "mail_outbox_dropped", Up: upMailOutboxDropped},
 	{Version: 42, Name: "clean_request_payees", Up: upCleanRequestPayees},

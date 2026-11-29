@@ -43,7 +43,7 @@ func upReminderWait(tx *sql.Tx) error {
 	n := approvalToRecordReminderSettings[0]
 	order := len(defaultNotificationSettings) + len(auditNotificationSettings) + len(reassignmentNotificationSettings) +
 		len(verbalApprovalNotificationSettings) + len(accountsManagerNotificationSettings) + len(mailOutboxNotificationSettings) +
-		len(holdAnsweredNotificationSettings)
+		len(holdAnsweredNotificationSettings) + len(balanceClosedNotificationSettings)
 	if _, err := tx.Exec(`INSERT INTO notification_settings
 		(event,label,audience,email_enabled,to_recipients,cc_recipients,include_requester,include_manager,include_accounts,subject_template,body_template,sort_order)
 		SELECT ?,?,?,email_enabled,to_recipients,cc_recipients,include_requester,include_manager,include_accounts,?,?,?

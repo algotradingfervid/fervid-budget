@@ -65,12 +65,12 @@ func TestMigrationV9SeedsTheNineMissingEvents(t *testing.T) {
 	// a migration deliberately adds to it — v21 added the last two, so a change
 	// here has to be argued for rather than absorbed. v22 (CR-03/05) added
 	// three for Accounts review; v26 one Accounts review reminder (R1-1); v34 the hold-answered rule (USR-06);
-	// v40 the record-approval reminder (R3 JOB-07).
+	// v37 the balance-closed rule (R3 ACCOUNTS-Q3); v40 the record-approval reminder (R3 JOB-07).
 	want := len(defaultNotificationSettings) + len(auditNotificationSettings) + len(reassignmentNotificationSettings) + len(verbalApprovalNotificationSettings) +
 		len(accountsManagerNotificationSettings) + len(mailOutboxNotificationSettings) + len(holdAnsweredNotificationSettings) +
-		len(approvalToRecordReminderSettings)
-	if want != 31 {
-		t.Fatalf("event catalogue = %d, want 31 (v7's twelve, v9's nine, v11's two, v21's two, v22's three, v26's one, v34's one, v40's one)", want)
+		len(balanceClosedNotificationSettings) + len(approvalToRecordReminderSettings)
+	if want != 32 {
+		t.Fatalf("event catalogue = %d, want 32 (v7's twelve, v9's nine, v11's two, v21's two, v22's three, v26's one, v34's one, v37's one, v40's one)", want)
 	}
 	var count int
 	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM notification_settings`).Scan(&count); err != nil {
@@ -205,7 +205,7 @@ func TestMigrationV9IsIdempotentAndKeepsAdministratorEdits(t *testing.T) {
 	}
 	if want := len(defaultNotificationSettings) + len(auditNotificationSettings) + len(reassignmentNotificationSettings) + len(verbalApprovalNotificationSettings) +
 		len(accountsManagerNotificationSettings) + len(mailOutboxNotificationSettings) + len(holdAnsweredNotificationSettings) +
-		len(approvalToRecordReminderSettings); count != want {
+		len(balanceClosedNotificationSettings) + len(approvalToRecordReminderSettings); count != want {
 		t.Fatalf("events after three applications = %d, want %d", count, want)
 	}
 	for _, in := range edits {

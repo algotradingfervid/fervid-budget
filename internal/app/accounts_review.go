@@ -26,6 +26,12 @@ import (
 // request itself. PageData carries it as AccountsReview.
 type AccountsReviewView struct {
 	Enabled bool // the accounts_review_enabled switch
+	// MayPayVerbal is whether the reader may pay on a verbal approval now
+	// (store.MayPayVerbal): the payment queue offers its verbal tab.
+	MayPayVerbal bool
+	// VerbalPayable is, per request id on the verbal tab, whether the reader
+	// may pay that request on its verbal approval (store.MayPayVerbalOn).
+	VerbalPayable map[int64]bool
 
 	// The review list (screen A). Rows are one page of Page; the figures are
 	// the whole list's.
@@ -679,7 +685,7 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 		mayAssign := a.auth.Can(u, "reservation", "assign")
 		if verbal {
 			err = a.st.PayOnVerbalAndAssign(r.Context(), u, req.ID, r.FormValue("checked") == "on", nil, d,
-				a.auth.Can(u, "payment", "pay_verbal") && a.auth.Can(u, "accounts_review", "approve") && mayAssign)
+				store.MayPayVerbal(a.auth.Permissions(u), true))
 		} else {
 			err = a.st.AccountsApprove(r.Context(), u, req.ID, d, a.auth.Can(u, "accounts_review", "approve") && mayAssign)
 		}
@@ -762,6 +768,12 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	if verbal {
 		a.fire(r, notify.EventApprovalToRecord, req.ID)
+		// Taking it on its verbal approval stands in for the approval, which
+		// is when an urgent request's management copy goes out (R3-16). The
+		// assignee is told by request_assigned below, not by this.
+		if req.Urgent {
+			a.fire(r, notify.EventRequestUrgent, req.ID)
+		}
 	}
 	a.fire(r, notify.EventRequestAssigned, req.ID)
 	http.Redirect(w, r, fmt.Sprintf("/accounts-review?assigned=%d", req.ID), http.StatusSeeOther)

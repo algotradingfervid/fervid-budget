@@ -19,6 +19,12 @@ import (
 // notifications written and their email queued (PERF-09). An urgent request
 // also raises the urgent event when it is submitted, re-raised or approved.
 func (a *App) fire(r *http.Request, event string, reqID int64) {
+	a.fireExcept(r, event, reqID, 0)
+}
+
+// fireExcept is fire that does not tell the user except, whose own action
+// the event reports (0 leaves out nobody).
+func (a *App) fireExcept(r *http.Request, event string, reqID, except int64) {
 	if a.notify == nil || reqID == 0 {
 		return
 	}
@@ -33,14 +39,17 @@ func (a *App) fire(r *http.Request, event string, reqID int64) {
 			"request_id", requestID(r), "event", event, "payment_request_id", reqID, "error", err)
 		return
 	}
-	if err := a.notify.Notify(ctx, event, req); err != nil {
+	if err := a.notify.NotifyExcept(ctx, event, req, except); err != nil {
 		a.log.WarnContext(ctx, "notification not delivered",
 			"request_id", requestID(r), "event", event, "payment_request", req.Number, "error", err)
 	}
-	// An urgent request raises its own event on top of the ordinary one, at both
-	// send points (a re-raise is a new submission); notify resolves the
-	// recipients from the request's status.
-	if req.Urgent && (event == notify.EventRequestSubmitted || event == notify.EventRequestReraised || event == notify.EventRequestApproved) {
+	// An urgent request raises its own event on top of the ordinary one, at
+	// each send point (a re-raise is a new submission); notify resolves the
+	// recipients from the request's status. With Accounts review on, the
+	// approval tells the Accounts Managers; the assignee's own assignment
+	// notice says it is urgent (ruling R3-16).
+	if req.Urgent && (event == notify.EventRequestSubmitted || event == notify.EventRequestReraised ||
+		event == notify.EventRequestApproved) {
 		if err := a.notify.Notify(ctx, notify.EventRequestUrgent, req); err != nil {
 			a.log.WarnContext(ctx, "urgent notification not delivered",
 				"request_id", requestID(r), "payment_request", req.Number, "error", err)

@@ -406,11 +406,8 @@ func (s *Store) PayOnVerbalAndAssign(ctx context.Context, actor User, id int64, 
 // saves the deductions and moves the reservation to the assignee. It returns
 // the history line's tail.
 func verbalDecisionTx(ctx context.Context, tx *sql.Tx, actor User, req Request, ps PermissionSet, d AccountsDecision) (string, error) {
-	if !ps.Can("accounts_review", "approve") {
-		return "", fmt.Errorf("%w: paying on a verbal approval needs the Accounts review permission", ErrForbidden)
-	}
-	if !ps.Can("reservation", "assign") {
-		return "", errNoAssignGrant
+	if err := verbalPayRefusal(ps, true); err != nil {
+		return "", err
 	}
 	if err := checkLength("note to the assignee", d.Note, MaxReasonRunes); err != nil {
 		return "", err

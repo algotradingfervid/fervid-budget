@@ -22,7 +22,7 @@ export default page({
         [`Short title`, `The one line the approver reads in their queue. It is required on every request.`],
         [`Purpose`, `The longer explanation of what the money is for. Also required on every request.`],
         [`Payee`, `Who the money goes to. On a vendor invoice or vendor advance that is a row from the vendor master; on a reimbursement or an employee advance it is always the person raising the request, and the field is filled in for you; on a deposit or guarantee it is the counterparty company or authority you type in.`],
-        [`Urgent`, `A flag on a request, shown as a solid red **Urgent** badge. It changes who is told and how soon — an immediate email to the approver, and to Accounts once approved. It never changes who may decide, and an urgent request follows exactly the same approval rules as any other.`],
+        [`Urgent`, `A flag on a request, shown as a solid red **Urgent** badge. It changes who is told and how soon — the approver is notified at once, and Accounts once it is approved. It never changes who may decide, and an urgent request follows exactly the same approval rules as any other.`],
         [`Attachment`, `A document on a request or on a payment — an invoice, a receipt, a bank advice. Whether one is compulsory is a configuration setting; when it is, the product still does not hard-block, it asks for a written reason instead.`],
       ],
       `The vocabulary of a request itself.`,
