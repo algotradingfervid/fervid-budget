@@ -61,15 +61,9 @@ func requestWhere(opts RequestListOptions) (string, []any) {
 			args = append(args, st)
 		}
 	case opts.Bucket == "needs-me":
-		// Requests where the viewer owes the next action: their own returned
-		// requests; requests they must decide as approver (including partial
-		// reviews); and partial reviews they hold as the accountant while a
-		// concern is waiting for their answer.
-		where = append(where, `((r.requester_id=? AND r.status='returned')
- OR (r.manager_id=? AND r.status IN ('pending','cancellation_requested','partial_review'))
- OR (r.processing_by=? AND r.status='partial_review' AND r.concern_open=1)
- OR (r.manager_id=? AND r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'))`)
-		args = append(args, opts.ViewerID, opts.ViewerID, opts.ViewerID, opts.ViewerID)
+		needsMe, needsMeArgs := needsMeSQL(opts.ViewerID)
+		where = append(where, needsMe)
+		args = append(args, needsMeArgs...)
 	case opts.Bucket != "" && opts.Bucket != "all":
 		statuses := requestBuckets[opts.Bucket]
 		if len(statuses) == 0 {
@@ -100,9 +94,13 @@ func requestWhere(opts RequestListOptions) (string, []any) {
 		args = append(args, opts.ProjectID)
 	}
 	if q := escapeLike(opts.Query); q != "" {
-		where = append(where, `(lower(r.number) LIKE ? ESCAPE '\' OR lower(r.purpose) LIKE ? ESCAPE '\'
- OR lower(r.short_title) LIKE ? ESCAPE '\' OR lower(r.invoice_no) LIKE ? ESCAPE '\'
- OR lower(COALESCE(v.name,r.vendor_payee)) LIKE ? ESCAPE '\' OR lower(ru.name) LIKE ? ESCAPE '\')`)
+		// LIKE alone ignores ASCII case, as lowering the column did. No SQL
+		// string function is called on the columns: lower and substr allocate
+		// for every row, and the SQLite allocator's lock is shared by the
+		// whole process (R2-25).
+		where = append(where, `(r.number LIKE ? ESCAPE '\' OR r.purpose LIKE ? ESCAPE '\'
+ OR r.short_title LIKE ? ESCAPE '\' OR r.invoice_no LIKE ? ESCAPE '\'
+ OR COALESCE(v.name,r.vendor_payee) LIKE ? ESCAPE '\' OR ru.name LIKE ? ESCAPE '\')`)
 		needle := "%" + q + "%"
 		args = append(args, needle, needle, needle, needle, needle, needle)
 	}
@@ -111,6 +109,18 @@ func requestWhere(opts RequestListOptions) (string, []any) {
 		clause = ` WHERE ` + strings.Join(where, ` AND `)
 	}
 	return clause, args
+}
+
+// needsMeSQL is the "Needs me" tab's predicate: requests where the viewer owes
+// the next action. That is their own returned requests; requests they must
+// decide as approver (including partial reviews); and partial reviews they
+// hold as the accountant while a concern is waiting for their answer.
+func needsMeSQL(viewerID int64) (string, []any) {
+	return `((r.requester_id=? AND r.status='returned')
+ OR (r.manager_id=? AND r.status IN ('pending','cancellation_requested','partial_review'))
+ OR (r.processing_by=? AND r.status='partial_review' AND r.concern_open=1)
+ OR (r.manager_id=? AND r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'))`,
+		[]any{viewerID, viewerID, viewerID, viewerID}
 }
 
 // statusFilterSQL is the predicate keeping requests in one of statuses, with
@@ -169,7 +179,7 @@ type RequestPageOptions struct {
 	RequestListOptions
 	Offset int
 	// NewestFirst lists the most recently raised requests first instead of
-	// the default "who is holding them up" order. The approver's Decided tab
+	// the default order (urgent first, then oldest). The approver's Decided tab
 	// uses it: a history is read from the latest decision back.
 	NewestFirst bool
 }
@@ -181,6 +191,12 @@ func (s *Store) ListRequestsPage(ctx context.Context, opts RequestPageOptions) (
 	if err != nil {
 		return RequestPage{}, err
 	}
+	return s.requestPage(ctx, opts, total)
+}
+
+// requestPage reads the window opts asks for, given the total the filter
+// matches.
+func (s *Store) requestPage(ctx context.Context, opts RequestPageOptions, total int) (RequestPage, error) {
 	if opts.Offset < 0 {
 		opts.Offset = 0
 	}
@@ -284,6 +300,101 @@ func requestCountQuery(opts RequestListOptions) (string, []any) {
  LEFT JOIN vendors v ON v.id=r.vendor_id`
 	}
 	return q + clause, args
+}
+
+// RequestTabCounts counts the requests behind each tab of the /requests list
+// ("open", "needs-me", "closed" and "all") under opts' other filters. Each
+// tab's predicate is the one requestWhere applies to that tab's list, so a
+// count always equals its list.
+//
+// A search reads every row in scope, so with one the tabs are counted in one
+// pass rather than reading the rows once per tab (R2-25). Without one, each
+// tab's count is read off an index, which on 150,000 requests is about three
+// times quicker than evaluating every tab's predicate on every row.
+func (s *Store) RequestTabCounts(ctx context.Context, opts RequestListOptions) (map[string]int, error) {
+	if escapeLike(opts.Query) == "" {
+		counts := map[string]int{}
+		for _, tab := range []string{"open", "needs-me", "closed", "all"} {
+			counted := opts
+			counted.Bucket, counted.Status, counted.Statuses = tab, "", nil
+			n, err := s.CountRequests(ctx, counted)
+			if err != nil {
+				return nil, err
+			}
+			counts[tab] = n
+		}
+		return counts, nil
+	}
+	q, args := requestTabCountQuery(opts)
+	var all, open, closed, needsMe int
+	if err := s.db.QueryRowContext(ctx, q, args...).Scan(&all, &open, &closed, &needsMe); err != nil {
+		return nil, err
+	}
+	return map[string]int{"all": all, "open": open, "closed": closed, "needs-me": needsMe}, nil
+}
+
+// requestTabCountQuery builds RequestTabCounts' query: opts' filters with no
+// tab or status, and a sum per tab.
+func requestTabCountQuery(opts RequestListOptions) (string, []any) {
+	opts.Bucket, opts.Status, opts.Statuses = "all", "", nil
+	count, whereArgs := requestCountQuery(opts)
+	in := func(statuses []string) (string, []any) {
+		args := make([]any, len(statuses))
+		for i, st := range statuses {
+			args[i] = st
+		}
+		return `r.status IN (` + strings.TrimSuffix(strings.Repeat("?,", len(statuses)), ",") + `)`, args
+	}
+	openSQL, args := in(requestBuckets["open"])
+	closedSQL, closedArgs := in(requestBuckets["closed"])
+	needsMe, needsMeArgs := needsMeSQL(opts.ViewerID)
+	args = append(append(append(args, closedArgs...), needsMeArgs...), whereArgs...)
+	sums := `SELECT COUNT(*), COALESCE(SUM(` + openSQL + `),0), COALESCE(SUM(` + closedSQL + `),0), COALESCE(SUM(` + needsMe + `),0)`
+	return strings.Replace(count, `SELECT COUNT(*)`, sums, 1), args
+}
+
+// ListRequestsWithTabCounts is ListRequestsPage for a screen with the
+// /requests tabs: the page plus RequestTabCounts. The page's total is its own
+// tab's count, so the filter is counted once rather than once more for the
+// page; only a status filter, which narrows the page but not the tabs, is
+// counted on its own.
+func (s *Store) ListRequestsWithTabCounts(ctx context.Context, opts RequestPageOptions) (RequestPage, map[string]int, error) {
+	counts, err := s.RequestTabCounts(ctx, opts.RequestListOptions)
+	if err != nil {
+		return RequestPage{}, nil, err
+	}
+	total, ok := counts[opts.Bucket]
+	if !ok || len(opts.Statuses) > 0 || (opts.Status != "" && opts.Status != "all") {
+		if total, err = s.CountRequests(ctx, opts.RequestListOptions); err != nil {
+			return RequestPage{}, nil, err
+		}
+	}
+	page, err := s.requestPage(ctx, opts, total)
+	return page, counts, err
+}
+
+// EachRequest calls fn with every request the filter matches, in list order
+// and with no cap, reading them one at a time: an export streams them to the
+// response instead of holding the whole list in memory (R2-26). It stops at
+// fn's first error and returns it.
+func (s *Store) EachRequest(ctx context.Context, opts RequestListOptions, fn func(Request) error) error {
+	opts.Limit = RequestsUnlimited
+	q, args := requestListQuery(RequestPageOptions{RequestListOptions: opts})
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		r, err := scanRequest(rows)
+		if err != nil {
+			return err
+		}
+		if err := fn(r); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 // SimilarRequests reports recent requests that look like the one being raised:

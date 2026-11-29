@@ -468,7 +468,8 @@ func recoverableReportFrom(opts RecoverableReportOptions, today string) (string,
 		args = append(args, opts.CategoryID)
 	}
 	if cp := strings.TrimSpace(opts.Counterparty); cp != "" {
-		q += ` AND lower(` + recoverableCounterparty + `)=lower(?)`
+		// NOCASE ignores ASCII case, as lower() did, without lowering every row.
+		q += ` AND (` + recoverableCounterparty + `)=? COLLATE NOCASE`
 		args = append(args, cp)
 	}
 	switch opts.Ageing {
@@ -494,7 +495,9 @@ func recoverableReportFrom(opts RecoverableReportOptions, today string) (string,
 		q += ` AND py.id IS NOT NULL AND (` + recoverableAmount + `)=0`
 	}
 	if search := escapeLike(opts.Query); search != "" {
-		q += ` AND (lower(pr.number) LIKE ? ESCAPE '\' OR lower(COALESCE(pr.counterparty,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(p.name,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(u.name,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(pr.vendor_payee,'')) LIKE ? ESCAPE '\')`
+		// LIKE ignores ASCII case, as lowering the columns did, with
+		// no string function called on every row (R2-25).
+		q += ` AND (pr.number LIKE ? ESCAPE '\' OR COALESCE(pr.counterparty,'') LIKE ? ESCAPE '\' OR COALESCE(p.name,'') LIKE ? ESCAPE '\' OR COALESCE(u.name,'') LIKE ? ESCAPE '\' OR COALESCE(pr.vendor_payee,'') LIKE ? ESCAPE '\')`
 		needle := "%" + search + "%"
 		args = append(args, needle, needle, needle, needle, needle)
 	}
@@ -506,14 +509,26 @@ func recoverableReportFrom(opts RecoverableReportOptions, today string) (string,
 // first, then the soonest expected return), and one page of them when
 // opts.Limit is set.
 func recoverableReportQuery(opts RecoverableReportOptions) (string, []any) {
+	return recoverableRowsQuery(opts, false)
+}
+
+// recoverableRowsQuery is recoverableReportQuery, and with totals each row
+// also carries the count and outstanding total of every row the filter
+// matches (window totals, worked out before the LIMIT), so a page needs no
+// second pass over the payments.
+func recoverableRowsQuery(opts RecoverableReportOptions, totals bool) (string, []any) {
 	today := recoverableToday(opts)
 	from, fromArgs := recoverableReportFrom(opts, today)
+	totalColumns := ""
+	if totals {
+		totalColumns = `, COUNT(*) OVER (), COALESCE(SUM(` + recoverableAmount + `) OVER (),0)`
+	}
 	q := `SELECT pr.id, pr.number, COALESCE(rc.name,''), ` + recoverableCounterparty + `, COALESCE(p.name,''),
 		` + recoverableAmount + ` AS amt, COALESCE(py.amount,0), COALESCE(re.amount,0),
 		COALESCE(py.paid_on,''), COALESCE(pr.expected_return_date,''), COALESCE(pr.repayment_notes,''),
 		pr.status, COALESCE(u.name,''), COALESCE(pr.on_hold,0),
 		pr.processing_by, COALESCE(pu.name,''), COALESCE(pr.concern_open,0),
-		CAST(julianday(COALESCE(NULLIF(pr.expected_return_date,''),?)) - julianday(?) AS INTEGER) AS days` + from
+		CAST(julianday(COALESCE(NULLIF(pr.expected_return_date,''),?)) - julianday(?) AS INTEGER) AS days` + totalColumns + from
 	args := append([]any{today, today}, fromArgs...)
 	switch opts.Order {
 	case "amount":
@@ -537,18 +552,21 @@ func recoverableReportQuery(opts RecoverableReportOptions) (string, []any) {
 
 // RecoverableReportPage is one page of RecoverableReport (opts.Limit rows from
 // opts.Offset) with the count and outstanding total of every row the filter
-// matches.
+// matches. The count and total come with the rows (see recoverableReportQuery);
+// only a page past the end, which has no row to carry them, counts on its own.
 func (s *Store) RecoverableReportPage(ctx context.Context, opts RecoverableReportOptions) (RecoverablePage, error) {
 	opts.Offset = max(opts.Offset, 0)
 	page := RecoverablePage{Offset: opts.Offset, Limit: opts.Limit}
-	from, args := recoverableReportFrom(opts, recoverableToday(opts))
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(`+recoverableAmount+`),0)`+from, args...).
-		Scan(&page.Total, &page.Outstanding); err != nil {
+	var err error
+	if page.Rows, err = s.recoverableRows(ctx, opts, &page.Total, &page.Outstanding); err != nil {
 		return RecoverablePage{}, err
 	}
-	var err error
-	if page.Rows, err = s.RecoverableReport(ctx, opts); err != nil {
-		return RecoverablePage{}, err
+	if len(page.Rows) == 0 && opts.Offset > 0 {
+		from, args := recoverableReportFrom(opts, recoverableToday(opts))
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(`+recoverableAmount+`),0)`+from, args...).
+			Scan(&page.Total, &page.Outstanding); err != nil {
+			return RecoverablePage{}, err
+		}
 	}
 	page.Truncated = opts.Offset+len(page.Rows) < page.Total
 	return page, nil
@@ -559,7 +577,13 @@ func (s *Store) RecoverableReportPage(ctx context.Context, opts RecoverableRepor
 // date compares to AsOf (today when zero). See recoverableReportFrom for the
 // filters and recoverableReportQuery for the order and paging.
 func (s *Store) RecoverableReport(ctx context.Context, opts RecoverableReportOptions) ([]RecoverableRow, error) {
-	q, args := recoverableReportQuery(opts)
+	return s.recoverableRows(ctx, opts, nil, nil)
+}
+
+// recoverableRows runs the register query for opts. With total and
+// outstanding set, it also reads the whole filter's window totals into them.
+func (s *Store) recoverableRows(ctx context.Context, opts RecoverableReportOptions, total *int, outstanding *int64) ([]RecoverableRow, error) {
+	q, args := recoverableRowsQuery(opts, total != nil)
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -570,9 +594,13 @@ func (s *Store) RecoverableReport(ctx context.Context, opts RecoverableReportOpt
 		var r RecoverableRow
 		var onHold, concernOpen int
 		var processingBy sql.NullInt64
-		if err := rows.Scan(&r.RequestID, &r.Number, &r.Category, &r.Counterparty, &r.Project, &r.Amount, &r.PaidAmount, &r.RecoveredAmount,
+		dest := []any{&r.RequestID, &r.Number, &r.Category, &r.Counterparty, &r.Project, &r.Amount, &r.PaidAmount, &r.RecoveredAmount,
 			&r.PaidOn, &r.ExpectedReturnDate, &r.RepaymentNotes, &r.Status, &r.Requester, &onHold,
-			&processingBy, &r.ProcessingByName, &concernOpen, &r.DaysToReturn); err != nil {
+			&processingBy, &r.ProcessingByName, &concernOpen, &r.DaysToReturn}
+		if total != nil {
+			dest = append(dest, total, outstanding)
+		}
+		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
 		r.OnHold = onHold == 1

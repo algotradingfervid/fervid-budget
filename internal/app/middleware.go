@@ -56,7 +56,8 @@ func (w *observedResponse) Write(p []byte) (int, error) {
 // httpObservability gives every request an id (returned in X-Request-ID and
 // shown on error pages), logs one "http request completed" line per request,
 // and turns a panic into the generic error page instead of a dropped
-// connection, logging the stack but never showing it to the user.
+// connection, logging the stack but never showing it to the user. Only
+// http.ErrAbortHandler still drops the connection.
 func (a *App) httpObservability(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
@@ -66,7 +67,14 @@ func (a *App) httpObservability(next http.Handler) http.Handler {
 		observed := &observedResponse{ResponseWriter: w}
 
 		defer func() {
-			if recovered := recover(); recovered != nil {
+			recovered := recover()
+			if recovered == http.ErrAbortHandler {
+				// A handler that already sent part of its body aborts on
+				// purpose (see streamCSV): net/http must still drop the
+				// connection, so the client sees a failed download.
+				defer panic(recovered)
+				observed.status = http.StatusInternalServerError
+			} else if recovered != nil {
 				a.log.ErrorContext(r.Context(), "http panic recovered",
 					"request_id", requestID,
 					"method", r.Method,

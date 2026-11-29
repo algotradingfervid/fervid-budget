@@ -90,7 +90,7 @@ func build(cfg config.Config, st *store.Store) (*App, *http.Server, error) {
 	a.routes(mux)
 	return a, &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           a.httpObservability(a.securityBoundary(am.Middleware(a.refreshBadgesAfterMutation(mux)))),
+		Handler:           a.httpObservability(a.gzipResponses(a.securityBoundary(am.Middleware(a.refreshBadgesAfterMutation(mux))))),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      2 * time.Minute,

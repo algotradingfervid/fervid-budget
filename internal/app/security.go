@@ -5,6 +5,9 @@ package app
 // client address used for rate limits and the public static-file allowlist.
 
 import (
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"mime/multipart"
@@ -12,6 +15,9 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -282,14 +288,59 @@ func (a *App) securityBoundary(next http.Handler) http.Handler {
 	})
 }
 
+// staticAssets are the release assets publicStatic serves from web/static.
+var staticAssets = []string{"fervid-ds.css", "fervid-app.js", "fervid-logo.svg", "budget-planner.css", "budget-ux.css", "budget-planner.js", "htmx.min.js"}
+
+// staticVersion is a release asset's content stamp: the first 12 hex digits
+// of the SHA-256 of web/static/name, or "" when the file cannot be read.
+func staticVersion(name string) string {
+	body, err := os.ReadFile(filepath.Join("web", "static", name))
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:6])
+}
+
+// startupStaticVersions are the release assets' stamps, read once, for the
+// addresses the pages link to.
+var startupStaticVersions = sync.OnceValue(func() map[string]string {
+	versions := map[string]string{}
+	for _, name := range staticAssets {
+		if v := staticVersion(name); v != "" {
+			versions[name] = v
+		}
+	}
+	return versions
+})
+
+// staticURL is the address pages use for a release asset:
+// /static/name?v=<content stamp>. A new release changes the stamp, so a
+// browser may keep each address for a year (R2-27). Without a stamp (the file
+// could not be read) the plain address is used, which is never cached long.
+func staticURL(name string) string {
+	if v := startupStaticVersions()[name]; v != "" {
+		return "/static/" + name + "?v=" + v
+	}
+	return "/static/" + name
+}
+
 // publicStatic serves only the named release assets from web/static, so a
 // file copied there by accident cannot be downloaded and no directory listing
 // is shown. The design-system reference page (_kitchensink.html) is a
 // development aid served only when devPages is set (FERVID_DEV_PAGES), which
 // the component test suite does and production never does.
 // The directory is relative, so the server must run from the repository root.
+//
+// An address carrying the stamp of the file as it is now (see staticURL) may
+// be cached for a year. Any other address, a stale stamp included, is
+// revalidated on every use, so a browser never keeps an old file under a new
+// stamp. Pages keep securityBoundary's no-store.
 func publicStatic(devPages bool) http.Handler {
-	allowed := map[string]bool{"fervid-ds.css": true, "fervid-app.js": true, "fervid-logo.svg": true, "budget-planner.css": true, "budget-ux.css": true, "budget-planner.js": true, "htmx.min.js": true}
+	allowed := map[string]bool{}
+	for _, name := range staticAssets {
+		allowed[name] = true
+	}
 	if devPages {
 		allowed["_kitchensink.html"] = true
 	}
@@ -300,6 +351,132 @@ func publicStatic(devPages bool) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		if v := r.URL.Query().Get("v"); v != "" && v == staticVersion(name) {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		files.ServeHTTP(w, r)
 	})
+}
+
+// gzipResponses compresses text responses (pages, CSV, CSS, JavaScript, SVG)
+// for a client that accepts gzip (R2-27). It leaves alone a response that is
+// already encoded, a partial or empty one, and a HEAD or Range request. Every
+// text response says Vary: Accept-Encoding, compressed or not.
+//
+// A request another site started (Sec-Fetch-Site cross-site or same-site) is
+// never compressed, and an HTML page only for a request the browser marks as
+// the app's own (same-origin, or none for a typed address or bookmark): a
+// page's size must not tell an attacker who can make the browser send guesses
+// whether a guess matched a secret on the page (BREACH). A client that sends
+// no Sec-Fetch-Site gets its pages uncompressed.
+func (a *App) gzipResponses(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		site := r.Header.Get("Sec-Fetch-Site")
+		gw := &gzipResponse{ResponseWriter: w,
+			allowed: r.Method != http.MethodHead && r.Header.Get("Range") == "" && site != "cross-site" && site != "same-site" && acceptsGzip(r),
+			htmlOK:  site == "same-origin" || site == "none"}
+		next.ServeHTTP(gw, r)
+		// Not deferred: after a panic (an aborted download) the gzip trailer
+		// must not be written, or the cut-off body would look complete.
+		if err := gw.close(); err != nil {
+			a.log.WarnContext(r.Context(), "gzip response not finished", "request_id", requestID(r), "error", err)
+		}
+	})
+}
+
+// acceptsGzip reports whether r's Accept-Encoding lists gzip with a quality
+// above zero.
+func acceptsGzip(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		coding, params, _ := strings.Cut(part, ";")
+		if !strings.EqualFold(strings.TrimSpace(coding), "gzip") {
+			continue
+		}
+		if value, ok := strings.CutPrefix(strings.TrimSpace(params), "q="); ok {
+			q, err := strconv.ParseFloat(value, 64)
+			return err == nil && q > 0
+		}
+		return true
+	}
+	return false
+}
+
+// gzipWriters reuses gzip writers between responses.
+var gzipWriters = sync.Pool{New: func() any {
+	gz, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+	return gz
+}}
+
+// gzipResponse compresses the body once the response's headers show it is
+// text; anything else passes through untouched.
+type gzipResponse struct {
+	http.ResponseWriter
+	gz *gzip.Writer
+	// allowed: the request may get a compressed answer at all; htmlOK: it
+	// may get a compressed HTML page (see gzipResponses).
+	allowed, htmlOK bool
+	decided         bool
+}
+
+// WriteHeader decides, from the headers as they now are, whether to compress.
+func (g *gzipResponse) WriteHeader(status int) {
+	if !g.decided && status >= http.StatusOK {
+		g.decided = true
+		h := g.Header()
+		contentType := h.Get("Content-Type")
+		if !compressibleType(contentType) || h.Get("Content-Encoding") != "" {
+			g.ResponseWriter.WriteHeader(status)
+			return
+		}
+		h.Add("Vary", "Accept-Encoding")
+		mediaType, _, _ := strings.Cut(contentType, ";")
+		isHTML := strings.EqualFold(strings.TrimSpace(mediaType), "text/html")
+		if g.allowed && (g.htmlOK || !isHTML) &&
+			status != http.StatusNoContent && status != http.StatusNotModified && status != http.StatusPartialContent {
+			h.Set("Content-Encoding", "gzip")
+			h.Del("Content-Length")
+			g.gz = gzipWriters.Get().(*gzip.Writer)
+			g.gz.Reset(g.ResponseWriter)
+		}
+	}
+	g.ResponseWriter.WriteHeader(status)
+}
+
+// Write sends body bytes, compressed when WriteHeader chose to. A first Write
+// without a Content-Type has it sniffed here, as net/http would, so the
+// choice can be made.
+func (g *gzipResponse) Write(p []byte) (int, error) {
+	if !g.decided {
+		if g.Header().Get("Content-Type") == "" {
+			g.Header().Set("Content-Type", http.DetectContentType(p))
+		}
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.gz != nil {
+		return g.gz.Write(p)
+	}
+	return g.ResponseWriter.Write(p)
+}
+
+// close finishes the compressed body, if there is one, and returns the writer
+// to the pool.
+func (g *gzipResponse) close() error {
+	if g.gz == nil {
+		return nil
+	}
+	err := g.gz.Close()
+	gzipWriters.Put(g.gz)
+	g.gz = nil
+	return err
+}
+
+// compressibleType reports whether a response of this Content-Type is text
+// worth compressing.
+func compressibleType(contentType string) bool {
+	mediaType, _, _ := strings.Cut(contentType, ";")
+	mediaType = strings.TrimSpace(strings.ToLower(mediaType))
+	return strings.HasPrefix(mediaType, "text/") || mediaType == "application/javascript" ||
+		mediaType == "application/json" || mediaType == "image/svg+xml"
 }

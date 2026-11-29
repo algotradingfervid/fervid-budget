@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"fervidbudget/internal/auth"
@@ -608,25 +609,13 @@ func (a *App) requestListOptions(r *http.Request) store.RequestListOptions {
 func (a *App) requests(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	opts := a.requestListOptions(r)
-	page, err := a.st.ListRequestsPage(r.Context(), store.RequestPageOptions{
+	// Each tab's count uses the same filters as the rows, with only the bucket
+	// changed (and no status filter); all of them are counted in one pass.
+	page, counts, err := a.st.ListRequestsWithTabCounts(r.Context(), store.RequestPageOptions{
 		RequestListOptions: opts, Offset: int(parseID(q.Get("offset")))})
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
-	}
-	// Each tab's count uses the same filters as the rows, with only the bucket
-	// changed (and no status filter).
-	counts := map[string]int{}
-	for _, tab := range requestTabs {
-		counted := opts
-		counted.Bucket = tab.Key
-		counted.Statuses = nil
-		n, err := a.st.CountRequests(r.Context(), counted)
-		if err != nil {
-			a.respondStoreError(w, r, err)
-			return
-		}
-		counts[tab.Key] = n
 	}
 	projects, err := a.st.ListProjects(r.Context(), true)
 	if err != nil {
@@ -1498,45 +1487,63 @@ func knownApprovalTab(key string) bool {
 }
 
 // requestsExport downloads the /requests list as requests.csv, using the same
-// filters as the screen but with no row limit. The export is audited.
+// filters as the screen but with no row limit: an export for reconciliation
+// must not drop rows. The rows are streamed to the response as they are read
+// (R2-26), a batch at a time. The export is audited.
 func (a *App) requestsExport(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
 	opts := a.requestListOptions(r)
-	opts.Limit = store.RequestsUnlimited // an export for reconciliation must not drop rows
-	page, err := a.st.ListRequestsPage(r.Context(), store.RequestPageOptions{RequestListOptions: opts})
-	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
-	}
-	list := page.Requests
-	// Only a recorded verbal approval needs its first payment day, for the
-	// gap; they are read in one query.
-	var verbalIDs []int64
-	for _, req := range list {
-		if req.PaidOnVerbal && req.ApprovalRecordedAt != nil {
-			verbalIDs = append(verbalIDs, req.ID)
-		}
-	}
-	firstPaid, err := a.st.FirstPaidOn(r.Context(), verbalIDs)
-	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
-	}
-	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export",
-		EntityType: "payment_request", Summary: "Exported request list"})
-	rows := make([][]string, 0, len(list))
-	for _, req := range list {
-		// The approved amount is empty until the request is decided.
-		approved := ""
-		if req.ApprovedAmount != nil {
-			approved = csvAmount(*req.ApprovedAmount)
-		}
-		rows = append(rows, append([]string{csvText(req.Number), requestStatusText(csvText(req.Status)), typeLabel(req.Type), csvText(req.ShortTitle),
-			csvAmount(req.Amount), approved, csvText(req.Vendor), csvText(req.RequesterName), csvText(req.ManagerName),
-			req.CreatedAt.Local().Format(time.DateOnly)}, verbalCSVCells(req, firstPaid[req.ID])...))
-	}
-	a.sendCSV(w, r, "requests.csv",
-		append([]string{"Number", "Status", "Type", "Title", "Amount", "Approved amount", "Payee", "Requester", "Approver", "Created"}, verbalCSVHeader...), rows)
+	// Audited once the query has run (its first row, or its end with none),
+	// so an export that failed at the start logs nothing.
+	audit := sync.OnceFunc(func() {
+		a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export",
+			EntityType: "payment_request", Summary: "Exported request list"})
+	})
+	a.streamCSV(w, r, "requests.csv",
+		append([]string{"Number", "Status", "Type", "Title", "Amount", "Approved amount", "Payee", "Requester", "Approver", "Created"}, verbalCSVHeader...),
+		func(write func([]string) error) error {
+			batch := make([]store.Request, 0, 500)
+			// Only a recorded verbal approval needs its first payment day, for
+			// the gap; a batch's are read in one query.
+			flush := func() error {
+				var verbalIDs []int64
+				for _, req := range batch {
+					if req.PaidOnVerbal && req.ApprovalRecordedAt != nil {
+						verbalIDs = append(verbalIDs, req.ID)
+					}
+				}
+				firstPaid, err := a.st.FirstPaidOn(r.Context(), verbalIDs)
+				if err != nil {
+					return err
+				}
+				for _, req := range batch {
+					// The approved amount is empty until the request is decided.
+					approved := ""
+					if req.ApprovedAmount != nil {
+						approved = csvAmount(*req.ApprovedAmount)
+					}
+					if err := write(append([]string{csvText(req.Number), requestStatusText(csvText(req.Status)), typeLabel(req.Type), csvText(req.ShortTitle),
+						csvAmount(req.Amount), approved, csvText(req.Vendor), csvText(req.RequesterName), csvText(req.ManagerName),
+						req.CreatedAt.Local().Format(time.DateOnly)}, verbalCSVCells(req, firstPaid[req.ID])...)); err != nil {
+						return err
+					}
+				}
+				batch = batch[:0]
+				return nil
+			}
+			err := a.st.EachRequest(r.Context(), opts, func(req store.Request) error {
+				audit()
+				if batch = append(batch, req); len(batch) == cap(batch) {
+					return flush()
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			audit()
+			return flush()
+		})
 }
 
 // optionalID returns nil for an id of 0 or less, else a pointer to id.

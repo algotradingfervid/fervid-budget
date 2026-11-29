@@ -9,10 +9,10 @@
 <html lang="en">
 <head>
   {{template "head_common" .}}
-  <link rel="stylesheet" href="/static/budget-ux.css">
+  <link rel="stylesheet" href="{{static "budget-ux.css"}}">
   <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false}'>
-  <script src="/static/htmx.min.js" defer></script>
-  <script src="/static/fervid-app.js" defer></script>
+  <script src="{{static "htmx.min.js"}}" defer></script>
+  <script src="{{static "fervid-app.js"}}" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -94,7 +94,7 @@
 {{define "head_common"}}<meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} - Fervid Budget</title>
-  <link rel="stylesheet" href="/static/fervid-ds.css">{{end}}
+  <link rel="stylesheet" href="{{static "fervid-ds.css"}}">{{end}}
 
 {{/* One navigation link, used by both the sidebar and the phone More sheet.
      Called with (dict "Item" <nav item> "Shell" <shell data>). A "Soon" item

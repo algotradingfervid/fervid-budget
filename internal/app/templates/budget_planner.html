@@ -3,7 +3,7 @@
      are driven by budget-planner.js from the JSON embedded at the foot of the
      page, so the page needs JavaScript. */}}
 {{define "budget-planner"}}{{template "top" .}}
-<link rel="stylesheet" href="/static/budget-planner.css">
+<link rel="stylesheet" href="{{static "budget-planner.css"}}">
 <section class="budget-planner" id="budget-planner" data-server-error="{{if .Error}}true{{else}}false{{end}}">
 <header class="bp-header">
   <div>
@@ -67,5 +67,5 @@
 </dialog>
 </section>
 <script type="application/json" id="budget-planner-data">{{.BudgetPlannerJSON}}</script>
-<script src="/static/budget-planner.js" defer></script>
+<script src="{{static "budget-planner.js"}}" defer></script>
 {{template "bottom" .}}{{end}}

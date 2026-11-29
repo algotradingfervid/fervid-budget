@@ -99,18 +99,21 @@ func FormatPaise(paise int64) string {
 
 // FormatShort abbreviates large amounts for tiles and charts: one crore
 // rupees or more as "₹1.25 Cr", one lakh or more as "₹3.40 L" (two decimal
-// places, rounded), and anything smaller exactly as FormatPaise does.
+// places, rounded), and anything smaller exactly as FormatPaise does. The
+// unit is picked after rounding, so ₹99,99,999.99 is "₹1.00 Cr", not
+// "₹100.00 L".
 func FormatShort(paise int64) string {
 	abs := math.Abs(float64(paise) / 100)
 	sign := ""
 	if paise < 0 {
 		sign = "-"
 	}
+	lakhs := math.Round(abs/1000) / 100 // as shown: two decimal places
 	switch {
-	case abs >= 10000000:
+	case abs >= 10000000 || lakhs >= 100:
 		return fmt.Sprintf("%s₹%.2f Cr", sign, abs/10000000)
 	case abs >= 100000:
-		return fmt.Sprintf("%s₹%.2f L", sign, abs/100000)
+		return fmt.Sprintf("%s₹%.2f L", sign, lakhs)
 	default:
 		return FormatPaise(paise)
 	}
