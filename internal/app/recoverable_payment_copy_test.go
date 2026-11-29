@@ -25,7 +25,7 @@ func TestRecoverableNoPaymentCopyMatchesRequestLifecycle(t *testing.T) {
 		t.Run(tc.status, func(t *testing.T) {
 			s := newAppTestServer(t)
 			_, h := s.seedHead("Lifecycle copy")
-			id := seedRecoverable(t, s, h, "PR-NOPAY-"+tc.status, "other", "Test counterparty", "2027-12-31", "", 500000)
+			id := seedRecoverable(t, s, h, "PR-NOPAY-"+tc.status, "other", "Test counterparty", r4TextReturnDate, "", 500000)
 			if _, err := s.st.DB().Exec(`UPDATE payment_requests SET status=? WHERE id=?`, tc.status, id); err != nil {
 				t.Fatal(err)
 			}

@@ -100,7 +100,7 @@ func requireNameFreeTx(ctx context.Context, tx *sql.Tx, kind, name, query string
 // actors is optional: seeding passes none and the audit row then has no actor.
 // It returns the project id.
 func (s *Store) UpsertProject(ctx context.Context, id int64, name string, active bool, sortOrder int, actors ...User) (int64, error) {
-	name = strings.TrimSpace(name)
+	name = CleanLine(name)
 	if err := checkName("project", name); err != nil {
 		return 0, err
 	}
@@ -185,7 +185,7 @@ func (s *Store) ListProjects(ctx context.Context, activeOnly bool) ([]Project, e
 // already under an inactive project still saves there. actors is optional, as
 // for UpsertProject. It returns the head id.
 func (s *Store) UpsertHead(ctx context.Context, id, projectID int64, name, dueDay string, active bool, sortOrder int, actors ...User) (int64, error) {
-	name = strings.TrimSpace(name)
+	name = CleanLine(name)
 	dueDay = strings.TrimSpace(dueDay)
 	if IsBlank(name) || projectID == 0 {
 		return 0, fmt.Errorf("%w: project and head name are required", ErrValidation)

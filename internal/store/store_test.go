@@ -693,7 +693,7 @@ func TestRecoverableSettlementNeedsNoHead(t *testing.T) {
 		Amount:              500000,
 		Purpose:             "Advance for site travel",
 		AdvanceReason:       "Travel to the Pune site",
-		ExpectedReturnDate:  "2027-03-31",
+		ExpectedReturnDate:  r4TextReturnDate,
 		RepaymentNotes:      "Deducted from salary",
 		ManagerID:           mgr.ID,
 	})

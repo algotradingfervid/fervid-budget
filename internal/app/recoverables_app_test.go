@@ -41,7 +41,7 @@ func assertTCardsLabelled(t *testing.T, body string) {
 func TestRecoverablesDashboardRendersMetricsAndRollups(t *testing.T) {
 	s := newAppTestServer(t)
 	_, headID := s.seedHead("Recoverable")
-	seedRecoverable(t, s, headID, "PR-2026-000101", "icd", "Beacon Infra Ltd", "2027-09-30", "2026-08-15", 900000)
+	seedRecoverable(t, s, headID, "PR-2026-000101", "icd", "Beacon Infra Ltd", r4TextReturnDate, "2026-08-15", 900000)
 	seedRecoverable(t, s, headID, "PR-2026-000102", "emd", "Ridge Metro tender authority", "2026-01-31", "2026-01-05", 200000)
 	s.loginAdmin()
 
@@ -65,7 +65,7 @@ func TestRecoverablesDashboardRendersMetricsAndRollups(t *testing.T) {
 func TestRecoverablesListScreenAndExport(t *testing.T) {
 	s := newAppTestServer(t)
 	_, headID := s.seedHead("Recoverable")
-	seedRecoverable(t, s, headID, "PR-2026-000101", "icd", "Beacon Infra Ltd", "2027-09-30", "2026-08-15", 900000)
+	seedRecoverable(t, s, headID, "PR-2026-000101", "icd", "Beacon Infra Ltd", r4TextReturnDate, "2026-08-15", 900000)
 	seedRecoverable(t, s, headID, "PR-2026-000102", "emd", "Ridge Metro tender authority", "2026-01-31", "2026-01-05", 200000)
 	s.loginAdmin()
 
@@ -150,7 +150,7 @@ func TestRecoverableDetailScreen(t *testing.T) {
 func TestRecoverableDetailShowsUnpaidState(t *testing.T) {
 	s := newAppTestServer(t)
 	_, headID := s.seedHead("Recoverable")
-	reqID := seedRecoverable(t, s, headID, "PR-2026-000099", "emd", "Ridge Metro", "2027-06-30", "", 300000)
+	reqID := seedRecoverable(t, s, headID, "PR-2026-000099", "emd", "Ridge Metro", r4TextReturnDate, "", 300000)
 	if _, err := s.st.DB().Exec(`UPDATE payment_requests SET status='approved' WHERE id=?`, reqID); err != nil {
 		t.Fatal(err)
 	}

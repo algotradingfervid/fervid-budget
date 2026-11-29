@@ -125,7 +125,7 @@ func TestBackfillLinksExistingRequestsToCategories(t *testing.T) {
 	reqID := insertRequestRow(t, s, requestRow{
 		"number": "PR-2026-000900", "status": "pending", "treatment": "recoverable", "type": "recoverable",
 		"recoverable_category": "emd", "recoverable_category_id": nil, "head_id": headID, "amount": int64(100000),
-		"purpose": "Tender EMD", "counterparty": "Ridge Metro", "expected_return_date": "2027-03-31", "repayment_notes": "Refund on award",
+		"purpose": "Tender EMD", "counterparty": "Ridge Metro", "expected_return_date": r4TextReturnDate, "repayment_notes": "Refund on award",
 		"requester_id": actor.ID, "manager_id": actor.ID, "submitted_at": sqlNow,
 	})
 
@@ -248,7 +248,7 @@ func TestListRecoverableCategoriesWithUsageCountsRequests(t *testing.T) {
 		insertRequestRow(t, s, requestRow{
 			"number": fmt.Sprintf("PR-2026-%06d", 300+i), "status": "pending", "treatment": "recoverable", "type": "recoverable",
 			"recoverable_category": cat.code, "recoverable_category_id": cat.id, "head_id": headID, "amount": int64(100000),
-			"purpose": "Deposit", "counterparty": "Counterparty", "expected_return_date": "2027-03-31", "repayment_notes": "Refund later",
+			"purpose": "Deposit", "counterparty": "Counterparty", "expected_return_date": r4TextReturnDate, "repayment_notes": "Refund later",
 			"requester_id": actor.ID, "manager_id": actor.ID, "submitted_at": sqlNow,
 		})
 	}
@@ -292,7 +292,7 @@ func TestCreateRequestLinksRecoverableCategoryID(t *testing.T) {
 		Treatment: "recoverable", Type: "recoverable", ShortTitle: "Ridge Metro EMD",
 		RecoverableCategory: "emd", ProjectID: 1, Amount: 500000, Purpose: "Tender EMD",
 		VendorPayee:        "Ridge Metro Rail Corporation",
-		ExpectedReturnDate: "2027-03-31", RepaymentNotes: "Refund on award", ManagerID: mgr.ID,
+		ExpectedReturnDate: r4TextReturnDate, RepaymentNotes: "Refund on award", ManagerID: mgr.ID,
 	})
 	if err != nil {
 		t.Fatalf("CreateRequest: %v", err)
@@ -358,7 +358,7 @@ func TestAdminAddedCategoryRulesAreEnforced(t *testing.T) {
 			Treatment: "recoverable", Type: "recoverable", ShortTitle: "Retention",
 			RecoverableCategory: "retention_money", Amount: 250000, Purpose: "Retention held",
 			VendorPayee:        "Ridge Metro Rail Corporation",
-			ExpectedReturnDate: "2027-06-30", RepaymentNotes: "Release at defect liability end",
+			ExpectedReturnDate: r4TextReturnDate, RepaymentNotes: "Release at defect liability end",
 			ManagerID: mgr.ID,
 		}
 	}
@@ -396,7 +396,7 @@ func TestDeactivatedCategoryIsRejectedOnNewRequests(t *testing.T) {
 		Treatment: "recoverable", Type: "recoverable", ShortTitle: "PBG",
 		RecoverableCategory: "pbg", ProjectID: 1, Amount: 100000, Purpose: "Bank guarantee",
 		VendorPayee:        "Ridge Metro Rail Corporation",
-		ExpectedReturnDate: "2027-03-31", RepaymentNotes: "On completion", ManagerID: mgr.ID,
+		ExpectedReturnDate: r4TextReturnDate, RepaymentNotes: "On completion", ManagerID: mgr.ID,
 	})
 	if !errors.Is(err, ErrValidation) {
 		t.Fatalf("deactivated category accepted: %v", err)
@@ -781,7 +781,7 @@ func TestRecoverableRequestClosesOnPaymentRetainingClassification(t *testing.T) 
 	reqID := insertRequestRow(t, s, requestRow{
 		"number": "PR-2026-000031", "status": "processing", "treatment": "recoverable", "type": "recoverable",
 		"recoverable_category": "emd", "recoverable_category_id": catID, "project_id": nil, "head_id": headID, "amount": 500000,
-		"purpose": "Tender EMD", "expected_return_date": "2027-06-30", "repayment_notes": "Refund on award",
+		"purpose": "Tender EMD", "expected_return_date": r4TextReturnDate, "repayment_notes": "Refund on award",
 		"requester_id": actor.ID, "manager_id": actor.ID, "approved_amount": 500000, "approved_by": actor.ID, "approved_at": sqlNow,
 		"processing_by": payer.ID, "processing_at": sqlNow, "submitted_at": sqlNow,
 	})
@@ -800,7 +800,7 @@ func TestRecoverableRequestClosesOnPaymentRetainingClassification(t *testing.T) 
 	if status != "completed" {
 		t.Fatalf("status = %q, want completed", status)
 	}
-	if treatment != "recoverable" || gotCat != catID || expReturn != "2027-06-30" || notes != "Refund on award" {
+	if treatment != "recoverable" || gotCat != catID || expReturn != r4TextReturnDate || notes != "Refund on award" {
 		t.Fatalf("recoverable classification not retained: treatment=%s cat=%d return=%s notes=%s", treatment, gotCat, expReturn, notes)
 	}
 	rec, err := s.RecoverableReport(ctx, RecoverableReportOptions{From: "2026-02", To: "2026-02", Viewer: RecoverableViewerAll()})
@@ -1115,7 +1115,7 @@ func TestRecoverableCreateRecordsCounterpartyReturnDateAndNotes(t *testing.T) {
 			RecoverableCategory: "employee_advance", Amount: 1500000,
 			Purpose: "Cash float for the Hosur site", AdvanceReason: "Site petty cash",
 			Counterparty:       "Rhea Requester (EMP-0042)",
-			ExpectedReturnDate: "2026-12-01", RepaymentNotes: "Deduct from salary over three months",
+			ExpectedReturnDate: r4TextReturnDate, RepaymentNotes: "Deduct from salary over three months",
 			ManagerID: mgr.ID,
 		})
 		if err != nil {
@@ -1142,8 +1142,8 @@ func TestRecoverableCreateRecordsCounterpartyReturnDateAndNotes(t *testing.T) {
 		if got.Counterparty != "Rhea Requester (EMP-0042)" {
 			t.Errorf("counterparty = %q", got.Counterparty)
 		}
-		if got.ExpectedReturnDate != "2026-12-01" {
-			t.Errorf("expected return date = %q, want 2026-12-01", got.ExpectedReturnDate)
+		if got.ExpectedReturnDate != r4TextReturnDate {
+			t.Errorf("expected return date = %q, want %s", got.ExpectedReturnDate, r4TextReturnDate)
 		}
 		if got.RepaymentNotes != "Deduct from salary over three months" {
 			t.Errorf("repayment notes = %q", got.RepaymentNotes)
@@ -1159,7 +1159,7 @@ func TestRecoverableCreateRecordsCounterpartyReturnDateAndNotes(t *testing.T) {
 			RecoverableCategory: "icd", Amount: 50000000, Purpose: "Inter-corporate deposit",
 			VendorPayee:        "Ridge Metro Pvt Ltd",
 			Counterparty:       "Ridge Metro Pvt Ltd",
-			ExpectedReturnDate: "2027-03-31", RepaymentNotes: "Returned with 9% interest at maturity",
+			ExpectedReturnDate: r4TextReturnDate, RepaymentNotes: "Returned with 9% interest at maturity",
 			ManagerID: mgr.ID,
 		})
 		if err != nil {
@@ -1175,8 +1175,8 @@ func TestRecoverableCreateRecordsCounterpartyReturnDateAndNotes(t *testing.T) {
 		if got.Counterparty != "Ridge Metro Pvt Ltd" {
 			t.Errorf("counterparty = %q, want Ridge Metro Pvt Ltd", got.Counterparty)
 		}
-		if got.ExpectedReturnDate != "2027-03-31" {
-			t.Errorf("expected return date = %q, want 2027-03-31", got.ExpectedReturnDate)
+		if got.ExpectedReturnDate != r4TextReturnDate {
+			t.Errorf("expected return date = %q, want %s", got.ExpectedReturnDate, r4TextReturnDate)
 		}
 		if got.RepaymentNotes != "Returned with 9% interest at maturity" {
 			t.Errorf("repayment notes = %q", got.RepaymentNotes)
