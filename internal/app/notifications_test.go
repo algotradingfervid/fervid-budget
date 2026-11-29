@@ -65,7 +65,7 @@ func TestWorkflowActionsNotifyTheAffectedPerson(t *testing.T) {
 		s := s.withT(t)
 		// Release: the screen states "The requester and the approver are both
 		// notified", which is now true.
-		released := s.seedApprovedRequest(904, requester.ID, admin.ID, headID, 150000)
+		released := s.seedApprovedRequest(904, requester.ID, s.accountsR3Approver(), headID, 150000)
 		requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", released), url.Values{}), http.StatusSeeOther)
 		requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/release", released),
 			url.Values{"reason": {"Waiting on a corrected invoice"}, "confirm": {"on"}}), http.StatusSeeOther)
@@ -78,7 +78,7 @@ func TestWorkflowActionsNotifyTheAffectedPerson(t *testing.T) {
 		s := s.withT(t)
 		// Reassign the reservation to a colleague who can work the queue.
 		colleague := s.seedColleague("taker@example.test", "Taker Rao", "TakerPass12345")
-		reassigned := s.seedApprovedRequest(905, requester.ID, admin.ID, headID, 160000)
+		reassigned := s.seedApprovedRequest(905, requester.ID, s.accountsR3Approver(), headID, 160000)
 		requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reassigned), url.Values{}), http.StatusSeeOther)
 		requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/reassign", reassigned),
 			url.Values{"to_user_id": {strconvFormat(colleague.ID)}, "reason": {"Off sick"}, "confirm": {"on"}}), http.StatusSeeOther)
@@ -99,9 +99,12 @@ func TestPartialAndCancellationDecisionsFire(t *testing.T) {
 	t.Run("accepting a partial tells the requester", func(t *testing.T) {
 		s := s.withT(t)
 		// Accept a partial: the requester learns the balance is never coming.
-		s.loginAdmin()
+		// The admin is the manager and decides; a colleague pays, since an
+		// approver may not pay (ruling R3-5).
 		accepted := s.seedApprovedRequest(911, requester.ID, admin.ID, headID, 10000000)
+		s.accountsR3LoginPayer()
 		s.seedPartialReview(accepted, headID, "Bank deducted charges")
+		s.loginAdmin()
 		requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/accept-partial", accepted),
 			url.Values{"note": {"Not worth chasing"}}), http.StatusSeeOther)
 		if !hasEvent(notificationTitles(t, s, requester.ID), notify.EventPaymentPartialAccepted) {
@@ -112,12 +115,16 @@ func TestPartialAndCancellationDecisionsFire(t *testing.T) {
 	t.Run("raising a concern tells Accounts", func(t *testing.T) {
 		s := s.withT(t)
 		// Raise a concern: it waits on Accounts, so Accounts is told.
+		// The accountant told is the colleague who recorded the shortfall:
+		// the admin approved it, so may not pay it (ruling R3-5).
 		concerned := s.seedApprovedRequest(912, requester.ID, admin.ID, headID, 10000000)
+		payer := s.accountsR3LoginPayer()
 		s.seedPartialReview(concerned, headID, "Short by a lakh")
-		before := len(notificationTitles(t, s, admin.ID))
+		s.loginAdmin()
+		before := len(notificationTitles(t, s, payer.ID))
 		requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/raise-concern", concerned),
 			url.Values{"comment": {"Why is this short?"}}), http.StatusSeeOther)
-		if after := len(notificationTitles(t, s, admin.ID)); after == before {
+		if after := len(notificationTitles(t, s, payer.ID)); after == before {
 			t.Error("raising a concern about a shortfall tells nobody")
 		}
 	})
@@ -290,7 +297,7 @@ func TestReminderCopyReadsTheConfiguredThresholds(t *testing.T) {
 	s.loginAdmin()
 	requireStatus(t, s.submitScreen(fmt.Sprintf("/requests/%d/return", pending),
 		url.Values{"comment": {"Add the invoice"}}), http.StatusSeeOther)
-	reserved := s.seedApprovedRequest(992, requester.ID, admin.ID, headID, 100000)
+	reserved := s.seedApprovedRequest(992, requester.ID, s.accountsR3Approver(), headID, 100000)
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reserved), url.Values{}), http.StatusSeeOther)
 	stale := s.get(fmt.Sprintf("/requests/%d/reservation/stale", reserved))
 	if !strings.Contains(stale, "open 3 days") {

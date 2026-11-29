@@ -89,14 +89,17 @@ func TestR2EligibleReassignReservationRefusesAHolderWhoCannotSeeIt(t *testing.T)
 }
 
 // ACC-01: a payer whose scope does reach the request (it was routed to them)
-// may be given it, so the rule is the scope, not the role.
-func TestR2EligiblePayerWithAReachingScopeIsAccepted(t *testing.T) {
+// passes the scope rule. The assigned scope reaches only requests they raised
+// or approve, so since ruling R3-5 the assignment is still refused, by the
+// raised-or-approved rule rather than the scope.
+func TestR2EligiblePayerWithAReachingScopeIsRefusedAsRequester(t *testing.T) {
 	f := newReviewFixture(t)
 	f.enable(t, true)
 	payer := r2EligiblePayer(t, f)
 	id := f.inReview(t, requestRow{"requester_id": payer.ID})
-	if err := f.s.AccountsApprove(t.Context(), f.am, id, AccountsDecision{AssigneeID: payer.ID, Revision: f.revision(t, id)}, true); err != nil {
-		t.Fatalf("assign to a payer whose scope reaches the request: %v", err)
+	err := f.s.AccountsApprove(t.Context(), f.am, id, AccountsDecision{AssigneeID: payer.ID, Revision: f.revision(t, id)}, true)
+	if !errors.Is(err, ErrValidation) || !strings.Contains(strings.ToLower(err.Error()), "raised or approved this request") {
+		t.Fatalf("assign to a payer whose scope reaches the request = %v, want the raised-or-approved refusal", err)
 	}
 }
 

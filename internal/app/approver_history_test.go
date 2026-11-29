@@ -270,8 +270,10 @@ func TestIllegalTransitionRefusalsReadAsSentences(t *testing.T) {
 	rita := s.seedRequester("rita@example.test", "Rita Requester", "RitaPass12345")
 	approvedID := s.seedApprovedRequest(1, rita.ID, admin.ID, headID, 100000)
 	partialID := s.seedApprovedRequest(2, rita.ID, admin.ID, headID, 9500000)
-	s.loginAdmin()
+	// The admin approved it, so a colleague pays it (ruling R3-5).
+	s.accountsR3LoginPayer()
 	s.seedPartialReview(partialID, headID, "Vendor short-shipped")
+	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/accept-partial", partialID), url.Values{}), http.StatusSeeOther)
 
 	refusal := func(path string, form url.Values) string {

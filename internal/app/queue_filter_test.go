@@ -11,9 +11,9 @@ func TestAccountsQueueApprovedTabAndSearchMatchItsCount(t *testing.T) {
 	s := newAppTestServer(t)
 	accounts, head := s.seedHead("queue filter")
 	requester := s.seedColleague("queue-requester@example.test", "Requester", "RequesterPass123")
-	open := s.seedApprovedRequest(1, requester.ID, accounts.ID, head, 10000)
-	held := s.seedApprovedRequest(2, requester.ID, accounts.ID, head, 20000)
-	reserved := s.seedApprovedRequest(3, requester.ID, accounts.ID, head, 30000)
+	open := s.seedApprovedRequest(1, requester.ID, s.accountsR3Approver(), head, 10000)
+	held := s.seedApprovedRequest(2, requester.ID, s.accountsR3Approver(), head, 20000)
+	reserved := s.seedApprovedRequest(3, requester.ID, s.accountsR3Approver(), head, 30000)
 	if err := s.st.HoldRequest(s.ctx, accounts, held, "Documents pending"); err != nil {
 		t.Fatal(err)
 	}

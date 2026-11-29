@@ -456,11 +456,16 @@ test.describe('R2-18 · sheets without JavaScript', () => {
     test.setTimeout(120_000);
     const request = await createApprovedRequest(adminPage, runId, { amount: '730.00' });
     const colleague = await createUser(adminPage, 'NojsPeer', runId, [/^Accounts —/]);
+    // The admin raised it, so an accountant takes it (ruling R3-5) and the
+    // admin, who may reassign anyone's reservation, hands it on.
+    const taker = await createUser(adminPage, 'NojsTaker', runId, [/^Accounts —/]);
+    const takerPage = await r2NojsSignIn(browser, taker);
     const page = await r2NojsSignIn(browser, admin);
     try {
-      await page.goto('/accounts-queue?tab=approved');
-      const row = page.locator('tr').filter({ has: page.locator(`a[href="/requests/${request.id}"]`) });
+      await takerPage.goto('/accounts-queue?tab=approved');
+      const row = takerPage.locator('tr').filter({ has: takerPage.locator(`a[href="/requests/${request.id}"]`) });
       await row.getByRole('button', { name: 'Take for processing' }).click();
+      await expect(takerPage).toHaveURL(new RegExp(`/payments/new\\?request=${request.id}$`));
       await page.goto(`/requests/${request.id}/reservation`);
       const target = page.locator('#to_user_id');
       await expect(target).toBeHidden();
@@ -476,6 +481,7 @@ test.describe('R2-18 · sheets without JavaScript', () => {
       await expect(r2NojsHistory(page, `Going on leave ${runId}`)).toHaveCount(1);
     } finally {
       await page.context().close();
+      await takerPage.context().close();
     }
   });
 

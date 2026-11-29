@@ -122,7 +122,7 @@ func needsMeSQL(viewerID int64) (string, []any) {
 	// concern waits for their answer; and verbal pay-outs waiting for them to
 	// record their approval.
 	return `((r.requester_id=? AND r.status='returned')
- OR (r.requester_id=? AND r.status='approved' AND r.on_hold=1 AND NOT ` + holdAnsweredSQL + `)
+ OR (r.requester_id=? AND ` + heldSQL + ` AND NOT ` + holdAnsweredSQL + `)
  OR (r.manager_id=? AND r.status IN ('pending','cancellation_requested','partial_review'))
  OR (r.processing_by=? AND r.status='partial_review' AND r.concern_open=1)
  OR (r.manager_id=? AND r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'))`,

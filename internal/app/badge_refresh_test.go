@@ -10,8 +10,8 @@ import (
 
 func TestPaymentLedgerCarriesNoBadgeAfterPayment(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Immediate badge")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 101)
+	_, headID := s.seedHead("Immediate badge")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 101)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	resp := s.postPayment(url.Values{"request_id": {strconvFormat(reqID)}, "head_id": {strconvFormat(headID)}, "paid_on": {"2026-07-23"}, "amount": {"1.01"}, "settlement": {"settled"}, "reference_no": {"BADGE-101"}, "payment_mode": {"cash"}})

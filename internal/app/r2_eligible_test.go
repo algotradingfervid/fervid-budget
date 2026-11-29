@@ -74,9 +74,10 @@ func TestR2EligibleReservationPickerOffersOnlyPeopleWhoCanSeeIt(t *testing.T) {
 	requireStatus(t, s.postForm(f.path("reassign"), form), http.StatusSeeOther)
 }
 
-// Review 3: the reservation picker leaves out the requester of a request paid
-// on a verbal approval, as the store refuses them; on an ordinary request the
-// same requester is offered.
+// Review 3: the reservation picker leaves out the requester, as the store
+// refuses them: since ruling R3-5 on an ordinary request as well as on one
+// paid on a verbal approval. A colleague who neither raised nor approved it
+// is offered either way.
 func TestR2EligibleReservationPickerLeavesOutTheVerbalRequester(t *testing.T) {
 	f := newReviewAppFixture(t)
 	s := f.s
@@ -87,7 +88,10 @@ func TestR2EligibleReservationPickerLeavesOutTheVerbalRequester(t *testing.T) {
 	}
 	s.loginAdmin()
 	choices := between(t, s.get(f.path("reservation")), `id="to_user_id"`, `</select>`)
-	mustContain(t, "ordinary request", choices, "Sneha Pillai")
+	// Ruling R3-5: nobody may be handed a reservation of a request they raised,
+	// so the requester is left out even of an ordinary request's picker.
+	mustNotContain(t, "ordinary request", choices, "Sneha Pillai")
+	mustContain(t, "ordinary request", choices, "Priya Nair")
 
 	if _, err := s.st.DB().Exec(`UPDATE payment_requests SET paid_on_verbal=1 WHERE id=?`, f.id); err != nil {
 		t.Fatal(err)

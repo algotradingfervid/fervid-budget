@@ -95,10 +95,11 @@ func requestVisibleTx(ctx context.Context, tx *sql.Tx, actorID, requestID int64)
 
 // CanPayRequest reports whether a person may be given the payment of request
 // r, by assignment in Accounts review or by a reservation handed to them: they
-// record payments (payment:process) and can see r (CanViewRequest). Whether
-// they are active is the caller's check, made on the user row.
+// record payments (payment:process), can see r (CanViewRequest), and neither
+// raised nor approved it (RaisedOrApprovedBy, ruling R3-5). Whether they are
+// active is the caller's check, made on the user row.
 func CanPayRequest(ps PermissionSet, uid int64, r Request) bool {
-	return ps != nil && ps.Can("payment", "process") && CanViewRequest(ps, uid, r)
+	return ps != nil && ps.Can("payment", "process") && CanViewRequest(ps, uid, r) && !r.RaisedOrApprovedBy(uid)
 }
 
 // approverSQL is true for the user aliased u who may have requests routed to

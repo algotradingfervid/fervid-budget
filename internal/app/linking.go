@@ -126,6 +126,12 @@ func (a *App) requestRecordPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.st.ReserveRequest(r.Context(), u, id); err != nil {
+		// Their own request is not a conflict with anybody: the request's
+		// page says why, in a sentence (ruling R3-5).
+		if errors.Is(err, store.ErrPayOwnRaised) || errors.Is(err, store.ErrPayOwnApproved) {
+			a.renderRequestRefusal(w, r, id, err)
+			return
+		}
 		if errors.Is(err, store.ErrForbidden) {
 			req, rerr := a.st.Request(r.Context(), id)
 			if rerr != nil {
@@ -139,6 +145,23 @@ func (a *App) requestRecordPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/payments/new?request=%d", id), http.StatusSeeOther)
+}
+
+// renderRequestRefusal draws request id's page again with the store's
+// refusal as a sentence, at the refusal's status.
+func (a *App) renderRequestRefusal(w http.ResponseWriter, r *http.Request, id int64, refusal error) {
+	req, err := a.st.Request(r.Context(), id)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	data, err := a.requestDetailData(r, req, req.Number)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	data.Error = sentence(friendly(refusal))
+	a.renderStatus(w, r, storeErrorStatus(refusal), "request_detail", data)
 }
 
 // queueTab is one tab on the Accounts payment queue. Key is the status filter
@@ -289,6 +312,12 @@ func (a *App) paymentEntry(w http.ResponseWriter, r *http.Request, linkedID int6
 		a.reservationConflict(w, r, req, nil)
 		return
 	}
+	// Assigned to the reader but on hold (ruling R3-10): the request's page
+	// says so, with the question asked.
+	if activeHold(req) {
+		a.renderRequestRefusal(w, r, req.ID, store.ErrPayHeld)
+		return
+	}
 	headID := deref(req.HeadID)
 	paidOn := time.Now().Format(time.DateOnly)
 	token, err := newFormToken()
@@ -411,6 +440,10 @@ func (a *App) settlementPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	if !heldByCaller(req, u.ID) {
 		a.reservationConflict(w, r, req, nil)
+		return
+	}
+	if activeHold(req) {
+		a.renderRequestRefusal(w, r, req.ID, store.ErrPayHeld)
 		return
 	}
 	paid, perr := money.ParsePaise(r.FormValue("amount"))
@@ -614,6 +647,19 @@ func (a *App) requestAcceptPartial(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, fmt.Sprintf("/requests/%d", id), http.StatusSeeOther)
 }
 
+// requestCloseBalance closes a partly paid request whose balance will not be
+// paid (ruling R3-3) and returns to its page. A refused reason draws the page
+// again with the close sheet open and what was typed kept. No event is set
+// up for it, so nothing is sent; the history records it. The route needs
+// only a session: the approver (approval:accept_partial) and Accounts
+// (payment:settle) hold different grants, and the store checks which.
+func (a *App) requestCloseBalance(w http.ResponseWriter, r *http.Request) {
+	a.decideRequest(w, r, "", "/requests/{id}", store.Request.BalanceClosable, decisionSheet{"close-balance-sheet", "reason", "request_detail"},
+		func(ctx context.Context, u store.User, id int64) error {
+			return a.st.CloseBalance(ctx, u, id, r.FormValue("reason"))
+		})
+}
+
 // requestRaiseConcern adds the approver's concern about a partial payment to
 // the conversation and notifies Accounts. The request stays in review; nothing
 // is reversed. (The request's scope is checked by the POST middleware.)
@@ -697,12 +743,12 @@ func (a *App) mayHandOn(u store.User, req store.Request) bool {
 // reader is not excluded, so an administrator may take over someone else's
 // reservation. Handing it to someone without payment:process, or who cannot
 // see the request, would leave the request stuck, since it would never reach
-// their queue. The requester of a request paid on a verbal approval is left
-// out as well: the store refuses to hand it to them.
+// their queue. Whoever raised or approved it is left out as well (ruling
+// R3-5): the store refuses to hand it to them.
 func (a *App) reassignCandidates(users []store.User, req store.Request) []store.User {
 	out := make([]store.User, 0, len(users))
 	for _, u := range users {
-		if u.ID == *req.ProcessingBy || (req.PaidOnVerbal && u.ID == req.RequesterID) || !canWorkTheQueue(a.auth, u, req) {
+		if u.ID == *req.ProcessingBy || !canWorkTheQueue(a.auth, u, req) {
 			continue
 		}
 		out = append(out, u)
@@ -711,8 +757,10 @@ func (a *App) reassignCandidates(users []store.User, req store.Request) []store.
 }
 
 // canWorkTheQueue reports whether u is active and may be given the payment of
-// req (store.CanPayRequest, ruling R2-2): payment:process, the permission
-// needed to open the Accounts queue, and a request scope that reaches req.
+// req (store.CanPayRequest, rulings R2-2 and R3-5): payment:process, the
+// permission needed to open the Accounts queue, a request scope that reaches
+// req, and not its requester or approver. The reassign picker and the
+// Accounts review assignee list both ask it.
 func canWorkTheQueue(am *auth.Manager, u store.User, req store.Request) bool {
 	return u.Active && store.CanPayRequest(am.Permissions(u), u.ID, req)
 }
@@ -799,13 +847,38 @@ func (a *App) requestReassign(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
 }
 
-// Holds and stale reservations. A hold pauses payment of an approved request
-// until the requester answers Accounts' question (in the request's comments,
-// or by adding a document). The status stays "approved"; the on-hold flag is
-// what keeps it out of the payable queue.
+// Holds and stale reservations. A hold pauses payment of a request until the
+// requester answers Accounts' question (in the request's comments, or by
+// adding a document). The status stays as it was (approved, in Accounts
+// review, or assigned for payment); the on-hold flag is what keeps it from
+// being taken, approved for payment or paid.
 
-// requestHold puts an approved request on hold with a reason (the store
-// requires one) and notifies the requester.
+// mayHold reports whether the reader may put req on hold: payment:hold and
+// store.MayHold (ruling R3-10). The request page's button and sheet follow it.
+func (a *App) mayHold(r *http.Request, req store.Request) bool {
+	u := auth.CurrentUser(r)
+	ps := a.auth.Permissions(u)
+	return ps.Can("payment", "hold") && store.MayHold(ps, u.ID, req, a.reviewEnabled(r))
+}
+
+// mayUnhold reports whether the reader may lift req's hold: payment:hold and
+// store.MayUnhold, the same people as may place one. The "Release hold"
+// button follows it.
+func (a *App) mayUnhold(r *http.Request, req store.Request) bool {
+	u := auth.CurrentUser(r)
+	ps := a.auth.Permissions(u)
+	return ps.Can("payment", "hold") && store.MayUnhold(ps, u.ID, req)
+}
+
+// mayCloseBalance reports whether the reader may close req's unpaid balance
+// (ruling R3-3): it is closable and they are its approver or in Accounts.
+func (a *App) mayCloseBalance(r *http.Request, req store.Request) bool {
+	u := auth.CurrentUser(r)
+	return req.BalanceClosable() && store.MayCloseBalance(a.auth.Permissions(u), u.ID, req)
+}
+
+// requestHold puts a request on hold with a reason (the store requires one)
+// and notifies the requester.
 func (a *App) requestHold(w http.ResponseWriter, r *http.Request) {
 	a.changeRequest(w, r, notify.EventRequestOnHold, "/requests/{id}", func(ctx context.Context, u store.User, id int64) error {
 		return a.st.HoldRequest(ctx, u, id, r.FormValue("reason"))

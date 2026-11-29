@@ -232,8 +232,10 @@ func TestRequestsCSVCarriesTheVerbalApprovalColumns(t *testing.T) {
 	for _, rec := range records[1:] {
 		rows[rec[0]] = rec[start : start+len(wantCols)]
 	}
-	admin := s.admin()
-	want := []string{"Yes", admin.Name, "Phone call", "2026-09-18", "Arun Mehta", "Priya Nair", "2026-09-21", "3",
+	// The verbal approver is the request's approver: settleOneRequest's
+	// stand-in, since the admin who pays may not approve it (ruling R3-5).
+	approver := mustUser(t, s, s.accountsR3Approver())
+	want := []string{"Yes", approver.Name, "Phone call", "2026-09-18", "Arun Mehta", "Priya Nair", "2026-09-21", "3",
 		"Away at Pune audit; approved on call 10:40."}
 	if got := rows[requestNumber(961)]; !slices.Equal(got, want) {
 		t.Errorf("verbal row = %q, want %q", got, want)

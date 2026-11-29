@@ -21,13 +21,13 @@ var danglingSlash = regexp.MustCompile(`(>\s*/\s*[^\s<])|(>\s*/\s*<)|([^\s>]\s/\
 // printing its missing project and head as a bare "/".
 func TestRecoverablePaymentStaysOffTheGridAndIsNamedNotSlashed(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("RecGrid")
+	_, headID := s.seedHead("RecGrid")
 	projectID := projectOf(t, s, headID)
 	s.loginAdmin()
 	month := currentMonthForTest()
 	_, budgetPay := s.settleOneRequest(1, headID, 400000, "4000.00", "settled", month+"-02")
 
-	reqID := s.seedHeadlessRecoverable(2, admin.ID, admin.ID, projectID, 25000000)
+	reqID := s.seedHeadlessRecoverable(2, s.accountsR3Raiser(), s.accountsR3Approver(), projectID, 25000000)
 	picker := s.get("/payments/new")
 	row := cut(cut(picker, "PR-2026-000002", "</small>"), "<small>", "</small>")
 	if row == "" || danglingSlash.MatchString(row) || !strings.Contains(row, "Recoverable") {
@@ -196,7 +196,10 @@ func TestGridPaymentActivityDoesNotDeclareOpenBalancesSettled(t *testing.T) {
 	s.loginAdmin()
 	installment, _ := s.settleOneRequest(501, head, 1200000, "7000.00", "installment", month+"-01")
 	kept, _ := s.settleOneRequest(502, head, 60000, "100.00", "partial", month+"-01")
+	// The partial is the stand-in approver's decision (they approved it, R3-5).
+	s.accountsR3LoginApprover()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/accept-partial", kept), url.Values{"decision": {"continue"}, "note": {"Pay the remaining 500 on next transfer"}}), http.StatusSeeOther)
+	s.loginAdmin()
 	s.settleOneRequest(503, head, 200000, "2000.00", "settled", month+"-01")
 	for id, wantRemaining := range map[int64]int64{installment: 500000, kept: 50000} {
 		req, err := s.st.Request(s.ctx, id)

@@ -301,7 +301,8 @@
   {{/* Taking a request needs reservation:reserve, as in the queue. Without it
        the row is still shown, as the same read-only link a taken request gets,
        rather than a button the route would answer 403 to. */}}
-  {{if $.Perms.Can "reservation" "reserve"}}
+  {{/* Nor is it offered to whoever raised or approved it (ruling R3-5). */}}
+  {{if and ($.Perms.Can "reservation" "reserve") (not (.RaisedOrApprovedBy $.User.ID))}}
   <form method="post" action="/requests/{{.ID}}/record-payment"><input type="hidden" name="csrf" value="{{$.CSRF}}">
     <button class="co" type="submit">{{template "picker_row" .}}</button>
   </form>

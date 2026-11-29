@@ -8,6 +8,7 @@ import {
   createDataEntryUser,
   login,
   openNewUserSheet,
+  payerPage,
   settlePayment,
   lastMonth,
   thisMonth,
@@ -217,17 +218,20 @@ test.describe('documented issue regression guards', () => {
 
       // Recording INTO the locked month is refused where the accountant is
       // standing, with the reason spelled out and nothing saved.
-      await openPaymentEntry(adminPage, blocked.id);
-      await fillPaymentEntry(adminPage, { amount: '40.00', paidOn: today(), reference: `UTR-${runId}` });
-      await adminPage.getByRole('button', { name: /Payment settled/ }).click();
-      const sheet = adminPage.locator('.overlay .sheet');
+      // The admin raised it, so an accountant records it (ruling R3-5).
+      const pay = await payerPage(adminPage);
+      await openPaymentEntry(pay, blocked.id);
+      await fillPaymentEntry(pay, { amount: '40.00', paidOn: today(), reference: `UTR-${runId}` });
+      await pay.getByRole('button', { name: /Payment settled/ }).click();
+      const sheet = pay.locator('.overlay .sheet');
       await expect(sheet).toBeVisible();
       await sheet.locator('input[name="settlement"][value="settled"]').check();
       await sheet.getByRole('button', { name: 'Confirm and save payment' }).click();
-      await expect(adminPage.getByRole('alert')).toContainText(/month is locked/i);
-      await expect(adminPage.locator('.sheet .banner.bad')).toContainText(/month is locked/i);
-      await expect(adminPage.locator('.error-state')).toHaveCount(0);
-      await expect(adminPage).not.toHaveURL(/\/payments\/\d+$/);
+      await expect(pay.getByRole('alert')).toContainText(/month is locked/i);
+      await expect(pay.locator('.sheet .banner.bad')).toContainText(/month is locked/i);
+      await expect(pay.locator('.error-state')).toHaveCount(0);
+      await expect(pay).not.toHaveURL(/\/payments\/\d+$/);
+      await pay.context().close();
     } finally {
       await unlockIfLocked();
     }
@@ -265,21 +269,24 @@ test.describe('documented issue regression guards', () => {
       }
     }
 
-    await openPaymentEntry(adminPage, request.id);
-    const banner = adminPage.locator('#lock-banner');
+    // The admin raised it, so an accountant records it (ruling R3-5).
+    const pay = await payerPage(adminPage);
+    await openPaymentEntry(pay, request.id);
+    const banner = pay.locator('#lock-banner');
     await expect(banner).toHaveCount(1);
-    const url = adminPage.url();
+    const url = pay.url();
 
-    await adminPage.getByLabel('Paid on').fill(`${locked}-12`);
+    await pay.getByLabel('Paid on').fill(`${locked}-12`);
     await expect(banner.locator('.locked')).toContainText(`${locked} is locked`);
     await expect(banner.locator('.locked')).toBeInViewport();
 
-    await adminPage.getByLabel('Paid on').fill(`${open}-12`);
+    await pay.getByLabel('Paid on').fill(`${open}-12`);
     await expect(banner.locator('.locked')).toHaveCount(0);
     await expect(banner).toHaveCount(1);
     // Nothing navigated: the fields the accountant owns are still as typed.
-    expect(adminPage.url()).toBe(url);
-    await expect(adminPage.getByLabel('Paid on')).toHaveValue(`${open}-12`);
+    expect(pay.url()).toBe(url);
+    await expect(pay.getByLabel('Paid on')).toHaveValue(`${open}-12`);
+    await pay.context().close();
   });
 
   // A payment made against a request is immutable, so the one moment it can be
@@ -308,8 +315,10 @@ test.describe('documented issue regression guards', () => {
   // client only warns, the store refuses a payment above the approved amount —
   // and that is the rejection this drives. core-workflows covers the same refusal from the journey's side;
   // this one is the documented issue's own guard: what was typed comes back.
-  test('ISS-006 retains every payment field after a rejected amount', async ({ adminPage, runId }) => {
-    const request = await createApprovedRequest(adminPage, runId, { amount: '5000.00' });
+  test('ISS-006 retains every payment field after a rejected amount', async ({ adminPage: admin, runId }) => {
+    const request = await createApprovedRequest(admin, runId, { amount: '5000.00' });
+    // The admin raised it, so an accountant records it (ruling R3-5).
+    const adminPage = await payerPage(admin);
     const paidOn = today();
     await openPaymentEntry(adminPage, request.id);
     await fillPaymentEntry(adminPage, {
@@ -701,8 +710,10 @@ test.describe('documented issue regression guards', () => {
   // against the approved request it settles, one request takes exactly one
   // payment, and the request leaves the queue the moment it is paid, so there
   // is nothing to add another of.
-  test('ISS-030 no longer offers Save and add another, because one request takes one payment', async ({ adminPage, runId }) => {
-    const request = await createApprovedRequest(adminPage, runId, { amount: '10.00' });
+  test('ISS-030 no longer offers Save and add another, because one request takes one payment', async ({ adminPage: admin, runId }) => {
+    const request = await createApprovedRequest(admin, runId, { amount: '10.00' });
+    // The admin raised it, so an accountant records it (ruling R3-5).
+    const adminPage = await payerPage(admin);
     await openPaymentEntry(adminPage, request.id);
     await expect(adminPage.getByRole('button', { name: 'Save and add another' })).toHaveCount(0);
     await expect(adminPage.getByRole('button', { name: 'Save Payment' })).toHaveCount(0);
@@ -780,8 +791,10 @@ test.describe('responsive and visual smoke', () => {
     }
   });
 
-  test('payment upload control accepts a file and retains visual evidence', async ({ adminPage, runId }, testInfo) => {
-    const request = await createApprovedRequest(adminPage, runId, { amount: '10.00' });
+  test('payment upload control accepts a file and retains visual evidence', async ({ adminPage: admin, runId }, testInfo) => {
+    const request = await createApprovedRequest(admin, runId, { amount: '10.00' });
+    // The admin raised it, so an accountant records it (ruling R3-5).
+    const adminPage = await payerPage(admin);
     await openPaymentEntry(adminPage, request.id);
     await fillPaymentEntry(adminPage, { amount: '10.00', paidOn: '2024-09-15', reference: `UTR-${runId}` });
     // The uploader is a hidden <input type="file"> inside <label class="uploader">

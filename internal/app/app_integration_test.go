@@ -123,8 +123,8 @@ func TestMonthNormalizationAndReportRangeExport(t *testing.T) {
 // in words a person reads.
 func TestPaymentErrorRetainsInputAndUsesHumanModes(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Retention")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 500000)
+	_, headID := s.seedHead("Retention")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 500000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	form := url.Values{

@@ -13,8 +13,8 @@ import (
 
 func TestInstallmentHTTPFlowExplicitChoiceAndRemainingBalance(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, head := s.seedHead("Installments")
-	id := s.seedApprovedRequest(1, admin.ID, admin.ID, head, 1200000)
+	_, head := s.seedHead("Installments")
+	id := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), head, 1200000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", id), url.Values{}), http.StatusSeeOther)
 	entry := s.get(fmt.Sprintf("/payments/new?request=%d", id))
@@ -69,7 +69,7 @@ func TestInstallmentHTTPFlowExplicitChoiceAndRemainingBalance(t *testing.T) {
 // while an older immutable payment continues to show its own recorded amount.
 func TestPaymentOutcomeFollowsLifecycleWithoutRewritingHistory(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, head := s.seedHead("Outcome lifecycle")
+	_, head := s.seedHead("Outcome lifecycle")
 	s.loginAdmin()
 	var issuedForm url.Values
 	pay := func(id int64, amount, disposition, reason string) string {
@@ -105,7 +105,7 @@ func TestPaymentOutcomeFollowsLifecycleWithoutRewritingHistory(t *testing.T) {
 			}
 		}
 	}
-	id := s.seedApprovedRequest(1, admin.ID, admin.ID, head, 1200000)
+	id := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), head, 1200000)
 	first := pay(id, "7000", "installment", "")
 	for _, path := range []string{fmt.Sprintf("/requests/%d", id), first} {
 		check("open installment", path, []string{"Still owed to the payee", "5,000.00"}, []string{"confirmed settled by Accounts", "Fully settled", "This payment settled"})
@@ -141,22 +141,27 @@ func TestPaymentOutcomeFollowsLifecycleWithoutRewritingHistory(t *testing.T) {
 	check("historical installment after completion", first,
 		[]string{"confirmed settled by Accounts", "7,000.00", "12,000.00"}, []string{"Still owed to the payee", "a balance is still owed"})
 
-	continued := s.seedApprovedRequest(2, admin.ID, admin.ID, head, 1200000)
+	continued := s.seedApprovedRequest(2, s.accountsR3Raiser(), s.accountsR3Approver(), head, 1200000)
 	partial := pay(continued, "7000", "partial", "Awaiting the remaining delivery.")
+	// The partial is the stand-in approver's decision (they approved it, R3-5).
+	s.accountsR3LoginApprover()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/accept-partial", continued), url.Values{"decision": {"continue"}, "note": {"Pay remaining balance after delivery."}}), http.StatusSeeOther)
+	s.loginAdmin()
 	for _, path := range []string{fmt.Sprintf("/requests/%d", continued), partial} {
 		check("manager kept balance payable", path, []string{"Still owed to the payee", "5,000.00"}, []string{"confirmed settled by Accounts", "Balance written off", "This payment settled"})
 	}
 
-	deducted := s.seedApprovedRequest(3, admin.ID, admin.ID, head, 1200000)
+	deducted := s.seedApprovedRequest(3, s.accountsR3Raiser(), s.accountsR3Approver(), head, 1200000)
 	deduction := pay(deducted, "7000", "settled", "Contractual adjustment agreed with payee.")
 	for _, path := range []string{fmt.Sprintf("/requests/%d", deducted), deduction} {
 		check("agreed deduction", path, []string{"confirmed settled by Accounts", "5,000.00", "Contractual adjustment agreed with payee."}, []string{"Balance written off", "Still owed to the payee", "genuine partial payment"})
 	}
 
-	writtenOff := s.seedApprovedRequest(4, admin.ID, admin.ID, head, 1200000)
+	writtenOff := s.seedApprovedRequest(4, s.accountsR3Raiser(), s.accountsR3Approver(), head, 1200000)
 	accepted := pay(writtenOff, "7000", "partial", "Supplier cannot fulfill remaining delivery.")
+	s.accountsR3LoginApprover()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/accept-partial", writtenOff), url.Values{"note": {"Manager accepts the unpaid shortfall."}}), http.StatusSeeOther)
+	s.loginAdmin()
 	for _, path := range []string{fmt.Sprintf("/requests/%d", writtenOff), accepted} {
 		check("manager accepted shortfall", path, []string{"Balance written off", "5,000.00"}, []string{"confirmed settled by Accounts", "Still owed to the payee", "a balance is still owed"})
 	}
@@ -207,8 +212,8 @@ func TestRequestFiltersSurviveBucketsAndExport(t *testing.T) {
 
 func TestRejectedShortSettlementReturnsTypedEntryValues(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, head := s.seedHead("Preserved entry")
-	id := s.seedApprovedRequest(1, admin.ID, admin.ID, head, 1200000)
+	_, head := s.seedHead("Preserved entry")
+	id := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), head, 1200000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", id), url.Values{}), http.StatusSeeOther)
 	form := url.Values{"request_id": {strconvFormat(id)}, "amount": {"7000.00"}, "paid_on": {"2026-06-15"}, "payment_mode": {"upi"}, "reference_no": {"UXR-PAY-7000"}, "remarks": {"Retain this processing note"}, "settlement": {"settled"}}
@@ -238,11 +243,14 @@ func TestRejectedShortSettlementReturnsTypedEntryValues(t *testing.T) {
 func TestClosedIncludesCompletedAndClearFiltersRetainsContext(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, head := s.seedHead("Closed requests")
-	id := s.seedApprovedRequest(1, admin.ID, admin.ID, head, 1200000)
-	if err := s.st.ReserveRequest(s.ctx, admin, id); err != nil {
+	// The admin raised it (the Closed list is scope=own); a colleague pays,
+	// since nobody pays a request they raised (ruling R3-5).
+	id := s.seedApprovedRequest(1, admin.ID, s.accountsR3Approver(), head, 1200000)
+	payer := s.seedColleague("accountsr3.closed@example.test", "Closed Payer", "ClosedPayer123")
+	if err := s.st.ReserveRequest(s.ctx, payer, id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := historicalSettlement(s.ctx, s.st, admin, id, store.PaymentInput{PaidOn: "2026-06-15", Amount: 1200000}, "settled", "", nil); err != nil {
+	if _, err := historicalSettlement(s.ctx, s.st, payer, id, store.PaymentInput{PaidOn: "2026-06-15", Amount: 1200000}, "settled", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	s.loginAdmin()

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -430,11 +431,11 @@ func deref(p *int64) int64 {
 }
 
 // activeHold reports whether req is on hold in effect: the flag is set and the
-// request is still approved. (Leaving "approved" clears the flag, but older
-// rows may still carry it.) The pill, the waiting line and the controls all
-// ask this rather than reading the flag.
+// request is in one of store.HoldStatuses. (Leaving them clears the flag, but
+// older rows may still carry it.) The pill, the waiting line and the controls
+// all ask this rather than reading the flag.
 func activeHold(req store.Request) bool {
-	return req.OnHold && req.Status == "approved"
+	return req.OnHold && slices.Contains(store.HoldStatuses, req.Status)
 }
 
 // approvedOf is the amount payments are measured against: the approved amount,
