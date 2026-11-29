@@ -336,7 +336,7 @@
       <tbody>
         {{range .Audit}}
           <tr>
-            <td data-label="When">{{.CreatedAt}}</td>
+            <td data-label="When">{{date .CreatedAt}}</td>
             <td data-label="By">{{.ActorName}}</td>
             <td data-label="Change">{{.Summary}}
               <details><summary>Details</summary><ul>{{range vendorAuditChanges .}}<li>{{.}}</li>{{end}}</ul></details>
