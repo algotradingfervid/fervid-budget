@@ -340,7 +340,11 @@
   {{if and $mine (eq .Request2.Status "rejected") .ReraisedAs}}
     <a class="btn primary" href="/requests/{{.ReraisedAs}}">View re-raised request</a>
   {{else if and $mine (eq .Request2.Status "rejected") (.Perms.Can "request" "reraise")}}
-    <form method="post" action="/requests/{{.Request2.ID}}/reraise"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">Raise it again</button></form>
+    <form method="post" action="/requests/{{.Request2.ID}}/reraise"><input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{/* Only after a re-raise found no approver who may decide the copy. */}}
+      {{if .ReraiseApprovers}}<label for="reraise-manager">Approver <span class="req" aria-hidden="true">*</span></label>
+      <select id="reraise-manager" name="manager_id" required><option value="">Choose an approver</option>{{range .ReraiseApprovers}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>{{end}}
+      <button class="btn primary" type="submit">Raise it again</button></form>
   {{end}}
   {{if and $mineToDecide (eq .Request2.Status "pending")}}
     {{if .Perms.Can "approval" "reject"}}<button class="btn danger outline" type="button" data-open="reject-sheet">Reject</button>{{end}}

@@ -369,7 +369,7 @@ func TestR2ReqinReraiseIgnoresAPassedRequiredByDate(t *testing.T) {
 	if _, err := s.DB().Exec(`UPDATE payment_requests SET needed_by=? WHERE id=?`, past, id); err != nil {
 		t.Fatal(err)
 	}
-	copyID, created, err := s.ReraiseRequest(ctx, requester, id)
+	copyID, created, err := s.ReraiseRequest(ctx, requester, id, 0)
 	if err != nil || !created {
 		t.Fatalf("a re-raise with a passed required-by date was refused: created=%v err=%v", created, err)
 	}
@@ -392,7 +392,7 @@ func TestR2ReqinReraiseIgnoresAPassedRequiredByDate(t *testing.T) {
 		if _, err := s.DB().Exec(`UPDATE payment_requests SET status='rejected' WHERE id=?`, id); err != nil {
 			t.Fatal(err)
 		}
-		copyID, created, err := s.ReraiseRequest(ctx, p.am, id)
+		copyID, created, err := s.ReraiseRequest(ctx, p.am, id, 0)
 		if err != nil || !created {
 			t.Fatalf("a statutory re-raise with a passed due date was refused: created=%v err=%v", created, err)
 		}

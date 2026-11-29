@@ -374,15 +374,13 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 	return id, nil
 }
 
-// ListApprovers returns the active users who may approve a request, never
-// including excludeUserID. The request form's approver control is built from
-// exactly this list, so a requester's own name is never selectable.
+// ListApprovers returns the users who may approve a request (approverSQL),
+// never including excludeUserID. The request form's approver control is built
+// from exactly this list, so a requester's own name is never selectable.
 func (s *Store) ListApprovers(ctx context.Context, excludeUserID int64) ([]User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT u.id,u.email,u.name,u.password_hash,u.role,u.active,u.created_at,u.updated_at,u.default_approver_id,u.session_version
+	rows, err := s.db.QueryContext(ctx, `SELECT u.id,u.email,u.name,u.password_hash,u.role,u.active,u.created_at,u.updated_at,u.default_approver_id,u.session_version
  FROM users u
- JOIN user_roles ur ON ur.user_id=u.id
- JOIN role_permissions rp ON rp.role_id=ur.role_id
- WHERE u.active=1 AND rp.resource='approval' AND rp.action='approve' AND u.id<>?
+ WHERE `+approverSQL+` AND u.id<>?
  ORDER BY u.name`, excludeUserID)
 	if err != nil {
 		return nil, err

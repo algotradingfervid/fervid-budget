@@ -148,11 +148,14 @@ func (a *App) renderConfigurationWith(w http.ResponseWriter, r *http.Request, st
 	}
 	maps.Copy(settings, typed)
 	// Recoverable categories are table rows, not app_settings values, so they
-	// have their own fieldset and sub-form instead of a ConfigSection.
-	catUsage, err := a.st.ListRecoverableCategoriesWithUsage(r.Context())
-	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
+	// have their own fieldset and sub-form instead of a ConfigSection. The
+	// list is read only for holders of recoverable_category:view (ruling R2-3).
+	var catUsage []store.RecoverableCategoryUsage
+	if a.auth.Can(auth.CurrentUser(r), "recoverable_category", "view") {
+		if catUsage, err = a.st.ListRecoverableCategoriesWithUsage(r.Context()); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
 	}
 	statutory, err := a.statutoryCategoriesFor(r)
 	if err != nil {
@@ -168,11 +171,18 @@ func (a *App) renderConfigurationWith(w http.ResponseWriter, r *http.Request, st
 // recoverableCategorySave creates or updates one recoverable category from
 // its own sub-form, so a category can be saved without re-posting the rest of
 // the screen. The form's single "requires" select (none, project,
-// counterparty or both) is turned into the two stored flags here. A refusal is
-// a sentence on the Configuration screen, with the typed values kept.
+// counterparty or both) is turned into the two stored flags here. Adding a
+// category needs recoverable_category:create and changing one needs :edit
+// (canSave, ruling R2-3); the page offers each form only to its holders. A
+// refusal is a sentence on the Configuration screen, with the typed values
+// kept.
 func (a *App) recoverableCategorySave(w http.ResponseWriter, r *http.Request) {
 	draft := &CategoryDraft{ID: parseID(r.FormValue("id")), Name: r.FormValue("name"), Requires: r.FormValue("requires"),
 		SortOrder: r.FormValue("sort_order"), Active: r.FormValue("active") == "on"}
+	if !a.canSave(r, "recoverable_category", draft.ID) {
+		a.respondStoreError(w, r, store.ErrForbidden)
+		return
+	}
 	var requiresProject, requiresCounterparty bool
 	switch draft.Requires {
 	case "project":

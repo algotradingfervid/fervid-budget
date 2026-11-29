@@ -25,7 +25,7 @@ func TestR2CapsRecentUploadBytes(t *testing.T) {
 		VALUES(?,'old.pdf','/att/old','application/pdf',5000,?,datetime('now','-25 hours'))`, rejected, w.requester.ID)
 	// A re-raise copies the attachment rows, pointing at the same files; the
 	// copies are not new uploads.
-	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, rejected); err != nil {
+	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, rejected, 0); err != nil {
 		t.Fatal(err)
 	}
 	got, err := w.s.RecentUploadBytes(ctx, w.requester.ID)

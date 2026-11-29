@@ -224,7 +224,7 @@ func TestR2DupinvMigrationBackfillsAndReraiseCopies(t *testing.T) {
 	if err := s.RejectRequest(ctx, mgr, src, "wrong head"); err != nil {
 		t.Fatal(err)
 	}
-	copyID, _, err := s.ReraiseRequest(ctx, req, src)
+	copyID, _, err := s.ReraiseRequest(ctx, req, src, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
