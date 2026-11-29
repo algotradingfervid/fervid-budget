@@ -420,7 +420,8 @@ var reassignableStatuses = map[string]bool{
 // act. For the first case the store checks again, on the row inside the
 // transaction, that the actor is still the approver, because an administrator
 // may have moved the request since the caller looked. Whoever the actor is,
-// nobody may reassign a request to themselves or to its requester, and the new
+// nobody may reassign a request to themselves, to its requester, or to anyone
+// who recorded, reserved or checked a payment on it (ruling R4-1), and the new
 // approver must be able to approve.
 func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerID int64, reason string, asAdministrator bool) error {
 	reason = strings.TrimSpace(reason)
@@ -458,6 +459,12 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 	if newManagerID == before.RequesterID {
 		return fmt.Errorf("%w: a request cannot be reassigned to its own requester", ErrValidation)
 	}
+	// Nor to anyone who handled its money (ruling R4-1).
+	if handlers, err := paymentHandlersQ(ctx, tx, before); err != nil {
+		return err
+	} else if handlers[newManagerID] {
+		return ErrReassignToPayer
+	}
 	// The reason is written to decision_reason only while the request is
 	// pending. On a returned request that column holds the correction the
 	// requester is reading, and on a frozen or partial one the approval note;
@@ -491,6 +498,22 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 		return err
 	}
 	return tx.Commit()
+}
+
+// ApprovalReassignedTo is the approver uid handed request id to in uid's
+// latest approval reassignment (ReassignRequest), or 0 when uid never
+// reassigned it. The Approvals notice after a reassignment uses it: an
+// approver whose request scope is "assigned" no longer sees the request they
+// handed on, but may still be told where it went.
+func (s *Store) ApprovalReassignedTo(ctx context.Context, id, uid int64) (int64, error) {
+	var to sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT json_extract(after_json,'$.ManagerID') FROM audit_log
+ WHERE entity_type='payment_request' AND entity_id=? AND action='approval_reassign' AND actor_id=?
+ ORDER BY id DESC LIMIT 1`, id, uid).Scan(&to)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return to.Int64, err
 }
 
 // reraiseApproverTx picks the approver of a re-raised copy: chosen, when the
@@ -845,6 +868,11 @@ func (s *Store) DecideCancellation(ctx context.Context, actor User, id int64, ac
 		}
 	}
 	if accept {
+		// Accepting writes off whatever is unpaid, so whoever recorded a
+		// payment on it never does (ruling R4-1). Declining stays theirs.
+		if err := refuseDecideOwnPaymentTx(ctx, tx, id, actor.ID); err != nil {
+			return err
+		}
 		if err := refuseIfPaid(before); err != nil {
 			return err
 		}
@@ -1002,9 +1030,10 @@ func (r Request) BalanceClosable() bool {
 
 // MayCloseBalance reports whether a person with permissions ps may close
 // r's balance: its approver holding approval:accept_partial, as for
-// accepting a shortfall, or anyone holding payment:settle.
-func MayCloseBalance(ps PermissionSet, uid int64, r Request) bool {
-	return (r.ManagerID == uid && ps.Can("approval", "accept_partial")) || ps.Can("payment", "settle")
+// accepting a shortfall, or anyone holding payment:settle; never someone who
+// recorded a payment on it (recordedPayment, ruling R4-1).
+func MayCloseBalance(ps PermissionSet, uid int64, r Request, recordedPayment bool) bool {
+	return !recordedPayment && ((r.ManagerID == uid && ps.Can("approval", "accept_partial")) || ps.Can("payment", "settle"))
 }
 
 // CloseBalance closes a partly paid request whose balance will not be paid
@@ -1031,7 +1060,11 @@ func (s *Store) CloseBalance(ctx context.Context, actor User, id int64, reason s
 	if err != nil {
 		return err
 	}
-	if !MayCloseBalance(ps, actor.ID, before) {
+	// Whoever paid part of it never writes the rest off (ruling R4-1).
+	if err := refuseDecideOwnPaymentTx(ctx, tx, id, actor.ID); err != nil {
+		return err
+	}
+	if !MayCloseBalance(ps, actor.ID, before, false) {
 		return fmt.Errorf("%w: only the approver, or Accounts with the settle permission, can close the balance", ErrForbidden)
 	}
 	if !canTransition(before.Status, "completed_partial") || !before.BalanceClosable() {

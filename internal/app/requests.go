@@ -791,10 +791,10 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 	if err != nil {
 		return PageData{}, err
 	}
-	// Possible new approvers: everyone who may approve except the requester,
-	// the same rule store.ReassignRequest enforces.
+	// Possible new approvers: reassignApproverChoices, the same rules
+	// store.ReassignRequest enforces.
 	if data.CanReassignApprover = a.mayReassignApprover(auth.CurrentUser(r), req); data.CanReassignApprover {
-		approvers, aerr := a.st.ListApprovers(r.Context(), req.RequesterID)
+		approvers, aerr := a.reassignApproverChoices(r.Context(), req)
 		if aerr != nil {
 			return PageData{}, aerr
 		}
@@ -1847,8 +1847,13 @@ func (a *App) approvals(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	notice, err := a.reassignedNotice(r)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.render(w, r, "approvals", PageData{Title: "Approvals", Requests: page.Requests, Page: page, Bucket: bucket,
-		Counts: counts, Query: query, VerbalPaidOn: paidOn})
+		Counts: counts, Query: query, VerbalPaidOn: paidOn, Notice: notice})
 }
 
 // knownApprovalTab reports whether key names one of approvalTabs.

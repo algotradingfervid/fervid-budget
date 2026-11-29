@@ -894,10 +894,15 @@ func (a *App) mayUnhold(r *http.Request, req store.Request) bool {
 }
 
 // mayCloseBalance reports whether the reader may close req's unpaid balance
-// (ruling R3-3): it is closable and they are its approver or in Accounts.
+// (ruling R3-3): it is closable and they are its approver or in Accounts, and
+// they recorded no payment on it (R4-1). A failed read withholds the control.
 func (a *App) mayCloseBalance(r *http.Request, req store.Request) bool {
 	u := auth.CurrentUser(r)
-	return req.BalanceClosable() && store.MayCloseBalance(a.auth.Permissions(u), u.ID, req)
+	if !req.BalanceClosable() {
+		return false
+	}
+	paid, err := a.st.RecordedPayment(r.Context(), req.ID, u.ID)
+	return err == nil && store.MayCloseBalance(a.auth.Permissions(u), u.ID, req, paid)
 }
 
 // requestHold puts a request on hold with a reason (the store requires one)

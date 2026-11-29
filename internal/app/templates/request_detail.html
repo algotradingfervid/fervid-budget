@@ -429,7 +429,7 @@
 {{template "verbal_record_sheet" .}}
 
 {{if and .CanReassignApprover .Approvers}}
-<div class="overlay" id="reassign-approver-sheet" popover>
+<div class="overlay" id="reassign-approver-sheet" {{template "decision_sheet_open" (dict "Page" . "ID" "reassign-approver-sheet")}}>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/reassign-approver">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="sh-head">
@@ -442,18 +442,21 @@
     <div class="sh-body stack-12">
       <div class="field">
         <label for="ra-manager">Send it to <span class="req" aria-hidden="true">*</span></label>
-        {{/* The list comes from ListApprovers, so everyone in it holds approval:approve
-             and none is the requester: the same rules the store re-checks, so the
-             control never offers a target the POST would refuse. */}}
+        {{/* The list comes from reassignApproverChoices, so everyone in it holds
+             approval:approve, none is the requester and none handled its payment
+             (ruling R4-1): the same rules the store re-checks, so the control
+             never offers a target the POST would refuse. A refusal reopens the
+             sheet with its sentence under this field and the reason kept. */}}
         <select id="ra-manager" name="manager_id" required>
           <option value="">Choose an approver</option>
           {{/* The reader's own name is disabled as well as the current approver's:
                nobody hands a request to themselves, and the store refuses it. */}}
           {{range .Approvers}}<option value="{{.ID}}" {{if or (eq $.Request2.ManagerID .ID) (eq $.User.ID .ID)}}disabled{{end}}>{{.Name}}</option>{{end}}
         </select>
+        {{template "decision_sheet_error" (dict "Page" . "ID" "reassign-approver-sheet")}}
       </div>
       <div class="field">
-        <label for="ra-reason">Why <span class="req" aria-hidden="true">*</span></label><textarea id="ra-reason" name="reason" required placeholder="Recorded in the history and visible to everyone who can see this request." maxlength="2000"></textarea>
+        <label for="ra-reason">Why <span class="req" aria-hidden="true">*</span></label><textarea id="ra-reason" name="reason" required placeholder="Recorded in the history and visible to everyone who can see this request." maxlength="2000">{{if eq .DecisionSheet "reassign-approver-sheet"}}{{.DecisionText}}{{end}}</textarea>
       </div>
       <p class="hint" style="margin:0">The request keeps its number and its history. The new approver is told, and the reminder clock starts again.</p>
     </div>
