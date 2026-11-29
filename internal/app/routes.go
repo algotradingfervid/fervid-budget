@@ -111,6 +111,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	write("POST /admin/notifications/smtp", "notification", "edit", a.adminNotificationsSMTP)
 	write("POST /admin/notifications/events/{event}", "notification", "edit", a.adminNotificationEventSave)
 	write("POST /admin/notifications/test", "notification", "edit", a.adminNotificationsTest)
+	write("POST /admin/notifications/failed/{id}/{action}", "notification", "edit", a.adminFailedMail)
 
 	// Budgets, month locks and masters. Saving a project or head needs
 	// create or edit depending on the posted id, which the handler checks.
@@ -130,7 +131,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	// Vendors.
 	read("GET /vendors", "vendor", "view", a.vendorsList)
 	read("GET /vendors/new", "vendor", "create", a.vendorNew)
-	read("GET /vendors/search", "vendor", "view", a.vendorSearch)
+	signedIn("GET /vendors/search", a.vendorSearch) // vendor:view or request:create, checked by the handler (R2-4)
 	read("GET /vendors/{id}/{tab}", "vendor", "view", a.vendorRelated)
 	read("GET /vendors/{id}", "vendor", "view", a.vendorDetail)
 	write("POST /vendors", "vendor", "create", a.vendorCreate)

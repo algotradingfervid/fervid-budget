@@ -95,6 +95,29 @@ func (s *Store) createUserWithRoles(ctx context.Context, actorID int64, email, n
 	return id, nil
 }
 
+// UserRoleSets maps every user who holds a role to the set of role ids they
+// hold, in one query: the Users and Roles screens read it instead of asking
+// for each user's roles in turn.
+func (s *Store) UserRoleSets(ctx context.Context) (map[int64]map[int64]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT user_id,role_id FROM user_roles`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	sets := map[int64]map[int64]bool{}
+	for rows.Next() {
+		var userID, roleID int64
+		if err := rows.Scan(&userID, &roleID); err != nil {
+			return nil, err
+		}
+		if sets[userID] == nil {
+			sets[userID] = map[int64]bool{}
+		}
+		sets[userID][roleID] = true
+	}
+	return sets, rows.Err()
+}
+
 // requireEmailUnusedTx refuses (ErrDuplicate) a new email that equals a stored
 // one once that is cleaned too. Emails stored before CleanToken may still hold
 // an invisible character, which the unique index cannot see past. Emails are

@@ -100,11 +100,15 @@ func (a *App) recoverableViewer(r *http.Request) store.RecoverableViewer {
 	return store.RecoverableViewer{Scope: a.auth.Scope(u, "request"), ViewerID: u.ID}
 }
 
-// recoverablesList shows the full recoverables list with its filters and the
-// total amount outstanding.
+// recoverablePageSize is how many rows one /recoverables/list page shows.
+const recoverablePageSize = 100
+
+// recoverablesList shows one page of the recoverables list with its filters,
+// and the count and outstanding total of every row the filters match.
 func (a *App) recoverablesList(w http.ResponseWriter, r *http.Request) {
 	opts := a.recoverableListOptions(r)
-	rows, err := a.st.RecoverableReport(r.Context(), opts)
+	opts.Limit, opts.Offset = recoverablePageSize, int(parseID(r.URL.Query().Get("offset")))
+	page, err := a.st.RecoverableReportPage(r.Context(), opts)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -114,12 +118,8 @@ func (a *App) recoverablesList(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	var total int64
-	for _, row := range rows {
-		total += row.Amount
-	}
 	a.render(w, r, "recoverables_list", PageData{
-		Title: "All recoverables", Recoverables: rows, RecoverableTotal: total,
+		Title: "All recoverables", Recoverables: page.Rows, RecoverablePage: page,
 		Categories: cats, CategoryID: opts.CategoryID, Ageing: opts.Ageing,
 		From: opts.From, To: opts.To, Query: opts.Query, RecoveryCounterparty: opts.Counterparty, RecoveryOrder: opts.Order,
 	})
@@ -193,19 +193,17 @@ func (a *App) renderRecoverableDetail(w http.ResponseWriter, r *http.Request, in
 		a.respondError(w, r, http.StatusNotFound, "The requested record was not found.", nil)
 		return
 	}
-	// Use the list's own query (searching by the unique number) so the ageing
-	// here matches the list.
+	// The list's own query, for this one request, so the ageing here matches
+	// the list.
 	rows, err := a.st.RecoverableReport(r.Context(), store.RecoverableReportOptions{
-		Query: req.Number, AsOf: time.Now(), Viewer: a.recoverableViewer(r)})
+		RequestID: req.ID, AsOf: time.Now(), Viewer: a.recoverableViewer(r)})
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
 	var row store.RecoverableRow
-	for _, candidate := range rows {
-		if candidate.RequestID == req.ID {
-			row = candidate
-		}
+	if len(rows) == 1 {
+		row = rows[0]
 	}
 	pay, payErr := a.st.PaymentForRequest(r.Context(), req.ID)
 	if payErr != nil && !errors.Is(payErr, store.ErrNotFound) {

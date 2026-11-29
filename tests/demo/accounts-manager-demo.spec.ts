@@ -1,5 +1,5 @@
 import type { Browser, Locator, Page } from '@playwright/test';
-import { test, expect, admin, fixturePassword, login, openNewUserSheet, today, thisMonth, approveOnSheet } from '../e2e/fixtures';
+import { test, expect, admin, fixturePassword, login, openNewUserSheet, today, thisMonth, approveOnSheet, pickVendor } from '../e2e/fixtures';
 import { Narrator, pause, scrollTo, signOut } from './narration';
 
 /**
@@ -76,7 +76,7 @@ async function raiseInvoice(
   await page.locator('#project').selectOption({ label: o.project });
   await expect(page.locator(`#head option`, { hasText: `${o.project} / ${o.head}` })).toHaveCount(1);
   await page.locator('#head').selectOption({ label: `${o.project} / ${o.head}` });
-  await page.locator('select#vendor').selectOption({ label: o.vendor });
+  await pickVendor(page, o.vendor);
   await page.getByLabel('Amount').fill(o.amount);
   await page.getByLabel('Invoice number').fill(`WS/${runId.toUpperCase()}/${o.amount.slice(0, 2)}`);
   await page.getByLabel('Invoice date').fill(today());

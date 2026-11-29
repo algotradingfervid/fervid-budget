@@ -76,6 +76,9 @@ func build(cfg config.Config, st *store.Store) (*App, *http.Server, error) {
 		return nil, nil, err
 	}
 	a := &App{cfg: cfg, st: st, auth: am, log: slog.Default()}
+	if cfg.RequestCreateLimit > 0 {
+		st.SetRequestCreateLimit(cfg.RequestCreateLimit)
+	}
 	a.mailer = notify.NewSMTPMailer(st, cfg.SMTPPassword, cfg.SMTPAllowedHosts)
 	a.notify = notify.NewService(st, a.mailer)
 	am.SetErrorHandler(func(w http.ResponseWriter, r *http.Request, status int, message string) {

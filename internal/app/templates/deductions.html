@@ -10,7 +10,7 @@
   <div class="card-head"><h2>What to transfer</h2><a class="small" href="/requests/{{.Request2.ID}}">Open the request →</a></div>
   <div class="ded-transfer">
     <dl class="dl">
-      <div><dt>Payee</dt><dd>{{.Request2.Vendor}}</dd></div>
+      <div><dt>Payee</dt><dd>{{.Request2.Vendor}}{{if .Request2.VendorInactive}} <span class="pill warn no-dot">Vendor inactive</span>{{end}}</dd></div>
       <div><dt>Charge to</dt><dd>{{if eq .Request2.Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span> Not charged to a budget{{if .Request2.Project}} · {{.Request2.Project}}{{end}}{{else}}{{.Request2.Project}} / {{.Request2.Head}}{{end}}</dd></div>
       <div><dt>Deductions set by</dt><dd>{{if $d.SetBy}}{{$d.SetBy}}{{if $d.SetOn}} · {{$d.SetOn}}{{end}} {{end}}<span class="muted small">· you can't change them</span></dd></div>
     </dl>

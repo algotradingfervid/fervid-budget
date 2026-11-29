@@ -354,7 +354,9 @@ test.describe('TC-E — Recoverables', () => {
       expect(detail.body, 'the existing request must now show the NEW name').toContain(newName);
       expect(detail.body, 'the old name must be gone once renamed').not.toContain(oldName);
 
-      const listBody = (await probeGet(adminPage, '/recoverables/list')).body;
+      // The list is paged (QUA-09), so look the request up rather than hope it
+      // falls on the first page.
+      const listBody = (await probeGet(adminPage, `/recoverables/list?q=${encodeURIComponent(`Escrow agent ${runId}`)}`)).body;
       expect(listBody, 'the register must also show the new name').toContain(newName);
     } finally {
       await requester.close();
@@ -1145,8 +1147,17 @@ test.describe('TC-E — Recoverables', () => {
   test("TC-E-040 — Dashboard Outstanding metric and category rollup agree with the list's own footer total", async ({ adminPage }) => {
     await adminPage.goto('/recoverables/list');
     const listTotal = parseRupees(await adminPage.locator('tfoot td[data-label="Outstanding"]').innerText());
-    const listAmounts = await adminPage.locator('tbody td[data-label="Outstanding"]').allInnerTexts();
-    expect(listAmounts.reduce((sum, amount) => sum + parseRupees(amount), 0), 'list rows sum to their footer').toBe(listTotal);
+    // The list is paged (QUA-09) and its footer covers the whole filter, so the
+    // rows of every page, not just the first, add up to it.
+    let rowsSum = 0;
+    for (;;) {
+      const listAmounts = await adminPage.locator('tbody td[data-label="Outstanding"]').allInnerTexts();
+      rowsSum += listAmounts.reduce((sum, amount) => sum + parseRupees(amount), 0);
+      const next = adminPage.getByRole('link', { name: 'Next →' });
+      if ((await next.count()) === 0) break;
+      await next.click();
+    }
+    expect(rowsSum, 'list rows across every page sum to the footer').toBe(listTotal);
     await adminPage.goto('/recoverables');
     const categoryTable = adminPage.locator('table').first();
     const categoryTotal = parseRupees(await categoryTable.locator('tfoot td[data-label="Outstanding"]').innerText());

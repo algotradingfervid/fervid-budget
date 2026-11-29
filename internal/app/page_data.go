@@ -74,6 +74,7 @@ type PageData struct {
 	MonthPlans           []store.MonthPlan
 	Audit                []store.AuditEntry
 	Reports              []store.ReportRow
+	ReportPage           reportPage
 	StatutoryReport      *StatutoryReportView // Reports → Statutory (CR-03/05)
 	Summary              ReportSummary
 	Backups              []string
@@ -130,6 +131,7 @@ type PageData struct {
 	PermMatrix     []permRow
 	RoleUserCounts map[int64]int
 	NewRole        newRoleForm
+	CopyRole       newRoleForm
 	RolePosted     *postedRole
 
 	// Users screen.
@@ -141,6 +143,7 @@ type PageData struct {
 	// worked out once so the button and the sheet agree with the route.
 	CanReassignApprover bool
 	NewUser             newUserForm
+	EditUser            editUserForm
 	// MarkUrgent is the requester's "Mark as urgent" window (verbal_mark.go);
 	// nil when the reader may not use it on this request.
 	MarkUrgent *markUrgentSheet
@@ -154,8 +157,8 @@ type PageData struct {
 	Vendor           store.Vendor
 	VendorStats      store.VendorStats
 	VendorCategories []string
-	VendorPaidTotal  int64
-	VendorOpenTotal  int
+	VendorTotals     store.VendorListTotals
+	VendorQuery      string // the request form's no-JavaScript vendor search (vendor_q)
 	VendorType       string
 	VendorCategory   string
 	VendorGap        string
@@ -238,14 +241,16 @@ type PageData struct {
 	// Recoverables. RecMetrics and the two rollups drive the dashboard;
 	// Recoverables is the register list; Recoverable is the one row the detail
 	// screen shows, read by the same query as the list so the two agree.
-	RecMetrics       store.RecoverableMetrics
-	ByCategory       []store.RecoverableRollup
-	ByCounterparty   []store.RecoverableRollup
-	Recoverables     []store.RecoverableRow
-	RecoverableTotal int64
-	Categories       []store.RecoverableCategory
-	CategoryUsage    []store.RecoverableCategoryUsage
-	CategoryID       int64
+	RecMetrics      store.RecoverableMetrics
+	ByCategory      []store.RecoverableRollup
+	ByCounterparty  []store.RecoverableRollup
+	Recoverables    []store.RecoverableRow
+	RecoverablePage store.RecoverablePage
+	Categories      []store.RecoverableCategory
+	CategoryUsage   []store.RecoverableCategoryUsage
+	CategoryID      int64
+	// CategoryDraft is a refused category save, drawn back into its form.
+	CategoryDraft *CategoryDraft
 	// StatutoryCategories is the statutory category master on Configuration
 	// (CR-03/05), empty when the reader may not view it.
 	StatutoryCategories []store.StatutoryCategory
@@ -274,7 +279,10 @@ type PageData struct {
 	NotifOffset   int
 	NotifSettings []store.NotificationSetting
 	MailCfg       store.MailSettings
-	NotifFields   []string
+	// MailPortText is a refused SMTP port exactly as typed, shown in place of
+	// MailCfg.SMTPPort when it was not a number.
+	MailPortText string
+	NotifFields  []string
 	// FailedMailCount is how many emails the mail worker gave up on, and
 	// FailedMail the newest of them, for the rules screen.
 	FailedMailCount int
