@@ -17,7 +17,7 @@
 {{range .Requests}}
   <tr>
     <td class="t-lead" data-label="Request"><a href="/requests/{{.ID}}">{{.Number}}</a></td>
-    <td data-label="Title">{{.Title}}</td>
+    <td data-label="Title">{{.Title}}{{with .SplitLineNote}}<br><small class="muted">{{.}}</small>{{end}}</td>
     <td data-label="Status">{{reqStatus .Status}}</td>
     <td class="r" data-label="Amount">{{money .Amount}}</td>
   </tr>
@@ -25,6 +25,13 @@
 </tbody></table></div>
 {{end}}
 {{if .Hidden}}<p class="muted">{{if .Requests}}{{.Hidden}} more {{if eq .Hidden 1}}is{{else}}are{{end}}{{else if eq .Hidden 1}}It is{{else}}They are{{end}} not listed, because you do not have permission to view {{if eq .Hidden 1}}it{{else}}them{{end}}.</p>{{end}}
+{{if .ApproverFor}}
+<div class="table-wrap"><table class="t-cards"><thead><tr><th>Default approver for</th><th>Email</th></tr></thead><tbody>
+{{range .ApproverFor}}
+  <tr><td class="t-lead" data-label="Default approver for">{{.Name}}</td><td data-label="Email">{{.Email}}</td></tr>
+{{end}}
+</tbody></table></div>
+{{end}}
 <form method="post" action="{{.Action}}" class="stack-12">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}

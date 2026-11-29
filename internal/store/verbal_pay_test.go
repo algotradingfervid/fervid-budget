@@ -97,7 +97,7 @@ func TestPayOnVerbalApprovalRefusals(t *testing.T) {
 		{"missing request", acc, 987654, true, good, true, ErrNotFound},
 	}
 	for _, c := range cases {
-		err := s.PayOnVerbalApproval(ctx, c.actor, c.id, c.checked, c.v, c.authorized)
+		err := s.PayOnVerbalApproval(ctx, c.actor, c.id, c.checked, c.v, r2VerbalRevision(t, s, c.id), c.authorized)
 		if !errors.Is(err, c.want) {
 			t.Errorf("%s: err = %v, want %v", c.name, err, c.want)
 		}
@@ -128,7 +128,7 @@ func TestPayOnVerbalApprovalRefusesARequestOutOfScope(t *testing.T) {
 	if _, err := s.DB().Exec(`INSERT INTO user_roles(user_id,role_id) VALUES(?,?)`, outsider.ID, roleID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PayOnVerbalApproval(ctx, outsider, id, true, nil, true); !errors.Is(err, ErrNotFound) {
+	if err := s.PayOnVerbalApproval(ctx, outsider, id, true, nil, r2VerbalRevision(t, s, id), true); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("out of scope: err = %v, want ErrNotFound", err)
 	}
 }
@@ -140,7 +140,7 @@ func TestPayOnVerbalApprovalWithTheRequestersVerbalApproval(t *testing.T) {
 	id := seedUrgentPending(t, s, 1, requester.ID, mgrID, headID, requesterVerbal(requester.ID))
 
 	// v is ignored when the requester has already recorded a verbal approval.
-	if err := s.PayOnVerbalApproval(ctx, acc, id, true, &VerbalApproval{How: "message", On: localDay(1), Note: "ignored"}, true); err != nil {
+	if err := s.PayOnVerbalApproval(ctx, acc, id, true, &VerbalApproval{How: "message", On: localDay(1), Note: "ignored"}, r2VerbalRevision(t, s, id), true); err != nil {
 		t.Fatalf("PayOnVerbalApproval: %v", err)
 	}
 	got := readVerbalRow(t, s, id)
@@ -177,7 +177,7 @@ func TestPayOnVerbalApprovalRecordsTheAccountantsVerbalApproval(t *testing.T) {
 	s := newTestStore(t)
 	acc, requester, mgrID, headID := seedRequestParty(t, s)
 	id := seedUrgentPending(t, s, 1, requester.ID, mgrID, headID, nil)
-	if err := s.PayOnVerbalApproval(ctx, acc, id, true, &VerbalApproval{How: " in_person ", On: localDay(2), Note: " met at site "}, true); err != nil {
+	if err := s.PayOnVerbalApproval(ctx, acc, id, true, &VerbalApproval{How: " in_person ", On: localDay(2), Note: " met at site "}, r2VerbalRevision(t, s, id), true); err != nil {
 		t.Fatalf("PayOnVerbalApproval: %v", err)
 	}
 	got := readVerbalRow(t, s, id)
@@ -194,6 +194,7 @@ func TestTwoAccountantsRaceToPayOnVerbalApproval(t *testing.T) {
 	other := seedUser(t, s, "accounts2@example.com", "Accounts Two", "admin")
 	id := seedUrgentPending(t, s, 1, requester.ID, mgrID, headID, requesterVerbal(requester.ID))
 
+	rev := r2VerbalRevision(t, s, id)
 	start := make(chan struct{})
 	errs := make([]error, 2)
 	var wg sync.WaitGroup
@@ -202,7 +203,7 @@ func TestTwoAccountantsRaceToPayOnVerbalApproval(t *testing.T) {
 		go func(i int, actor User) {
 			defer wg.Done()
 			<-start
-			errs[i] = s.PayOnVerbalApproval(ctx, actor, id, true, nil, true)
+			errs[i] = s.PayOnVerbalApproval(ctx, actor, id, true, nil, rev, true)
 		}(i, actor)
 	}
 	close(start)
@@ -230,7 +231,7 @@ func TestPaymentDatedTheVerbalDaySucceeds(t *testing.T) {
 	s := newTestStore(t)
 	acc, requester, mgrID, headID := seedRequestParty(t, s)
 	id := seedUrgentPending(t, s, 1, requester.ID, mgrID, headID, requesterVerbal(requester.ID))
-	if err := s.PayOnVerbalApproval(ctx, acc, id, true, nil, true); err != nil {
+	if err := s.PayOnVerbalApproval(ctx, acc, id, true, nil, r2VerbalRevision(t, s, id), true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.RecordPaymentForRequest(ctx, acc, id, verbalPayment(localDay(4)), "settled", "", nil); !errors.Is(err, ErrValidation) {
@@ -249,7 +250,7 @@ func TestReleasingAVerbalReservationGoesBackToAwaitingApproval(t *testing.T) {
 	s := newTestStore(t)
 	acc, requester, mgrID, headID := seedRequestParty(t, s)
 	id := seedUrgentPending(t, s, 1, requester.ID, mgrID, headID, requesterVerbal(requester.ID))
-	if err := s.PayOnVerbalApproval(ctx, acc, id, true, nil, true); err != nil {
+	if err := s.PayOnVerbalApproval(ctx, acc, id, true, nil, r2VerbalRevision(t, s, id), true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.ReleaseRequest(ctx, acc, id, "wrong vendor bank", true, false); err != nil {
@@ -276,7 +277,7 @@ func TestReleasingAVerbalReservationGoesBackToAwaitingApproval(t *testing.T) {
 		t.Errorf("audit = %+v, want a release saying it went back to awaiting approval", entries)
 	}
 	// It can be paid on the verbal approval again.
-	if err := s.PayOnVerbalApproval(ctx, acc, id, true, nil, true); err != nil {
+	if err := s.PayOnVerbalApproval(ctx, acc, id, true, nil, r2VerbalRevision(t, s, id), true); err != nil {
 		t.Fatalf("paying again after release: %v", err)
 	}
 }
@@ -286,7 +287,7 @@ func TestReleasingAVerbalReservationClearsTheAccountantsVerbalApproval(t *testin
 	s := newTestStore(t)
 	acc, requester, mgrID, headID := seedRequestParty(t, s)
 	id := seedUrgentPending(t, s, 1, requester.ID, mgrID, headID, nil)
-	if err := s.PayOnVerbalApproval(ctx, acc, id, true, &VerbalApproval{How: "phone", On: localDay(2)}, true); err != nil {
+	if err := s.PayOnVerbalApproval(ctx, acc, id, true, &VerbalApproval{How: "phone", On: localDay(2)}, r2VerbalRevision(t, s, id), true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.ReleaseRequest(ctx, acc, id, "entered by mistake", true, false); err != nil {

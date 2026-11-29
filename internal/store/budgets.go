@@ -19,7 +19,8 @@ func (s *Store) SetBudget(ctx context.Context, actor User, headID int64, month s
 
 // SetBudgets saves a whole budget form in one transaction: every row is checked
 // before anything is written, so a bad row saves nothing. The month must not be
-// locked, and a head whose budget has detailed lines is changed through the
+// locked, a budget on an inactive head (or a head in an inactive project)
+// cannot change, and a head whose budget has detailed lines is changed through the
 // budget planner, not here. Each changed head gets an audit row; unchanged
 // ones are skipped.
 func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs []BudgetInput) error {
@@ -68,9 +69,11 @@ func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs
 		// budget lines behind this month's budget.
 		var label string
 		var detailed int
+		var active bool
 		if err := tx.QueryRowContext(ctx, `SELECT p.name || ' / ' || h.name,
-			(SELECT COUNT(*) FROM budget_lines l JOIN budgets b ON b.id=l.budget_id WHERE b.head_id=h.id AND b.month=?)
-			FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.id=?`, month, input.HeadID).Scan(&label, &detailed); err != nil {
+			(SELECT COUNT(*) FROM budget_lines l JOIN budgets b ON b.id=l.budget_id WHERE b.head_id=h.id AND b.month=?),
+			h.active=1 AND p.active=1
+			FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.id=?`, month, input.HeadID).Scan(&label, &detailed, &active); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: unknown budget head", ErrValidation)
 			}
@@ -82,6 +85,9 @@ func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs
 		// submitted at ₹0: an absent budget already reads as ₹0 on every screen.
 		if (before != nil && before.Amount == input.Amount) || (before == nil && input.Amount == 0) {
 			continue
+		}
+		if !active {
+			return fmt.Errorf("%w: %s is inactive. Reactivate it before changing its budget.", ErrValidation, label)
 		}
 		if detailed > 0 {
 			return fmt.Errorf("%w: %s has detailed budget lines; use Edit budget lines to change its amount", ErrValidation, label)
@@ -124,7 +130,9 @@ func (s *Store) Budget(ctx context.Context, headID int64, month string) (Budget,
 // CreateMonthPlan opens targetMonth for planning. With a sourceMonth it also
 // copies that month's non-zero budgets (and their budget lines) for heads that
 // are still active; heads that already have a budget in targetMonth keep it.
-// The month must not be locked.
+// The month must not be locked. A month that already has a plan is not
+// created again: a copy into it is audited as an update, and one that copies
+// nothing changes nothing.
 func (s *Store) CreateMonthPlan(ctx context.Context, actor User, targetMonth, sourceMonth string) error {
 	targetMonth = strings.TrimSpace(targetMonth)
 	sourceMonth = strings.TrimSpace(sourceMonth)
@@ -154,6 +162,10 @@ func (s *Store) CreateMonthPlan(ctx context.Context, actor User, targetMonth, so
 		}
 	}
 
+	var existed bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM budget_months WHERE month=?)`, targetMonth).Scan(&existed); err != nil {
+		return err
+	}
 	var source any
 	if sourceMonth != "" {
 		source = sourceMonth
@@ -199,15 +211,69 @@ func (s *Store) CreateMonthPlan(ctx context.Context, actor User, targetMonth, so
 		}
 	}
 
-	summary := "Created monthly plan " + targetMonth
-	if sourceMonth != "" {
+	action, summary := "create", "Created monthly plan "+targetMonth
+	switch {
+	case existed && copied == 0:
+		// The plan was already there and nothing was copied into it: nothing
+		// changed, so nothing is written or audited (ADM-13).
+		return nil
+	case existed:
+		word := "budgets"
+		if copied == 1 {
+			word = "budget"
+		}
+		action = "update"
+		summary = fmt.Sprintf("Copied %d %s from %s into monthly plan %s", copied, word, sourceMonth, targetMonth)
+	case sourceMonth != "":
 		summary = fmt.Sprintf("%s from %s with %d copied budgets", summary, sourceMonth, copied)
 	}
 	after := map[string]any{"month": targetMonth, "source_month": sourceMonth, "copied_budgets": copied}
-	if err := recordAuditTx(ctx, tx, auditBy(actor, "create", "budget_month", nil, summary).withChange(nil, after)); err != nil {
+	if err := recordAuditTx(ctx, tx, auditBy(actor, action, "budget_month", nil, summary).withChange(nil, after)); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// MonthBudget is a month that has a budget plan, with its budget total.
+type MonthBudget struct {
+	Month  string
+	Budget int64
+}
+
+// PlannedMonths lists the months that have a budget plan (a month row or any
+// budget), newest first, with each month's budget total: the months the
+// budget planner can copy from. Unlike ListMonthPlans it reads no payments
+// (PERF-07).
+func (s *Store) PlannedMonths(ctx context.Context) ([]MonthBudget, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT m.month, COALESCE(t.budget,0)
+		FROM (SELECT month FROM budget_months UNION SELECT month FROM budgets) m
+		LEFT JOIN (SELECT month, SUM(amount) AS budget FROM budgets GROUP BY month) t ON t.month=m.month
+		ORDER BY m.month DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MonthBudget
+	for rows.Next() {
+		var m MonthBudget
+		if err := rows.Scan(&m.Month, &m.Budget); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// LatestPlannedMonth is the newest month with a plan, a budget or a payment
+// (the newest month ListMonthPlans lists that is not LockOnly), or "" when
+// there is none. Each part is a single index lookup.
+func (s *Store) LatestPlannedMonth(ctx context.Context) (string, error) {
+	var month string
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(m),'') FROM (
+		SELECT MAX(month) AS m FROM budget_months
+		UNION ALL SELECT MAX(month) FROM budgets
+		UNION ALL SELECT substr(MAX(paid_on),1,7) FROM payments)`).Scan(&month)
+	return month, err
 }
 
 // ListMonthPlans lists every month that has a plan, a budget, a payment or a
@@ -221,7 +287,7 @@ func (s *Store) ListMonthPlans(ctx context.Context) ([]MonthPlan, error) {
 		planned(month) AS (
 			SELECT month FROM budget_months
 			UNION SELECT month FROM budgets
-			UNION SELECT substr(paid_on,1,7) FROM payments),
+			UNION SELECT substr(paid_on,1,7) FROM (SELECT DISTINCT paid_on FROM payments)),
 		months(month) AS (SELECT month FROM planned UNION SELECT month FROM month_locks),
 		figures(month,budget,actual,heads) AS (
 			SELECT m.month, SUM(COALESCE(b.amount,0)), SUM(COALESCE(hs.actual,0)), COUNT(*)

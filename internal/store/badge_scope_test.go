@@ -59,12 +59,13 @@ func TestAccountsReviewBadgeFollowsRequestScope(t *testing.T) {
 					listed++
 				}
 			}
-			counts, err := s.BadgeCounts(t.Context(), viewer.ID, perms)
+			// USR-11: the badge is counted fresh, by AccountsReviewBadge.
+			badge, err := s.AccountsReviewBadge(t.Context(), viewer.ID, perms.Scope("request"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if counts["accounts_review"] != listed || listed != c.want {
-				t.Fatalf("badge %d, list %d, want both %d", counts["accounts_review"], listed, c.want)
+			if badge != listed || listed != c.want {
+				t.Fatalf("badge %d, list %d, want both %d", badge, listed, c.want)
 			}
 		})
 	}

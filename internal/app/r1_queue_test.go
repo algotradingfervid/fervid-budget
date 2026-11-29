@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"fervidbudget/internal/money"
-	"fervidbudget/internal/store"
 )
 
 // accountsQueueBadge reads the Accounts queue nav badge from a page; a zero
@@ -123,34 +122,34 @@ func TestR1QueueAmountCaptionUsesTheSubLineClass(t *testing.T) {
 }
 
 // PERF-03: someone else signing in does not throw away a user's cached badge
-// (my_payments), but the user's own write refreshes their badges at once.
+// (open_months; the Payments ledger badge was removed by ruling R2-13), but
+// the user's own write refreshes their badges at once.
 func TestR1QueueSignInKeepsBadgeMemoAndOwnWriteRefreshesIt(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Memo")
 	held := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 5000)
-	pay := func(n int) {
+	openMonth := func(month string) {
 		t.Helper()
-		if _, err := s.st.CreatePayment(s.ctx, admin, store.PaymentInput{HeadID: headID, PaidOn: "2026-04-10", Amount: int64(100 + n),
-			VendorPayee: "Memo vendor", PaymentMode: "other"}); err != nil {
+		if err := s.st.SetBudget(s.ctx, admin, headID, month, 50000); err != nil {
 			t.Fatal(err)
 		}
 	}
-	pay(1)
+	openMonth("2026-04")
 	s.loginAdmin()
-	ledger := func() int { return sideNavBadge(t, s.get("/"), "/payments", "Payments ledger") }
+	ledger := func() int { return sideNavBadge(t, s.get("/"), "/months", "Monthly plans") }
 	if got := ledger(); got != 1 {
-		t.Fatalf("my payments badge = %d, want 1", got)
+		t.Fatalf("open months badge = %d, want 1", got)
 	}
-	// A payment lands without going through this user's session, then
+	// A month opens without going through this user's session, then
 	// someone else signs in.
-	pay(2)
+	openMonth("2026-05")
 	other := newAppTestClient(t, s)
 	s.seedRequester("memo@example.test", "Memo Requester", "MemoPassword123")
 	other.login("memo@example.test", "MemoPassword123")
 	if got := ledger(); got != 1 {
 		t.Fatalf("after another user signed in the badge = %d, want the memoised 1", got)
 	}
-	// The user's own write (a hold) refreshes their badges: both payments.
+	// The user's own write (a hold) refreshes their badges: both months.
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/hold", held), url.Values{"reason": {"Waiting on invoice"}}), http.StatusSeeOther)
 	if got := ledger(); got != 2 {
 		t.Fatalf("after the user's own write the badge = %d, want a fresh 2", got)

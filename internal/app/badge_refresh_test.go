@@ -6,24 +6,20 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-
-	"fervidbudget/internal/store"
 )
 
-func TestPaymentReceiptImmediatelyRefreshesLedgerBadge(t *testing.T) {
+func TestPaymentLedgerCarriesNoBadgeAfterPayment(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Immediate badge")
 	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 101)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
-	before, err := s.st.BadgeCounts(s.ctx, admin.ID, store.NewPermissionSet(store.AllGrants(), nil))
-	if err != nil {
-		t.Fatal(err)
-	}
 	resp := s.postPayment(url.Values{"request_id": {strconvFormat(reqID)}, "head_id": {strconvFormat(headID)}, "paid_on": {"2026-07-23"}, "amount": {"1.01"}, "settlement": {"settled"}, "reference_no": {"BADGE-101"}, "payment_mode": {"cash"}})
 	requireStatus(t, resp, http.StatusSeeOther)
 	body := s.get(resp.Header.Get("Location"))
-	mustContain(t, "fresh receipt ledger badge", body, `Payments ledger<span class="n">`+strconvFormat(int64(before["my_payments"]+1))+`</span>`)
+	// Ruling R2-13 removed the receipts-missing badge: the ledger carries no
+	// count, even with a payment that has no receipt.
+	mustContain(t, "ledger nav item without a badge", body, `Payments ledger</a>`)
 }
 
 // The navigation badges for pending approvals and the accounts queue show real

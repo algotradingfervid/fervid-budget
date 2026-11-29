@@ -36,7 +36,7 @@ func TestApproveIsBoundToTheReviewedRevision(t *testing.T) {
 	for _, revision := range []string{seen, ""} {
 		resp := s.postForm(path, url.Values{"approved_amount": {"100.00"}, "revision": {revision}})
 		requireStatus(t, resp, http.StatusBadRequest)
-		if body := responseBody(t, resp); !strings.Contains(body, staleDecision) {
+		if body := responseBody(t, resp); !strings.Contains(strings.ToLower(body), staleDecision) {
 			t.Fatalf("revision %q: refusal did not explain the stale screen:\n%s", revision, body)
 		}
 		if got, _ := s.st.Request(s.ctx, id); got.Status == "approved" {

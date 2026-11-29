@@ -40,7 +40,7 @@ func (s *Store) CreateManagedUser(ctx context.Context, actor User, email, name, 
 // actorID 0 means an internal caller (seeding, tests): no delegation check, and
 // role decides users.role. Otherwise users.role follows the granted roles.
 func (s *Store) createUserWithRoles(ctx context.Context, actorID int64, email, name, hash, role string, active bool, roleIDs []int64) (int64, error) {
-	email = strings.ToLower(strings.TrimSpace(email))
+	email = strings.ToLower(CleanToken(email))
 	name = strings.TrimSpace(name)
 	if err := validateUserFields(email, name, role); err != nil {
 		return 0, err
@@ -62,6 +62,9 @@ func (s *Store) createUserWithRoles(ctx context.Context, actorID int64, email, n
 		if role, err = legacyRoleTx(ctx, tx, roleIDs); err != nil {
 			return 0, err
 		}
+	}
+	if err := requireEmailUnusedTx(ctx, tx, email); err != nil {
+		return 0, err
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO users(email,name,password_hash,role,active) VALUES(?,?,?,?,?)`,
 		email, name, hash, role, boolInt(active))
@@ -115,6 +118,29 @@ func (s *Store) UserRoleSets(ctx context.Context) (map[int64]map[int64]bool, err
 	return sets, rows.Err()
 }
 
+// requireEmailUnusedTx refuses (ErrDuplicate) a new email that equals a stored
+// one once that is cleaned too. Emails stored before CleanToken may still hold
+// an invisible character, which the unique index cannot see past. Emails are
+// never edited, so creating a user is the only writer that needs it; any
+// future path that edits a user's email must run it too.
+func requireEmailUnusedTx(ctx context.Context, tx *sql.Tx, cleaned string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT email FROM users`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var stored string
+		if err := rows.Scan(&stored); err != nil {
+			return err
+		}
+		if strings.ToLower(CleanToken(stored)) == cleaned {
+			return fmt.Errorf("%w: a user with this email already exists", ErrDuplicate)
+		}
+	}
+	return rows.Err()
+}
+
 // EnsureUser creates the user unless one with this email already exists.
 func (s *Store) EnsureUser(ctx context.Context, email, name, hash, role string) error {
 	var id int64
@@ -130,9 +156,46 @@ func (s *Store) EnsureUser(ctx context.Context, email, name, hash, role string) 
 }
 
 // UserByEmail looks a user up by email (case-insensitive), or ErrNotFound.
+// The email as typed is tried first, so an account stored before emails were
+// cleaned (with an invisible character in it) still signs in, and a twin that
+// differs only by that character keeps its own account; then the cleaned email
+// (CleanToken), so a pasted invisible character still finds its user.
 func (s *Store) UserByEmail(ctx context.Context, email string) (User, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT id,email,name,password_hash,role,active,created_at,updated_at,default_approver_id,session_version FROM users WHERE email=?`, strings.ToLower(strings.TrimSpace(email)))
-	return scanUser(row)
+	var u User
+	err := ErrNotFound
+	for _, key := range emailKeys(email) {
+		u, err = scanUser(s.db.QueryRowContext(ctx, `SELECT id,email,name,password_hash,role,active,created_at,updated_at,default_approver_id,session_version FROM users WHERE email=?`, key))
+		if !errors.Is(err, ErrNotFound) {
+			break
+		}
+	}
+	return u, err
+}
+
+// emailKeys are the stored forms an email typed at sign-in is looked up by,
+// in order: as typed (lower-cased and trimmed), then cleaned, when that
+// differs.
+func emailKeys(email string) []string {
+	exact, cleaned := strings.ToLower(strings.TrimSpace(email)), strings.ToLower(CleanToken(email))
+	if cleaned == exact {
+		return []string{exact}
+	}
+	return []string{exact, cleaned}
+}
+
+// updateByEmail runs query, whose only argument is an email, for the first of
+// emailKeys(email) that matches a user, as UserByEmail looks users up.
+func (s *Store) updateByEmail(ctx context.Context, query, email string) error {
+	for _, key := range emailKeys(email) {
+		res, err := s.db.ExecContext(ctx, query, key)
+		if err != nil {
+			return classify(err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n > 0 {
+			return err
+		}
+	}
+	return nil
 }
 
 // UserByID looks a user up by id, or ErrNotFound.
@@ -342,16 +405,13 @@ func (s *Store) RequireAnotherActiveAdmin(ctx context.Context, userID int64, nex
 // email addresses record nothing and report nothing, to avoid account
 // enumeration. Nothing locks the account: sign-in throttling limits guessing.
 func (s *Store) RecordFailedLogin(ctx context.Context, email string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE users SET attempt_count=attempt_count+1, last_attempt=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE email=?`,
-		strings.ToLower(strings.TrimSpace(email)))
-	return classify(err)
+	return s.updateByEmail(ctx, `UPDATE users SET attempt_count=attempt_count+1, last_attempt=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE email=?`, email)
 }
 
 // ResetLoginFailures is the email-oriented companion for login handlers that
 // do not retain a user ID after authentication has succeeded.
 func (s *Store) ResetLoginFailures(ctx context.Context, email string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE users SET attempt_count=0,last_attempt=NULL,updated_at=CURRENT_TIMESTAMP WHERE email=?`, strings.ToLower(strings.TrimSpace(email)))
-	return classify(err)
+	return s.updateByEmail(ctx, `UPDATE users SET attempt_count=0,last_attempt=NULL,updated_at=CURRENT_TIMESTAMP WHERE email=?`, email)
 }
 
 // scanUser reads one users row selected as id,email,name,password_hash,role,

@@ -106,7 +106,7 @@
         <summary class="card-head"><h2>Check before you approve</h2><span class="muted small m-only">· {{$v.CheckCount}} {{plural $v.CheckCount "check" "checks"}}{{if $v.DupChecked}}, {{if $v.Duplicates}}a possible duplicate{{else}}no duplicate{{end}}{{end}}</span></summary>
         <dl class="dl">
           <div><dt>Approved</dt><dd>{{money $v.Approved}}{{if $r.ApprovedAt}} by {{$r.ManagerName}} · {{dayLong $r.ApprovedAt}}{{end}}<br><span class="muted small">Requested {{money $r.Amount}}</span>{{if $v.PaidEarlier}}<br><span class="muted small">{{money $v.PaidEarlier}} paid earlier · {{money $v.Gross}} unpaid</span>{{end}}</dd></div>
-          <div><dt>Payee</dt><dd>{{$r.Vendor}}{{with $v.PayeeNote}}<br><span class="muted small">{{.}}</span>{{end}}</dd></div>
+          <div><dt>Payee</dt><dd>{{$r.Vendor}}{{if $r.VendorInactive}} <span class="pill warn no-dot">Vendor inactive</span>{{end}}{{with $v.PayeeNote}}<br><span class="muted small">{{.}}</span>{{end}}</dd></div>
           {{if $r.InvoiceNo}}<div><dt>Invoice</dt><dd>{{$r.InvoiceNo}}{{if $r.InvoiceDate}} · {{dateLong $r.InvoiceDate}}{{end}}<br><span class="muted small">{{len .RequestAtts}} {{plural (len .RequestAtts) "file" "files"}} attached</span></dd></div>{{end}}
           <div><dt>Charge to</dt><dd>{{if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else}}Outside the budget{{end}}{{with $v.BudgetLeft}}<br><span class="muted small">{{.}}</span>{{end}}</dd></div>
           {{if $v.Verbal}}<div><dt>Verbal approval</dt><dd>{{verbalApproval $r}}</dd></div>{{end}}
@@ -204,7 +204,7 @@
 <div class="ded-row">
   <div class="c-kind"><span class="ml" aria-hidden="true">Kind</span><select name="ded_kind" aria-label="Kind"><option value="tds" {{select .Kind "tds"}}>TDS</option><option value="tcs" {{select .Kind "tcs"}}>TCS</option><option value="gst" {{select .Kind "gst"}}>GST</option><option value="other" {{select .Kind "other"}}>Other</option></select></div>
   <div class="c-sec"><span class="ml" aria-hidden="true">Section</span><input name="ded_section" aria-label="Section" value="{{.Section}}"></div>
-  <div class="c-rate"><span class="ml" aria-hidden="true">Rate %</span><input name="ded_rate" aria-label="Rate" value="{{.Rate}}" inputmode="decimal"></div>
+  <div class="c-rate"><span class="ml" aria-hidden="true">Rate %</span><input name="ded_rate" aria-label="Rate" value="{{.Rate}}" inputmode="decimal"{{if .BadRate}} class="bad" aria-invalid="true"{{end}}></div>
   <div class="c-amt"><span class="ml" aria-hidden="true">Amount</span><span class="amt-in"><input name="ded_amount" aria-label="Amount" value="{{.Amount}}" inputmode="decimal"{{if .Bad}} class="bad" aria-invalid="true"{{end}}{{if $first}} aria-describedby="ded-error" autofocus{{end}}></span></div>
   <div class="c-note"><span class="ml" aria-hidden="true">Note</span><input name="ded_note" aria-label="Note" value="{{.Note}}" placeholder="Note (optional)"></div>
   <div class="c-x"><button class="x" type="button" data-ded-remove aria-label="Remove this deduction">✕</button></div>

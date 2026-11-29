@@ -107,12 +107,13 @@ func (s *Store) UpsertStatutoryCategory(ctx context.Context, actor User, id int6
 	return id, nil
 }
 
-// AssignedRequestsHeldBy lists the requests an Accounts Manager assigned to
-// userID that are still waiting for that user to pay them, oldest first.
-// Deactivating the user lists them so they can be reassigned.
-func (s *Store) AssignedRequestsHeldBy(ctx context.Context, userID int64) ([]Request, error) {
+// ReservationsHeldBy lists the requests userID holds to pay, oldest first:
+// those an Accounts Manager assigned them (AssignedBy set) and those they
+// reserved for themselves. Deactivating the user lists them so they can be
+// reassigned.
+func (s *Store) ReservationsHeldBy(ctx context.Context, userID int64) ([]Request, error) {
 	rows, err := s.db.QueryContext(ctx, requestSelect+`
-		WHERE r.status='processing' AND r.processing_by=? AND r.assigned_by IS NOT NULL
+		WHERE r.status='processing' AND r.processing_by=?
 		ORDER BY r.processing_at, r.id`, userID)
 	if err != nil {
 		return nil, err

@@ -41,7 +41,8 @@ type splitLine struct{ head, amount, charged, share int64 }
 
 // writePaymentSplitsTx writes payment_splits for a payment against a request
 // with split lines, and does nothing for a request without them. A line on a
-// retired head or project is refused, as a payment to one would be.
+// retired head or project is refused, as a payment to one would be, naming
+// the line: the payment screen shows only the request's own head (R2-20).
 //
 // The payment is allocated across the lines in proportion to their amounts,
 // cumulatively over the request's live payments (allocateSplit), so each
@@ -53,7 +54,7 @@ type splitLine struct{ head, amount, charged, share int64 }
 // allocated as one line of their combined amount; that keeps "already
 // charged" exact when it is read back by head.
 func writePaymentSplitsTx(ctx context.Context, tx *sql.Tx, requestID, paymentID, paymentAmount int64) error {
-	rows, err := tx.QueryContext(ctx, `SELECT rs.head_id,rs.amount,COALESCE(h.active=1 AND p.active=1,0)
+	rows, err := tx.QueryContext(ctx, `SELECT rs.head_id,rs.amount,COALESCE(h.active=1 AND p.active=1,0),COALESCE(p.name,''),COALESCE(h.name,'')
 		FROM request_splits rs LEFT JOIN heads h ON h.id=rs.head_id LEFT JOIN projects p ON p.id=h.project_id
 		WHERE rs.request_id=? ORDER BY rs.sort_order,rs.id`, requestID)
 	if err != nil {
@@ -61,16 +62,17 @@ func writePaymentSplitsTx(ctx context.Context, tx *sql.Tx, requestID, paymentID,
 	}
 	var lines []splitLine
 	index := map[int64]int{} // head id -> its position in lines
-	for rows.Next() {
+	for n := 1; rows.Next(); n++ {
 		var head, amount int64
 		var active bool
-		if err := rows.Scan(&head, &amount, &active); err != nil {
+		var project, headName string
+		if err := rows.Scan(&head, &amount, &active, &project, &headName); err != nil {
 			rows.Close()
 			return err
 		}
 		if !active {
 			rows.Close()
-			return ErrInactiveHead
+			return fmt.Errorf("%w: Split line %d (%s / %s) is on an inactive project or head. Reactivate it to pay this request.", ErrValidation, n, project, headName)
 		}
 		if i, ok := index[head]; ok {
 			lines[i].amount += amount

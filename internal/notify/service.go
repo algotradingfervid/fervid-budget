@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"fervidbudget/internal/money"
@@ -53,6 +54,10 @@ type RequestView struct {
 	// off, and neither is what left the bank.
 	PaidAmount int64
 	PaidOn     string
+	// BankAmount is the part of PaidAmount transferred to the bank, and
+	// Deductions what was withheld from it, per kind (R2-16).
+	BankAmount int64
+	Deductions []store.Deduction
 	Link       string
 	// HolderEmail is the accountant holding the reservation (processing_by),
 	// empty when nobody holds it or the holder may not see the request. It is
@@ -478,10 +483,10 @@ func (s *Service) newRequestView(ctx context.Context, req store.Request, app sto
 		v.HolderEmail = holder.Email
 	}
 	if req.SubmittedAt != nil {
-		v.SubmittedOn = req.SubmittedAt.UTC().Format("2006-01-02")
+		v.SubmittedOn = req.SubmittedAt.In(time.Local).Format("2006-01-02")
 	}
 	if req.ProcessingAt != nil {
-		v.ProcessingOn = req.ProcessingAt.UTC().Format("2006-01-02")
+		v.ProcessingOn = req.ProcessingAt.In(time.Local).Format("2006-01-02")
 	}
 	// No payment yet is the ordinary case for most events, so ErrNotFound is
 	// an answer here, not a failure: the two paid fields simply stay empty.
@@ -490,6 +495,10 @@ func (s *Service) newRequestView(ctx context.Context, req store.Request, app sto
 	case err == nil:
 		// Settlement messages describe the request total, including every installment.
 		v.PaidAmount, v.PaidOn = req.PaidAmount, pay.PaidOn
+		if v.Deductions, err = s.st.PaidDeductions(ctx, req.ID); err != nil {
+			return RequestView{}, err
+		}
+		v.BankAmount = v.PaidAmount - store.DeductionsTotal(v.Deductions)
 	case !errors.Is(err, store.ErrNotFound):
 		return RequestView{}, err
 	}
@@ -522,7 +531,22 @@ var templateFields = []struct {
 	{"processing_on", func(v RequestView) string { return v.ProcessingOn }},
 	{"paid_amount", func(v RequestView) string { return money.FormatPaise(v.PaidAmount) }},
 	{"paid_on", func(v RequestView) string { return v.PaidOn }},
+	{"bank_amount", func(v RequestView) string { return money.FormatPaise(v.BankAmount) }},
+	{"deductions", deductionsText},
 	{"link", func(v RequestView) string { return v.Link }},
+}
+
+// deductionsText is the {{deductions}} token: "₹2,000.00 TDS + ₹500.00 GST",
+// or "none".
+func deductionsText(v RequestView) string {
+	if len(v.Deductions) == 0 {
+		return "none"
+	}
+	parts := make([]string, len(v.Deductions))
+	for i, d := range v.Deductions {
+		parts[i] = money.FormatPaise(d.Amount) + " " + store.DeductionKindLabel(d.Kind)
+	}
+	return strings.Join(parts, " + ")
 }
 
 // notifyFields fills every template token from v, keyed by token name.

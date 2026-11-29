@@ -262,6 +262,9 @@ func (s *Store) ApproveRequest(ctx context.Context, actor User, id, approvedAmou
 	if approvedAmount <= 0 {
 		return fmt.Errorf("%w: approved amount must be positive", ErrValidation)
 	}
+	if err := checkLength("approval note", note, MaxReasonRunes); err != nil {
+		return err
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
@@ -342,6 +345,9 @@ func (s *Store) decideRequest(ctx context.Context, actor User, id int64, to, act
 	if reason == "" {
 		return fmt.Errorf("%w: %s", ErrValidation, missingMsg)
 	}
+	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
+		return err
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
@@ -364,7 +370,7 @@ func (s *Store) decideRequest(ctx context.Context, actor User, id int64, to, act
 	// approval of the old version no longer stands (CR-01).
 	clear := ``
 	if to == "returned" {
-		clear = clearVerbalSQL
+		clear = clearVerbalApprovalSQL
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?, decision_reason=?, `+clear+`updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status=? AND manager_id=?`, to, reason, id, before.Status, actor.ID)
@@ -426,6 +432,9 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 	if reason == "" {
 		return fmt.Errorf("%w: a reason is required to reassign", ErrValidation)
 	}
+	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
+		return err
+	}
 	if newManagerID <= 0 {
 		return fmt.Errorf("%w: choose an approver to reassign to", ErrValidation)
 	}
@@ -459,7 +468,7 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 	// the reason is in the audit row either way.
 	// While pending, the verbal approval was the old approver's, so it goes
 	// (CR-01). Later, the approval to record keeps its paid-on-verbal facts.
-	reasonSQL := `decision_reason=?, ` + clearVerbalSQL
+	reasonSQL := `decision_reason=?, ` + clearVerbalApprovalSQL
 	args := []any{newManagerID, reason, id, before.Status, before.ManagerID}
 	if before.Status != "pending" {
 		reasonSQL = ``
@@ -554,7 +563,10 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64
 	if err := tx.QueryRowContext(ctx, `SELECT duplicate_override_reason FROM payment_requests WHERE id=?`, id).Scan(&srcIn.DuplicateReason); err != nil {
 		return 0, false, err
 	}
-	in, _, err := prepareRequestInput(ctx, tx, actor, srcIn)
+	// The requester cannot correct the copy before it is raised, so a
+	// required-by date that has passed since is not held against it (R2-8);
+	// editing the copy later applies the full rule.
+	in, _, err := prepareRequestInput(ctx, tx, actor, srcIn, true)
 	if err != nil {
 		return 0, false, err
 	}
@@ -657,6 +669,9 @@ func (s *Store) RequestCancellation(ctx context.Context, actor User, id int64, r
 	if reason == "" {
 		return fmt.Errorf("%w: say why it should be cancelled", ErrValidation)
 	}
+	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
+		return err
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
@@ -713,6 +728,9 @@ func (s *Store) DecideCancellation(ctx context.Context, actor User, id int64, ac
 	note = strings.TrimSpace(note)
 	if !accept && note == "" {
 		return fmt.Errorf("%w: say why it should still be paid", ErrValidation)
+	}
+	if err := checkLength("note", note, MaxReasonRunes); err != nil {
+		return err
 	}
 	// Accepting a cancellation is cancelling the request, so it is recorded
 	// under the same "cancel" action as an outright cancel; the summary says
@@ -797,6 +815,9 @@ func (s *Store) CancelRequest(ctx context.Context, actor User, id int64, reason 
 	if reason == "" {
 		return fmt.Errorf("%w: a reason is required to cancel a request", ErrValidation)
 	}
+	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
+		return err
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
@@ -848,6 +869,9 @@ func (s *Store) CancelRequest(ctx context.Context, actor User, id int64, reason 
 func (s *Store) ContinuePartial(ctx context.Context, actor User, id int64, note string) error {
 	if strings.TrimSpace(note) == "" {
 		return fmt.Errorf("%w: explain when the remaining balance should be paid", ErrValidation)
+	}
+	if err := checkLength("note", note, MaxReasonRunes); err != nil {
+		return err
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"fervidbudget/internal/money"
@@ -193,6 +194,60 @@ func validateRequestInput(in RequestInput, rules map[string]recoverableRule) err
 	return nil
 }
 
+// validateRequestText applies the request text limits (R2-7) to every text
+// field the request form posts.
+func validateRequestText(in RequestInput) error {
+	return checkLengths(
+		lengthRule{"short title", in.ShortTitle, MaxTitleRunes},
+		lengthRule{"purpose", in.Purpose, MaxPurposeRunes},
+		lengthRule{"payee name", in.VendorPayee, MaxTitleRunes},
+		lengthRule{"counterparty name", in.Counterparty, MaxTitleRunes},
+		lengthRule{"invoice number", in.InvoiceNo, MaxInvoiceNoRunes},
+		lengthRule{"challan reference", in.ChallanRef, MaxReferenceRunes},
+		lengthRule{"reason for the advance", in.AdvanceReason, MaxReasonRunes},
+		lengthRule{"repayment or refund terms", in.RepaymentNotes, MaxReasonRunes},
+		lengthRule{"reason it is urgent", in.UrgencyReason, MaxReasonRunes},
+		lengthRule{"reason there is no document", in.AttachmentExceptionReason, MaxReasonRunes},
+		lengthRule{"duplicate override reason", in.DuplicateReason, MaxReasonRunes},
+	)
+}
+
+// validateRequestDates keeps a request's dates in a sensible range (R2-8),
+// in local time: an invoice or expense happened between 1 January 2000 and
+// today, and the money is required between today and five years from now. It
+// runs after validateRequestInput, so every date is already a YYYY-MM-DD,
+// and those compare as strings.
+//
+// The required-by date may have passed in two cases: a statutory request's is
+// the statutory due date, which a late payment is past (R2-8a), and a re-raise
+// (allowPassedRequiredBy) copies a date the requester cannot correct first.
+// The five-year upper bound always applies.
+func validateRequestDates(in RequestInput, now time.Time, allowPassedRequiredBy bool) error {
+	today := now.Format("2006-01-02")
+	for _, d := range []struct{ field, label, value string }{
+		{"invoice_date", "invoice date", in.InvoiceDate},
+		{"expense_date", "expense date", in.ExpenseDate},
+	} {
+		if d.value != "" && (d.value < "2000-01-01" || d.value > today) {
+			return DateRangeError{Field: d.field, Msg: "the " + d.label + " must be between 1 January 2000 and today"}
+		}
+	}
+	passed := in.NeededBy < today && !allowPassedRequiredBy && in.Type != "statutory"
+	if in.NeededBy != "" && (passed || in.NeededBy > now.AddDate(5, 0, 0).Format("2006-01-02")) {
+		return DateRangeError{Field: "needed_by", Msg: "the required-by date must be between today and five years from today"}
+	}
+	return nil
+}
+
+// DateRangeError is validateRequestDates' refusal: an ErrValidation that
+// names the form field it is about (invoice_date, expense_date or needed_by),
+// so the form can highlight it.
+type DateRangeError struct{ Field, Msg string }
+
+func (e DateRangeError) Error() string { return ErrValidation.Error() + ": " + e.Msg }
+
+func (e DateRangeError) Unwrap() error { return ErrValidation }
+
 // employeeAdvanceCategory is the code of the seeded Employee advance category.
 // Codes never change (see RecoverableCategory), so it survives a rename.
 const employeeAdvanceCategory = "employee_advance"
@@ -345,18 +400,25 @@ func validateRequestRefs(ctx context.Context, q rowQuerier, in RequestInput) err
 // checked. It returns the cleaned input and the recoverable category's row id
 // (nil when the request is not recoverable). It reads through q: the database,
 // or the caller's write transaction (ReraiseRequest validates inside its own).
-func prepareRequestInput(ctx context.Context, q querier, actor User, in RequestInput) (RequestInput, any, error) {
+func prepareRequestInput(ctx context.Context, q querier, actor User, in RequestInput, reraise bool) (RequestInput, any, error) {
 	in.RequesterID = actor.ID
 	if forcesRequesterPayee(in.Type) {
 		in.VendorID = 0
 		in.VendorPayee = actor.Name
 	}
 	in = scrubFieldsNotOwned(in)
+	in.InvoiceNo, in.ChallanRef = CleanToken(in.InvoiceNo), CleanToken(in.ChallanRef)
 	rules, err := recoverableRules(ctx, q)
 	if err != nil {
 		return in, 0, err
 	}
 	if err := validateRequestInput(in, rules); err != nil {
+		return in, 0, err
+	}
+	if err := validateRequestText(in); err != nil {
+		return in, 0, err
+	}
+	if err := validateRequestDates(in, time.Now(), reraise); err != nil {
 		return in, 0, err
 	}
 	if err := validateRequestRefs(ctx, q, in); err != nil {

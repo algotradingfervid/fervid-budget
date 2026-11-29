@@ -33,11 +33,6 @@ func badgeKeys(counts map[string]int) []string {
 
 func TestBadgeCountsRunOnlyThePermittedSubSelects(t *testing.T) {
 	s, ctx, actor, headID := newBadgeStore(t)
-	for i := 0; i < 2; i++ {
-		if _, err := s.CreatePayment(ctx, actor, PaymentInput{HeadID: headID, PaidOn: "2026-04-10", Amount: 1000, VendorPayee: "Badge Vendor", PaymentMode: "cash"}); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if err := s.SetBudget(ctx, actor, headID, "2026-04", 50000); err != nil {
 		t.Fatal(err)
 	}
@@ -49,22 +44,24 @@ func TestBadgeCountsRunOnlyThePermittedSubSelects(t *testing.T) {
 		want     map[string]int
 	}{
 		{
-			name:     "every canonical grant runs every sub-select",
-			perms:    NewPermissionSet(AllGrants(), nil),
-			wantKeys: []string{"accounts_review", "my_payments", "open_months", "receipts_missing"},
-			want:     map[string]int{"accounts_review": 0, "my_payments": 2, "open_months": 1, "receipts_missing": 2},
+			name:  "every canonical grant runs every sub-select",
+			perms: NewPermissionSet(AllGrants(), nil),
+			// accounts_review is counted fresh in internal/app/nav.go (USR-11);
+			// receipts_missing (ruling R2-13) and my_payments, which no nav item
+			// showed, were removed.
+			wantKeys: []string{"open_months"},
+			want:     map[string]int{"open_months": 1},
 		},
 		{
-			name:     "payment view only counts payments",
+			name:     "payment view alone counts nothing",
 			perms:    NewPermissionSet([]Grant{{Resource: "payment", Action: "view"}}, nil),
-			wantKeys: []string{"my_payments"},
-			want:     map[string]int{"my_payments": 2},
+			wantKeys: []string{},
 		},
 		{
-			name:     "attachment creator only counts missing receipts",
-			perms:    NewPermissionSet([]Grant{{Resource: "attachment", Action: "create"}}, nil),
-			wantKeys: []string{"receipts_missing"},
-			want:     map[string]int{"receipts_missing": 2},
+			name:     "month view only counts open months",
+			perms:    NewPermissionSet([]Grant{{Resource: "month", Action: "view"}}, nil),
+			wantKeys: []string{"open_months"},
+			want:     map[string]int{"open_months": 1},
 		},
 		{
 			name:     "no grants queries nothing",
@@ -97,43 +94,44 @@ func TestBadgeCountsRunOnlyThePermittedSubSelects(t *testing.T) {
 func TestBadgeCountsAreMemoisedPerUserForTheCacheWindow(t *testing.T) {
 	s, ctx, actor, headID := newBadgeStore(t)
 	perms := NewPermissionSet(AllGrants(), nil)
-	for i := 0; i < 2; i++ {
-		if _, err := s.CreatePayment(ctx, actor, PaymentInput{HeadID: headID, PaidOn: "2026-04-10", Amount: 1000, VendorPayee: "Cache Vendor", PaymentMode: "cash"}); err != nil {
+	openMonth := func(month string) {
+		t.Helper()
+		if err := s.SetBudget(ctx, actor, headID, month, 50000); err != nil {
 			t.Fatal(err)
 		}
 	}
+	openMonth("2026-04")
+	openMonth("2026-05")
 	first, err := s.BadgeCounts(ctx, actor.ID, perms)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first["my_payments"] != 2 {
-		t.Fatalf("first call my_payments = %d, want 2", first["my_payments"])
+	if first["open_months"] != 2 {
+		t.Fatalf("first call open_months = %d, want 2", first["open_months"])
 	}
 
-	// A third payment lands. Inside the memo window the counts must not be
+	// A third month opens. Inside the memo window the counts must not be
 	// re-queried, which is only observable as the stale value coming back.
-	if _, err := s.CreatePayment(ctx, actor, PaymentInput{HeadID: headID, PaidOn: "2026-04-11", Amount: 2000, VendorPayee: "Cache Vendor", PaymentMode: "cash"}); err != nil {
-		t.Fatal(err)
-	}
+	openMonth("2026-06")
 	cached, err := s.BadgeCounts(ctx, actor.ID, perms)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cached["my_payments"] != 2 {
-		t.Fatalf("cached call my_payments = %d, want the memoised 2", cached["my_payments"])
+	if cached["open_months"] != 2 {
+		t.Fatalf("cached call open_months = %d, want the memoised 2", cached["open_months"])
 	}
 
 	// Mutating the returned map must not corrupt the memo.
-	cached["my_payments"] = 99
+	cached["open_months"] = 99
 	again, err := s.BadgeCounts(ctx, actor.ID, perms)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again["my_payments"] != 2 {
-		t.Fatalf("memo was corrupted by a caller: my_payments = %d, want 2", again["my_payments"])
+	if again["open_months"] != 2 {
+		t.Fatalf("memo was corrupted by a caller: open_months = %d, want 2", again["open_months"])
 	}
 
-	// A different user does not read another user's memo.
+	// A different user does not read another user's memo: they count afresh.
 	otherID, err := s.CreateUser(ctx, "other@example.test", "Other", "hash", "admin", true)
 	if err != nil {
 		t.Fatal(err)
@@ -142,8 +140,8 @@ func TestBadgeCountsAreMemoisedPerUserForTheCacheWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if other["my_payments"] != 0 {
-		t.Fatalf("other user my_payments = %d, want 0", other["my_payments"])
+	if other["open_months"] != 3 {
+		t.Fatalf("other user open_months = %d, want a fresh 3", other["open_months"])
 	}
 
 	restore := badgeCacheTTL
@@ -153,8 +151,8 @@ func TestBadgeCountsAreMemoisedPerUserForTheCacheWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fresh["my_payments"] != 3 {
-		t.Fatalf("expired memo my_payments = %d, want 3", fresh["my_payments"])
+	if fresh["open_months"] != 3 {
+		t.Fatalf("expired memo open_months = %d, want 3", fresh["open_months"])
 	}
 	if badgeCacheTTL != 0 || restore != 15*time.Second {
 		t.Fatalf("badge memo window = %s, want 15s", restore)
@@ -172,7 +170,7 @@ func TestBadgeSpecsUseTheCanonicalVocabulary(t *testing.T) {
 func TestBadgeCountsAreSafeUnderConcurrentReaders(t *testing.T) {
 	s, ctx, actor, headID := newBadgeStore(t)
 	perms := NewPermissionSet(AllGrants(), nil)
-	if _, err := s.CreatePayment(ctx, actor, PaymentInput{HeadID: headID, PaidOn: "2026-04-10", Amount: 1000, VendorPayee: "Race Vendor", PaymentMode: "cash"}); err != nil {
+	if err := s.SetBudget(ctx, actor, headID, "2026-04", 50000); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
@@ -186,8 +184,8 @@ func TestBadgeCountsAreSafeUnderConcurrentReaders(t *testing.T) {
 				errs <- err
 				return
 			}
-			if counts["my_payments"] != 1 {
-				errs <- fmt.Errorf("concurrent my_payments = %d, want 1", counts["my_payments"])
+			if counts["open_months"] != 1 {
+				errs <- fmt.Errorf("concurrent open_months = %d, want 1", counts["open_months"])
 			}
 		}()
 	}
