@@ -8,9 +8,10 @@ import (
 	"testing"
 )
 
-// A request cannot be approved into a locked month: it would become an approved
-// obligation nobody could pay until the month reopened.
-func TestARequestCannotBeApprovedIntoALockedMonth(t *testing.T) {
+// R3-4 (DAT-04, ADM-02): approval does not depend on the lock of the needed-by
+// month. Approving writes nothing into that month: the payment's month is its
+// paid_on, and the payment entry keeps its own lock check.
+func TestARequestIsApprovedWhileItsNeededByMonthIsLocked(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Locked approval")
 	requester := s.seedRequester("locked@example.test", "Locked Requester", "LockedPass1234")
@@ -23,26 +24,15 @@ func TestARequestCannotBeApprovedIntoALockedMonth(t *testing.T) {
 	}
 
 	s.loginAdmin()
-	resp := s.submitScreen(fmt.Sprintf("/requests/%d/approve", id), url.Values{"approved_amount": {"1,000.00"}})
-	requireStatus(t, resp, http.StatusConflict)
-	if body := responseBody(t, resp); !strings.Contains(body, "2027-11 is locked") {
-		t.Fatalf("the refusal does not name the locked month: %s", firstLines(body))
-	}
+	resp := s.submitScreen(fmt.Sprintf("/requests/%d/approve", id), url.Values{"approved_amount": {"1,000.00"}, "note": {"Pay it late"}})
+	requireStatus(t, resp, http.StatusSeeOther)
 	req, err := s.st.Request(s.ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.Status != "pending" {
-		t.Fatalf("status = %q after a refused approval, want pending", req.Status)
+	if req.Status != "approved" || req.DecisionReason != "Pay it late" {
+		t.Fatalf("status = %q, note = %q after approval, want approved with the note", req.Status, req.DecisionReason)
 	}
-
-	// Reopen it and the identical approval succeeds, which proves the refusal was
-	// the lock and nothing else.
-	if err := s.st.UnlockMonth(s.ctx, admin, "2027-11", "Reopened"); err != nil {
-		t.Fatal(err)
-	}
-	requireStatus(t, s.submitScreen(fmt.Sprintf("/requests/%d/approve", id),
-		url.Values{"approved_amount": {"1,000.00"}}), http.StatusSeeOther)
 }
 
 // Locking a month redirects to that month's grid, which shows the lock just

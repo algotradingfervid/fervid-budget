@@ -92,11 +92,11 @@ export default page({
        comfortable-looking budget line with care when you have been approving against it all month.`,
     ),
 
-    section('Two refusals worth knowing about'),
+    section('Two things worth knowing about'),
     warning(
-      `If the month the request is needed by has been locked, approving it is refused. The message
-       names the month and offers the two ways out — *Reopen the month, or ask for the required-by
-       date to be changed.* Only an administrator can reopen a month —
+      `A locked month does not stop an approval, even when the request is needed by a date in that
+       month — an overdue statutory payment often is. The payment is dated the day Accounts pays it,
+       and a payment dated in a locked month is refused —
        [Monthly plans and locking](page:admin/monthly-plans-and-locking) explains it.`,
       'A locked month',
     ),

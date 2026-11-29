@@ -255,9 +255,10 @@ func (s *Store) WithdrawRequest(ctx context.Context, actor User, id int64) error
 // ApproveRequest records the approver's approval and the amount approved.
 // Only the request's approver may approve, never the requester, and only from
 // 'pending'. The approved amount is the most Accounts may pay, so it may be
-// lower than the amount asked for but never higher. A request whose required-by
-// month is locked cannot be approved. revisions binds the decision to the
-// request as the approver saw it (see checkDecisionRevision).
+// lower than the amount asked for but never higher. The lock of the
+// required-by month is not checked (R3-4): approving writes nothing into that
+// month, and the payment is judged by its own paid_on. revisions binds the
+// decision to the request as the approver saw it (see checkDecisionRevision).
 func (s *Store) ApproveRequest(ctx context.Context, actor User, id, approvedAmount int64, note string, revisions ...string) error {
 	if approvedAmount <= 0 {
 		return fmt.Errorf("%w: approved amount must be positive", ErrValidation)
@@ -298,15 +299,6 @@ func (s *Store) ApproveRequest(ctx context.Context, actor User, id, approvedAmou
 	}
 	if err := checkDecisionRevision(ctx, tx, before, revisions); err != nil {
 		return err
-	}
-	if len(before.NeededBy) >= 7 {
-		locked, e := isLocked(ctx, tx, before.NeededBy[:7])
-		if e != nil {
-			return e
-		}
-		if locked {
-			return ErrLockedMonth
-		}
 	}
 	// While Accounts review is switched on (CR-03/05), every approval goes to
 	// the Accounts Manager first instead of straight to Accounts.
