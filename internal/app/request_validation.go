@@ -69,4 +69,15 @@ func addStoreFieldError(out map[string]string, refusal error) {
 	if errors.Is(refusal, store.ErrApproverNotDefault) {
 		out["approver"] = "Requests must go to your default approver."
 	}
+	// An amount that could not be read says why there too (INP-10), not
+	// "greater than zero", which describes the 0 it was read as.
+	var amount amountError
+	if errors.As(refusal, &amount) {
+		out["amount"] = sentence(amount.reason)
+	}
+	// A date out of range (R2-8) highlights its own field.
+	var date store.DateRangeError
+	if errors.As(refusal, &date) {
+		out[strings.ReplaceAll(date.Field, "_", "-")] = sentence(date.Msg)
+	}
 }

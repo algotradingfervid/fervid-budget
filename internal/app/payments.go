@@ -364,8 +364,8 @@ func paymentInput(r *http.Request) (store.PaymentInput, error) {
 		PaidOn:        r.FormValue("paid_on"),
 		VendorPayee:   r.FormValue("vendor_payee"),
 		PaymentMode:   r.FormValue("payment_mode"),
-		InvoiceNo:     r.FormValue("invoice_no"),
-		ReferenceNo:   strings.TrimSpace(r.FormValue("reference_no")),
+		InvoiceNo:     store.CleanToken(r.FormValue("invoice_no")),
+		ReferenceNo:   store.CleanToken(r.FormValue("reference_no")),
 		Remarks:       r.FormValue("remarks"),
 	}
 	if raw := r.FormValue("expected_paid"); raw != "" {
@@ -378,12 +378,12 @@ func paymentInput(r *http.Request) (store.PaymentInput, error) {
 	amount, err := money.ParsePaise(r.FormValue("amount"))
 	in.Amount = amount
 	if err != nil {
-		return in, fmt.Errorf("%w: invalid amount; enter a valid payment amount", store.ErrValidation)
+		return in, amountRefusal("enter a valid payment amount", err)
 	}
 	if parseID(r.FormValue("request_id")) > 0 && in.ReferenceNo == "" {
 		return in, fmt.Errorf("%w: enter a transaction or payment reference; spaces alone are not a reference", store.ErrValidation)
 	}
-	return in, nil
+	return in, store.CheckPaymentText(in)
 }
 
 // paymentFormValues turns what was typed into the edit form back into a

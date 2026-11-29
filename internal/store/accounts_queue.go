@@ -106,6 +106,9 @@ func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason
 	if reason == "" {
 		return false, fmt.Errorf("%w: a reason is required so the requester and approver know why", ErrValidation)
 	}
+	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
+		return false, err
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return false, err
@@ -178,6 +181,9 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		return fmt.Errorf("%w: a reason is required when a reservation changes hands", ErrValidation)
+	}
+	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
+		return err
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
@@ -541,6 +547,9 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 // paid. note is optional and joins the trail the requester reads.
 func (s *Store) AcceptPartial(ctx context.Context, actor User, id int64, note string) error {
 	note = strings.TrimSpace(note)
+	if err := checkLength("note", note, MaxReasonRunes); err != nil {
+		return err
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
@@ -586,6 +595,9 @@ func (s *Store) RaiseConcern(ctx context.Context, actor User, id int64, comment 
 	if comment == "" {
 		return fmt.Errorf("%w: a concern comment is required", ErrValidation)
 	}
+	if err := checkLength("concern", comment, MaxReasonRunes); err != nil {
+		return err
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
@@ -625,6 +637,9 @@ func (s *Store) HoldRequest(ctx context.Context, actor User, id int64, reason st
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		return fmt.Errorf("%w: a hold reason is required", ErrValidation)
+	}
+	if err := checkLength("hold reason", reason, MaxReasonRunes); err != nil {
+		return err
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {

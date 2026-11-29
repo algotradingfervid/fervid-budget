@@ -70,6 +70,8 @@ type migration struct {
 //	v27 payment_requests.reraised_from_id, unique, so a request is re-raised
 //	    once, and payment_requests.duplicate_override_reason; both back-filled
 //	    from the audit trail
+//	v29 payment_requests.submission_key, unique per requester, so one press
+//	    of the new-request form raises one request (R2 DAT-01)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -401,6 +403,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 25, Name: "financial_running_totals", Up: installFinancialLimitsTx},
 	{Version: 26, Name: "mail_outbox", Up: upMailOutbox},
 	{Version: 27, Name: "reraise_link", Up: upReraiseLink},
+	{Version: 29, Name: "request_submission_key", Up: upRequestSubmissionKey},
 }
 
 // upReraiseLink is migration v27 (R1-7), safe to re-run.
@@ -421,6 +424,17 @@ ON CONFLICT(key) DO NOTHING;
 // after_json) is not used.
 //
 // Audit JSON is read only where json_valid says it parses.
+// upRequestSubmissionKey adds payment_requests.submission_key: the one-time
+// key the new-request form carries. It is unique per requester when set, so a
+// double click or a retried post cannot raise the same request twice.
+func upRequestSubmissionKey(tx *sql.Tx) error {
+	if err := addColumnIfMissing(tx, "payment_requests", "submission_key", "TEXT"); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_request_submission ON payment_requests(requester_id, submission_key) WHERE submission_key IS NOT NULL`)
+	return err
+}
+
 func upReraiseLink(tx *sql.Tx) error {
 	for _, c := range []struct{ col, def string }{
 		{"reraised_from_id", "INTEGER REFERENCES payment_requests(id)"},
