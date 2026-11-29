@@ -47,8 +47,16 @@
 
      The amount uses amountValue, not money: the .money-field draws its own
      rupee sign in the .cur prefix, and money already includes one. */}}
+{{/* A refused decision comes back with its sheet open (data-open-on-load) and
+     the refusal inside it, unless the refusal was that the request changed:
+     then the sheet stays shut, keeping what was typed, and the page lists
+     what changed (ruling R2-17). Dot is a dict of Page (the PageData) and ID. */}}
+{{define "decision_sheet_open"}}{{if and (eq .Page.DecisionSheet .ID) .Page.DecisionOpen}}data-open-on-load{{else}}popover{{end}}{{end}}
+{{define "decision_sheet_error"}}{{if and (eq .Page.DecisionSheet .ID) .Page.DecisionOpen}}<span class="field-error-message" role="alert">{{.Page.DecisionError}}</span>{{end}}{{end}}
+
 {{define "request_sheets"}}
-<div class="overlay" id="approve-sheet" {{if .ApprovalError}}data-open-on-load{{else}}hidden{{end}}>
+{{$apHref := and .ApprovalError (printf "/requests/%d" .Request2.ID)}}
+<div class="overlay" id="approve-sheet" {{if .ApprovalError}}data-open-on-load{{else}}popover{{end}}>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/approve">
 <input type="hidden" name="revision" value="{{.RequestRevision}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -57,13 +65,14 @@
         <h2>Approve {{money .Request2.Amount}}?</h2>
         <p class="sh-sub">{{.Request2.Number}} · {{.Request2.Vendor}}</p>
       </div>
-      <button class="sh-close" type="button" data-close="approve-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "approve-sheet" "Href" $apHref)}}
     </div>
     <div class="sh-body stack-12">
       <div class="field money-field">
         <label for="ap-amount">Amount approved</label>
-        <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="ap-amount" name="approved_amount" inputmode="decimal" value="{{if .ApprovalError}}{{.ApprovalRawAmount}}{{else}}{{amountValue .Request2.Amount}}{{end}}" required {{if .ApprovalError}}aria-invalid="true" aria-describedby="ap-error" data-dialog-initial-focus{{end}}></span>
+        <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="ap-amount" name="approved_amount" inputmode="decimal" value="{{if or .ApprovalError .ApprovalRawAmount}}{{.ApprovalRawAmount}}{{else}}{{amountValue .Request2.Amount}}{{end}}" required {{if .ApprovalError}}aria-invalid="true" aria-describedby="ap-error" data-dialog-initial-focus{{end}}></span>
         {{if .ApprovalError}}<span id="ap-error" class="field-error-message" role="alert">{{.ApprovalError}}</span>{{end}}
+        {{if .StaleAmount}}<span class="hint" role="status"><b>The amount asked for changed since you opened this.</b> It is now {{money .Request2.Amount}}.</span>{{end}}
         <span class="in-words">{{inWords .Request2.Amount}}</span>
         <span class="hint">You may approve a smaller amount than was asked for.</span>
       </div>
@@ -72,11 +81,11 @@
       </div>
       <p class="hint" style="margin:0">Accounts will be able to reserve this immediately. {{.Request2.RequesterName}} can no longer edit it.</p>
     </div>
-    {{template "sheet_foot" (dict "ID" "approve-sheet" "Back" "Cancel" "Tone" "primary" "Submit" "Approve request")}}
+    {{template "sheet_foot" (dict "ID" "approve-sheet" "Href" $apHref "Back" "Cancel" "Tone" "primary" "Submit" "Approve request")}}
   </form>
 </div>
 
-<div class="overlay" id="return-sheet" hidden>
+<div class="overlay" id="return-sheet" {{template "decision_sheet_open" (dict "Page" . "ID" "return-sheet")}}>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/return">
 <input type="hidden" name="revision" value="{{.RequestRevision}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -85,18 +94,19 @@
         <h2>Return for correction</h2>
         <p class="sh-sub">{{.Request2.RequesterName}} can edit and resubmit. The number and history stay.</p>
       </div>
-      <button class="sh-close" type="button" data-close="return-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "return-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="field">
-        <label for="rt-reason">What needs correcting <span class="req" aria-hidden="true">*</span></label><textarea id="rt-reason" name="comment" required placeholder="Be specific — this is the whole message they get." maxlength="2000"></textarea>
+        <label for="rt-reason">What needs correcting <span class="req" aria-hidden="true">*</span></label><textarea id="rt-reason" name="comment" required placeholder="Be specific — this is the whole message they get." maxlength="2000">{{if eq .DecisionSheet "return-sheet"}}{{.DecisionText}}{{end}}</textarea>
+        {{template "decision_sheet_error" (dict "Page" . "ID" "return-sheet")}}
       </div>
     </div>
     {{template "sheet_foot" (dict "ID" "return-sheet" "Back" "Cancel" "Tone" "primary" "Submit" "Return request")}}
   </form>
 </div>
 
-<div class="overlay" id="reject-sheet" hidden>
+<div class="overlay" id="reject-sheet" {{template "decision_sheet_open" (dict "Page" . "ID" "reject-sheet")}}>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/reject">
 <input type="hidden" name="revision" value="{{.RequestRevision}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -105,14 +115,15 @@
         <h2>Reject this request?</h2>
         <p class="sh-sub">Rejection is final and read-only. {{.Request2.RequesterName}} would have to raise a new request.</p>
       </div>
-      <button class="sh-close" type="button" data-close="reject-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "reject-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="banner bad" style="margin:0">
         <span class="b-ico" aria-hidden="true">!</span>
         <div><b>This cannot be undone</b><p>If the request is fixable, return it for correction instead.</p></div>
       </div>
-      <div class="field"><label for="rj-reason">Reason for rejection <span class="req" aria-hidden="true">*</span></label><textarea id="rj-reason" name="reason" required maxlength="2000"></textarea></div>
+      <div class="field"><label for="rj-reason">Reason for rejection <span class="req" aria-hidden="true">*</span></label><textarea id="rj-reason" name="reason" required maxlength="2000">{{if eq .DecisionSheet "reject-sheet"}}{{.DecisionText}}{{end}}</textarea>
+        {{template "decision_sheet_error" (dict "Page" . "ID" "reject-sheet")}}</div>
     </div>
     {{template "sheet_foot" (dict "ID" "reject-sheet" "Back" "Cancel" "Tone" "danger" "Submit" "Reject permanently")}}
   </form>
@@ -174,6 +185,7 @@
   <div>
     <b>This request is on hold</b>
     <p>“{{.Request2.HoldReason}}”</p>
+    {{if .Request2.HoldAnswered}}<p>{{if eq .Request2.RequesterID .User.ID}}You have replied. Accounts has been told and will lift the hold once they have read it.{{else}}{{.Request2.RequesterName}} has replied; the reply is in the history below.{{end}}</p>{{end}}
     <p>Payment is blocked until Accounts lifts the hold.</p>
     {{/* The requester may answer with a document too. Editing is closed once a
          request is approved, so this is their only way to supply what Accounts
@@ -340,12 +352,16 @@
   {{if and $mine (eq .Request2.Status "rejected") .ReraisedAs}}
     <a class="btn primary" href="/requests/{{.ReraisedAs}}">View re-raised request</a>
   {{else if and $mine (eq .Request2.Status "rejected") (.Perms.Can "request" "reraise")}}
-    <form method="post" action="/requests/{{.Request2.ID}}/reraise"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">Raise it again</button></form>
+    <form method="post" action="/requests/{{.Request2.ID}}/reraise"><input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{/* Only after a re-raise found no approver who may decide the copy. */}}
+      {{if .ReraiseApprovers}}<label for="reraise-manager">Approver <span class="req" aria-hidden="true">*</span></label>
+      <select id="reraise-manager" name="manager_id" required><option value="">Choose an approver</option>{{range .ReraiseApprovers}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>{{end}}
+      <button class="btn primary" type="submit">Raise it again</button></form>
   {{end}}
   {{if and $mineToDecide (eq .Request2.Status "pending")}}
-    {{if .Perms.Can "approval" "reject"}}<button class="btn danger outline" type="button" data-open="reject-sheet">Reject</button>{{end}}
-    {{if .Perms.Can "approval" "return"}}<button class="btn outline" type="button" data-open="return-sheet">Return for correction</button>{{end}}
-    {{if .Perms.Can "approval" "approve"}}<button class="btn primary" type="button" data-open="approve-sheet">Approve {{money .Request2.Amount}}</button>{{end}}
+    {{if .Perms.Can "approval" "reject"}}<button class="btn danger outline" type="button" data-open="reject-sheet" popovertarget="reject-sheet">Reject</button>{{end}}
+    {{if .Perms.Can "approval" "return"}}<button class="btn outline" type="button" data-open="return-sheet" popovertarget="return-sheet">Return for correction</button>{{end}}
+    {{if .Perms.Can "approval" "approve"}}<button class="btn primary" type="button" data-open="approve-sheet" popovertarget="approve-sheet">Approve {{money .Request2.Amount}}</button>{{end}}
   {{end}}
   {{if and $mineToDecide .Request2.AwaitingPayment (eq .Request2.PaidAmount 0) (.Perms.Can "approval" "cancel")}}
     <a class="btn danger outline" href="/requests/{{.Request2.ID}}/cancellation">Cancel with reason</a>
@@ -367,7 +383,7 @@
     <form method="post" action="/requests/{{.Request2.ID}}/unhold"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">Release hold</button></form>
   {{end}}
   {{if and (not $held) (eq .Request2.Status "approved") $mayHold}}
-    <button class="btn outline" type="button" data-open="hold-sheet">Put on hold</button>
+    <button class="btn outline" type="button" data-open="hold-sheet" popovertarget="hold-sheet">Put on hold</button>
   {{end}}
   {{/* "Record payment" on the request itself when it is approved, unclaimed and
        not on hold. It posts to the same reservation route the payments queue
@@ -381,7 +397,7 @@
        CanReassignApprover is true for the request's own approver or a holder of
        user:edit, in a status the store will move; the route checks the same. */}}
   {{if and .CanReassignApprover .Approvers}}
-    <button class="btn outline" type="button" data-open="reassign-approver-sheet">Reassign approval</button>
+    <button class="btn outline" type="button" data-open="reassign-approver-sheet" popovertarget="reassign-approver-sheet">Reassign approval</button>
   {{end}}
   {{template "verbal_record_button" .}}
   {{template "accounts_review_action" .}}
@@ -389,7 +405,7 @@
 {{template "verbal_record_sheet" .}}
 
 {{if and .CanReassignApprover .Approvers}}
-<div class="overlay" id="reassign-approver-sheet" hidden>
+<div class="overlay" id="reassign-approver-sheet" popover>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/reassign-approver">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="sh-head">
@@ -397,7 +413,7 @@
         <h2>Reassign {{.Request2.Number}}</h2>
         <p class="sh-sub">Currently with {{.Request2.ManagerName}}</p>
       </div>
-      <button class="sh-close" type="button" data-close="reassign-approver-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "reassign-approver-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="field">
@@ -425,7 +441,7 @@
 {{/* Placing a hold uses the same .overlay > .sheet as every other reason on this
      page. The store refuses an empty reason, which is what the asterisk means. */}}
 {{if and (not $held) (eq .Request2.Status "approved") $mayHold}}
-<div class="overlay" id="hold-sheet" hidden>
+<div class="overlay" id="hold-sheet" popover>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/hold">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="sh-head">
@@ -433,7 +449,7 @@
         <h2>Put {{.Request2.Number}} on hold</h2>
         <p class="sh-sub">Payment is blocked until Accounts lifts it</p>
       </div>
-      <button class="sh-close" type="button" data-close="hold-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "hold-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="field">
@@ -513,33 +529,33 @@
     <legend>Correct and resubmit</legend>
     <div class="form-grid">
       <div class="field span-12">
-        <label for="rt-title">Short title <span class="req" aria-hidden="true">*</span></label><input id="rt-title" name="short_title" value="{{.Request2.ShortTitle}}" required maxlength="200">
+        <label for="rt-title">Short title <span class="req" aria-hidden="true">*</span></label><input id="rt-title" name="short_title" value="{{.Request2.ShortTitle}}" required maxlength="200">{{template "you_typed" (dict "Page" $ "Field" "short_title")}}
       </div>
       {{if eq .FormType "vendor_invoice"}}
       <div class="field span-4 m-half">
-        <label for="rt-inv">Invoice number <span class="req" aria-hidden="true">*</span></label><input id="rt-inv" name="invoice_no" value="{{.Request2.InvoiceNo}}" required maxlength="64">
+        <label for="rt-inv">Invoice number <span class="req" aria-hidden="true">*</span></label><input id="rt-inv" name="invoice_no" value="{{.Request2.InvoiceNo}}" required maxlength="64">{{template "you_typed" (dict "Page" $ "Field" "invoice_no")}}
       </div>
       <div class="field span-4 m-half">
-        <label for="rt-idate">Invoice date <span class="req" aria-hidden="true">*</span></label><input id="rt-idate" type="date" name="invoice_date" value="{{.Request2.InvoiceDate}}" required>
+        <label for="rt-idate">Invoice date <span class="req" aria-hidden="true">*</span></label><input id="rt-idate" type="date" name="invoice_date" value="{{.Request2.InvoiceDate}}" required>{{template "you_typed" (dict "Page" $ "Field" "invoice_date")}}
       </div>
       {{end}}
       {{if eq .FormType "reimbursement"}}
       <div class="field span-4 m-half">
-        <label for="rt-edate">Expense date <span class="req" aria-hidden="true">*</span></label><input id="rt-edate" type="date" name="expense_date" value="{{.Request2.ExpenseDate}}" required>
+        <label for="rt-edate">Expense date <span class="req" aria-hidden="true">*</span></label><input id="rt-edate" type="date" name="expense_date" value="{{.Request2.ExpenseDate}}" required>{{template "you_typed" (dict "Page" $ "Field" "expense_date")}}
       </div>
       {{end}}
       {{if or (eq .FormType "vendor_advance") (eq .FormType "employee_advance")}}
       <div class="field span-8">
-        <label for="rt-areason">Reason for the advance <span class="req" aria-hidden="true">*</span></label><input id="rt-areason" name="advance_reason" value="{{.Request2.AdvanceReason}}" required maxlength="2000">
+        <label for="rt-areason">Reason for the advance <span class="req" aria-hidden="true">*</span></label><input id="rt-areason" name="advance_reason" value="{{.Request2.AdvanceReason}}" required maxlength="2000">{{template "you_typed" (dict "Page" $ "Field" "advance_reason")}}
       </div>
       {{end}}
       <div class="field span-4 money-field">
         <label for="rt-amt">Amount <span class="req" aria-hidden="true">*</span></label>
-        <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="rt-amt" name="amount" inputmode="decimal" value="{{if .RequestRawAmount}}{{.RequestRawAmount}}{{else}}{{amountValue .Request2.Amount}}{{end}}" required></span>
+        <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="rt-amt" name="amount" inputmode="decimal" value="{{if .RequestRawAmount}}{{.RequestRawAmount}}{{else}}{{amountValue .Request2.Amount}}{{end}}" required></span>{{template "you_typed" (dict "Page" $ "Field" "amount")}}
         <span class="in-words">{{if .Request2.Amount}}{{inWords .Request2.Amount}}{{else}}Enter the amount you are requesting{{end}}</span>
       </div>
       <div class="field span-12">
-        <label for="rt-purpose">Purpose <span class="req" aria-hidden="true">*</span></label><textarea id="rt-purpose" name="purpose" required maxlength="4000">{{.Request2.Purpose}}</textarea>
+        <label for="rt-purpose">Purpose <span class="req" aria-hidden="true">*</span></label><textarea id="rt-purpose" name="purpose" required maxlength="4000">{{.Request2.Purpose}}</textarea>{{template "you_typed" (dict "Page" $ "Field" "purpose")}}
       </div>
       <div class="field span-12">
         <span class="flabel">Documents</span>
@@ -682,17 +698,17 @@
   <span class="ab-note d-only">{{if eq .Request2.Status "cancellation_requested"}}{{if eq .Request2.PreCancelStatus "accounts_review"}}Declining sends it back to Accounts review.{{else}}Declining sends it back to Accounts to pay as approved.{{end}}{{else}}Cancelling closes the request permanently.{{end}}</span>
   <span class="row-end"></span>
   {{if eq .Request2.Status "cancellation_requested"}}
-    <button class="btn outline" type="button" data-open="decline-sheet">Decline — keep it live</button>
-    <button class="btn danger" type="button" data-open="accept-sheet">Cancel the request</button>
+    <button class="btn outline" type="button" data-open="decline-sheet" popovertarget="decline-sheet">Decline — keep it live</button>
+    <button class="btn danger" type="button" data-open="accept-sheet" popovertarget="accept-sheet">Cancel the request</button>
   {{else if .Request2.AwaitingPayment}}
-    <button class="btn danger" type="button" data-open="outright-sheet">Cancel with reason</button>
+    <button class="btn danger" type="button" data-open="outright-sheet" popovertarget="outright-sheet">Cancel with reason</button>
   {{else}}
     <a class="btn outline" href="/requests/{{.Request2.ID}}">Back to the request</a>
   {{end}}
 </div>
 
 {{if eq .Request2.Status "cancellation_requested"}}
-<div class="overlay" id="accept-sheet" hidden>
+<div class="overlay" id="accept-sheet" {{template "decision_sheet_open" (dict "Page" . "ID" "accept-sheet")}}>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/cancellation">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="revision" value="{{.RequestRevision}}">
@@ -702,7 +718,7 @@
         <h2>Cancel {{.Request2.Number}}?</h2>
         <p class="sh-sub">{{money .Request2.Amount}} to {{.Request2.Vendor}}</p>
       </div>
-      <button class="sh-close" type="button" data-close="accept-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "accept-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="banner bad" style="margin:0">
@@ -713,14 +729,15 @@
         </div>
       </div>
       <div class="field">
-        <label for="cx-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="cx-note" name="note" placeholder="Recorded in the history." maxlength="2000"></textarea>
+        <label for="cx-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="cx-note" name="note" placeholder="Recorded in the history." maxlength="2000">{{if eq .DecisionSheet "accept-sheet"}}{{.DecisionText}}{{end}}</textarea>
+        {{template "decision_sheet_error" (dict "Page" . "ID" "accept-sheet")}}
       </div>
     </div>
     {{template "sheet_foot" (dict "ID" "accept-sheet" "Back" "Back" "Tone" "danger" "Submit" "Cancel request")}}
   </form>
 </div>
 
-<div class="overlay" id="decline-sheet" hidden>
+<div class="overlay" id="decline-sheet" {{template "decision_sheet_open" (dict "Page" . "ID" "decline-sheet")}}>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/cancellation">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="revision" value="{{.RequestRevision}}">
@@ -730,18 +747,19 @@
         <h2>Decline the cancellation</h2>
         <p class="sh-sub">The request returns to {{if eq .Request2.PreCancelStatus "accounts_review"}}Accounts review{{else}}Approved — awaiting payment{{end}}.</p>
       </div>
-      <button class="sh-close" type="button" data-close="decline-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "decline-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="field">
-        <label for="dc-reason">Why it should still be paid <span class="req" aria-hidden="true">*</span></label><textarea id="dc-reason" name="note" required placeholder="{{.Request2.RequesterName}} and Accounts both see this." maxlength="2000"></textarea>
+        <label for="dc-reason">Why it should still be paid <span class="req" aria-hidden="true">*</span></label><textarea id="dc-reason" name="note" required placeholder="{{.Request2.RequesterName}} and Accounts both see this." maxlength="2000">{{if eq .DecisionSheet "decline-sheet"}}{{.DecisionText}}{{end}}</textarea>
+        {{template "decision_sheet_error" (dict "Page" . "ID" "decline-sheet")}}
       </div>
     </div>
     {{template "sheet_foot" (dict "ID" "decline-sheet" "Back" "Back" "Tone" "primary" "Submit" "Decline and unfreeze")}}
   </form>
 </div>
 {{else if .Request2.AwaitingPayment}}
-<div class="overlay" id="outright-sheet" hidden>
+<div class="overlay" id="outright-sheet" {{template "decision_sheet_open" (dict "Page" . "ID" "outright-sheet")}}>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/cancel">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="revision" value="{{.RequestRevision}}">
@@ -750,11 +768,12 @@
         <h2>Cancel {{.Request2.Number}}?</h2>
         <p class="sh-sub">{{.Request2.RequesterName}} did not ask for this.</p>
       </div>
-      <button class="sh-close" type="button" data-close="outright-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "outright-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="field">
-        <label for="oc-reason">Reason <span class="req" aria-hidden="true">*</span></label><textarea id="oc-reason" name="reason" required placeholder="{{.Request2.RequesterName}} and Accounts both see this." maxlength="2000"></textarea>
+        <label for="oc-reason">Reason <span class="req" aria-hidden="true">*</span></label><textarea id="oc-reason" name="reason" required placeholder="{{.Request2.RequesterName}} and Accounts both see this." maxlength="2000">{{if eq .DecisionSheet "outright-sheet"}}{{.DecisionText}}{{end}}</textarea>
+        {{template "decision_sheet_error" (dict "Page" . "ID" "outright-sheet")}}
       </div>
     </div>
     {{template "sheet_foot" (dict "ID" "outright-sheet" "Back" "Back" "Tone" "danger" "Submit" "Cancel request")}}

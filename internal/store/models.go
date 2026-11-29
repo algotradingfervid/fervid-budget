@@ -543,6 +543,7 @@ type Request struct {
 	PreCancelStatus   string // where a declined cancellation returns it: 'accounts_review', or 'approved' ('' on older rows)
 	OnHold            bool
 	HoldReason        string
+	HoldAnswered      bool // on hold, and the requester has commented or added a document since; it now waits on Accounts
 	ProcessingBy      *int64
 	ProcessingAt      *time.Time
 	ProcessingByName  string // joined name of the reserver; "" when unreserved
@@ -824,4 +825,8 @@ type SimilarRequestOptions struct {
 	InvoiceNo string
 	Days      int // default 30
 	Limit     int // default 5
+	// Scope and ViewerID limit the matches to the requests the viewer may
+	// open (requestScopeSQL), before Limit is applied.
+	Scope    string
+	ViewerID int64
 }

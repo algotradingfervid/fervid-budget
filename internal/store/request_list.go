@@ -116,11 +116,17 @@ func requestWhere(opts RequestListOptions) (string, []any) {
 // decide as approver (including partial reviews); and partial reviews they
 // hold as the accountant while a concern is waiting for their answer.
 func needsMeSQL(viewerID int64) (string, []any) {
+	// Their own returned requests, and their own requests on hold until they
+	// answer Accounts; requests they must decide as approver (including
+	// partial reviews); partial reviews they hold as the accountant while a
+	// concern waits for their answer; and verbal pay-outs waiting for them to
+	// record their approval.
 	return `((r.requester_id=? AND r.status='returned')
+ OR (r.requester_id=? AND r.status='approved' AND r.on_hold=1 AND NOT ` + holdAnsweredSQL + `)
  OR (r.manager_id=? AND r.status IN ('pending','cancellation_requested','partial_review'))
  OR (r.processing_by=? AND r.status='partial_review' AND r.concern_open=1)
  OR (r.manager_id=? AND r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'))`,
-		[]any{viewerID, viewerID, viewerID, viewerID}
+		[]any{viewerID, viewerID, viewerID, viewerID, viewerID}
 }
 
 // statusFilterSQL is the predicate keeping requests in one of statuses, with
@@ -399,39 +405,96 @@ func (s *Store) EachRequest(ctx context.Context, opts RequestListOptions, fn fun
 
 // SimilarRequests reports recent requests that look like the one being raised:
 // the same payee, and either a near-identical amount or the very same invoice
-// reference, inside the configured window. It is a warning, not a gate — callers
+// reference, inside the configured window, among those the viewer may open
+// (opt.Scope, failing closed when empty). It is a warning, not a gate — callers
 // must never refuse a submit on the strength of a non-empty result.
 func (s *Store) SimilarRequests(ctx context.Context, opt SimilarRequestOptions) ([]Request, error) {
+	q, args := similarRequestsQuery(opt)
+	if q == "" {
+		return nil, nil
+	}
+	return s.queryRequests(ctx, q, args)
+}
+
+// similarRequestsQuery builds SimilarRequests' query, or "" when opt has
+// nothing to match on. Each choice is its own predicate, never an OR across
+// columns, so SQLite can use an index (PERF-09): a picked vendor reads
+// idx_requests_vendor; a typed payee reads idx_requests_created for the window.
+func similarRequestsQuery(opt SimilarRequestOptions) (string, []any) {
 	if opt.Days <= 0 {
 		opt.Days = 30
 	}
 	if opt.Limit <= 0 {
 		opt.Limit = 5
 	}
+	// The viewer's scope is applied here, before LIMIT, so requests they
+	// cannot open never take the places of ones they can.
+	scope, args := requestScopeSQL("r", opt.Scope, opt.ViewerID)
+	where := []string{scope, `r.id<>?`, `r.status NOT IN ('withdrawn','rejected','cancelled')`, `r.created_at >= datetime('now', ?)`}
+	args = append(args, opt.ExcludeID, fmt.Sprintf("-%d days", opt.Days))
 	payee := strings.ToLower(strings.TrimSpace(opt.Payee))
-	if opt.VendorID <= 0 && payee == "" {
-		return nil, nil
+	switch {
+	case opt.VendorID > 0:
+		where = append(where, `r.vendor_id=?`)
+		args = append(args, opt.VendorID)
+	case payee != "":
+		where = append(where, `lower(COALESCE(v.name, r.vendor_payee))=?`)
+		args = append(args, payee)
+	default:
+		return "", nil
 	}
 	// ±1% of the amount, so "₹1,00,000 again" is caught but "₹2,500" is not.
-	tolerance := opt.Amount / 100
-	if tolerance < 100 {
-		tolerance = 100
+	tolerance := max(opt.Amount/100, 100)
+	key := InvoiceKey(opt.InvoiceNo)
+	switch {
+	case opt.Amount > 0 && key != "":
+		where = append(where, `(abs(r.amount - ?) <= ? OR r.invoice_key=?)`)
+		args = append(args, opt.Amount, tolerance, key)
+	case opt.Amount > 0:
+		where = append(where, `abs(r.amount - ?) <= ?`)
+		args = append(args, opt.Amount, tolerance)
+	case key != "":
+		where = append(where, `r.invoice_key=?`)
+		args = append(args, key)
+	default:
+		return "", nil
 	}
-	invoice := strings.ToLower(strings.TrimSpace(opt.InvoiceNo))
-	q := requestSelect + ` WHERE r.id<>?
- AND r.status NOT IN ('withdrawn','rejected','cancelled')
- AND r.created_at >= datetime('now', ?)
- AND (( ? > 0 AND r.vendor_id = ? ) OR ( ? <> '' AND lower(COALESCE(v.name, r.vendor_payee)) = ? ))
- AND (( ? > 0 AND abs(r.amount - ?) <= ? ) OR ( ? <> '' AND lower(r.invoice_no) = ? ))
- ORDER BY r.created_at DESC LIMIT ?`
-	rows, err := s.db.QueryContext(ctx, q,
-		opt.ExcludeID,
-		fmt.Sprintf("-%d days", opt.Days),
-		opt.VendorID, opt.VendorID,
-		payee, payee,
-		opt.Amount, opt.Amount, tolerance,
-		invoice, invoice,
-		opt.Limit)
+	return requestSelect + ` WHERE ` + strings.Join(where, ` AND `) + ` ORDER BY r.created_at DESC LIMIT ?`, append(args, opt.Limit)
+}
+
+// duplicateInvoicesLimit caps the possible-duplicate panel. A real duplicate
+// has one or two matches; the cap only stops a pathological invoice number
+// from loading thousands of rows.
+const duplicateInvoicesLimit = 20
+
+// DuplicateInvoices lists the live vendor invoices that match in on the stored
+// invoice key (duplicateInvoiceSQL, the rule the save check uses), other than
+// excludeID, limited to the requests the viewer may see under opts and to
+// duplicateInvoicesLimit rows. The write guard (requireDuplicateReasonTx)
+// still counts matches outside their scope, without revealing them.
+func (s *Store) DuplicateInvoices(ctx context.Context, in RequestInput, excludeID int64, opts RequestListOptions) ([]Request, error) {
+	q, args := duplicateInvoicesQuery(in, excludeID, opts)
+	if q == "" {
+		return nil, nil
+	}
+	return s.queryRequests(ctx, q, args)
+}
+
+// duplicateInvoicesQuery builds DuplicateInvoices' query, or "" when in has
+// nothing to match on.
+func duplicateInvoicesQuery(in RequestInput, excludeID int64, opts RequestListOptions) (string, []any) {
+	dup, dupArgs, ok := duplicateInvoiceSQL(in, excludeID)
+	if !ok {
+		return "", nil
+	}
+	clause, args := requestWhere(RequestListOptions{Scope: opts.Scope, ViewerID: opts.ViewerID})
+	return requestSelect + clause + ` AND ` + dup + ` ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+		append(append(args, dupArgs...), duplicateInvoicesLimit)
+}
+
+// queryRequests runs a requestSelect query and scans its rows.
+func (s *Store) queryRequests(ctx context.Context, q string, args []any) ([]Request, error) {
+	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -445,26 +508,4 @@ func (s *Store) SimilarRequests(ctx context.Context, opt SimilarRequestOptions) 
 		out = append(out, r)
 	}
 	return out, rows.Err()
-}
-
-// DuplicateInvoices lists the live vendor invoices that match in (same vendor,
-// same invoice number ignoring case and surrounding spaces, same invoice year), limited to
-// the requests the viewer may see under opts. The write guard
-// (requireDuplicateReasonTx) still counts matches outside their scope, without
-// revealing them.
-func (s *Store) DuplicateInvoices(ctx context.Context, in RequestInput, opts RequestListOptions) ([]Request, error) {
-	opts.Type = "vendor_invoice"
-	opts.Bucket = "all"
-	opts.Limit = RequestsUnlimited
-	all, err := s.ListRequests(ctx, opts)
-	if err != nil {
-		return nil, err
-	}
-	var out []Request
-	for _, r := range all {
-		if r.VendorID != nil && *r.VendorID == in.VendorID && strings.EqualFold(strings.TrimSpace(r.InvoiceNo), strings.TrimSpace(in.InvoiceNo)) && len(r.InvoiceDate) >= 4 && len(in.InvoiceDate) >= 4 && r.InvoiceDate[:4] == in.InvoiceDate[:4] && r.Status != "withdrawn" && r.Status != "rejected" && r.Status != "cancelled" {
-			out = append(out, r)
-		}
-	}
-	return out, nil
 }

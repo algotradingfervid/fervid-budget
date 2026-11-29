@@ -44,6 +44,12 @@
     <span class="metric-value">{{index .Counts "partials"}}</span>
   </a>
   {{end}}
+  {{if .Perms.Can "accounts_review" "approve"}}
+  <a class="metric{{if index .Counts "accounts-review"}} warn{{end}}" href="/accounts-review">
+    <span class="metric-label">Waiting for Accounts review</span>
+    <span class="metric-value">{{index .Counts "accounts-review"}}</span>
+  </a>
+  {{end}}
   {{/* Links to the accounts queue's Approved tab, which shows the same label
        and the same count as this metric. */}}
   {{if .Perms.Can "payment" "process"}}

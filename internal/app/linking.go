@@ -663,7 +663,7 @@ func (a *App) reservationForm(w http.ResponseWriter, r *http.Request) {
 			a.respondStoreError(w, r, uerr)
 			return
 		}
-		users = a.reassignCandidates(all, *req.ProcessingBy)
+		users = a.reassignCandidates(all, req)
 	}
 	trail, terr := a.mergedTrail(r, req.ID)
 	if terr != nil {
@@ -691,16 +691,18 @@ func (a *App) mayHandOn(u store.User, req store.Request) bool {
 	return a.auth.Can(u, "reservation", "reassign") || (req.AssignedBy != nil && a.auth.Can(u, "reservation", "assign"))
 }
 
-// reassignCandidates lists who a reservation may be handed to: active users,
-// other than the current holder, who can work the Accounts queue. The store
-// refuses inactive users and the current holder too. The reader is not
-// excluded, so an administrator may take over someone else's reservation.
-// Handing it to someone without payment:process would leave the request stuck,
-// since they could not open the queue to pay it.
-func (a *App) reassignCandidates(users []store.User, holderID int64) []store.User {
+// reassignCandidates lists who req's reservation may be handed to: active
+// users, other than the current holder, who can work it from the Accounts
+// queue. The store refuses inactive users and the current holder too. The
+// reader is not excluded, so an administrator may take over someone else's
+// reservation. Handing it to someone without payment:process, or who cannot
+// see the request, would leave the request stuck, since it would never reach
+// their queue. The requester of a request paid on a verbal approval is left
+// out as well: the store refuses to hand it to them.
+func (a *App) reassignCandidates(users []store.User, req store.Request) []store.User {
 	out := make([]store.User, 0, len(users))
 	for _, u := range users {
-		if !u.Active || u.ID == holderID || !canWorkTheQueue(a.auth, u) {
+		if u.ID == *req.ProcessingBy || (req.PaidOnVerbal && u.ID == req.RequesterID) || !canWorkTheQueue(a.auth, u, req) {
 			continue
 		}
 		out = append(out, u)
@@ -708,10 +710,11 @@ func (a *App) reassignCandidates(users []store.User, holderID int64) []store.Use
 	return out
 }
 
-// canWorkTheQueue reports whether u is active and holds payment:process, the
-// permission needed to open the Accounts queue.
-func canWorkTheQueue(am *auth.Manager, u store.User) bool {
-	return u.Active && am.Can(u, "payment", "process")
+// canWorkTheQueue reports whether u is active and may be given the payment of
+// req (store.CanPayRequest, ruling R2-2): payment:process, the permission
+// needed to open the Accounts queue, and a request scope that reaches req.
+func canWorkTheQueue(am *auth.Manager, u store.User, req store.Request) bool {
+	return u.Active && store.CanPayRequest(am.Permissions(u), u.ID, req)
 }
 
 // reservationTrail keeps only the reserve, release and reassign entries. It
@@ -781,7 +784,9 @@ func (a *App) requestReassign(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, terr)
 		return
 	}
-	if !canWorkTheQueue(a.auth, target) {
+	// Someone who cannot open the queue at all is refused here; someone who can
+	// but cannot see this request is refused by the store, which says so.
+	if !target.Active || !a.auth.Can(target, "payment", "process") {
 		a.respondError(w, r, http.StatusBadRequest, "That person cannot work the Accounts queue.", nil)
 		return
 	}

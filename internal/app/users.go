@@ -5,7 +5,6 @@ package app
 
 import (
 	"net/http"
-	"strings"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/store"
@@ -27,12 +26,18 @@ type newUserForm struct {
 // ceiling refuses.
 const userCeilingRefusal = "You can only manage users whose roles are all within your own permissions. The Admin role is given and changed by an administrator."
 
-// users shows the users screen.
+// users shows the users screen. ?edit={id} serves that user's edit sheet
+// open with its approver list filled in, which is where the Edit button goes
+// when JavaScript is off (R2-18), for a reader who may edit users. An id that
+// is not a listed user opens nothing.
 func (a *App) users(w http.ResponseWriter, r *http.Request) {
 	data, err := a.usersPageData(r)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
+	}
+	if a.auth.Can(auth.CurrentUser(r), "user", "edit") {
+		data.EditUser.ID = parseID(r.URL.Query().Get("edit"))
 	}
 	a.render(w, r, "users", data)
 }
@@ -180,7 +185,6 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 	}
 	active := r.FormValue("active") == "on"
 	var err error
-	var savedID int64
 	if id == 0 {
 		if hash == "" {
 			refuse(http.StatusBadRequest, "A password is required.")
@@ -190,7 +194,7 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 			refuse(http.StatusBadRequest, "Choose at least one role for the new user.")
 			return
 		}
-		savedID, err = a.st.CreateManagedUser(r.Context(), auth.CurrentUser(r), r.FormValue("email"), r.FormValue("name"), hash, active, roleIDs)
+		_, err = a.st.CreateManagedUser(r.Context(), auth.CurrentUser(r), r.FormValue("email"), r.FormValue("name"), hash, active, roleIDs)
 	} else {
 		current := auth.CurrentUser(r)
 		// The role ceiling and last-administrator checks come first, so the
@@ -218,18 +222,10 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 			RoleIDs:           roleIDs,
 			DefaultApproverID: parseID(r.FormValue("default_approver_id")),
 		})
-		savedID = id
 	}
 	if err != nil {
 		refuseStoreError(err)
 		return
-	}
-	// SaveUser audits an edit itself, in its own transaction; a new user is
-	// audited here.
-	if id == 0 {
-		u := auth.CurrentUser(r)
-		a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "create", EntityType: "user", EntityID: &savedID,
-			Summary: "Created user " + strings.ToLower(strings.TrimSpace(r.FormValue("email")))})
 	}
 	http.Redirect(w, r, "/users", http.StatusSeeOther)
 }

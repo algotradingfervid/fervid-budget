@@ -29,19 +29,26 @@ func TestRequestEditRejectsStaleAndMissingRevisionAndKeepsOriginalOnRetry(t *tes
 	}
 	requireStatus(t, post(), http.StatusSeeOther)
 	fields.Set("short_title", "Stale retained input")
-	for attempt := 0; attempt < 2; attempt++ {
-		resp := post()
-		requireStatus(t, resp, http.StatusBadRequest)
-		body := responseBody(t, resp)
-		if !strings.Contains(body, "changed since") || !strings.Contains(body, "Stale retained input") {
-			t.Fatal("stale form lacked retained corrections/error")
-		}
-		if got := requestRevisionFromPage(t, body); got != original {
-			t.Fatalf("stale retry acquired fresh revision %q", got)
-		}
+	resp := post()
+	requireStatus(t, resp, http.StatusBadRequest)
+	body := responseBody(t, resp)
+	if !strings.Contains(body, "changed since") || !strings.Contains(body, "Stale retained input") {
+		t.Fatal("stale form lacked retained corrections/error")
+	}
+	// Ruling R2-17: the stale form comes back at the current revision, with
+	// what changed, instead of keeping a revision that can never be saved.
+	redrawn := requestRevisionFromPage(t, body)
+	if now := requestRevisionFromPage(t, s.get(path)); redrawn != now {
+		t.Fatalf("stale form carries revision %q, want the current %q", redrawn, now)
+	}
+	if !strings.Contains(body, "What changed since you opened it") || !strings.Contains(body, "Original purpose") {
+		t.Fatal("stale form does not list what changed")
+	}
+	if got, _ := s.st.Request(s.ctx, id); got.ShortTitle != "Winning correction" {
+		t.Fatalf("stale overwrite: %s", got.ShortTitle)
 	}
 	fields.Del("revision")
-	resp := post()
+	resp = post()
 	requireStatus(t, resp, http.StatusBadRequest)
 	if !strings.Contains(responseBody(t, resp), "form has expired") {
 		t.Fatal("missing revision not explained")
@@ -50,7 +57,8 @@ func TestRequestEditRejectsStaleAndMissingRevisionAndKeepsOriginalOnRetry(t *tes
 	if current.ShortTitle != "Winning correction" {
 		t.Fatalf("stale overwrite: %s", current.ShortTitle)
 	}
-	fields.Set("revision", requestRevisionFromPage(t, s.get(path)))
+	// Positive control: the redrawn stale form can now be saved.
+	fields.Set("revision", redrawn)
 	fields.Set("short_title", "Reviewed current correction")
 	requireStatus(t, post(), http.StatusSeeOther)
 }

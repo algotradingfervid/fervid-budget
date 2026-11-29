@@ -46,11 +46,11 @@
      applies produce the same URL a desktop toolbar would — one shareable
      address per view, and no state hiding in a drawer. */}}
 {{define "request_filter_sheet"}}
-<div class="overlay" id="filter-sheet" hidden>
+<div class="overlay" id="filter-sheet" popover>
   <form class="sheet" method="get" action="/requests">
     <div class="sh-head">
       <div><h2>Filters</h2><p class="sh-sub">Narrow the list</p></div>
-      <button class="sh-close" type="button" data-close="filter-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "filter-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <input type="hidden" name="vendor_id" value="{{.RequestVendorID}}"><input type="hidden" name="scope" value="{{.Scope}}">
@@ -124,7 +124,7 @@
   <input type="hidden" name="vendor_id" value="{{.RequestVendorID}}"><input type="hidden" name="project_id" value="{{.RequestProjectID}}"><input type="hidden" name="scope" value="{{.Scope}}">
   <input type="hidden" name="bucket" value="{{.Bucket}}">
   <input type="hidden" name="type" value="{{.TypeFilter}}"><input type="hidden" name="treatment" value="{{.Treatment}}"><span class="m-search"><input name="q" value="{{.Query}}" placeholder="Search name, number, payee…" aria-label="Search requests"></span>
-  <button class="btn filter-btn" type="button" data-open="filter-sheet">Filters</button>
+  <button class="btn filter-btn" type="button" data-open="filter-sheet" popovertarget="filter-sheet">Filters</button>
 </form>
 
 <p class="filter-reset"><a class="btn outline" href="{{.RequestClearHref}}">Clear filters</a> <span class="hint">Open includes payment in progress. Closed includes completed, rejected, withdrawn and cancelled requests.</span></p>

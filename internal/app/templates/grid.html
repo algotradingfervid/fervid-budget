@@ -192,7 +192,7 @@
               {{range .Payments}}
                 <tr>
                   <td class="t-lead" data-label="Date">{{.PaidOn}}</td>
-                  <td data-label="Project / Head"><a href="/payments/{{.ID}}">{{.Project}} / {{.Head}}</a></td>
+                  <td data-label="Project / Head"><a href="/payments/{{.ID}}">{{if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}</a></td>
                   <td class="num" data-label="Amount">{{money .Amount}}</td>
                   <td data-label="Payee">{{.VendorPayee}}</td>
                 </tr>

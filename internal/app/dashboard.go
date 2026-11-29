@@ -49,8 +49,10 @@ type dashboardArea struct {
 // caller's request scope (routed to them, or held by them), never a scope of
 // their own.
 var dashboardAreas = []dashboardArea{
+	// Needs your action is the Needs me tab: the same bucket in the reader's
+	// own request scope (left empty here), so the number equals the tab's.
 	{"request", "create", "needs-action", "!", "Needs your action", "Open my requests →", "/requests?bucket=needs-me",
-		store.RequestListOptions{Scope: "own", Bucket: "needs-me"}},
+		store.RequestListOptions{Bucket: "needs-me"}},
 	{"request", "create", "in-progress", "▤", "In progress", "See all my requests →", "/requests?bucket=open",
 		store.RequestListOptions{Scope: "own", Bucket: "open"}},
 	{"approval", "approve", "approvals", "✓", "Awaiting your approval", "Open the approvals queue →", "/approvals",
@@ -101,6 +103,21 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		}
 		areas = append(areas, WorkArea{Key: d.key, Icon: d.icon, Title: d.title, Count: n,
 			Requests: list, FootText: d.footText, FootHref: d.footHref})
+	}
+
+	if perms.Can("accounts_review", "approve") {
+		// What waits for the Accounts Manager (CR-03/05): the review list's
+		// own first rows and count, which the nav badge equals.
+		page, err := a.st.AccountsReviewList(r.Context(), store.AccountsReviewOptions{ViewerID: u.ID, Scope: scope, Limit: dashboardRows})
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		counts["accounts-review"] = page.Total
+		if page.Total > 0 {
+			areas = append(areas, WorkArea{Key: "accounts-review", Icon: "⚖", Title: "Waiting for Accounts review",
+				Count: page.Total, Requests: page.Requests, FootText: "Open Accounts review →", FootHref: "/accounts-review"})
+		}
 	}
 
 	if perms.Can("payment", "process") {

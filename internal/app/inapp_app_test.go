@@ -267,10 +267,10 @@ func TestAdminNotificationsShowsEachResultOnceAndKeepsARefusedRule(t *testing.T)
 	if n := strings.Count(body, "unknown template field(s): numbr"); n != 1 {
 		t.Fatalf("the refused-rule error is shown %d times, want once", n)
 	}
-	if !strings.Contains(body, `<div class="overlay" id="ev-request_approved" hidden data-reopen>`) {
-		t.Fatal("the refused rule's sheet is not marked to reopen")
+	if !strings.Contains(body, `<div class="overlay" id="ev-request_approved" data-open-on-load>`) {
+		t.Fatal("the refused rule's sheet is not served open")
 	}
-	if !strings.Contains(body, `<div class="overlay" id="ev-request_submitted" hidden>`) {
+	if !strings.Contains(body, `<div class="overlay" id="ev-request_submitted" popover>`) {
 		t.Fatal("another event's sheet was reopened too")
 	}
 	for _, want := range []string{`value="Hello {{numbr}}"`, `typed body {{number}}</textarea>`, `value="ops@example.test"`} {

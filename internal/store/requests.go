@@ -9,6 +9,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -35,29 +36,73 @@ func settingInTx(tx *sql.Tx, key, def string) (string, error) {
 }
 
 // requestNumberYear resolves the year segment of a request number from the
-// number_year_mode setting: "calendar" (2026), "financial" (2025-26, April
-// start) or "none" (empty segment).
+// number_year_mode setting (see yearSegment).
 func requestNumberYear(tx *sql.Tx, now time.Time) (string, error) {
 	mode, err := settingInTx(tx, "number_year_mode", "calendar")
 	if err != nil {
 		return "", err
 	}
+	return yearSegment(mode, now), nil
+}
+
+// yearSegment is the year segment for a number_year_mode at now: "calendar"
+// (2026), "financial" (2025-26, April start) or "none" (empty segment). An
+// unknown mode means calendar.
+func yearSegment(mode string, now time.Time) string {
 	switch mode {
 	case "none":
-		return "", nil
+		return ""
 	case "financial":
 		start := now.Year()
 		if now.Month() < time.April {
 			start--
 		}
-		return fmt.Sprintf("%d-%02d", start, (start+1)%100), nil
+		return fmt.Sprintf("%d-%02d", start, (start+1)%100)
 	default:
-		return now.Format("2006"), nil
+		return now.Format("2006")
 	}
+}
+
+// requestNumberFormat is the configured shape of a request number: the
+// prefix, then the year segment if there is one, then the running number
+// zero-padded to width digits, joined by hyphens.
+type requestNumberFormat struct {
+	prefix string
+	width  int
+}
+
+// numberFormat reads the number_prefix and number_width settings the way
+// numbering uses them: a blank prefix means "PR", and a width that is not a
+// whole number from 1 to 12 means 6.
+func numberFormat(prefix, widthText string) requestNumberFormat {
+	if strings.TrimSpace(prefix) == "" {
+		prefix = "PR"
+	}
+	width, err := strconv.Atoi(strings.TrimSpace(widthText))
+	if err != nil || width < 1 || width > 12 {
+		width = 6
+	}
+	return requestNumberFormat{prefix: prefix, width: width}
+}
+
+// stem is everything before the running number: "PR-2026-", or "PR-" with no
+// year segment.
+func (f requestNumberFormat) stem(year string) string {
+	if year == "" {
+		return f.prefix + "-"
+	}
+	return f.prefix + "-" + year + "-"
+}
+
+// number is the request number with running number n.
+func (f requestNumberFormat) number(year string, n int64) string {
+	return fmt.Sprintf("%s%0*d", f.stem(year), f.width, n)
 }
 
 // NextRequestNumber reserves the next monotonic request number for a year
 // inside the caller's transaction and returns it as <prefix>-<year>-NNNNNN.
+// A number that is already taken (a format change can make an earlier
+// format's numbers again) is skipped, so it is never handed out twice (R2-6).
 func NextRequestNumber(tx *sql.Tx, year string) (string, error) {
 	prefix, err := settingInTx(tx, "number_prefix", "PR")
 	if err != nil {
@@ -67,26 +112,41 @@ func NextRequestNumber(tx *sql.Tx, year string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	width, err := strconv.Atoi(strings.TrimSpace(widthText))
-	if err != nil || width < 1 || width > 12 {
-		width = 6
-	}
+	f := numberFormat(prefix, widthText)
 	if _, err := tx.Exec(`INSERT INTO request_number_seq(year,last) VALUES(?,0) ON CONFLICT(year) DO NOTHING`, year); err != nil {
 		return "", err
 	}
-	var last int64
-	if err := tx.QueryRow(`UPDATE request_number_seq SET last=last+1 WHERE year=? RETURNING last`, year).Scan(&last); err != nil {
-		return "", err
+	// The loop ends: each pass moves the sequence up by one, and only a
+	// finite number of issued numbers can be taken, so it passes them all
+	// and stops at the first free one. The sequence keeps every skipped
+	// number, so the skip happens once, not on every request.
+	for {
+		var last int64
+		if err := tx.QueryRow(`UPDATE request_number_seq SET last=last+1 WHERE year=? RETURNING last`, year).Scan(&last); err != nil {
+			return "", err
+		}
+		number := f.number(year, last)
+		var taken bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM payment_requests WHERE number=?)`, number).Scan(&taken); err != nil {
+			return "", err
+		}
+		if !taken {
+			return number, nil
+		}
 	}
-	if year == "" {
-		return fmt.Sprintf("%s-%0*d", prefix, width, last), nil
-	}
-	return fmt.Sprintf("%s-%s-%0*d", prefix, year, width, last), nil
 }
 
+// holdAnsweredSQL is true when the requester of r has commented on it or added
+// a document since Accounts last put it on hold (Request.HoldAnswered). Both
+// write an audit row, so the audit ids order them against the hold.
+const holdAnsweredSQL = `EXISTS (SELECT 1 FROM audit_log ha WHERE ha.entity_type='payment_request' AND ha.entity_id=r.id
+ AND ha.action IN ('comment','attach') AND ha.actor_id=r.requester_id
+ AND ha.id > (SELECT COALESCE(MAX(hh.id),0) FROM audit_log hh WHERE hh.entity_type='payment_request' AND hh.entity_id=r.id AND hh.action='hold'))`
+
 // requestSelect reads one full Request, with the names of its project, head,
-// vendor and people joined in and the total paid so far (voided payments
-// excluded). Callers append a WHERE clause; scanRequest reads each row.
+// vendor and people joined in, the total paid so far (voided payments
+// excluded) and, for a request on hold, whether its requester has answered.
+// Callers append a WHERE clause; scanRequest reads each row.
 const requestSelect = `SELECT r.id,r.number,r.status,r.treatment,r.type,r.recoverable_category,r.recoverable_category_id,
  r.project_id,COALESCE(p.name,''),r.head_id,COALESCE(h.name,''),
  r.vendor_id,COALESCE(NULLIF(v.name,''),r.vendor_payee),COALESCE(v.gstin,''),COALESCE(v.status='inactive',0),r.vendor_payee,r.short_title,
@@ -102,7 +162,8 @@ const requestSelect = `SELECT r.id,r.number,r.status,r.treatment,r.type,r.recove
  r.accounts_reviewed_by,COALESCE(aru.name,''),COALESCE(r.accounts_reviewed_at,''),r.assigned_by,COALESCE(asu.name,''),r.assign_note,
  r.statutory_category,r.statutory_period,r.challan_ref,r.penalty_amount,
  r.reminder_last_sent,r.submitted_at,r.created_at,r.updated_at,
- (SELECT COALESCE(SUM(py.amount),0) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL)
+ (SELECT COALESCE(SUM(py.amount),0) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL),
+ CASE WHEN r.on_hold=1 THEN ` + holdAnsweredSQL + ` ELSE 0 END
 FROM payment_requests r
 LEFT JOIN projects p ON p.id=r.project_id
 LEFT JOIN heads h ON h.id=r.head_id
@@ -122,7 +183,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 	var r Request
 	var catID, projID, headID, vendorID, approvedAmt, approvedBy, processingBy, verbalRecordedBy, verbalCheckedBy, reviewedBy, assignedBy sql.NullInt64
 	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt sql.NullTime
-	var urgent, onHold, concernOpen, paidOnVerbal, requesterInactive, vendorInactive int
+	var urgent, onHold, holdAnswered, concernOpen, paidOnVerbal, requesterInactive, vendorInactive int
 	err := sc.Scan(&r.ID, &r.Number, &r.Status, &r.Treatment, &r.Type, &r.RecoverableCategory, &catID,
 		&projID, &r.Project, &headID, &r.Head,
 		&vendorID, &r.Vendor, &r.VendorGSTIN, &vendorInactive, &r.VendorPayee, &r.ShortTitle,
@@ -137,7 +198,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 		&verbalCheckedBy, &r.VerbalCheckedByName, &paidOnVerbal, &approvalRecordedAt,
 		&reviewedBy, &r.AccountsReviewedByName, &r.AccountsReviewedAt, &assignedBy, &r.AssignedByName, &r.AssignNote,
 		&r.StatutoryCategory, &r.StatutoryPeriod, &r.ChallanRef, &r.PenaltyAmount,
-		&reminder, &submitted, &r.CreatedAt, &r.UpdatedAt, &r.PaidAmount)
+		&reminder, &submitted, &r.CreatedAt, &r.UpdatedAt, &r.PaidAmount, &holdAnswered)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}
@@ -148,6 +209,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 	r.RequesterInactive = requesterInactive == 1
 	r.VendorInactive = vendorInactive == 1
 	r.OnHold = onHold == 1
+	r.HoldAnswered = holdAnswered == 1
 	r.ConcernOpen = concernOpen == 1
 	r.PaidOnVerbal = paidOnVerbal == 1
 	for _, p := range []struct {
@@ -267,6 +329,9 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 	if err := checkStatutoryTx(ctx, tx, &in, 0); err != nil {
 		return 0, err
 	}
+	if err := s.requireRequestCreateRate(ctx, tx, actor.ID); err != nil {
+		return 0, err
+	}
 	year, err := localRequestNumberYear(tx, time.Now())
 	if err != nil {
 		return 0, err
@@ -280,8 +345,8 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
   vendor_id,vendor_payee,short_title,amount,purpose,needed_by,invoice_no,invoice_date,expense_date,
   advance_reason,counterparty,expected_return_date,repayment_notes,urgent,urgency_reason,
   attachment_exception_reason,requester_id,manager_id,submitted_at,
-  statutory_category,statutory_period,challan_ref,penalty_amount,duplicate_override_reason,submission_key)
- VALUES(?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?,?,?,?,?,?)`,
+  statutory_category,statutory_period,challan_ref,penalty_amount,duplicate_override_reason,submission_key,invoice_key)
+ VALUES(?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?,?,?,?,?,?,?)`,
 		number, in.Treatment, in.Type, in.RecoverableCategory, categoryID,
 		nullableID(in.ProjectID), nullableID(in.HeadID),
 		nullableID(in.VendorID), in.VendorPayee, strings.TrimSpace(in.ShortTitle),
@@ -291,7 +356,7 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 		boolInt(in.Urgent), in.UrgencyReason, in.AttachmentExceptionReason,
 		actor.ID, in.ManagerID,
 		in.StatutoryCategory, in.StatutoryPeriod, strings.TrimSpace(in.ChallanRef), in.PenaltyAmount,
-		strings.TrimSpace(in.DuplicateReason), nullableText(in.SubmissionKey))
+		strings.TrimSpace(in.DuplicateReason), nullableText(in.SubmissionKey), InvoiceKey(in.InvoiceNo))
 	if err != nil {
 		return 0, classify(err)
 	}
@@ -320,15 +385,13 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 	return id, nil
 }
 
-// ListApprovers returns the active users who may approve a request, never
-// including excludeUserID. The request form's approver control is built from
-// exactly this list, so a requester's own name is never selectable.
+// ListApprovers returns the users who may approve a request (approverSQL),
+// never including excludeUserID. The request form's approver control is built
+// from exactly this list, so a requester's own name is never selectable.
 func (s *Store) ListApprovers(ctx context.Context, excludeUserID int64) ([]User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT u.id,u.email,u.name,u.password_hash,u.role,u.active,u.created_at,u.updated_at,u.default_approver_id,u.session_version
+	rows, err := s.db.QueryContext(ctx, `SELECT u.id,u.email,u.name,u.password_hash,u.role,u.active,u.created_at,u.updated_at,u.default_approver_id,u.session_version
  FROM users u
- JOIN user_roles ur ON ur.user_id=u.id
- JOIN role_permissions rp ON rp.role_id=ur.role_id
- WHERE u.active=1 AND rp.resource='approval' AND rp.action='approve' AND u.id<>?
+ WHERE `+approverSQL+` AND u.id<>?
  ORDER BY u.name`, excludeUserID)
 	if err != nil {
 		return nil, err
@@ -382,26 +445,50 @@ type RequestEdit struct {
 
 // RequestEditRevision fingerprints a request as a screen showed it, so a later
 // form post can be refused if the request changed in between. The fingerprint
-// is a hash of the whole row plus the id of the request's newest audit row; the
-// audit id catches a change and revert inside the same second, which the row
-// hash alone would miss.
+// is a hash of the row's decision fields plus the id of the request's newest
+// audit row that records a decision; the audit id catches a change and revert
+// inside the same second, which the row hash alone would miss.
+//
+// Talk about a request is not a change to it (ruling R2-17): a comment, a
+// reminder, or the reply that closes a concern leaves the revision as it was,
+// so nobody's open form is refused because someone else commented.
 func (s *Store) RequestEditRevision(ctx context.Context, req Request) (string, error) {
 	return requestEditRevision(ctx, s.db, req)
 }
+
+// talkAuditSQL picks the audit actions that record talk about a request
+// rather than a change to it. Every other action, including any added later,
+// moves the revision.
+const talkAuditSQL = `action IN ('comment','remind','remind_undelivered')`
 
 // requestEditRevision computes RequestEditRevision through q (the database or
 // a transaction).
 func requestEditRevision(ctx context.Context, q rowQuerier, req Request) (string, error) {
 	var generation int64
-	if err := q.QueryRowContext(ctx, `SELECT COALESCE(MAX(id),0) FROM audit_log WHERE entity_type='payment_request' AND entity_id=?`, req.ID).Scan(&generation); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT COALESCE(MAX(id),0) FROM audit_log WHERE entity_type='payment_request' AND entity_id=? AND NOT `+talkAuditSQL, req.ID).Scan(&generation); err != nil {
 		return "", err
 	}
-	snapshot, err := json.Marshal(req)
+	// The fields that only record talk or bookkeeping are left out: the last
+	// edit time and the reminder stamp, the concern flag a reply clears, and
+	// whether the requester has answered a hold.
+	decision := req
+	decision.UpdatedAt, decision.ReminderLastSent, decision.ConcernOpen, decision.HoldAnswered = time.Time{}, nil, false, false
+	snapshot, err := json.Marshal(decision)
 	if err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%x-%d", sha256.Sum256(snapshot), generation), nil
 }
+
+// StaleRevisionError is requireRevision's refusal: the form was drawn from an
+// older version of the request. It is an ErrValidation whose message says
+// what was not saved; screens redraw the form at the current revision with
+// what changed (RequestChangesSince).
+type StaleRevisionError struct{ Msg string }
+
+func (e StaleRevisionError) Error() string { return ErrValidation.Error() + ": " + e.Msg }
+
+func (e StaleRevisionError) Unwrap() error { return ErrValidation }
 
 // requireRevision refuses, with msg, a form whose revision no longer matches
 // req as it is inside tx. A blank revision never matches.
@@ -411,9 +498,98 @@ func requireRevision(ctx context.Context, tx *sql.Tx, req Request, revision, msg
 		return err
 	}
 	if revision != current {
-		return fmt.Errorf("%w: %s", ErrValidation, msg)
+		return StaleRevisionError{Msg: msg}
 	}
 	return nil
+}
+
+// maxChangesShown caps the entries RequestChangesSince returns; a form that
+// stale has missed more than anyone will read on a refusal. maxChangesRead
+// caps the audit rows it reads for the changed fields.
+const (
+	maxChangesShown = 10
+	maxChangesRead  = 200
+)
+
+// RequestChanges is what was done to a request after a screen showed it:
+// Entries, oldest first and at most maxChangesShown, one per audit row with
+// the fields an edit changed; and Fields, the Request field names (as the
+// audit rows' JSON stores them, such as "ManagerID") that any of them changed,
+// and "Splits" after any edit, whose project lines the JSON does not hold.
+type RequestChanges struct {
+	Entries []ThreadEntry
+	Fields  map[string]bool
+}
+
+// RequestChangesSince reads what was done to a request after a screen showed
+// it at revision: the audit rows that moved the revision. A revision this app
+// did not write (blank, or without its audit id) names nothing; the refusal
+// itself still says the request changed.
+func (s *Store) RequestChangesSince(ctx context.Context, id int64, revision string) (RequestChanges, error) {
+	out := RequestChanges{Fields: map[string]bool{}}
+	_, after, found := strings.Cut(revision, "-")
+	if !found {
+		return out, nil
+	}
+	generation, err := strconv.ParseInt(after, 10, 64)
+	if err != nil {
+		return out, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT action,COALESCE(summary,''),COALESCE(before_json,''),COALESCE(after_json,''),COALESCE(actor_name,''),created_at
+ FROM audit_log WHERE entity_type='payment_request' AND entity_id=? AND id>? AND NOT `+talkAuditSQL+` ORDER BY id LIMIT ?`, id, generation, maxChangesRead)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e ThreadEntry
+		var action, before, afterJSON string
+		if err := rows.Scan(&action, &e.Title, &before, &afterJSON, &e.ActorName, &e.CreatedAt); err != nil {
+			return out, err
+		}
+		// A statutory request's project lines live in their own table, so
+		// the row's JSON cannot show them: any edit may have changed them.
+		if action == "update" {
+			out.Fields["Splits"] = true
+		}
+		for _, f := range changedAuditFields(before, afterJSON) {
+			out.Fields[f] = true
+		}
+		if len(out.Entries) < maxChangesShown {
+			e.Kind, e.Changes = "event", diffRequestAudit(before, afterJSON)
+			out.Entries = append(out.Entries, e)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	for i := range out.Entries {
+		if out.Entries[i].Changes, err = s.nameUsersInChanges(ctx, out.Entries[i].Changes); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+// changedAuditFields lists the keys whose values differ between one audit
+// row's before and after JSON objects; none when either is not an object.
+func changedAuditFields(beforeJSON, afterJSON string) []string {
+	var before, after map[string]json.RawMessage
+	if json.Unmarshal([]byte(beforeJSON), &before) != nil || json.Unmarshal([]byte(afterJSON), &after) != nil {
+		return nil
+	}
+	var out []string
+	for k, now := range after {
+		if !bytes.Equal(before[k], now) {
+			out = append(out, k)
+		}
+	}
+	for k := range before {
+		if _, ok := after[k]; !ok {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // EditRequest applies one press of the correction form (edit, optional
@@ -513,7 +689,7 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 	// Pending edits reset the reminder timer and reroute to the chosen approver.
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET `+reasonSQL+`
  treatment=?, type=?, recoverable_category=?, recoverable_category_id=?, project_id=?, head_id=?, vendor_id=?, vendor_payee=?,
- short_title=?, amount=?, purpose=?, needed_by=?, invoice_no=?, invoice_date=?, expense_date=?,
+ short_title=?, amount=?, purpose=?, needed_by=?, invoice_no=?, invoice_key=?, invoice_date=?, expense_date=?,
  advance_reason=?, counterparty=?, expected_return_date=?, repayment_notes=?, urgent=?,
  urgency_reason=?, attachment_exception_reason=?, manager_id=?, reminder_last_sent=NULL, `+clear+`
  statutory_category=?, statutory_period=?, challan_ref=?, penalty_amount=?,
@@ -522,7 +698,7 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 		strings.TrimSpace(in.DuplicateReason),
 		in.Treatment, in.Type, in.RecoverableCategory, categoryID, nullableID(in.ProjectID), nullableID(in.HeadID),
 		nullableID(in.VendorID), in.VendorPayee, strings.TrimSpace(in.ShortTitle),
-		in.Amount, in.Purpose, nullableText(in.NeededBy), in.InvoiceNo,
+		in.Amount, in.Purpose, nullableText(in.NeededBy), in.InvoiceNo, InvoiceKey(in.InvoiceNo),
 		nullableText(in.InvoiceDate), nullableText(in.ExpenseDate), in.AdvanceReason,
 		in.Counterparty, nullableText(in.ExpectedReturnDate), in.RepaymentNotes,
 		boolInt(in.Urgent), in.UrgencyReason, in.AttachmentExceptionReason, in.ManagerID,

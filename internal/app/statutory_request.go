@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -133,7 +134,7 @@ func (a *App) statutoryNew(w http.ResponseWriter, r *http.Request) {
 // statutoryFields returns the category-dependent middle of the form as an htmx
 // fragment. It keeps what was typed, fills the authority from the new category
 // unless the person changed it, and adds or removes a project line
-// (split_op=add, or split_op=remove with split_index).
+// (split_op=add or split_op=remove:N, from the line buttons htmx sends).
 func (a *App) statutoryFields(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil || tooManySplitRows(r.Form) {
 		a.respondError(w, r, http.StatusBadRequest, store.MsgTooManySplitLines, nil)
@@ -143,30 +144,87 @@ func (a *App) statutoryFields(w http.ResponseWriter, r *http.Request) {
 		VendorPayee: r.FormValue("vendor_payee"), NeededBy: r.FormValue("needed_by")}
 	in.Amount, _ = money.ParsePaise(r.FormValue("amount"))
 	readStatutoryFields(r, &in)
-	// Lines still empty are kept, so "＋ Add project" always adds one and a
-	// re-draw never drops a line the person is about to fill in.
-	rows := editorSplitRows(r.Form)
-	switch r.FormValue("split_op") {
-	case "add":
-		if len(rows) < store.MaxSplitLines {
-			rows = append(rows, statutorySplitRow{})
-		}
-	case "remove":
-		if i, err := strconv.Atoi(r.FormValue("split_index")); err == nil && i >= 0 && i < len(rows) {
-			rows = slices.Delete(rows, i, i+1)
-		}
+	rows, ok := applySplitOp(editorSplitRows(r.Form), r.FormValue("split_op"))
+	if !ok {
+		a.respondError(w, r, http.StatusBadRequest, msgSplitLineGone, nil)
+		return
 	}
 	data, err := a.statutoryPageData(r, "", in, rows, r.FormValue("penalty_amount"), r.FormValue("amount"))
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	// The authority follows the category until the person types their own.
-	if p := strings.TrimSpace(in.VendorPayee); p == "" || slices.ContainsFunc(data.Statutory.Categories,
+	followAuthority(&data, in.VendorPayee)
+	a.renderPartial(w, r, "statutory_fields", data)
+}
+
+const msgSplitLineGone = "That project line is no longer on the form. Reload the page and try again."
+
+// applySplitOp changes the split editor's lines for the button pressed
+// (split_op): "add" adds an empty line, "remove:N" takes line N out, and ""
+// or "refresh" (the form's Update button without JavaScript) changes
+// nothing. Lines still empty are kept, so "＋ Add project" always adds one
+// and a redraw never drops a line the person is about to fill in. ok is false
+// for any other value.
+func applySplitOp(rows []statutorySplitRow, op string) ([]statutorySplitRow, bool) {
+	switch {
+	case op == "" || op == "refresh":
+		return rows, true
+	case op == "add":
+		if len(rows) < store.MaxSplitLines {
+			rows = append(rows, statutorySplitRow{})
+		}
+		return rows, true
+	case strings.HasPrefix(op, "remove:"):
+		i, err := strconv.Atoi(strings.TrimPrefix(op, "remove:"))
+		if err != nil || i < 0 || i >= len(rows) {
+			return nil, false
+		}
+		return slices.Delete(rows, i, i+1), true
+	}
+	return nil, false
+}
+
+// followAuthority fills "Paid to" from the chosen category until the person
+// types an authority of their own.
+func followAuthority(data *PageData, typed string) {
+	if p := strings.TrimSpace(typed); p == "" || slices.ContainsFunc(data.Statutory.Categories,
 		func(c store.StatutoryCategory) bool { return c.DefaultAuthority == p }) {
 		data.Request2.VendorPayee = data.Statutory.Category.DefaultAuthority
 	}
-	a.renderPartial(w, r, "statutory_fields", data)
+}
+
+// statutoryRedraw answers the statutory form's own buttons when JavaScript
+// is off (R2-18): the whole form was posted with split_op, so it is drawn
+// again, for the category chosen and with the line added or removed, keeping
+// everything typed. Nothing is saved. stored is nil on the new form.
+func (a *App) statutoryRedraw(w http.ResponseWriter, r *http.Request, in store.RequestInput, stored *store.Request) {
+	rows, ok := applySplitOp(editorSplitRows(r.Form), r.FormValue("split_op"))
+	if !ok || tooManySplitRows(r.Form) {
+		a.respondError(w, r, http.StatusBadRequest, msgSplitLineGone, nil)
+		return
+	}
+	var data PageData
+	var err error
+	page := "statutory_request_form"
+	if stored == nil {
+		data, err = a.statutoryPageData(r, "Statutory payment", in, rows, r.FormValue("penalty_amount"), r.FormValue("amount"))
+		if err == nil {
+			data.SubmissionKey, err = submissionKeyFor(r)
+		}
+	} else {
+		page = "statutory_request_edit"
+		data, err = a.statutoryEditData(r, *stored, in, rows, r.FormValue("penalty_amount"), r.FormValue("amount"))
+		data.RequestRevision = r.FormValue("revision") // a stale form stays stale
+	}
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	followAuthority(&data, in.VendorPayee)
+	data.DuplicateReason = in.DuplicateReason
+	data.DroppedAttachment = droppedAttachmentName(r, nil)
+	a.render(w, r, page, data)
 }
 
 // readStatutoryFields reads the statutory form's own fields into in, and
@@ -434,14 +492,10 @@ func (a *App) statutoryRejectedNew(w http.ResponseWriter, r *http.Request, statu
 // statutoryEditPage shows the statutory edit screen for a stored request (also
 // the correction screen of a returned one).
 func (a *App) statutoryEditPage(w http.ResponseWriter, r *http.Request, req store.Request) {
-	splits, err := a.st.RequestSplits(r.Context(), req.ID)
+	rows, err := a.storedSplitRows(r, req.ID)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
-	}
-	rows := make([]statutorySplitRow, 0, len(splits))
-	for _, sp := range splits {
-		rows = append(rows, statutorySplitRow{ProjectID: sp.ProjectID, HeadID: sp.HeadID, Amount: amountValue(sp.Amount)})
 	}
 	data, err := a.statutoryEditData(r, req, requestInputOf(req), rows, "", "")
 	if err != nil {
@@ -451,17 +505,131 @@ func (a *App) statutoryEditPage(w http.ResponseWriter, r *http.Request, req stor
 	a.render(w, r, "statutory_request_edit", data)
 }
 
+// storedSplitRows is a stored statutory request's project lines as the split
+// editor shows them.
+func (a *App) storedSplitRows(r *http.Request, id int64) ([]statutorySplitRow, error) {
+	splits, err := a.st.RequestSplits(r.Context(), id)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]statutorySplitRow, 0, len(splits))
+	for _, sp := range splits {
+		rows = append(rows, statutorySplitRow{ProjectID: sp.ProjectID, HeadID: sp.HeadID, Amount: amountValue(sp.Amount)})
+	}
+	return rows, nil
+}
+
+// statutoryEditKeys are the statutory form's single-value fields somebody
+// else can change while it is open: the RequestInput (and Request) field, by
+// the name audit rows store it under, and the form field.
+var statutoryEditKeys = []struct{ key, form string }{
+	{"ManagerID", "manager_id"}, {"Amount", "amount"}, {"PenaltyAmount", "penalty_amount"}, {"NeededBy", "needed_by"},
+	{"VendorPayee", "vendor_payee"}, {"StatutoryCategory", "statutory_category"}, {"StatutoryPeriod", "statutory_period"},
+	{"ChallanRef", "challan_ref"}, {"Purpose", "purpose"}, {"AttachmentExceptionReason", "attachment_exception_reason"},
+}
+
 // statutoryRejectedEdit shows the statutory edit screen again after a refusal.
+// After a stale refusal a field somebody else changed shows its value now,
+// with what the form said beside it (ruling R2-17), as on the request edit.
 func (a *App) statutoryRejectedEdit(w http.ResponseWriter, r *http.Request, stored store.Request, in store.RequestInput, status int, refusal error) {
-	data, err := a.statutoryEditData(r, stored, in, splitRowsFromForm(r.Form), r.FormValue("penalty_amount"), r.FormValue("amount"))
+	rows, rawPenalty, rawAmount := splitRowsFromForm(r.Form), r.FormValue("penalty_amount"), r.FormValue("amount")
+	typedIn, typedRows := in, rows
+	var changed map[string]bool
+	var stale store.StaleRevisionError
+	if errors.As(refusal, &stale) {
+		changes, err := a.st.RequestChangesSince(r.Context(), stored.ID, r.FormValue("revision"))
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		changed = changes.Fields
+		current := requestInputOf(stored)
+		for _, k := range statutoryEditKeys {
+			if changed[k.key] {
+				// RequestInput and Request name these fields alike.
+				reflect.ValueOf(&in).Elem().FieldByName(k.key).Set(reflect.ValueOf(current).FieldByName(k.key))
+			}
+		}
+		if changed["Amount"] {
+			rawAmount = ""
+		}
+		if changed["PenaltyAmount"] {
+			rawPenalty = ""
+		}
+		if changed["Splits"] {
+			if rows, err = a.storedSplitRows(r, stored.ID); err != nil {
+				a.respondStoreError(w, r, err)
+				return
+			}
+		}
+	}
+	data, err := a.statutoryEditData(r, stored, in, rows, rawPenalty, rawAmount)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
 	applyStatutoryRefusal(&data, in, refusal)
-	data.RequestRevision = r.FormValue("revision") // a stale form stays stale
+	if _, err := a.refusedRevision(r, &data, stored, refusal); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if changed != nil {
+		data.StaleTyped = statutoryTyped(data, changed, typedIn, in, typedRows, rows)
+	}
 	data.DroppedAttachment = droppedAttachmentName(r, refusal)
 	a.renderStatus(w, r, status, "statutory_request_edit", data)
+}
+
+// statutoryTyped is what a stale statutory form said in each field somebody
+// else changed, where that differs from the value now shown, keyed by form
+// field: the "You typed" notes.
+func statutoryTyped(data PageData, changed map[string]bool, typed, shown store.RequestInput, typedRows, shownRows []statutorySplitRow) map[string]string {
+	notes := map[string]string{}
+	for _, k := range statutoryEditKeys {
+		was, now := reflect.ValueOf(typed).FieldByName(k.key), reflect.ValueOf(shown).FieldByName(k.key)
+		if !changed[k.key] || was.Equal(now) {
+			continue
+		}
+		switch k.key {
+		case "ManagerID":
+			notes[k.form] = editFieldText(data, "manager_id", store.Request{ManagerID: typed.ManagerID})
+		case "Amount", "PenaltyAmount":
+			notes[k.form] = amountValue(was.Int())
+		default:
+			notes[k.form] = was.String()
+		}
+	}
+	if changed["Splits"] && !slices.EqualFunc(typedRows, shownRows, func(a, b statutorySplitRow) bool {
+		return a.ProjectID == b.ProjectID && a.HeadID == b.HeadID && a.Amount == b.Amount
+	}) {
+		var lines []string
+		for _, row := range typedRows {
+			lines = append(lines, splitRowText(data, row))
+		}
+		notes["splits"] = strings.Join(lines, ", ")
+	}
+	return notes
+}
+
+// splitRowText names one project line as "Project / Head 68,000.00", with
+// "?" for a project or head the form's lists do not hold.
+func splitRowText(data PageData, row statutorySplitRow) string {
+	project, head := "?", "?"
+	for _, p := range data.Projects {
+		if p.ID == row.ProjectID {
+			project = p.Name
+		}
+	}
+	for _, h := range data.Heads {
+		if h.ID == row.HeadID {
+			head = h.Name
+		}
+	}
+	amount := row.Amount
+	if paise, err := money.ParsePaise(row.Amount); err == nil {
+		amount = amountValue(paise) // as the editor shows it: "68,000.00"
+	}
+	return project + " / " + head + " " + amount
 }
 
 // statutoryEditData is statutoryPageData for the edit screen: the stored

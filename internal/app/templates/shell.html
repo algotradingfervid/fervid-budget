@@ -24,7 +24,24 @@
 <div class="page-inner">
 {{if .ContextBackHref}}<p class="context-back"><a href="{{.ContextBackHref}}">← {{.ContextBackLabel}}</a></p>{{end}}
 {{if and .Error (not .ErrorCode)}}<div class="alert error" role="alert" aria-live="assertive"{{if .UrgencyReasonError}} data-server-error-for="urgency_reason"{{end}}>{{sentence .Error}}</div>{{end}}
+{{if .StaleRefusal}}{{template "stale_changes" .}}{{end}}
 {{if .Notice}}<div class="alert success">{{.Notice}}</div>{{end}}
+{{end}}
+
+{{/* A form refused because the request changed after it was drawn: what
+     changed since (ruling R2-17). The form below is drawn again at the
+     request's current version with what was typed, so it can be sent again. */}}
+{{define "stale_changes"}}
+<div class="banner warn" role="status">
+  <span class="b-ico" aria-hidden="true">!</span>
+  <div>
+    <b>What changed since you opened it</b>
+    {{with .StaleChanges}}<ul class="stale-changes">
+      {{range .}}<li>{{.Title}}{{if .ActorName}} · {{.ActorName}}{{end}} · {{date .CreatedAt}}{{range .Changes}}<br>{{threadField .Field}}: {{threadValue .Field .Was}} → {{threadValue .Field .Now}}{{end}}</li>{{end}}
+    </ul>{{else}}<p>The request's history does not say; look over it below.</p>{{end}}
+    <p>This screen now shows the request as it stands, and keeps what you typed. Check it, then send it again.</p>
+  </div>
+</div>
 {{end}}
 
 {{define "bottom"}}</div></main>
@@ -107,8 +124,16 @@
 
 {{/* The footer of a bottom sheet: a button that closes the sheet, a spacer,
      and the submit button. Called with (dict "ID" <sheet id> "Back" <close
-     label> "Tone" "primary"|"danger" "Submit" <submit label>). The ID must
-     match the sheet's overlay id so the close button finds it. */}}
+     label> "Tone" "primary"|"danger" "Submit" <submit label> "Href" <page>).
+     The ID must match the sheet's overlay id so the close button finds it.
+
+     Without JavaScript a sheet is a native popover (R2-18): its opener and
+     close buttons carry popovertarget, and fervid-app.js takes over when it
+     runs. A sheet the server renders already open (a refused form) is not a
+     popover, so it passes Href, the page to go back to, and closes with a
+     link instead. sheet_close is the ✕ in the head, on the same terms. */}}
 {{define "sheet_foot"}}<div class="sh-foot">
-  <button class="btn outline" type="button" data-close="{{.ID}}">{{.Back}}</button><span class="row-end"></span><button class="btn {{.Tone}}" type="submit">{{.Submit}}</button>
+  {{if .Href}}<a class="btn outline" href="{{.Href}}" data-close="{{.ID}}">{{.Back}}</a>{{else}}<button class="btn outline" type="button" data-close="{{.ID}}" popovertarget="{{.ID}}" popovertargetaction="hide">{{.Back}}</button>{{end}}<span class="row-end"></span><button class="btn {{.Tone}}" type="submit">{{.Submit}}</button>
 </div>{{end}}
+
+{{define "sheet_close"}}{{if .Href}}<a class="sh-close" href="{{.Href}}" data-close="{{.ID}}" aria-label="Close">✕</a>{{else}}<button class="sh-close" type="button" data-close="{{.ID}}" popovertarget="{{.ID}}" popovertargetaction="hide" aria-label="Close">✕</button>{{end}}{{end}}

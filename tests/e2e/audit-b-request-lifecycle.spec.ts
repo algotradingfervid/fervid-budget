@@ -1859,7 +1859,9 @@ it.describe('G · what the requester may still do', () => {
 
     const probe = await probePost(world.requester.page, `/requests/${id}/reraise`, {});
     expect(probe.status, `got ${probe.outcome}`).toBe(400);
-    expect(message(probe)).toContain('only a rejected request can be re-raised');
+    // The refusal is the request page's banner, which starts the sentence
+    // with a capital, so match the words, not their case.
+    expect(message(probe).toLowerCase()).toContain('only a rejected request can be re-raised');
   });
 
   it('TC-B-074 — a rejected request cannot be edited', async ({ world }) => {

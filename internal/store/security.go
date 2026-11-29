@@ -8,8 +8,9 @@
 // altogether, and the system always keeps at least one active administrator.
 //
 // The file also holds the payment write-scope check (paymentWriteAccess), the
-// request read check used for notification recipients (CanViewRequest), and
-// the database triggers that cap money values (installFinancialLimits).
+// request read check used for notification recipients (CanViewRequest),
+// the database triggers that cap money values (installFinancialLimits), and
+// the throttle on raising requests (requireRequestCreateRate).
 
 package store
 
@@ -18,6 +19,8 @@ import (
 	"database/sql"
 	"fervidbudget/internal/money"
 	"fmt"
+	"math"
+	"time"
 )
 
 // adminRoleSQL is the rule for the built-in administrator role: the system role
@@ -255,10 +258,37 @@ func (s *Store) UserCanViewRequest(ctx context.Context, id int64, r Request) boo
 	return err == nil && CanViewRequest(ps, id, r)
 }
 
-// maxTableTotal caps the sum of every amount in one financial table. 9e14
-// paise is below float64's exact-integer range and leaves ample headroom for
-// cross-table totals and the bounded 120-month reporting window.
-const maxTableTotal int64 = 900_000_000_000_000
+// boundedAmountColumns are the amount columns that no trigger caps. Each one
+// is bounded by the total of a capped table, for the reason given.
+var boundedAmountColumns = map[string]string{
+	"payment_requests.approved_amount": "payment_requests: an approver can lower a request's amount, never raise it",
+	"payment_requests.penalty_amount":  "payment_requests: interest or penalty is never more than the request's amount",
+	"request_splits.amount":            "payment_requests: a request's split lines must add up to exactly its amount",
+	"request_deductions.amount":        "payment_requests: a request's deduction lines add up to less than what it still has to pay",
+	"payment_deductions.amount":        "payment_requests: they are the request's deduction lines, moved onto the payment that carried them",
+	"payments.deductions_total":        "payment_requests: it is the sum of that payment's deduction lines",
+	"payment_splits.amount":            "payments: a payment's shares are never more than the payment",
+}
+
+// amountColumnCount is every amount column in the schema: the amount of each
+// of the five financialTables plus the seven boundedAmountColumns. A query
+// that adds amounts together can add at most these, each at most one capped
+// table's total.
+const amountColumnCount = 12
+
+// maxTableTotal caps the sum of every amount in one financial table. It is
+// the largest value at which all amountColumnCount columns, each at its full
+// bound, still add up inside int64, so it can never block normal use (R2-1).
+// Totals this large pass float64's exact-integer range, so they are always
+// added as integers (SUM, not TOTAL).
+const maxTableTotal int64 = math.MaxInt64 / amountColumnCount
+
+// The messages the limit triggers raise. Both contain "financial limit
+// exceeded", which classify looks for.
+const (
+	financialLimitRow   = "financial limit exceeded: amount"
+	financialLimitTotal = "financial limit exceeded: table total"
+)
 
 // financialTables are the tables that store an amount, each one bounded by
 // installFinancialLimits.
@@ -303,7 +333,9 @@ func installFinancialLimitsTx(tx *sql.Tx) error {
 	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS financial_totals (tbl TEXT PRIMARY KEY, total INTEGER NOT NULL)`); err != nil {
 		return err
 	}
-	const refuse = `RAISE(ABORT,'financial limit exceeded')`
+	// classify turns each message into the sentence the user reads.
+	const refuseRow = `RAISE(ABORT,'` + financialLimitRow + `')`
+	const refuseTotal = `RAISE(ABORT,'` + financialLimitTotal + `')`
 	for _, table := range financialTables {
 		var exists bool
 		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)`, table).Scan(&exists); err != nil {
@@ -312,9 +344,11 @@ func installFinancialLimitsTx(tx *sql.Tx) error {
 		if !exists {
 			continue
 		}
+		// SUM adds integers exactly; data past int64 fails here with an
+		// integer-overflow error, which also refuses to start.
 		var unsafe bool
-		var total float64
-		if err := tx.QueryRow(fmt.Sprintf(`SELECT COALESCE(MAX(amount),0)>? OR COALESCE(MIN(amount),0)<0 OR TOTAL(amount)>?, TOTAL(amount) FROM %s`, table),
+		var total int64
+		if err := tx.QueryRow(fmt.Sprintf(`SELECT COALESCE(MAX(amount),0)>? OR COALESCE(MIN(amount),0)<0 OR COALESCE(SUM(amount),0)>?, COALESCE(SUM(amount),0) FROM %s`, table),
 			money.MaxAmount, maxTableTotal).Scan(&unsafe, &total); err != nil {
 			return err
 		}
@@ -326,8 +360,8 @@ func installFinancialLimitsTx(tx *sql.Tx) error {
 		}
 		// Each trigger checks the row, moves the running total by the row's
 		// change and checks the total. A missing total row refuses the write.
-		rowCheck := fmt.Sprintf(`SELECT %s WHERE NEW.amount<0 OR NEW.amount>%d;`, refuse, money.MaxAmount)
-		totalCheck := fmt.Sprintf(`SELECT %s WHERE NOT EXISTS(SELECT 1 FROM financial_totals WHERE tbl='%s' AND total<=%d);`, refuse, table, maxTableTotal)
+		rowCheck := fmt.Sprintf(`SELECT %s WHERE NEW.amount<0 OR NEW.amount>%d;`, refuseRow, money.MaxAmount)
+		totalCheck := fmt.Sprintf(`SELECT %s WHERE NOT EXISTS(SELECT 1 FROM financial_totals WHERE tbl='%s' AND total<=%d);`, refuseTotal, table, maxTableTotal)
 		for _, t := range []struct{ op, before, change, after string }{
 			{"INSERT", rowCheck, "+NEW.amount", totalCheck},
 			{"UPDATE", rowCheck, "-OLD.amount+NEW.amount", totalCheck},
@@ -343,6 +377,42 @@ func installFinancialLimitsTx(tx *sql.Tx) error {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// requestCreateLimit and requestCreateWindow throttle raising requests (R2-1):
+// one person may raise at most requestCreateLimit requests, new or re-raised,
+// in any rolling requestCreateWindow. requestCreateLimit is the default;
+// SetRequestCreateLimit changes it.
+const (
+	requestCreateLimit  = 30
+	requestCreateWindow = 10 * time.Minute
+)
+
+// SetRequestCreateLimit sets how many requests one person may raise in ten
+// minutes. Call it before the store is in use: test suites that raise many
+// requests as one person raise it, as they raise the sign-in limits.
+func (s *Store) SetRequestCreateLimit(n int) {
+	s.createLimit.Store(int64(n))
+}
+
+// requestCreateRateSQL counts the requests a person raised since a time. It
+// reads idx_requests_requester_created.
+const requestCreateRateSQL = `SELECT COUNT(*) FROM payment_requests WHERE requester_id=? AND created_at>=?`
+
+// requireRequestCreateRate refuses, with a sentence, a request the actor would
+// raise past the throttle. It runs inside the write transaction that inserts
+// the request, so requests raised at the same moment are counted one after
+// the other.
+func (s *Store) requireRequestCreateRate(ctx context.Context, tx *sql.Tx, actorID int64) error {
+	since := time.Now().UTC().Add(-requestCreateWindow).Format(time.DateTime)
+	var n int
+	if err := tx.QueryRowContext(ctx, requestCreateRateSQL, actorID, since).Scan(&n); err != nil {
+		return err
+	}
+	if limit := s.createLimit.Load(); int64(n) >= limit {
+		return fmt.Errorf("%w: you have raised %d requests in the last 10 minutes, the most allowed. Wait a few minutes, then submit again", ErrValidation, limit)
 	}
 	return nil
 }

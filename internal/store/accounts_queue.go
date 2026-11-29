@@ -190,19 +190,14 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 		return err
 	}
 	defer tx.Rollback()
-	var status string
-	var processingBy, assignedBy sql.NullInt64
-	var requesterID int64
-	var paidOnVerbal int
-	if err := tx.QueryRowContext(ctx, `SELECT status, processing_by, assigned_by, requester_id, paid_on_verbal FROM payment_requests WHERE id=?`, id).Scan(&status, &processingBy, &assignedBy, &requesterID, &paidOnVerbal); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
+	req, err := requestInTx(ctx, tx, id)
+	if err != nil {
 		return err
 	}
-	if status != "processing" || !processingBy.Valid {
+	if req.Status != "processing" || req.ProcessingBy == nil {
 		return fmt.Errorf("%w: only a reserved request can be reassigned", ErrForbidden)
 	}
+	holderID, assigned := *req.ProcessingBy, req.AssignedBy != nil
 	// The handler's flags may be stale (a grant removed after the form
 	// loaded), so the grants are read again on this transaction and both must
 	// agree, as AccountsApprove does.
@@ -212,18 +207,18 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 	}
 	mayReassign = mayReassign && ps.Can("reservation", "reassign")
 	mayAssign = mayAssign && ps.Can("reservation", "assign")
-	if !mayReassign && (!assignedBy.Valid || !mayAssign) {
+	if !mayReassign && (!assigned || !mayAssign) {
 		return fmt.Errorf("%w: reassigning someone else's reservation needs the reassign permission", ErrForbidden)
 	}
-	if paidOnVerbal == 1 && toUserID == requesterID {
+	if req.PaidOnVerbal && toUserID == req.RequesterID {
 		return fmt.Errorf("%w: a request paid on a verbal approval cannot be handed to its own requester", ErrForbidden)
 	}
-	if processingBy.Int64 == toUserID {
+	if holderID == toUserID {
 		return fmt.Errorf("%w: that person already holds this reservation", ErrValidation)
 	}
 	var toName string
-	if assignedBy.Valid {
-		if toName, err = assigneeTx(ctx, tx, toUserID); err != nil {
+	if assigned {
+		if toName, err = assigneeTx(ctx, tx, toUserID, req); err != nil {
 			return err
 		}
 	} else {
@@ -237,6 +232,9 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 		if active == 0 {
 			return fmt.Errorf("%w: that user is deactivated", ErrValidation)
 		}
+		if err := payerTx(ctx, tx, toUserID, toName, req); err != nil {
+			return err
+		}
 	}
 	// assigned_by moves to the actor only on assigned work; a self-reserved
 	// request keeps its NULL. The Accounts Manager's note stays for the new
@@ -244,7 +242,7 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests
 		SET processing_by=?, processing_at=CURRENT_TIMESTAMP, assigned_by=CASE WHEN assigned_by IS NULL THEN NULL ELSE ? END,
 		updated_at=CURRENT_TIMESTAMP
-		WHERE id=? AND status='processing' AND processing_by=?`, toUserID, actor.ID, id, processingBy.Int64)
+		WHERE id=? AND status='processing' AND processing_by=?`, toUserID, actor.ID, id, holderID)
 	if err != nil {
 		return classify(err)
 	}
@@ -255,7 +253,7 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 	}
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "reassign", "payment_request", &id,
 		actor.Name+" reassigned the reservation to "+toName+": "+reason).withChange(
-		map[string]any{"processing_by": processingBy.Int64},
+		map[string]any{"processing_by": holderID},
 		map[string]any{"processing_by": toUserID})); err != nil {
 		return err
 	}

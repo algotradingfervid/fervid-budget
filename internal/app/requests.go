@@ -248,6 +248,10 @@ func (a *App) requestCreate(w http.ResponseWriter, r *http.Request) {
 		a.refuseStatutory(w, r)
 		return
 	}
+	if in.Type == "statutory" && r.FormValue("split_op") != "" {
+		a.statutoryRedraw(w, r, in, nil) // a line button without JavaScript
+		return
+	}
 	var stagedPath string
 	if err == nil {
 		var attachment *store.AttachmentInput
@@ -329,12 +333,9 @@ func (a *App) renderRejectedRequestForm(w http.ResponseWriter, r *http.Request, 
 	data.RequestRawAmount = r.FormValue("amount")
 	data.RequestFieldErrors = requestFieldErrors(in)
 	addStoreFieldError(data.RequestFieldErrors, refusal)
-	if in.Type == "vendor_invoice" {
-		data.Similar, err = a.st.DuplicateInvoices(r.Context(), in, store.RequestListOptions{Scope: a.auth.Scope(auth.CurrentUser(r), "request"), ViewerID: auth.CurrentUser(r).ID})
-		if err != nil {
-			a.respondStoreError(w, r, err)
-			return
-		}
+	if err := a.showDuplicateInvoices(r, &data, in, 0, refusal); err != nil {
+		a.respondStoreError(w, r, err)
+		return
 	}
 	data.Request2 = requestFromInput(in)
 	if err := a.setFormType(r, &data, in.Type, in.RecoverableCategory); err != nil {
@@ -388,6 +389,23 @@ func (a *App) requestSubmitted(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("again") == "1" {
 		data.Notice = "This form was already submitted; this is the request it raised."
 	}
+	// A re-raised copy whose original approver could no longer decide it went
+	// to someone else (ReraiseRequest); say so.
+	sourceID, err := a.st.ReraisedSourceID(r.Context(), req.ID)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if sourceID > 0 {
+		src, err := a.st.Request(r.Context(), sourceID)
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		if src.ManagerID != req.ManagerID {
+			data.Notice = "Raised again. It goes to " + req.ManagerName + ", because " + src.ManagerName + " can no longer approve it."
+		}
+	}
 	a.render(w, r, "request_submitted", data)
 }
 
@@ -436,13 +454,40 @@ func (a *App) loadViewableRequest(w http.ResponseWriter, r *http.Request) (store
 	return a.loadRequestByID(w, r, pathID(r))
 }
 
+// showDuplicateInvoices fills the possible-duplicate panel of a refused
+// vendor-invoice form with the matching requests the reader may open, other
+// than excludeID (the request being edited). When the save was refused as a
+// duplicate but the reader may open none of the matches, the message says so
+// instead of pointing at a request they cannot see (USR-13).
+func (a *App) showDuplicateInvoices(r *http.Request, data *PageData, in store.RequestInput, excludeID int64, refusal error) error {
+	if in.Type != "vendor_invoice" {
+		return nil
+	}
+	u := auth.CurrentUser(r)
+	similar, err := a.st.DuplicateInvoices(r.Context(), in, excludeID, store.RequestListOptions{Scope: a.auth.Scope(u, "request"), ViewerID: u.ID})
+	if err != nil {
+		return err
+	}
+	data.Similar = similar
+	if len(similar) == 0 && errors.Is(refusal, store.ErrDuplicateInvoice) {
+		data.Error = "This vendor invoice is already on a request you can't open. Check with Accounts that it is not a repeat, then give an override reason of at least 10 characters."
+	}
+	return nil
+}
+
 // requestDuplicateCheck returns the "possible duplicate" warning fragment for
 // the form being filled in. It is only advice: it always answers 200, saving a
 // request never depends on it, and a failed check is logged and shows nothing.
 // Only matches the reader may see are listed.
 func (a *App) requestDuplicateCheck(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
-	amount, _ := money.ParsePaise(r.FormValue("amount"))
+	// An amount still being typed, or one that does not parse, is not
+	// matched on: the check falls back to the invoice number, and the submit
+	// refuses the amount itself with its reason.
+	var amount int64
+	if parsed, err := money.ParsePaise(r.FormValue("amount")); err == nil {
+		amount = parsed
+	}
 	payee := r.FormValue("vendor_payee")
 	// Reimbursements and employee advances are paid to the requester, so that
 	// is the payee to look for.
@@ -455,12 +500,13 @@ func (a *App) requestDuplicateCheck(w http.ResponseWriter, r *http.Request) {
 		Payee:     payee,
 		Amount:    amount,
 		InvoiceNo: r.FormValue("invoice_no"),
+		Scope:     a.auth.Scope(u, "request"),
+		ViewerID:  u.ID,
 	})
 	if err != nil {
 		a.log.ErrorContext(r.Context(), "duplicate check failed", "request_id", requestID(r), "error", err)
 		return
 	}
-	similar = slices.DeleteFunc(similar, func(match store.Request) bool { return !a.canSeeRequest(r, match) })
 	if len(similar) == 0 {
 		return
 	}
@@ -933,6 +979,10 @@ func (a *App) requestEdit(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
 	resubmitting := r.FormValue("submit_action") == "resubmit"
 	in, err := requestInput(r)
+	if req.Type == "statutory" && r.FormValue("split_op") != "" {
+		a.statutoryRedraw(w, r, in, &req) // a line button without JavaScript
+		return
+	}
 	revision := strings.TrimSpace(r.FormValue("revision"))
 	if err == nil && revision == "" {
 		err = fmt.Errorf("%w: this edit form has expired. Reload the request before saving corrections", store.ErrValidation)
@@ -988,17 +1038,171 @@ func (a *App) renderRejectedEdit(w http.ResponseWriter, r *http.Request, stored 
 	noteLegacyDeposit(&data, stored)
 	data.Error = friendly(refusal)
 	data.UrgencyReasonError = errors.Is(refusal, store.ErrUrgencyReasonRequired)
-	data.RequestRevision = r.FormValue("revision") // keep the posted revision, so a stale form stays stale
+	if _, err := a.refusedRevision(r, &data, stored, refusal); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	data.RequestRawAmount = r.FormValue("amount")
+	keepOthersChanges(&data, stored)
+	if data.StaleFields["VendorID"] {
+		// The no-JS vendor list must offer the vendor now shown.
+		if err := a.setVendorChoices(r, &data, data.FormType); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+	}
 	data.DroppedAttachment = droppedAttachmentName(r, refusal)
 	data.RequestFieldErrors = requestFieldErrors(in)
 	addStoreFieldError(data.RequestFieldErrors, refusal)
 	data.DuplicateReason = in.DuplicateReason
+	if err := a.showDuplicateInvoices(r, &data, in, stored.ID, refusal); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	name := "request_edit"
 	if stored.Status == "returned" {
 		name = "request_returned"
 	}
 	a.renderStatus(w, r, status, name, data)
+}
+
+// editFormField is one field of the correction form: the Request field it
+// edits, by the name audit rows store it under, and how to copy the stored
+// value over the typed one. The form field name keys PageData.StaleTyped.
+type editFormField struct {
+	form, key string
+	keep      func(edited *store.Request, stored store.Request)
+}
+
+// editFormFields are the correction form's fields that somebody else can
+// change while the form is open.
+var editFormFields = []editFormField{
+	{"short_title", "ShortTitle", func(e *store.Request, s store.Request) { e.ShortTitle = s.ShortTitle }},
+	{"amount", "Amount", func(e *store.Request, s store.Request) { e.Amount = s.Amount }},
+	{"purpose", "Purpose", func(e *store.Request, s store.Request) { e.Purpose = s.Purpose }},
+	{"needed_by", "NeededBy", func(e *store.Request, s store.Request) { e.NeededBy = s.NeededBy }},
+	{"invoice_no", "InvoiceNo", func(e *store.Request, s store.Request) { e.InvoiceNo = s.InvoiceNo }},
+	{"invoice_date", "InvoiceDate", func(e *store.Request, s store.Request) { e.InvoiceDate = s.InvoiceDate }},
+	{"expense_date", "ExpenseDate", func(e *store.Request, s store.Request) { e.ExpenseDate = s.ExpenseDate }},
+	{"advance_reason", "AdvanceReason", func(e *store.Request, s store.Request) { e.AdvanceReason = s.AdvanceReason }},
+	{"urgent", "Urgent", func(e *store.Request, s store.Request) { e.Urgent = s.Urgent }},
+	{"urgency_reason", "UrgencyReason", func(e *store.Request, s store.Request) { e.UrgencyReason = s.UrgencyReason }},
+	{"attachment_exception_reason", "AttachmentExceptionReason", func(e *store.Request, s store.Request) {
+		e.AttachmentExceptionReason = s.AttachmentExceptionReason
+	}},
+	{"manager_id", "ManagerID", func(e *store.Request, s store.Request) { e.ManagerID, e.ManagerName = s.ManagerID, s.ManagerName }},
+	{"project_id", "ProjectID", func(e *store.Request, s store.Request) { e.ProjectID = s.ProjectID }},
+	{"head_id", "HeadID", func(e *store.Request, s store.Request) { e.HeadID = s.HeadID }},
+	{"vendor_id", "VendorID", func(e *store.Request, s store.Request) { e.VendorID, e.Vendor = s.VendorID, s.Vendor }},
+	{"vendor_payee", "VendorPayee", func(e *store.Request, s store.Request) { e.VendorPayee = s.VendorPayee }},
+}
+
+// keepOthersChanges applies ruling R2-17 to a stale correction form: a field
+// somebody else changed since the form was drawn (data.StaleFields) shows its
+// value now, and what the form said there, when different, goes in
+// data.StaleTyped as "You typed". Fields only the requester changed keep
+// what they typed.
+func keepOthersChanges(data *PageData, stored store.Request) {
+	if !data.StaleRefusal {
+		return
+	}
+	data.StaleTyped = map[string]string{}
+	for _, f := range editFormFields {
+		if !data.StaleFields[f.key] {
+			continue
+		}
+		typed := data.Request2
+		f.keep(&data.Request2, stored)
+		if shown, was := editFieldText(*data, f.form, data.Request2), editFieldText(*data, f.form, typed); was != shown {
+			data.StaleTyped[f.form] = was
+		}
+		if f.form == "amount" {
+			data.RequestRawAmount = "" // the amount field shows the stored amount
+		}
+	}
+}
+
+// editFieldText is field of req as the correction form shows it to a reader:
+// a person's, project's, head's or vendor's name in place of its id.
+func editFieldText(data PageData, field string, req store.Request) string {
+	switch field {
+	case "manager_id":
+		for _, u := range data.Approvers {
+			if u.ID == req.ManagerID {
+				return u.Name
+			}
+		}
+		return req.ManagerName
+	case "project_id":
+		for _, p := range data.Projects {
+			if p.ID == deref(req.ProjectID) {
+				return p.Name
+			}
+		}
+	case "head_id":
+		for _, h := range data.Heads {
+			if h.ID == deref(req.HeadID) {
+				return h.Name
+			}
+		}
+	case "vendor_id":
+		// data.Vendors holds the vendor the form posted (setVendorChoices).
+		for _, v := range data.Vendors {
+			if v.ID == deref(req.VendorID) {
+				return v.Name
+			}
+		}
+		return req.Vendor
+	case "amount":
+		return amountValue(req.Amount)
+	case "urgent":
+		if req.Urgent {
+			return "marked urgent"
+		}
+		return "not urgent"
+	case "short_title":
+		return req.ShortTitle
+	case "purpose":
+		return req.Purpose
+	case "needed_by":
+		return req.NeededBy
+	case "invoice_no":
+		return req.InvoiceNo
+	case "invoice_date":
+		return req.InvoiceDate
+	case "expense_date":
+		return req.ExpenseDate
+	case "advance_reason":
+		return req.AdvanceReason
+	case "urgency_reason":
+		return req.UrgencyReason
+	case "attachment_exception_reason":
+		return req.AttachmentExceptionReason
+	case "vendor_payee":
+		return req.VendorPayee
+	}
+	return ""
+}
+
+// refusedRevision sets the revision a refused form about req is drawn with,
+// and reports whether the refusal was that the request changed after the form
+// was drawn. Such a form gets req's current revision and the list of what
+// changed (ruling R2-17), so it can be sent again once the changes are read;
+// req must be the request as it stands now. Any other refusal keeps the
+// posted revision, so a form that was already out of date stays refused.
+func (a *App) refusedRevision(r *http.Request, data *PageData, req store.Request, refusal error) (bool, error) {
+	var stale store.StaleRevisionError
+	if !errors.As(refusal, &stale) {
+		data.RequestRevision = r.FormValue("revision")
+		return false, nil
+	}
+	var err error
+	if data.RequestRevision, err = a.st.RequestEditRevision(r.Context(), req); err != nil {
+		return true, err
+	}
+	changes, err := a.st.RequestChangesSince(r.Context(), req.ID, r.FormValue("revision"))
+	data.StaleRefusal, data.StaleChanges, data.StaleFields = true, changes.Entries, changes.Fields
+	return true, err
 }
 
 // editedRequest returns the posted values laid over the stored request. The
@@ -1034,7 +1238,7 @@ func (a *App) requestApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	amount, err := money.ParsePaise(r.FormValue("approved_amount"))
 	if err != nil {
-		a.refuseRequestApproval(w, r, sentence(friendly(amountRefusal("enter the amount you are approving", err))), false)
+		a.refuseRequestApproval(w, r, amountRefusal("enter the amount you are approving", err), false)
 		return
 	}
 	locked, err := a.lockedApprovalMonth(r.Context(), req.NeededBy)
@@ -1049,7 +1253,7 @@ func (a *App) requestApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := a.st.ApproveRequestAtRevision(r.Context(), u, req.ID, amount, r.FormValue("note"), r.FormValue("revision")); err != nil {
 		if errors.Is(err, store.ErrValidation) {
-			a.refuseRequestApproval(w, r, friendly(err), true)
+			a.refuseRequestApproval(w, r, err, true)
 			return
 		}
 		a.respondStoreError(w, r, err)
@@ -1061,11 +1265,14 @@ func (a *App) requestApprove(w http.ResponseWriter, r *http.Request) {
 }
 
 // refuseRequestApproval shows the request page again with the approve sheet
-// open and message on it (400). The request is re-read first, so if someone
-// else decided it meanwhile the sheet is not offered again: a refusal from the
-// store (fromStore) then shows the request as it stands now, and any other
-// message (an unreadable amount) is answered on its own.
-func (a *App) refuseRequestApproval(w http.ResponseWriter, r *http.Request, message string, fromStore bool) {
+// open and the refusal on it (400). The request is re-read first, so if
+// someone else decided it meanwhile the sheet is not offered again: a refusal
+// from the store (fromStore) then shows the request as it stands now, and any
+// other refusal (an unreadable amount) is answered on its own. A request that
+// changed since the page was drawn is shown as it stands now, with what
+// changed and the sheet shut, keeping what was typed in it (ruling R2-17).
+func (a *App) refuseRequestApproval(w http.ResponseWriter, r *http.Request, refusal error, fromStore bool) {
+	message := sentence(friendly(refusal))
 	req, ok := a.loadViewableRequest(w, r)
 	if !ok {
 		return
@@ -1076,7 +1283,7 @@ func (a *App) refuseRequestApproval(w http.ResponseWriter, r *http.Request, mess
 		return
 	}
 	if req.Status != "pending" && fromStore {
-		a.renderMovedOn(w, r, req, message)
+		a.renderMovedOn(w, r, req, friendly(refusal))
 		return
 	}
 	if req.Status != "pending" {
@@ -1088,26 +1295,45 @@ func (a *App) refuseRequestApproval(w http.ResponseWriter, r *http.Request, mess
 		a.respondStoreError(w, r, err)
 		return
 	}
-	data.RequestRevision = r.FormValue("revision") // keep the posted revision, so a stale form stays stale
-	data.ApprovalError = sentence(message)
-	data.ApprovalRawAmount = r.FormValue("approved_amount")
+	stale, err := a.refusedRevision(r, &data, req, refusal)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	// What was typed is kept, except that a stale sheet whose request's
+	// amount changed offers the amount asked for now, and says so.
+	if stale {
+		data.Error = message
+		data.StaleAmount = data.StaleFields["Amount"]
+	} else {
+		data.ApprovalError = message
+	}
+	if !data.StaleAmount {
+		data.ApprovalRawAmount = r.FormValue("approved_amount")
+	}
 	data.ApprovalNote = r.FormValue("note")
 	a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
 }
+
+// decisionSheet is the sheet a decision is typed in: its element id, the
+// form field holding the typed reason or note, and the page that carries it
+// ("request_detail" or "request_cancellation").
+type decisionSheet struct{ ID, Field, Page string }
 
 // decideRequest is changeRequest for an approver's decision. decidable says
 // whether the request is still in a state the decision applies to. When the
 // store refuses the decision and the request has moved on meanwhile (decided
 // in another tab, withdrawn, cancelled), the approver sees the request as it
 // stands now with a message saying what happened, instead of a bare error
-// page. Any other refusal is answered as changeRequest answers it.
-func (a *App) decideRequest(w http.ResponseWriter, r *http.Request, event, dest string, decidable func(store.Request) bool, change requestChange) {
+// page. Any other refusal draws the page again with what was typed kept in
+// sheet (refuseDecision).
+func (a *App) decideRequest(w http.ResponseWriter, r *http.Request, event, dest string, decidable func(store.Request) bool, sheet decisionSheet, change requestChange) {
 	req, ok := a.loadViewableRequest(w, r)
 	if !ok {
 		return
 	}
 	if err := change(r.Context(), auth.CurrentUser(r), req.ID); err != nil {
-		if !a.refuseMovedOn(w, r, err, decidable) {
+		if !a.refuseMovedOn(w, r, err, decidable) && !a.refuseDecision(w, r, err, sheet) {
 			a.respondStoreError(w, r, err)
 		}
 		return
@@ -1128,6 +1354,46 @@ func (a *App) refuseMovedOn(w http.ResponseWriter, r *http.Request, err error, d
 		return false
 	}
 	a.renderMovedOn(w, r, req, friendly(err))
+	return true
+}
+
+// refuseDecision draws the page a decision was made on again (400) after the
+// store refused it with a validation error, with what was typed kept in its
+// sheet, and reports whether it did. A request that changed since the page
+// was drawn is shown at its current revision with what changed, and the sheet
+// stays shut so the changes are read first (ruling R2-17); any other refusal
+// opens the sheet again.
+func (a *App) refuseDecision(w http.ResponseWriter, r *http.Request, err error, sheet decisionSheet) bool {
+	if !errors.Is(err, store.ErrValidation) {
+		return false
+	}
+	req, rerr := a.st.Request(r.Context(), pathID(r))
+	if rerr != nil || !a.canSeeRequest(r, req) {
+		return false
+	}
+	title := req.Number
+	if sheet.Page == "request_cancellation" {
+		title = "Cancellation · " + req.Number
+	}
+	data, derr := a.requestDetailData(r, req, title)
+	if derr != nil {
+		a.respondStoreError(w, r, derr)
+		return true
+	}
+	stale, derr := a.refusedRevision(r, &data, req, err)
+	if derr != nil {
+		a.respondStoreError(w, r, derr)
+		return true
+	}
+	// A stale refusal is said on the page, above what changed; any other is
+	// said once, inside the sheet it reopens.
+	if stale {
+		data.Error = friendly(err)
+	} else {
+		data.DecisionError = sentence(friendly(err))
+	}
+	data.DecisionSheet, data.DecisionText, data.DecisionOpen = sheet.ID, r.FormValue(sheet.Field), !stale
+	a.renderStatus(w, r, http.StatusBadRequest, sheet.Page, data)
 	return true
 }
 
@@ -1215,14 +1481,14 @@ func (a *App) changeRequest(w http.ResponseWriter, r *http.Request, event, dest 
 
 // requestReturn sends a pending request back to its requester for correction.
 func (a *App) requestReturn(w http.ResponseWriter, r *http.Request) {
-	a.decideRequest(w, r, notify.EventRequestReturned, "/approvals", pendingDecision, func(ctx context.Context, u store.User, id int64) error {
+	a.decideRequest(w, r, notify.EventRequestReturned, "/approvals", pendingDecision, decisionSheet{"return-sheet", "comment", "request_detail"}, func(ctx context.Context, u store.User, id int64) error {
 		return a.st.ReturnRequestAtRevision(ctx, u, id, r.FormValue("comment"), r.FormValue("revision"))
 	})
 }
 
 // requestReject rejects a pending request. A rejection is final.
 func (a *App) requestReject(w http.ResponseWriter, r *http.Request) {
-	a.decideRequest(w, r, notify.EventRequestRejected, "/approvals", pendingDecision, func(ctx context.Context, u store.User, id int64) error {
+	a.decideRequest(w, r, notify.EventRequestRejected, "/approvals", pendingDecision, decisionSheet{"reject-sheet", "reason", "request_detail"}, func(ctx context.Context, u store.User, id int64) error {
 		return a.st.RejectRequestAtRevision(ctx, u, id, r.FormValue("reason"), r.FormValue("revision"))
 	})
 }
@@ -1248,14 +1514,48 @@ func (a *App) requestWithdraw(w http.ResponseWriter, r *http.Request) {
 
 // requestReraise raises a rejected request again as a new pending request
 // with its own number, notifies the approver about the new one, and shows its
-// confirmation page.
+// confirmation page. When the request's approver can no longer decide the
+// copy and the requester has no default approver who can, the request page is
+// shown again with the reason and an approver choice on its re-raise form
+// (manager_id); a refused choice is shown the same way. While approver choice
+// is off a choice would be refused, so the page gives the reason alone. The
+// confirmation page says when the copy went to a different approver
+// (requestSubmitted).
 func (a *App) requestReraise(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.loadViewableRequest(w, r); !ok {
+	req, ok := a.loadViewableRequest(w, r)
+	if !ok {
 		return
 	}
-	id, created, err := a.st.ReraiseRequest(r.Context(), auth.CurrentUser(r), pathID(r))
+	chosen := parseID(r.FormValue("manager_id"))
+	id, created, err := a.st.ReraiseRequest(r.Context(), auth.CurrentUser(r), req.ID, chosen)
+	needsApprover := errors.Is(err, store.ErrReraiseNeedsApprover) || (chosen > 0 && errors.Is(err, store.ErrValidation))
+	if needsApprover || errors.Is(err, store.ErrReraiseNoDefaultApprover) {
+		data, derr := a.requestDetailData(r, req, req.Number)
+		if derr == nil && needsApprover {
+			data.ReraiseApprovers, derr = a.st.ListApprovers(r.Context(), req.RequesterID)
+		}
+		if derr != nil {
+			a.respondStoreError(w, r, derr)
+			return
+		}
+		data.Error = friendly(err)
+		a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
+		return
+	}
 	if err != nil {
-		a.respondStoreError(w, r, err)
+		// A validation refusal (such as the throttle) is a banner on the
+		// request's own page, where the Re-raise button is.
+		if !errors.Is(err, store.ErrValidation) {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		data, derr := a.requestDetailData(r, req, req.Number)
+		if derr != nil {
+			a.respondStoreError(w, r, derr)
+			return
+		}
+		data.Error = friendly(err)
+		a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
 		return
 	}
 	if created {
@@ -1270,13 +1570,19 @@ func (a *App) requestComment(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err := a.st.AddRequestComment(r.Context(), auth.CurrentUser(r), req.ID, r.FormValue("body")); err != nil {
+	u := auth.CurrentUser(r)
+	if _, err := a.st.AddRequestComment(r.Context(), u, req.ID, r.FormValue("body")); err != nil {
 		if errors.Is(err, store.ErrValidation) && r.FormValue("return_to") != "partial-review" {
 			a.renderRefusedComment(w, r, req, err)
 			return
 		}
 		a.respondStoreError(w, r, err)
 		return
+	}
+	// The requester's first comment on a request on hold is their answer
+	// to Accounts, who are waiting for it; later ones are not news.
+	if activeHold(req) && req.RequesterID == u.ID && !req.HoldAnswered {
+		a.fire(r, notify.EventHoldAnswered, req.ID)
 	}
 	dest := fmt.Sprintf("/requests/%d", req.ID)
 	// A comment made from the partial-review screen returns there. return_to
@@ -1333,6 +1639,9 @@ func (a *App) requestAttachmentUpload(w http.ResponseWriter, r *http.Request) {
 		removeStagedAttachment(a.log, r, stagedPath)
 		a.respondStoreError(w, r, err)
 		return
+	}
+	if !req.HoldAnswered { // only the first answer to this hold is news
+		a.fire(r, notify.EventHoldAnswered, req.ID)
 	}
 	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
 }
@@ -1400,7 +1709,11 @@ func (a *App) requestCancellationDecide(w http.ResponseWriter, r *http.Request) 
 	id := pathID(r)
 	accept := r.FormValue("decision") == "accept"
 	if err := a.st.DecideCancellationAtRevision(r.Context(), auth.CurrentUser(r), id, accept, r.FormValue("note"), r.FormValue("revision")); err != nil {
-		if !a.refuseMovedOn(w, r, err, func(q store.Request) bool { return q.Status == "cancellation_requested" }) {
+		sheet := decisionSheet{"decline-sheet", "note", "request_cancellation"}
+		if accept {
+			sheet.ID = "accept-sheet"
+		}
+		if !a.refuseMovedOn(w, r, err, func(q store.Request) bool { return q.Status == "cancellation_requested" }) && !a.refuseDecision(w, r, err, sheet) {
 			a.respondStoreError(w, r, err)
 		}
 		return
@@ -1416,7 +1729,7 @@ func (a *App) requestCancellationDecide(w http.ResponseWriter, r *http.Request) 
 // requestCancelOutright is the approver cancelling a request nobody asked to
 // cancel. The requester is notified, since they did not see it coming.
 func (a *App) requestCancelOutright(w http.ResponseWriter, r *http.Request) {
-	a.decideRequest(w, r, notify.EventRequestCancelled, "/requests/{id}", cancellableDecision, func(ctx context.Context, u store.User, id int64) error {
+	a.decideRequest(w, r, notify.EventRequestCancelled, "/requests/{id}", cancellableDecision, decisionSheet{"outright-sheet", "reason", "request_cancellation"}, func(ctx context.Context, u store.User, id int64) error {
 		return a.st.CancelRequestAtRevision(ctx, u, id, r.FormValue("reason"), r.FormValue("revision"))
 	})
 }

@@ -69,6 +69,15 @@ type PageData struct {
 	ApprovalRawAmount    string
 	ApprovalNote         string
 	RequestRevision      string
+	StaleRefusal         bool                // the form was refused because the request changed after it was drawn (R2-17)
+	StaleChanges         []store.ThreadEntry // what changed since the refused form's revision
+	StaleFields          map[string]bool     // the Request fields those changes touched, by their audit JSON name
+	StaleTyped           map[string]string   // a stale edit form: what was typed in a field somebody else changed, by form field
+	StaleAmount          bool                // a stale approve sheet: the amount asked for changed since it was drawn
+	DecisionSheet        string              // a refused decision's sheet (element id), drawn again
+	DecisionText         string              // what was typed in it
+	DecisionError        string              // why it was refused, said inside the reopened sheet
+	DecisionOpen         bool                // it opens on load; not after a stale refusal, so the changes are read first
 	DuplicateReason      string
 	Attachments          []store.Attachment
 	MonthPlans           []store.MonthPlan
@@ -142,8 +151,14 @@ type PageData struct {
 	// CanReassignApprover is mayReassignApprover's answer for this request,
 	// worked out once so the button and the sheet agree with the route.
 	CanReassignApprover bool
-	NewUser             newUserForm
-	EditUser            editUserForm
+	// ReraiseApprovers, when set, puts an approver choice on the re-raise
+	// form: the request's approver can no longer decide a copy of it.
+	ReraiseApprovers []store.User
+	NewUser          newUserForm
+	// EditUser is the user whose edit sheet the users screen serves open: a
+	// refused save (with Error and what was posted), or ?edit= (only ID), the
+	// Edit button's way in without JavaScript.
+	EditUser editUserForm
 	// MarkUrgent is the requester's "Mark as urgent" window (verbal_mark.go);
 	// nil when the reader may not use it on this request.
 	MarkUrgent *markUrgentSheet
