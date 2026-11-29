@@ -225,11 +225,11 @@ func TestR1MailHoldDoesNotSilenceTheVerbalRecordReminder(t *testing.T) {
 	_, err := st.DB().Exec(`UPDATE payment_requests SET urgent=1, paid_on_verbal=1, verbal_checked_by=?, on_hold=1,
 		approved_amount=amount, approved_by=manager_id, approved_at=? WHERE id=?`, acct, taken.UTC(), reqID)
 	must(t, err)
-	enableEvent(t, st, actor, store.NotificationSetting{Event: EventReminderPending, IncludeManager: true,
+	enableEvent(t, st, actor, store.NotificationSetting{Event: EventReminderApprovalToRecord, IncludeManager: true,
 		SubjectTemplate: "Reminder: {{number}}", BodyTemplate: "b"})
 
 	must(t, NewService(st, &fakeMailer{}).RunReminders(ctx, now))
-	if reminderRows(t, st, mgr, EventReminderPending) != 1 {
+	if reminderRows(t, st, mgr, EventReminderApprovalToRecord) != 1 {
 		t.Fatal("a hold silenced the reminder to record the verbal approval")
 	}
 }

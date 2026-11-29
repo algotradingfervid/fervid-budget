@@ -259,7 +259,7 @@ func TestPendingReminderCoversApprovalToRecord(t *testing.T) {
 	}
 	ids := func(th ReminderThresholds, at time.Time) []int64 {
 		t.Helper()
-		due, err := s.RequestsPendingReminder(ctx, at, th)
+		due, err := s.RequestsApprovalToRecordReminder(ctx, at, th)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -278,7 +278,7 @@ func TestPendingReminderCoversApprovalToRecord(t *testing.T) {
 		t.Fatalf("due with a 5-day wait = %v, want none", got)
 	}
 	// The repeat cadence applies.
-	if err := s.MarkReminderSent(ctx, id, now, ReminderAudit{Label: "Pending-approval reminder"}); err != nil {
+	if err := s.MarkReminderSent(ctx, id, now, ReminderAudit{Label: "Record-approval reminder"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := ids(th, now.Add(time.Hour)); len(got) != 0 {

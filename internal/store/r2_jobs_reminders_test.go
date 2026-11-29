@@ -119,20 +119,20 @@ func TestR2JobsPendingStampDoesNotDelayFirstVerbalRecordReminder(t *testing.T) {
 	paid := now.AddDate(0, 0, -3)
 	r2JobsExec(t, s, `UPDATE payment_requests SET paid_on_verbal=1, urgent=1, approved_by=manager_id, approved_at=?, approved_amount=amount,
 		submitted_at=?, reminder_last_sent=? WHERE id=?`, paid, now.AddDate(0, 0, -10), now.AddDate(0, 0, -4), id)
-	due, err := s.RequestsPendingReminder(ctx, now, th)
+	due, err := s.RequestsApprovalToRecordReminder(ctx, now, th)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !r2JobsDue(due, id) {
 		t.Fatal("a verbal payment 3 days unrecorded was not due its first reminder: the pending-phase stamp counted")
 	}
-	if err := s.MarkReminderSent(ctx, id, now, ReminderAudit{Label: "Pending-approval reminder"}); err != nil {
+	if err := s.MarkReminderSent(ctx, id, now, ReminderAudit{Label: "Record-approval reminder"}); err != nil {
 		t.Fatal(err)
 	}
-	if due, _ := s.RequestsPendingReminder(ctx, now.AddDate(0, 0, 4), th); r2JobsDue(due, id) {
+	if due, _ := s.RequestsApprovalToRecordReminder(ctx, now.AddDate(0, 0, 4), th); r2JobsDue(due, id) {
 		t.Fatal("the verbal reminder repeated inside its 5-day repeat wait")
 	}
-	if due, _ := s.RequestsPendingReminder(ctx, now.AddDate(0, 0, 5), th); !r2JobsDue(due, id) {
+	if due, _ := s.RequestsApprovalToRecordReminder(ctx, now.AddDate(0, 0, 5), th); !r2JobsDue(due, id) {
 		t.Fatal("the verbal reminder did not repeat after its 5-day repeat wait")
 	}
 }

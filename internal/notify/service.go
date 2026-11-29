@@ -195,7 +195,7 @@ func (s *Service) accountsManagerCopies(ctx context.Context, event string, cfg s
 // reminderStandIns are the people a reminder goes to in place of the one it is
 // for, when that person may no longer see the request — deactivated, or their
 // grant or scope taken away (ruling R1-3): the other active approvers for a
-// pending-approval reminder, the other active accountants (payment:process)
+// pending-approval or record-approval reminder, the other active accountants (payment:process)
 // for a stale reservation. Only those who may see the request are returned,
 // and never the requester, who cannot decide their own request. It is nobody
 // for every other event and whenever the person the reminder is for can still
@@ -204,7 +204,7 @@ func (s *Service) reminderStandIns(ctx context.Context, event string, cfg store.
 	var users []store.User
 	var err error
 	switch {
-	case event == EventReminderPending && cfg.IncludeManager && req.ManagerID != 0 &&
+	case (event == EventReminderPending || event == EventReminderApprovalToRecord) && cfg.IncludeManager && req.ManagerID != 0 &&
 		!s.st.UserCanViewRequest(ctx, req.ManagerID, req):
 		users, err = s.st.ListApprovers(ctx, req.RequesterID)
 	case event == EventReminderStaleReservation && cfg.IncludeAccounts && req.ProcessingBy != nil &&

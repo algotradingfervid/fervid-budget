@@ -81,7 +81,7 @@ var configSections = []ConfigSection{
 			Hint: "How often the reminder returns while nothing happens. Default 1."},
 		{Key: "reminder_stale_days", Label: "Reservation goes stale after (days)", Kind: "number", Span: 4,
 			Hint: "How long an accountant may hold a reservation with no payment recorded. Default 1."},
-	}, Note: "Reminders are counted in days, not working hours. A request put on hold is waiting on the requester by design and is never reminded about."},
+	}, Note: "Reminders are counted in days, not working hours. A request on hold is waiting on the requester, so its approver and the Accounts Managers are not reminded about it. Two reminders carry on during a hold: an approver who gave a verbal approval is still asked to record it, and an accountant holding the reservation is still reminded."},
 }
 
 // configNumberRules are the whole-number bounds checked on save, in the order

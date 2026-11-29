@@ -31,6 +31,8 @@ func TestAllEventsIsTheFullCatalogueInSeededOrder(t *testing.T) {
 		"reminder_accounts_review",
 		// v34 — R2 USR-06, the requester answered a hold.
 		"request_hold_answered",
+		// v40 — R3 JOB-07, the reminder to record a verbal approval.
+		"reminder_approval_to_record",
 	}
 	if len(AllEvents) != len(want) {
 		t.Fatalf("AllEvents = %d events, want %d", len(AllEvents), len(want))

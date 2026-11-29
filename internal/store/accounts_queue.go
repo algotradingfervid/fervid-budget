@@ -841,10 +841,6 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 	if now.IsZero() {
 		now = time.Now()
 	}
-	// Staleness is measured against an injected clock, never julianday('now'):
-	// a test must be able to decide what "26 hours ago" means. CURRENT_TIMESTAMP
-	// writes UTC in this format, so the cutoff compares as plain text.
-	staleCutoff := now.UTC().Add(-StaleReservation).Format("2006-01-02 15:04:05")
 	var out LinkableSet
 
 	// The queue shows the caller exactly the requests their request data scope
@@ -858,6 +854,16 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 	// tabs whose rows do not include them. A caller that does not draw the
 	// counts skips them.
 	if !opts.NoCounts {
+		// Staleness is the configured rule (StaleBefore, JOB-06), measured
+		// against an injected clock, never julianday('now'): a test must be
+		// able to decide what "26 hours ago" means. CURRENT_TIMESTAMP writes
+		// UTC in this format, so the cutoff compares as plain text.
+		th, err := s.ReminderThresholds(ctx)
+		if err != nil {
+			return out, err
+		}
+		out.Reminders = th
+		staleCutoff := th.StaleBefore(now).Format("2006-01-02 15:04:05")
 		countQ, countArgs := accountsQueueCountsSQL(opts.Scope, opts.ViewerID, staleCutoff)
 		if err := s.db.QueryRowContext(ctx, countQ, countArgs...).Scan(
 			&out.Counts.Approved, &out.Counts.ApprovedAmount, &out.Counts.Processing,

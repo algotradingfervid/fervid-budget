@@ -202,6 +202,13 @@ func (a *App) accountsReviewList(w http.ResponseWriter, r *http.Request) {
 		view.AssignedOpen += c.Open
 		view.AssignedStale += c.Stale
 	}
+	// The stale age the metric names follows "Reservation goes stale after
+	// (days)" (JOB-06), the rule AssigneeCandidates counted Stale with.
+	thresholds, err := a.st.ReminderThresholds(r.Context())
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	notice := ""
 	if id := parseID(r.URL.Query().Get("assigned")); id > 0 {
 		if req, err := a.st.Request(r.Context(), id); err == nil && a.canSeeRequest(r, req) {
@@ -213,7 +220,7 @@ func (a *App) accountsReviewList(w http.ResponseWriter, r *http.Request) {
 			notice = req.Number + " went back to " + req.ManagerName + " for approval."
 		}
 	}
-	a.render(w, r, "accounts_review", PageData{Title: "Accounts review", Query: q, Notice: notice, AccountsReview: view})
+	a.render(w, r, "accounts_review", PageData{Title: "Accounts review", Query: q, Notice: notice, AccountsReview: view, Reminders: thresholds})
 }
 
 // accountsReviewPage is the review page for one request (GET
@@ -264,7 +271,12 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 		a.respondStoreError(w, r, err)
 		return
 	}
-	view.Candidates = a.assigneeOptions(r, u, req, cands)
+	thresholds, err := a.st.ReminderThresholds(r.Context())
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	view.Candidates = a.assigneeOptions(r, u, req, cands, thresholds)
 	if view.NewApprovers, err = a.sendBackApprovers(r, u, req); err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -353,7 +365,7 @@ func (a *App) appliedDeductions(r *http.Request, req store.Request) ([]Deduction
 // store's order), the reader last as "You" (N5). Anyone canWorkTheQueue
 // refuses is left out, as the store would refuse them: who cannot see the
 // request (ruling R2-2), and who raised or approved it (ruling R3-5).
-func (a *App) assigneeOptions(r *http.Request, u store.User, req store.Request, cands []store.AssigneeLoad) []AssigneeOption {
+func (a *App) assigneeOptions(r *http.Request, u store.User, req store.Request, cands []store.AssigneeLoad, th store.ReminderThresholds) []AssigneeOption {
 	var out []AssigneeOption
 	var you *AssigneeOption
 	for _, c := range cands {
@@ -372,7 +384,7 @@ func (a *App) assigneeOptions(r *http.Request, u store.User, req store.Request, 
 		}
 		o.Sub = roles
 		if c.Stale > 0 {
-			o.Sub = fmt.Sprintf("! %d open over a day", c.Stale)
+			o.Sub = fmt.Sprintf("! %d open over %s", c.Stale, staleAge(th))
 		}
 		if c.User.ID == u.ID {
 			o.You, o.First = true, "yourself"

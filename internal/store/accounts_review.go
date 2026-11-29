@@ -339,7 +339,7 @@ func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comm
 	// The approver decides again, so a verbal approval of the old version no
 	// longer stands (ruling R2-5), as on a return.
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='pending', manager_id=?, approved_amount=NULL, approved_by=NULL, approved_at=NULL,
-		decision_reason=?, reminder_last_sent=NULL, on_hold=0, hold_reason='', `+clearVerbalApprovalSQL+`updated_at=CURRENT_TIMESTAMP
+		decision_reason=?, on_hold=0, hold_reason='', `+restartReminderSQL+clearVerbalApprovalSQL+`updated_at=CURRENT_TIMESTAMP
 		WHERE id=? AND status='accounts_review' AND manager_id=?`, approverID, comment, id, before.ManagerID)
 	if err != nil {
 		return err
@@ -513,10 +513,14 @@ func (s *Store) AccountsReviewList(ctx context.Context, opts AccountsReviewOptio
 
 // AssigneeCandidates lists the active people who may record payments, each
 // with the requests they hold in processing now (Open) and how many of those
-// have been held longer than StaleReservation (Stale). Fewest open first,
+// are stale by the configured rule (Stale, StaleBefore). Fewest open first,
 // then by name.
 func (s *Store) AssigneeCandidates(ctx context.Context) ([]AssigneeLoad, error) {
-	cutoff := time.Now().UTC().Add(-StaleReservation).Format("2006-01-02 15:04:05")
+	th, err := s.ReminderThresholds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cutoff := th.StaleBefore(time.Now()).Format("2006-01-02 15:04:05")
 	rows, err := s.db.QueryContext(ctx, `SELECT u.id,
 		(SELECT COUNT(*) FROM payment_requests r WHERE r.status='processing' AND r.processing_by=u.id),
 		(SELECT COUNT(*) FROM payment_requests r WHERE r.status='processing' AND r.processing_by=u.id AND r.processing_at IS NOT NULL AND r.processing_at<=?)

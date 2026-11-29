@@ -719,12 +719,12 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 	if duplicateKeyChanged(before, in) {
 		reasonSQL = `duplicate_override_reason=?,`
 	}
-	// Pending edits reset the reminder timer and reroute to the chosen approver.
+	// Edits restart the reminder wait (JOB-01) and reroute to the chosen approver.
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET `+reasonSQL+`
  treatment=?, type=?, recoverable_category=?, recoverable_category_id=?, project_id=?, head_id=?, vendor_id=?, vendor_payee=?,
  short_title=?, amount=?, purpose=?, needed_by=?, invoice_no=?, invoice_key=?, invoice_date=?, expense_date=?,
  advance_reason=?, counterparty=?, expected_return_date=?, repayment_notes=?, urgent=?,
- urgency_reason=?, attachment_exception_reason=?, manager_id=?, reminder_last_sent=NULL, `+clear+`
+ urgency_reason=?, attachment_exception_reason=?, manager_id=?, `+restartReminderSQL+clear+`
  statutory_category=?, statutory_period=?, challan_ref=?, penalty_amount=?,
  updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status=? AND requester_id=?`,

@@ -89,6 +89,9 @@ type migration struct {
 //	v34 the "hold answered" notification rule, to the Accounts group (R2 USR-06)
 //	v35 index payments(head_id, paid_on) for a head's payments over a report
 //	    period (R3 PERF-04)
+//	v40 payment_requests.reminder_wait_from, so an edit, a reassignment or a
+//	    send-back restarts the reminder wait (R3 JOB-01); and the
+//	    record-approval reminder rule (R3 JOB-07)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -428,6 +431,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 33, Name: "request_invoice_key", Up: upInvoiceKey},
 	{Version: 34, Name: "hold_answered_notification", Up: upHoldAnsweredNotification},
 	{Version: 35, Name: "payments_head_paid_on_index", Up: upPaymentsHeadPaidOnIndex},
+	{Version: 40, Name: "reminder_wait_from", Up: upReminderWait},
 }
 
 // upPaymentsHeadPaidOnIndex is migration v35, safe to re-run. A one-head
