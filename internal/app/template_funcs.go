@@ -109,6 +109,7 @@ func templateFuncs() template.FuncMap {
 		"since":              since,
 		"reservedLabel":      reservedLabel,
 		"stale":              stale,
+		"staleAge":           staleAge,
 		"activeHold":         activeHold,
 		"sub":                subPaise,
 		"approvedOf":         approvedOf,

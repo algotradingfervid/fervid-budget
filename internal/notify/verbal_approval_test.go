@@ -52,7 +52,7 @@ func TestApprovalToRecordReachesTheApproverAndRequester(t *testing.T) {
 }
 
 // An unpaid reservation taken on a verbal approval is the holder's to chase:
-// the pending-approval reminder must not take it first and, by stamping
+// the record-approval reminder must not take it first and, by stamping
 // reminder_last_sent, starve the stale-reservation reminder.
 func TestRunRemindersChasesTheHolderOfAnUnpaidVerbalReservation(t *testing.T) {
 	ctx := context.Background()
@@ -69,7 +69,7 @@ func TestRunRemindersChasesTheHolderOfAnUnpaidVerbalReservation(t *testing.T) {
 		approved_amount=amount, approved_by=manager_id, approved_at=? WHERE id=?`, acct, acct, taken.UTC(), reqID); err != nil {
 		t.Fatal(err)
 	}
-	enableEvent(t, st, actor, store.NotificationSetting{Event: EventReminderPending, EmailEnabled: true, IncludeManager: true,
+	enableEvent(t, st, actor, store.NotificationSetting{Event: EventReminderApprovalToRecord, EmailEnabled: true, IncludeManager: true,
 		SubjectTemplate: "Reminder: {{number}}", BodyTemplate: "b"})
 	enableEvent(t, st, actor, store.NotificationSetting{Event: EventReminderStaleReservation, EmailEnabled: true, IncludeAccounts: true,
 		SubjectTemplate: "Still reserved: {{number}}", BodyTemplate: "b"})

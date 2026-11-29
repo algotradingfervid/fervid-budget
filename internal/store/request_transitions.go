@@ -471,7 +471,7 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 		reasonSQL = ``
 		args = []any{newManagerID, id, before.Status, before.ManagerID}
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET manager_id=?, `+reasonSQL+`reminder_last_sent=NULL, updated_at=CURRENT_TIMESTAMP
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET manager_id=?, `+reasonSQL+restartReminderSQL+`updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status=? AND manager_id=?`, args...)
 	if err != nil {
 		return classify(err)

@@ -114,7 +114,9 @@ export default page({
     prose(
       `How long is "too long" for each is set on the [Configuration](page:admin/configuration)
        screen, in days rather than working hours. A request put on hold is waiting on its
-       raiser by design, so it is never reminded about.`,
+       raiser, so its approver and the Accounts Managers are not reminded about it. An approver
+       who gave a verbal approval is still asked to record it, and an accountant holding the
+       reservation is still reminded, hold or not.`,
     ),
 
     section('Who gets told'),

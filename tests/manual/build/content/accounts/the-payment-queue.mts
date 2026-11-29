@@ -58,7 +58,8 @@ export default page({
 
     prose(`A row you hold offers **Resume**. Everybody else’s names the holder and offers **View**
        only; an administrator, who may hand claims on, sees **Reassign** there instead. Once a claim
-       has been open more than a day, **Resume** takes you to a screen about the
+       has been open longer than the stale setting (a day, unless an administrator changed it),
+       **Resume** takes you to a screen about the
        claim itself rather than back to the payment form — [reservations and
        conflicts](page:accounts/reservations-and-conflicts) covers what to do there.`),
 
@@ -102,11 +103,12 @@ export default page({
 
     section(`When a claim of yours has gone stale`),
 
-    prose(`If any of the requests you are holding has been reserved for more than a day, a banner
-       appears above the table saying how many you hold and how many of them have been open that
-       long, with a **Review** button that takes you to the Processing tab. The one-day mark is
-       fixed; the reminder that goes out by notification follows the number of days an
-       administrator has configured. Nothing is ever released for you: a transfer may already be
+    prose(`If any of the requests you are holding has been reserved for longer than the stale
+       setting, a banner appears above the table saying how many you hold and how many of them
+       have been open that long, with a **Review** button that takes you to the Processing tab.
+       The stale setting is the number of days an administrator has configured (one, unless they
+       changed it), and the reminder that goes out by notification follows the same number.
+       Nothing is ever released for you: a transfer may already be
        moving through a bank portal, so the product nudges and a person decides.`),
 
     faq([

@@ -67,6 +67,26 @@ func (t ReminderThresholds) withDefaults() ReminderThresholds {
 	return t
 }
 
+// StaleBefore is the moment at or before which a reservation is stale at now.
+// It is the one stale rule (JOB-06): the Accounts queue's counts and banner,
+// the Resume link, the assignee picker and the stale-reservation reminder all
+// follow it.
+func (t ReminderThresholds) StaleBefore(now time.Time) time.Time {
+	return now.UTC().AddDate(0, 0, -t.withDefaults().StaleAfterDays)
+}
+
+// ReservationStale reports whether a reservation made at at is stale at now.
+func (t ReminderThresholds) ReservationStale(at *time.Time, now time.Time) bool {
+	return at != nil && !at.After(t.StaleBefore(now))
+}
+
+// reminderRepeatSlack lets a pass that starts a little before the repeat mark
+// send the repeat (JOB-09). The stamp is the previous pass's start, and the
+// hourly ticker may wake a hair early, so without it "repeat every 1 day"
+// would often wait for the next tick, 25 hours, and drift an hour later each
+// time. It must stay well under the hourly tick, or one wait could send twice.
+const reminderRepeatSlack = 5 * time.Minute
+
 // ReminderThresholds reads the three admin-set keys, falling back to the
 // defaults when a key is unset, blank or not a positive integer. Garbage must
 // never silently disable reminders — a zero wait would remind on every tick and
@@ -90,13 +110,14 @@ func (s *Store) ReminderThresholds(ctx context.Context) (ReminderThresholds, err
 	}, nil
 }
 
-// ReminderKind names one of the three reminders the reminder job sends.
+// ReminderKind names one of the four reminders the reminder job sends.
 type ReminderKind int
 
 const (
 	ReminderPending ReminderKind = iota
 	ReminderAccountsReview
 	ReminderStaleReservation
+	ReminderApprovalToRecord
 )
 
 // reminderDue returns the condition (over payment_requests r) that makes a
@@ -104,17 +125,24 @@ const (
 // The due list and ClaimReminder share it, so a request is claimed only while
 // it is still due.
 //
+// Each wait starts from the later of the moment its phase began and
+// reminder_wait_from, which an edit, a reassignment or a send-back stamps so
+// the person now holding the request gets the full first wait (JOB-01). The
+// repeat cadence allows reminderRepeatSlack (JOB-09).
+//
 // Pending (ReminderPending): pending requests that have waited longer than
 // the threshold and have not been reminded within the repeat cadence. A
 // pending request on hold is excluded: it is waiting on the requester by
 // design, and nagging the approver about it is noise.
 //
-// It also covers a request paid on a verbal approval the approver has not yet
-// recorded (CR-01), whatever its status; its wait runs from when Accounts took
-// it to pay, which is the stand-in approval's approved_at. processing_at would
-// not do: an installment sends the request back to 'approved' and clears it.
-// A stamp from before that stand-in approval, left by a pending-approval
-// reminder, does not count against its cadence.
+// Approval to record (ReminderApprovalToRecord): a request paid on a verbal
+// approval the approver has not yet recorded (CR-01), whatever its status,
+// with its own wording (JOB-07); it may be complete, so "pending" would be
+// wrong. Its wait runs from when Accounts took it to pay, which is the
+// stand-in approval's approved_at. processing_at would not do: an installment
+// sends the request back to 'approved' and clears it. A stamp from before
+// that stand-in approval, left by a pending-approval reminder, does not count
+// against its cadence.
 // A hold does not silence this one (JOB-04): the hold pauses the payment, but
 // the approver must still record the approval Accounts already paid on.
 // An unpaid reservation is left out: it is the holder's to chase, and
@@ -128,36 +156,43 @@ const (
 // approval does not count. A request on hold is paused like a pending one.
 //
 // Stale reservation (ReminderStaleReservation): requests reserved by an
-// accountant that have sat in processing past the threshold with no
-// settlement recorded. A stamp from before the reservation, left by an
-// earlier phase's reminder, does not count.
+// accountant that have sat in processing past the threshold (StaleBefore)
+// with no settlement recorded. A stamp from before the reservation, left by
+// an earlier phase's reminder, does not count.
 func reminderDue(kind ReminderKind, now time.Time, th ReminderThresholds) (where string, args []any, order string) {
 	th = th.withDefaults()
 	firstDue := now.UTC().AddDate(0, 0, -th.PendingAfterDays)
-	repeatDue := now.UTC().AddDate(0, 0, -th.RepeatEveryDays)
+	repeatDue := now.UTC().AddDate(0, 0, -th.RepeatEveryDays).Add(reminderRepeatSlack)
 	switch kind {
 	case ReminderPending:
-		return `((r.status='pending' AND COALESCE(r.on_hold,0)=0 AND r.submitted_at IS NOT NULL AND r.submitted_at <= ?
-		      AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ?))
-		    OR (r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'
-		        AND r.approved_at IS NOT NULL AND r.approved_at <= ?
-		        AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ? OR r.reminder_last_sent < r.approved_at)
-		        AND NOT (r.status='processing'
-		          AND NOT EXISTS(SELECT 1 FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL))))`,
-			[]any{firstDue, repeatDue, firstDue, repeatDue}, `r.submitted_at, r.id`
+		return `r.status='pending' AND COALESCE(r.on_hold,0)=0 AND r.submitted_at IS NOT NULL
+			  AND MAX(r.submitted_at, COALESCE(r.reminder_wait_from, r.submitted_at)) <= ?
+			  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ?)`,
+			[]any{firstDue, repeatDue}, `r.submitted_at, r.id`
+	case ReminderApprovalToRecord:
+		return `r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'
+			  AND r.approved_at IS NOT NULL AND MAX(r.approved_at, COALESCE(r.reminder_wait_from, r.approved_at)) <= ?
+			  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ? OR r.reminder_last_sent < r.approved_at)
+			  AND NOT (r.status='processing'
+			    AND NOT EXISTS(SELECT 1 FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL))`,
+			[]any{firstDue, repeatDue}, `r.approved_at, r.id`
 	case ReminderAccountsReview:
 		return `r.status='accounts_review' AND COALESCE(r.on_hold,0)=0
 		  AND r.approved_at IS NOT NULL AND r.approved_at <= ?
 		  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ? OR r.reminder_last_sent < r.approved_at)`,
 			[]any{firstDue, repeatDue}, `r.approved_at, r.id`
 	default: // ReminderStaleReservation
-		staleBefore := now.UTC().AddDate(0, 0, -th.StaleAfterDays)
 		return `r.status='processing' AND r.processing_at IS NOT NULL AND r.processing_at <= ?
 		  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ? OR r.reminder_last_sent < r.processing_at)
 		  AND NOT EXISTS(SELECT 1 FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL)`,
-			[]any{staleBefore, repeatDue}, `r.processing_at, r.id`
+			[]any{th.StaleBefore(now), repeatDue}, `r.processing_at, r.id`
 	}
 }
+
+// restartReminderSQL restarts the reminder wait from now (JOB-01): the next
+// reminder comes only after the full first wait, as the screens promise.
+// Every write that edits a request or hands it to a new approver sets it.
+const restartReminderSQL = `reminder_last_sent=NULL, reminder_wait_from=CURRENT_TIMESTAMP, `
 
 // RemindersDue returns the requests due for kind at now.
 func (s *Store) RemindersDue(ctx context.Context, kind ReminderKind, now time.Time, th ReminderThresholds) ([]Request, error) {
@@ -169,13 +204,19 @@ func (s *Store) RemindersDue(ctx context.Context, kind ReminderKind, now time.Ti
 	return collectRequests(rows)
 }
 
-// The three Requests*Reminder wrappers below are used only by tests; the
+// The Requests*Reminder wrappers below are used only by tests; the
 // reminder job calls RemindersDue with a ReminderKind.
 
 // RequestsPendingReminder returns the requests due a pending-approval
 // reminder; see reminderDue.
 func (s *Store) RequestsPendingReminder(ctx context.Context, now time.Time, th ReminderThresholds) ([]Request, error) {
 	return s.RemindersDue(ctx, ReminderPending, now, th)
+}
+
+// RequestsApprovalToRecordReminder returns the requests due a reminder to
+// record a verbal approval; see reminderDue.
+func (s *Store) RequestsApprovalToRecordReminder(ctx context.Context, now time.Time, th ReminderThresholds) ([]Request, error) {
+	return s.RemindersDue(ctx, ReminderApprovalToRecord, now, th)
 }
 
 // RequestsAccountsReviewReminder returns the requests due an Accounts-review
@@ -311,8 +352,8 @@ func (s *Store) MarkReminderSent(ctx context.Context, requestID int64, now time.
 }
 
 // ResetReminder clears the timer so the wait starts again. Only tests call it:
-// the request writes that hand a request to a new person clear
-// reminder_last_sent themselves, inside their own transaction.
+// the request writes that hand a request to a new person restart the wait
+// themselves (restartReminderSQL), inside their own transaction.
 func (s *Store) ResetReminder(ctx context.Context, requestID int64) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE payment_requests SET reminder_last_sent=NULL WHERE id=?`, requestID)
 	return classify(err)

@@ -1,5 +1,6 @@
 // This file is the reminder job. Every hour it reminds approvers about
-// requests that have waited too long for a decision, Accounts Managers about
+// requests that have waited too long for a decision or for a verbal approval
+// to be recorded, Accounts Managers about
 // requests waiting in Accounts review, and accountants about reservations they
 // have held too long without paying. The waits are admin settings; each
 // request is claimed (stamped) before anyone is told, so it is not reminded
@@ -19,7 +20,8 @@ import (
 )
 
 // RunReminders makes one reminder pass: pending-approval reminders first,
-// then Accounts review reminders, then stale-reservation reminders. It reads
+// then approvals to record, Accounts review reminders, and stale-reservation
+// reminders. It reads
 // the admin-set waits at the start of every pass, so a Configuration change
 // takes effect on the next tick without a restart. A failure on one request
 // does not stop the others; the failures are returned together at the end.
@@ -31,6 +33,7 @@ func (s *Service) RunReminders(ctx context.Context, now time.Time) error {
 	}
 	return errors.Join(
 		s.runReminderBatch(ctx, now, th, EventReminderPending, store.ReminderPending),
+		s.runReminderBatch(ctx, now, th, EventReminderApprovalToRecord, store.ReminderApprovalToRecord),
 		s.runReminderBatch(ctx, now, th, EventReminderAccountsReview, store.ReminderAccountsReview),
 		s.runReminderBatch(ctx, now, th, EventReminderStaleReservation, store.ReminderStaleReservation),
 	)

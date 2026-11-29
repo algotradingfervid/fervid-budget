@@ -167,11 +167,11 @@ export default page({
        the requester and the approver are told why their money stopped moving — and both demand the
        tick confirming no payment was started.
 
-       A reservation held for more than a day is flagged as stale on the payment queue. That one-day
-       mark is fixed. Nothing is released automatically when it passes: a transfer that has been
-       open a day may well be moving through a bank portal. The product only puts the choice in
-       front of a person. Separately, the stale-reservation reminder notification follows the number
-       of days your administrator sets on the [Configuration](page:admin/configuration) screen.`),
+       A reservation held longer than the number of days your administrator sets on the
+       [Configuration](page:admin/configuration) screen (one, unless they changed it) is flagged as
+       stale on the payment queue, and the stale-reservation reminder goes out at the same point.
+       Nothing is released automatically when it passes: a transfer that has been open a day may
+       well be moving through a bank portal. The product only puts the choice in front of a person.`),
 
     faq([
       { q: `Can I withdraw a request that was returned to me?`, a: `No. Withdrawal is only possible from \`pending\`. A returned request can be corrected and resubmitted, or left where it is — there is no route from \`returned\` to \`withdrawn\`.` },

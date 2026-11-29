@@ -473,23 +473,33 @@ func since(t *time.Time) string {
 	return fmt.Sprintf("%d h", int(d.Hours()))
 }
 
-// reservedLabel describes when a reservation was made: the clock time while it
-// is younger than store.StaleReservation, and the elapsed hours after that.
+// reservedLabel describes when a reservation was made: the clock time within
+// the last day, and the elapsed hours after that, when a bare clock time
+// would no longer say which day.
 func reservedLabel(t *time.Time) string {
 	if t == nil {
 		return ""
 	}
-	if time.Since(*t) < store.StaleReservation {
+	if time.Since(*t) < 24*time.Hour {
 		return hhmm(t)
 	}
 	return since(t)
 }
 
-// stale reports whether a reservation made at t is older than
-// store.StaleReservation, so the queue can link that row to the "reserved too
-// long" screen.
-func stale(t *time.Time) bool {
-	return t != nil && time.Since(*t) >= store.StaleReservation
+// stale reports whether a reservation made at t is stale by the configured
+// rule (store.ReminderThresholds.StaleBefore, JOB-06), so the queue can link
+// that row to the "reserved too long" screen.
+func stale(t *time.Time, th store.ReminderThresholds) bool {
+	return th.ReservationStale(t, time.Now())
+}
+
+// staleAge names the configured stale age for a sentence: "a day" or
+// "3 days", as in "open over a day".
+func staleAge(th store.ReminderThresholds) string {
+	if th.StaleAfterDays <= 1 {
+		return "a day"
+	}
+	return fmt.Sprintf("%d days", th.StaleAfterDays)
 }
 
 // trailAction is the action name used to draw an audit entry on a merged

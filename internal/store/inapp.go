@@ -61,7 +61,7 @@ type NotificationCounts struct {
 // everything else, which reports something already settled.
 func notificationKind(event string) string {
 	switch event {
-	case "reminder_pending", "reminder_stale_reservation", "reminder_accounts_review":
+	case "reminder_pending", "reminder_stale_reservation", "reminder_accounts_review", "reminder_approval_to_record":
 		return "reminder"
 	case "request_returned", "request_on_hold", "request_rejected", "payment_partial_concern", "request_cancelled",
 		"request_hold_answered", // the requester answered Accounts, who must read it and lift the hold
