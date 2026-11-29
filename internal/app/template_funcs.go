@@ -85,7 +85,7 @@ func templateFuncs() template.FuncMap {
 		"rowPill":      rowStatusPill,
 		"typeLabel":    typeLabel,
 		"recoverable":  recoverableLabel,
-		"inWords":      money.InWords,
+		"inWords":      amountInWords,
 		"amountValue":  amountValue,
 		"dateLong":     formatLongDate,
 		"dayLong":      dayLong,

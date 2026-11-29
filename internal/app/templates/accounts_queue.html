@@ -291,6 +291,10 @@
 
 <div class="card">
   <div class="card-head"><h2>The payment that was recorded</h2><span class="pill neutral no-dot">Cannot be edited</span></div>
+  {{/* Its details for a party to the request or a reader who may open the payment; its proof (Attachments) only for the latter (PaymentAccess, R3-6). */}}
+  {{if not (index .PaymentAccess.Summary .Payment.ID)}}
+  <p class="hint">{{money .Payment.Amount}} was paid. Its bank details are on the payment, which you can't open.</p>
+  {{else}}
   <dl class="dl">
     <div><dt>Amount paid</dt><dd class="big">{{money .Payment.Amount}}</dd></div>
     <div><dt>Paid on</dt><dd>{{dateLong .Payment.PaidOn}}</dd></div>
@@ -299,6 +303,7 @@
     <div><dt>Recorded by</dt><dd>{{.Payment.EnteredByName}} at {{date .Payment.CreatedAt}}</dd></div>
     {{if and .Attachments (.Perms.Can "attachment" "view")}}<div><dt>Proof</dt><dd>{{range .Attachments}}<a href="/attachments/{{.ID}}">{{.OriginalName}}</a> {{end}}</dd></div>{{end}}
   </dl>
+  {{end}}
 </div>
 
 {{/* One stream, both entities: the request's own history, the payment's and the

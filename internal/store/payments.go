@@ -309,11 +309,29 @@ func (s *Store) ListPaymentsPage(ctx context.Context, opts PaymentListOptions) (
 	return page, nil
 }
 
+// paymentRuleSQL is the payment rule of ruling R3-6 as a predicate over the
+// payments row aliased as alias, with its bound arguments: the payment data
+// scope (paymentScopeSQL) and, for a payment against a request, a request
+// data scope (requestScopeSQL) that reaches that request. A payment with no
+// request follows the payment scope only. The app's userReadsPayment applies
+// the same rule to one payment; every list of payments uses this one.
+func paymentRuleSQL(alias, scope, requestScope string, viewerID int64) (string, []any) {
+	pay, args := paymentScopeSQL(alias, scope, viewerID)
+	if requestScope == ScopeAll {
+		// Every request is reached, and request_id is a foreign key.
+		return pay, args
+	}
+	req, reqArgs := requestScopeSQL("rr", requestScope, viewerID)
+	return `(` + pay + ` AND (` + alias + `.request_id IS NULL OR EXISTS(SELECT 1 FROM payment_requests rr WHERE rr.id=` + alias + `.request_id AND ` + req + `)))`,
+		append(args, reqArgs...)
+}
+
 // paymentWhere turns the ledger filters into a WHERE clause over paymentFrom.
 func paymentWhere(opts PaymentListOptions) (string, []any) {
-	// The payment data scope (paymentScopeReach).
-	scope, args := paymentScopeSQL("py", opts.Scope, opts.ViewerID)
-	where := []string{scope}
+	// The payment rule of ruling R3-6, so the list holds exactly the
+	// payments whose page opens.
+	rule, args := paymentRuleSQL("py", opts.Scope, opts.RequestScope, opts.ViewerID)
+	where := []string{rule}
 	var paidRange string
 	var rangeArgs []any
 	if validMonth(opts.Month) {

@@ -33,7 +33,7 @@ func TestListPaymentsCanLeaveOutRecoverablesAndCarriesTreatment(t *testing.T) {
 	}
 	recPay, _ := res.LastInsertId()
 
-	all, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-09", Scope: ScopeAll})
+	all, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-09", Scope: ScopeAll, RequestScope: ScopeAll})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestListPaymentsCanLeaveOutRecoverablesAndCarriesTreatment(t *testing.T) {
 		}
 	}
 
-	budgetOnly, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-09", Scope: ScopeAll, ExcludeRecoverable: true})
+	budgetOnly, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-09", Scope: ScopeAll, RequestScope: ScopeAll, ExcludeRecoverable: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,11 +238,11 @@ func TestReportStableIDsAndPaymentHeadScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payments, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-04", HeadID: head, ProjectID: rows[0].ProjectID, Scope: ScopeAll, ExcludeRecoverable: true})
+	payments, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-04", HeadID: head, ProjectID: rows[0].ProjectID, Scope: ScopeAll, RequestScope: ScopeAll, ExcludeRecoverable: true})
 	if err != nil || len(payments) != 1 || payments[0].ID != id {
 		t.Fatalf("payments=%+v err=%v", payments, err)
 	}
-	wrong, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-04", HeadID: head + 100, Scope: ScopeAll})
+	wrong, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-04", HeadID: head + 100, Scope: ScopeAll, RequestScope: ScopeAll})
 	if err != nil || len(wrong) != 0 {
 		t.Fatalf("wrong head filter=%+v err=%v", wrong, err)
 	}

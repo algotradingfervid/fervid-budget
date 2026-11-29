@@ -219,7 +219,7 @@
       <dd>{{if and .Request2.VendorID (.Perms.Can "vendor" "view")}}<a href="/vendors/{{deref .Request2.VendorID}}">{{.Payment.VendorPayee}}</a>{{else}}{{.Payment.VendorPayee}}{{end}}</dd>
     </div>
     {{if .Payment.InvoiceNo}}<div><dt>Invoice</dt><dd class="num">{{.Payment.InvoiceNo}}</dd></div>{{end}}
-    <div><dt>Recorded settlement</dt><dd>{{if eq .Payment.Settlement "partial"}}Partial payment recorded{{else if .PayDeductions}}Fully settled at {{money .Payment.Amount}} ({{.PayDeductions.Breakdown}}){{else}}Fully settled — deductions handled outside this system{{end}}</dd></div>
+    <div><dt>Recorded settlement</dt><dd>{{if eq .Payment.Settlement "partial"}}Partial payment recorded{{else if .PayDeductions}}Fully settled at {{money .Payment.Amount}} ({{.PayDeductions.Breakdown}}){{else if lt .Request2.PaidAmount (approvedOf .Request2)}}Fully settled — deductions handled outside this system{{else}}Fully settled{{end}}</dd></div>
     {{if .Payment.PartialReason}}<div style="grid-column:1/-1"><dt>Settlement reason</dt><dd>{{.Payment.PartialReason}}</dd></div>{{end}}
     {{if .Payment.Remarks}}<div style="grid-column:1/-1"><dt>Processing note</dt><dd>{{.Payment.Remarks}}</dd></div>{{end}}
   </dl>

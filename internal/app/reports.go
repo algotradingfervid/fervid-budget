@@ -129,7 +129,7 @@ func (a *App) report(w http.ResponseWriter, r *http.Request) {
 		// and total cover every matching payment, not the page.
 		payments, err := a.st.ListPaymentsPage(r.Context(), store.PaymentListOptions{Month: from, ToMonth: to,
 			HeadID: headID, ProjectID: projectID, ExcludeRecoverable: true,
-			Scope: a.auth.Scope(u, "payment"), ViewerID: u.ID,
+			Scope: a.auth.Scope(u, "payment"), RequestScope: a.auth.Scope(u, "request"), ViewerID: u.ID,
 			Offset: int(parseID(r.URL.Query().Get("payments_offset")))})
 		if err != nil {
 			a.respondStoreError(w, r, err)

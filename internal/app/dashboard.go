@@ -53,7 +53,7 @@ var dashboardAreas = []dashboardArea{
 	// own request scope (left empty here), so the number equals the tab's.
 	{"request", "create", "needs-action", "!", "Needs your action", "Open my requests →", "/requests?bucket=needs-me",
 		store.RequestListOptions{Bucket: "needs-me"}},
-	{"request", "create", "in-progress", "▤", "In progress", "See all my requests →", "/requests?bucket=open",
+	{"request", "create", "in-progress", "▤", "In progress", "See all my requests →", "/requests?bucket=open&scope=own",
 		store.RequestListOptions{Scope: "own", Bucket: "open"}},
 	{"approval", "approve", "approvals", "✓", "Awaiting your approval", "Open the approvals queue →", "/approvals",
 		store.RequestListOptions{RoutedToViewer: true, Statuses: []string{"pending"}, OrApprovalToRecord: true}},

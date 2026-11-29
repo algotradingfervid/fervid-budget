@@ -1155,7 +1155,7 @@ func TestAdvInstallmentThenBalanceOnAVerbalRequest(t *testing.T) {
 			t.Errorf("grid %s actual = %d, want %d", month, got, want)
 		}
 	}
-	list, err := s.ListPayments(ctx, PaymentListOptions{Scope: ScopeAll, PaidOnVerbal: true})
+	list, err := s.ListPayments(ctx, PaymentListOptions{Scope: ScopeAll, RequestScope: ScopeAll, PaidOnVerbal: true})
 	if err != nil {
 		t.Fatal(err)
 	}

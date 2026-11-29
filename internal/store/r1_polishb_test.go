@@ -80,15 +80,15 @@ func TestR1PolishBPaymentScopeRuleAgreesEverywhere(t *testing.T) {
 		{"nonsense", nil},
 	} {
 		t.Run("scope="+tc.scope, func(t *testing.T) {
-			ledger, err := s.ListPayments(ctx, PaymentListOptions{Scope: tc.scope, ViewerID: viewer.ID})
+			ledger, err := s.ListPayments(ctx, PaymentListOptions{Scope: tc.scope, RequestScope: ScopeAll, ViewerID: viewer.ID})
 			if err != nil {
 				t.Fatal(err)
 			}
-			tab, err := s.VendorPayments(ctx, vendor, tc.scope, viewer.ID, 100, 0)
+			tab, err := s.VendorPayments(ctx, vendor, tc.scope, ScopeAll, viewer.ID, 100, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
-			pred, args := paymentAccessSQL("py", PaymentAccess{View: true, Scope: tc.scope, ViewerID: viewer.ID})
+			pred, args := paymentAccessSQL("py", PaymentAccess{View: true, Scope: tc.scope, RequestScope: ScopeAll, ViewerID: viewer.ID})
 			access := r1PolishBIDs(t, s, `SELECT py.id FROM payments py WHERE `+pred, args...)
 			var reached []int64
 			for id, p := range byID {
@@ -108,7 +108,7 @@ func TestR1PolishBPaymentScopeRuleAgreesEverywhere(t *testing.T) {
 		})
 	}
 	// No payment:view at all reaches nothing, whatever the scope says.
-	pred, args := paymentAccessSQL("py", PaymentAccess{Scope: ScopeAll, ViewerID: viewer.ID})
+	pred, args := paymentAccessSQL("py", PaymentAccess{Scope: ScopeAll, RequestScope: ScopeAll, ViewerID: viewer.ID})
 	if got := r1PolishBIDs(t, s, `SELECT py.id FROM payments py WHERE `+pred, args...); len(got) != 0 {
 		t.Fatalf("access without payment:view = %v, want none", got)
 	}
@@ -131,7 +131,7 @@ func TestR1PolishBDateRangeFiltersMatchSubstr(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 	actor, headID := seedActorAndHead(t, s)
-	all := PaymentAccess{View: true, Scope: ScopeAll}
+	all := PaymentAccess{View: true, Scope: ScopeAll, RequestScope: ScopeAll}
 
 	dates := []string{"2025-12-31", "2026-01-01", "2026-01-15", "2026-01-31", "2026-02-01", "2026-02-28", "2026-03-01", "2026-03-31", "2026-04-01"}
 	for i, d := range dates {
@@ -156,7 +156,7 @@ func TestR1PolishBDateRangeFiltersMatchSubstr(t *testing.T) {
 	months := []string{"2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05"}
 	for _, m := range months {
 		// The ledger's month filter.
-		page, err := s.ListPayments(ctx, PaymentListOptions{Scope: ScopeAll, Month: m, Status: "all", Limit: 1000})
+		page, err := s.ListPayments(ctx, PaymentListOptions{Scope: ScopeAll, RequestScope: ScopeAll, Month: m, Status: "all", Limit: 1000})
 		if err != nil {
 			t.Fatal(err)
 		}

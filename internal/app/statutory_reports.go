@@ -97,10 +97,11 @@ const (
 // statPaymentAccess is what the reader may see of the individual payments
 // behind the statutory report. The aggregate report permission does not
 // grant permission to individual payments, so the totals use report:view and
-// every row uses payment:view and the payment data scope, as the ledger does.
+// every row uses payment:view and the payment rule (the payment data scope
+// and the request data scope, R3-6), as the ledger does.
 func (a *App) statPaymentAccess(r *http.Request) store.PaymentAccess {
 	u := auth.CurrentUser(r)
-	return store.PaymentAccess{View: a.auth.Can(u, "payment", "view"), Scope: a.auth.Scope(u, "payment"), ViewerID: u.ID}
+	return store.PaymentAccess{View: a.auth.Can(u, "payment", "view"), Scope: a.auth.Scope(u, "payment"), RequestScope: a.auth.Scope(u, "request"), ViewerID: u.ID}
 }
 
 // statStates are the register states, their labels and pills (N13).

@@ -120,21 +120,26 @@ func TestInWords(t *testing.T) {
 		paise int64
 		want  string
 	}{
-		{name: "zero", paise: 0, want: "Zero"},
-		{name: "one rupee", paise: 100, want: "One"},
-		{name: "paise are dropped", paise: 199, want: "One"},
-		{name: "less than a rupee is zero", paise: 99, want: "Zero"},
-		{name: "teens", paise: 1500, want: "Fifteen"},
-		{name: "tens", paise: 9000, want: "Ninety"},
-		{name: "tens with unit", paise: 4200, want: "Forty two"},
-		{name: "hundreds", paise: 11500, want: "One hundred fifteen"},
-		{name: "round hundred", paise: 30000, want: "Three hundred"},
-		{name: "thousand", paise: 100000, want: "One thousand"},
-		{name: "lakh", paise: 10000000, want: "One lakh"},
-		{name: "crore", paise: 1234567800, want: "One crore twenty three lakh forty five thousand six hundred seventy eight"},
-		{name: "hundred crore", paise: 100000000000, want: "One hundred crore"},
-		{name: "skips empty groups", paise: 1000000100, want: "One crore one"},
-		{name: "negative", paise: -100, want: "Minus one"},
+		// USR-07: the words amountInWords in fervid-app.js writes, paise and
+		// "only" included.
+		{name: "zero", paise: 0, want: "Zero rupees only"},
+		{name: "one rupee", paise: 100, want: "One rupee only"},
+		{name: "paise are kept", paise: 199, want: "One rupee and ninety nine paise only"},
+		{name: "less than a rupee", paise: 99, want: "Zero rupees and ninety nine paise only"},
+		{name: "one paisa", paise: 1, want: "Zero rupees and one paisa only"},
+		{name: "browser example", paise: 210025, want: "Two thousand one hundred rupees and twenty five paise only"},
+		{name: "teens", paise: 1500, want: "Fifteen rupees only"},
+		{name: "tens", paise: 9000, want: "Ninety rupees only"},
+		{name: "tens with unit", paise: 4200, want: "Forty two rupees only"},
+		{name: "hundreds", paise: 11500, want: "One hundred fifteen rupees only"},
+		{name: "round hundred", paise: 30000, want: "Three hundred rupees only"},
+		{name: "thousand", paise: 100000, want: "One thousand rupees only"},
+		{name: "lakh", paise: 10000000, want: "One lakh rupees only"},
+		{name: "crore", paise: 1234567800, want: "One crore twenty three lakh forty five thousand six hundred seventy eight rupees only"},
+		{name: "hundred crore", paise: 100000000000, want: "One hundred crore rupees only"},
+		{name: "skips empty groups", paise: 1000000100, want: "One crore one rupees only"},
+		{name: "negative", paise: -100, want: "Minus one rupee only"},
+		{name: "negative with paise", paise: -150, want: "Minus one rupee and fifty paise only"},
 	}
 
 	for _, tt := range tests {

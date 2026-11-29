@@ -171,10 +171,10 @@ func (a *App) userSeesRequest(u store.User, req store.Request) bool {
 
 // userReadsPayment is canReadPayment for an explicit user, for the same
 // reason. It is the payment-visibility rule of ruling R3-6: payment:view and a
-// payment scope that reaches the payment (as the ledger list and the
-// statutory register apply them) and, for a payment linked to a request, a
-// request scope that reaches that request too, because the payment's page
-// shows it. The ledger list does not yet apply that request half.
+// payment scope that reaches the payment and, for a payment linked to a
+// request, a request scope that reaches that request too, because the
+// payment's page shows it. Every list of payments applies the same rule in
+// SQL (store's paymentRuleSQL).
 func (a *App) userReadsPayment(ctx context.Context, u store.User, p store.Payment) bool {
 	if !a.auth.Can(u, "payment", "view") || !store.PaymentScopeReaches(a.auth.Scope(u, "payment"), u.ID, p) {
 		return false

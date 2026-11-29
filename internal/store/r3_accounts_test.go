@@ -219,7 +219,7 @@ func TestAccountsR3ReleaseForgetsTheVerbalPayout(t *testing.T) {
 	if _, err := f.s.RecordPaymentForRequest(t.Context(), f.acc2, id, PaymentInput{PaidOn: localDay(0), Amount: 10000000, PaymentMode: "neft", ReferenceNo: "UTR-D7"}, "settled", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	page, err := f.s.ListPaymentsPage(t.Context(), PaymentListOptions{Scope: ScopeAll, ViewerID: f.admin.ID, PaidOnVerbal: true})
+	page, err := f.s.ListPaymentsPage(t.Context(), PaymentListOptions{Scope: ScopeAll, RequestScope: ScopeAll, ViewerID: f.admin.ID, PaidOnVerbal: true})
 	if err != nil {
 		t.Fatal(err)
 	}

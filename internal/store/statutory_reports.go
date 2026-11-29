@@ -35,22 +35,24 @@ type StatutoryRow struct {
 
 // PaymentAccess is what the reader of a report may see of the individual
 // payments behind it. The aggregate report permission does not grant
-// permission to individual payments: View is the reader's payment:view, and
-// Scope and ViewerID their payment data scope.
+// permission to individual payments: View is the reader's payment:view,
+// Scope and ViewerID their payment data scope, and RequestScope their request
+// data scope, which a payment against a request must reach too (R3-6).
 type PaymentAccess struct {
-	View     bool
-	Scope    string
-	ViewerID int64
+	View         bool
+	Scope        string
+	RequestScope string
+	ViewerID     int64
 }
 
 // paymentAccessSQL is a predicate over the payments row aliased as alias,
 // with its bound arguments, that holds when access reaches that payment: the
-// payment scope rule (paymentScopeSQL), and none at all without payment:view.
+// payment rule (paymentRuleSQL), and none at all without payment:view.
 func paymentAccessSQL(alias string, access PaymentAccess) (string, []any) {
 	if !access.View {
 		return `0`, nil
 	}
-	return paymentScopeSQL(alias, access.Scope, access.ViewerID)
+	return paymentRuleSQL(alias, access.Scope, access.RequestScope, access.ViewerID)
 }
 
 // statutoryUnlisted are the request statuses the register leaves out: the
@@ -75,7 +77,7 @@ const statutoryUnlisted = `('rejected','withdrawn','cancelled')`
 // reaches, so a scoped reader never sees a reference someone else entered.
 func (s *Store) StatutoryRegister(ctx context.Context, from, to, category string, projectID int64, access PaymentAccess) ([]StatutoryRow, error) {
 	listed, args := `1`, []any(nil)
-	if !access.View || access.Scope != ScopeAll {
+	if !access.View || access.Scope != ScopeAll || access.RequestScope != ScopeAll {
 		pred, predArgs := paymentAccessSQL("lp", access)
 		listed = `EXISTS(SELECT 1 FROM payments lp WHERE lp.request_id=r.id AND lp.voided_at IS NULL AND ` + pred + `)`
 		args = predArgs

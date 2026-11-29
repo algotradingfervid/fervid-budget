@@ -60,6 +60,7 @@ type PageData struct {
 	PaymentAmount        string
 	SubmissionKey        string
 	RequestPayments      []store.Payment
+	PaymentAccess        PaymentAccess   // what a request screen may show of each payment (readablePayments, R3-6)
 	PayDeductions        *DeductionsView // CR-03/05: deductions on payments (deductions.go)
 	RequestFieldErrors   map[string]string
 	RequestClearHref     string
@@ -160,6 +161,11 @@ type PageData struct {
 	// ReraiseApprovers, when set, puts an approver choice on the re-raise
 	// form: the request's approver can no longer decide a copy of it.
 	ReraiseApprovers []store.User
+	// ReraiseDuplicate puts the duplicate override reason (DuplicateReason)
+	// on the re-raise form, after a re-raise was refused as a duplicate, and
+	// ReraiseManagerID keeps the approver that re-raise chose (USR-06).
+	ReraiseDuplicate bool
+	ReraiseManagerID int64
 	NewUser          newUserForm
 	// EditUser is the user whose edit sheet the users screen serves open: a
 	// refused save (with Error and what was posted), or ?edit= (only ID), the

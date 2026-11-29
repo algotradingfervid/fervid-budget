@@ -91,8 +91,12 @@ func (e *SplitTotalError) Unwrap() error { return ErrValidation }
 // StatutoryDuplicateError is the duplicate warning for a statutory request:
 // the same category and period (and, for split categories, the same
 // projects) is already live. An override reason of at least 10 characters
-// lets it through.
-type StatutoryDuplicateError struct{ Msg string }
+// lets it through. Msg names the matching request, MatchID; a screen shows
+// it only to a reader who may open that request.
+type StatutoryDuplicateError struct {
+	Msg     string
+	MatchID int64
+}
 
 func (e *StatutoryDuplicateError) Error() string { return ErrValidation.Error() + ": " + e.Msg }
 func (e *StatutoryDuplicateError) Unwrap() error { return ErrValidation }
@@ -227,7 +231,7 @@ func requireStatutoryDuplicateReasonTx(ctx context.Context, tx *sql.Tx, in Reque
 			continue
 		}
 		return &StatutoryDuplicateError{Msg: fmt.Sprintf("%s for %s was already raised as %s. Give a reason to raise it again.",
-			StatutoryShortName(in.StatutoryCategory), StatutoryPeriodLabel(in.StatutoryPeriod, false), m.number)}
+			StatutoryShortName(in.StatutoryCategory), StatutoryPeriodLabel(in.StatutoryPeriod, false), m.number), MatchID: m.id}
 	}
 	return nil
 }

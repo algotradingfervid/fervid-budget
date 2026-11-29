@@ -209,7 +209,7 @@ func TestCreatePaymentWithAttachmentIsAtomic(t *testing.T) {
 	if !errors.Is(err, ErrValidation) {
 		t.Fatalf("invalid attachment = %v, want %v", err, ErrValidation)
 	}
-	payments, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-04", Limit: 10, Scope: ScopeAll})
+	payments, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-04", Limit: 10, Scope: ScopeAll, RequestScope: ScopeAll})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -748,7 +748,7 @@ func TestRecoverableSettlementNeedsNoHead(t *testing.T) {
 	if _, err := s.PaymentForRequest(ctx, reqID); err != nil {
 		t.Fatalf("PaymentForRequest() must resolve a NULL-head row: %v", err)
 	}
-	list, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-07", Scope: ScopeAll})
+	list, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-07", Scope: ScopeAll, RequestScope: ScopeAll})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -898,7 +898,7 @@ func TestListPaymentsScopeNarrowsToEnteredBy(t *testing.T) {
 		return out
 	}
 	for _, scope := range []string{"own", "assigned"} {
-		rows, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-05", Scope: scope, ViewerID: actor.ID})
+		rows, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-05", Scope: scope, RequestScope: ScopeAll, ViewerID: actor.ID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -907,14 +907,14 @@ func TestListPaymentsScopeNarrowsToEnteredBy(t *testing.T) {
 			t.Fatalf("scope %q for actor = %+v, want only their own payment", scope, got)
 		}
 	}
-	rows, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-05", Scope: ScopeAll, ViewerID: actor.ID})
+	rows, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-05", Scope: ScopeAll, RequestScope: ScopeAll, ViewerID: actor.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := ids(rows); !got[mine] || !got[theirs] {
 		t.Fatalf("scope all = %+v, want both payments", got)
 	}
-	rows, err = s.ListPayments(ctx, PaymentListOptions{Month: "2026-05", Scope: "", ViewerID: actor.ID})
+	rows, err = s.ListPayments(ctx, PaymentListOptions{Month: "2026-05", Scope: "", RequestScope: ScopeAll, ViewerID: actor.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

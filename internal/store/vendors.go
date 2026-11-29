@@ -891,12 +891,12 @@ func escapeLike(q string) string {
 
 // VendorPayments is the vendor's Payments tab: the payments the shared rule
 // (see paymentPayeeKey) gives vendor v, voided ones included, newest first,
-// limited to the viewer's payment data scope exactly as ListPayments limits
-// the ledger: "own" and "assigned" keep the payments the viewer entered, only
-// ScopeAll is unrestricted, and any other scope reads no rows.
-func (s *Store) VendorPayments(ctx context.Context, v Vendor, scope string, viewerID int64, limit, offset int) ([]Payment, error) {
+// limited exactly as ListPayments limits the ledger, by the payment rule of
+// ruling R3-6 (paymentRuleSQL): the payment data scope and, for a payment
+// against a request, the request data scope.
+func (s *Store) VendorPayments(ctx context.Context, v Vendor, scope, requestScope string, viewerID int64, limit, offset int) ([]Payment, error) {
 	where := `(py.vendor_id = ? OR (py.vendor_id IS NULL AND ` + paymentPayeeKey + ` = ` + vendorNameKey("?") + `))`
-	inScope, scopeArgs := paymentScopeSQL("py", scope, viewerID)
+	inScope, scopeArgs := paymentRuleSQL("py", scope, requestScope, viewerID)
 	where += ` AND ` + inScope
 	args := append([]any{v.ID, v.Name}, scopeArgs...)
 	args = append(args, limit, max(offset, 0))

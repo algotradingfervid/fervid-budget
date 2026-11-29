@@ -479,6 +479,16 @@ func (a *App) showDuplicateInvoices(r *http.Request, data *PageData, in store.Re
 	return nil
 }
 
+// statutoryDuplicateText is a statutory duplicate refusal as the reader may
+// see it: the store's sentence, which names the matching request, or the
+// showDuplicateInvoices wording when the reader may not open that request.
+func (a *App) statutoryDuplicateText(r *http.Request, dup *store.StatutoryDuplicateError) string {
+	if match, err := a.st.Request(r.Context(), dup.MatchID); err == nil && a.userSeesRequest(auth.CurrentUser(r), match) {
+		return dup.Msg
+	}
+	return "This statutory payment is already on a request you can't open. Check with Accounts that it is not a repeat, then give a reason of at least 10 characters to raise it again."
+}
+
 // requestDuplicateCheck returns the "possible duplicate" warning fragment for
 // the form being filled in. It is only advice: it always answers 200, saving a
 // request never depends on it, and a failed check is logged and shows nothing.
@@ -809,6 +819,8 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 	case !errors.Is(perr, store.ErrNotFound):
 		return PageData{}, perr
 	}
+	// The latest payment is one of RequestPayments.
+	data.PaymentAccess = a.readablePayments(r, req, data.RequestPayments...)
 	return data, nil
 }
 
@@ -1546,7 +1558,33 @@ func (a *App) requestReraise(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	chosen := parseID(r.FormValue("manager_id"))
-	id, created, err := a.st.ReraiseRequest(r.Context(), auth.CurrentUser(r), req.ID, chosen)
+	id, created, err := a.st.ReraiseRequest(r.Context(), auth.CurrentUser(r), req.ID, chosen, r.FormValue("duplicate_reason"))
+	var statutoryDuplicate *store.StatutoryDuplicateError
+	if errors.Is(err, store.ErrDuplicateInvoice) || errors.As(err, &statutoryDuplicate) {
+		// The refusal asks for an override reason, so the page offers the
+		// field, keeps what was typed and names the matching requests the
+		// reader may open (USR-06).
+		data, derr := a.requestDetailData(r, req, req.Number)
+		if derr != nil {
+			a.respondStoreError(w, r, derr)
+			return
+		}
+		data.Error = friendly(err)
+		if statutoryDuplicate != nil {
+			data.Error = a.statutoryDuplicateText(r, statutoryDuplicate)
+		}
+		data.ReraiseDuplicate, data.ReraiseManagerID, data.DuplicateReason = true, chosen, r.FormValue("duplicate_reason")
+		in := store.RequestInput{Type: req.Type, InvoiceNo: req.InvoiceNo, InvoiceDate: req.InvoiceDate}
+		if req.VendorID != nil {
+			in.VendorID = *req.VendorID
+		}
+		if derr := a.showDuplicateInvoices(r, &data, in, req.ID, err); derr != nil {
+			a.respondStoreError(w, r, derr)
+			return
+		}
+		a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
+		return
+	}
 	needsApprover := errors.Is(err, store.ErrReraiseNeedsApprover) || (chosen > 0 && errors.Is(err, store.ErrValidation))
 	if needsApprover || errors.Is(err, store.ErrReraiseNoDefaultApprover) {
 		data, derr := a.requestDetailData(r, req, req.Number)
