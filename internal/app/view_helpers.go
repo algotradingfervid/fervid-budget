@@ -67,8 +67,15 @@ func waitingOn(req store.Request, viewerID int64, perms store.PermissionSet) Wai
 func waitingOnStatus(req store.Request, viewerID int64) Waiting {
 	you := Waiting{Text: "Waiting on you", Class: "you"}
 	// An approved request on hold waits on the requester to answer Accounts'
-	// question, whatever else is true.
+	// question, whatever else is true, and then on Accounts to read the reply.
 	if activeHold(req) {
+		if req.HoldAnswered {
+			whose := req.RequesterName + "'s"
+			if req.RequesterID == viewerID {
+				whose = "your"
+			}
+			return Waiting{Text: "Waiting on Accounts to read " + whose + " reply"}
+		}
 		if req.RequesterID == viewerID {
 			return you
 		}

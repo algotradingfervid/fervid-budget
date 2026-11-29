@@ -1856,7 +1856,7 @@ test.describe('G · the same fact in several places', () => {
     await requester.page.goto('/requests?bucket=open');
     const openRows = await requester.page.locator('.req-card').count();
 
-    expect(needsAction, 'for a scope-own requester the needs-me tile and bucket do agree').toBe(needsMeRows);
+    expect(needsAction, 'the needs-me tile and the tab it links to agree: one count, in the reader\'s own scope').toBe(needsMeRows);
     expect(needsAction, 'one request was returned to this requester').toBe(1);
     expect(openRows, 'the open bucket holds both the pending and the returned request').toBe(2);
     // The returned request is the whole test: a tile that counted only pending,
