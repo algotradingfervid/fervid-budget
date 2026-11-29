@@ -341,7 +341,7 @@ func TestAccountsR3HoldInReviewFollowsTheRequest(t *testing.T) {
 	if r.Status != "accounts_review" || !r.OnHold || r.HoldReason != "Which bank account?" {
 		t.Fatalf("after a declined cancellation: %s on_hold=%v %q, want accounts_review and held", r.Status, r.OnHold, r.HoldReason)
 	}
-	if err := f.s.AccountsSendBack(t.Context(), f.am, id, "Please attach the GST invoice", f.revision(t, id), true); err != nil {
+	if err := f.s.AccountsSendBack(t.Context(), f.am, id, "Please attach the GST invoice", f.revision(t, id), 0, true); err != nil {
 		t.Fatal(err)
 	}
 	if r, err = f.s.Request(t.Context(), id); err != nil {
