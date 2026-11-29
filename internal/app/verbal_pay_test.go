@@ -66,9 +66,15 @@ func TestPayVerbalNeedsTheGrant(t *testing.T) {
 	}
 	queue := s.get("/accounts-queue")
 	mustNotContain(t, "queue without the grant", queue, "Urgent · verbal approval", "tab=verbal")
+	// Ruling R3-16: the tab is answered only for those who can pay from it;
+	// anyone else is moved to a tab they can use, with the reason, and never
+	// sees the verbal rows.
 	resp = s.request(http.MethodGet, "/accounts-queue?tab=verbal", nil, "")
-	requireStatus(t, resp, http.StatusForbidden)
+	requireStatus(t, resp, http.StatusSeeOther)
 	resp.Body.Close()
+	moved := s.get(resp.Header.Get("Location"))
+	mustContain(t, "queue moved off the verbal tab", moved, "You do not have permission to pay on a verbal approval")
+	mustNotContain(t, "queue moved off the verbal tab", moved, requestNumber(26))
 }
 
 func TestAccountsPaysOnVerbalApproval(t *testing.T) {

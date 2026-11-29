@@ -247,7 +247,7 @@
         <label for="amount">Amount <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "amount"}}<span class="field-error-message" id="error-amount">{{.}}</span>{{end}}
         <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="amount" name="amount" inputmode="decimal" value="{{if .RequestRawAmount}}{{.RequestRawAmount}}{{else}}{{amountValue .Request2.Amount}}{{end}}" required
           hx-post="/requests/duplicate-check" hx-include="closest form" hx-target="#dup-check" hx-trigger="blur" {{if index .RequestFieldErrors "amount"}}aria-invalid="true" aria-describedby="error-amount"{{end}}></span>
-        <span class="in-words">{{if .Request2.Amount}}{{inWords .Request2.Amount}}{{else}}Enter the amount you are requesting{{end}}</span>
+        <span class="in-words">{{inWords (or .RequestRawAmount (amountValue .Request2.Amount))}}</span>
       </div>
       <div class="field span-6 m-half">
         <label for="needed-by">Needed by</label>{{with index .RequestFieldErrors "needed-by"}}<span class="field-error-message" id="error-needed-by">{{.}}</span>{{end}}
@@ -257,7 +257,7 @@
       {{if ne (index .Settings "urgency_mode") "disabled"}}
       <div class="field span-12">
         <label class="checkline"><input type="checkbox" name="urgent" {{check .Request2.Urgent}}> Mark this urgent</label>
-        <span class="hint">Urgent requests follow the same approval rules. They send an immediate email to your approver, and to Accounts once approved.</span>
+        <span class="hint">Urgent requests follow the same approval rules. Your approver is notified at once, and Accounts once it is approved.</span>
       </div>
       {{if eq (index .Settings "urgency_mode") "reason"}}
       <div class="field span-12" data-when="urgent:on" {{if not .Request2.Urgent}}hidden{{end}}>
@@ -554,7 +554,7 @@
       <div class="field span-6 money-field">
         <label for="amount">Amount <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "amount"}}<span class="field-error-message" id="error-amount">{{.}}</span>{{end}}
         <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="amount" name="amount" inputmode="decimal" value="{{if .RequestRawAmount}}{{.RequestRawAmount}}{{else}}{{amountValue .Request2.Amount}}{{end}}" required {{if index .RequestFieldErrors "amount"}}aria-invalid="true" aria-describedby="error-amount"{{end}}></span>
-        <span class="in-words">{{if .Request2.Amount}}{{inWords .Request2.Amount}}{{else}}Enter the amount you are requesting{{end}}</span>{{template "you_typed" (dict "Page" $ "Field" "amount")}}
+        <span class="in-words">{{inWords (or .RequestRawAmount (amountValue .Request2.Amount))}}</span>{{template "you_typed" (dict "Page" $ "Field" "amount")}}
       </div>
       <div class="field span-6 m-half">
         <label for="needed">Needed by</label>

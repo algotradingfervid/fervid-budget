@@ -285,8 +285,8 @@ func TestIllegalTransitionRefusalsReadAsSentences(t *testing.T) {
 	cases := []struct{ path, want string }{
 		{fmt.Sprintf("/requests/%d/approve", approvedID), "an approved request cannot be approved"},
 		{fmt.Sprintf("/requests/%d/return", approvedID), "an approved request cannot be returned"},
-		{fmt.Sprintf("/requests/%d/return", partialID), "a completed (partial accepted) request cannot be returned"},
-		{fmt.Sprintf("/requests/%d/cancel", partialID), "a completed (partial accepted) request cannot be cancelled"},
+		{fmt.Sprintf("/requests/%d/return", partialID), "a completed (partly paid) request cannot be returned"},
+		{fmt.Sprintf("/requests/%d/cancel", partialID), "a completed (partly paid) request cannot be cancelled"},
 	}
 	for _, tc := range cases {
 		body := refusal(tc.path, url.Values{"approved_amount": {"1000.00"}, "comment": {"x"}, "reason": {"x"}})
@@ -300,7 +300,7 @@ func TestIllegalTransitionRefusalsReadAsSentences(t *testing.T) {
 		t.Errorf("withdraw refusal: %s", between(t, body, "<main", "</main>"))
 	}
 	body = refusal(fmt.Sprintf("/requests/%d/cancel-request", partialID), url.Values{"reason": {"x"}})
-	if !strings.Contains(body, "a completed (partial accepted) request cannot be sent for cancellation") {
+	if !strings.Contains(body, "a completed (partly paid) request cannot be sent for cancellation") {
 		t.Errorf("cancel-request refusal: %s", between(t, body, "<main", "</main>"))
 	}
 }

@@ -283,6 +283,27 @@ CREATE INDEX IF NOT EXISTS idx_mail_outbox_failed ON mail_outbox(failed_at) WHER
 	return replaceDefaultTemplates(tx, "migration v30", v14PaymentSettledTemplate)
 }
 
+// balanceClosedNotificationSettings is the rule added by v37 (round 3,
+// ACCOUNTS-Q3): a partly paid request was closed with its balance unpaid
+// (CloseBalance). It goes to the requester and the approver, but never to
+// whichever of them closed it: internal/app leaves the closer out. Email is
+// off by default, as for v9's rules.
+var balanceClosedNotificationSettings = []NotificationSetting{
+	{Event: "payment_balance_closed", Label: "Balance closed unpaid", Audience: "Requester + approver",
+		IncludeRequester: true, IncludeManager: true,
+		SubjectTemplate: "{{number}} is closed — the rest of the balance will not be paid",
+		BodyTemplate:    "{{number}} was paid {{paid_amount}} against {{approved_amount}} approved, and it is now closed: the rest will not be paid. The reason is in the request's history.\n\nOpen it: {{link}}"},
+}
+
+// upBalanceClosedNotification is migration v37. It only adds the rule, after
+// v34's. Safe to re-run.
+func upBalanceClosedNotification(tx *sql.Tx) error {
+	return seedNotificationSettings(tx, balanceClosedNotificationSettings,
+		len(defaultNotificationSettings)+len(auditNotificationSettings)+len(reassignmentNotificationSettings)+
+			len(verbalApprovalNotificationSettings)+len(accountsManagerNotificationSettings)+len(mailOutboxNotificationSettings)+
+			len(holdAnsweredNotificationSettings))
+}
+
 // seedNotificationSettings inserts event rules without ever overwriting one.
 //
 // ON CONFLICT DO NOTHING, never DO UPDATE: an installed database has an

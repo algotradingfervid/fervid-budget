@@ -34,8 +34,8 @@
     <thead><tr><th>Category · default authority</th><th>Period · budget</th><th class="c">Active</th>{{if $edit}}<th></th>{{end}}</tr></thead>
     <tbody>{{range .StatutoryCategories}}<tr>
       <td class="t-lead" data-label="Category">{{if $edit}}<div class="cat-cell">
-        <input form="sc-{{.ID}}" name="name" aria-label="Name for {{.Code}}" value="{{.Name}}" required>
-        <input form="sc-{{.ID}}" name="default_authority" aria-label="Default authority for {{.Code}}" value="{{.DefaultAuthority}}">
+        <input form="sc-{{.ID}}" name="name" aria-label="Name for {{.Code}}" value="{{.Name}}" maxlength="120" required>
+        <input form="sc-{{.ID}}" name="default_authority" aria-label="Default authority for {{.Code}}" value="{{.DefaultAuthority}}" maxlength="120">
         <span class="t-sub">code <code>{{.Code}}</code> · never changes</span></div>
       {{else}}{{.Name}}<span class="t-sub">{{.DefaultAuthority}} · code <code>{{.Code}}</code></span>{{end}}</td>
       <td data-label="Period · budget">{{if eq .PeriodKind "month"}}Month{{else}}Quarter or financial year{{end}}<span class="t-sub">{{if .CountsInBudget}}Counts on project heads (split){{else}}Outside budget{{end}}</span></td>

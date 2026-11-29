@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"fervidbudget/internal/money"
 )
@@ -104,7 +103,7 @@ func statusPhrase(status string) string {
 	case "partial_review":
 		return "a request in partial review"
 	case "completed_partial":
-		return "a completed (partial accepted) request"
+		return "a completed (partly paid) request"
 	}
 	return "a " + strings.ReplaceAll(status, "_", " ") + " request"
 }
@@ -336,7 +335,7 @@ func (s *Store) ApproveRequest(ctx context.Context, actor User, id, approvedAmou
 // refusal when it is blank. Only the request's approver may decide.
 func (s *Store) decideRequest(ctx context.Context, actor User, id int64, to, action, reason, missingMsg string, revisions ...string) error {
 	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	if IsBlank(reason) {
 		return fmt.Errorf("%w: %s", ErrValidation, missingMsg)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
@@ -425,7 +424,7 @@ var reassignableStatuses = map[string]bool{
 // approver must be able to approve.
 func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerID int64, reason string, asAdministrator bool) error {
 	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	if IsBlank(reason) {
 		return fmt.Errorf("%w: a reason is required to reassign", ErrValidation)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
@@ -471,7 +470,7 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 		reasonSQL = ``
 		args = []any{newManagerID, id, before.Status, before.ManagerID}
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET manager_id=?, `+reasonSQL+`reminder_last_sent=NULL, updated_at=CURRENT_TIMESTAMP
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET manager_id=?, `+reasonSQL+restartReminderSQL+`updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status=? AND manager_id=?`, args...)
 	if err != nil {
 		return classify(err)
@@ -585,7 +584,11 @@ var ErrReraiseNoDefaultApprover = fmt.Errorf("%w: The approver of this request c
 // may still approve it (approverSQL), or goes to the requester's default
 // approver if that person may; with neither, it is refused with
 // ErrReraiseNeedsApprover so the requester can choose one.
-func (s *Store) ReraiseRequest(ctx context.Context, actor User, id, managerID int64) (int64, bool, error) {
+//
+// The copy keeps the original's duplicate override reason unless the
+// requester gives one (duplicateReason, blank for none): a duplicate refusal
+// asks for it, as it would on a new request (USR-06).
+func (s *Store) ReraiseRequest(ctx context.Context, actor User, id, managerID int64, duplicateReason string) (int64, bool, error) {
 	required, err := s.attachmentsRequired(ctx)
 	if err != nil {
 		return 0, false, err
@@ -621,9 +624,12 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id, managerID in
 		return 0, false, err
 	}
 	// The override reason the original was accepted with lets the copy past
-	// the same duplicate checks.
+	// the same duplicate checks, unless the requester gave a new one.
 	if err := tx.QueryRowContext(ctx, `SELECT duplicate_override_reason FROM payment_requests WHERE id=?`, id).Scan(&srcIn.DuplicateReason); err != nil {
 		return 0, false, err
+	}
+	if strings.TrimSpace(duplicateReason) != "" {
+		srcIn.DuplicateReason = duplicateReason
 	}
 	// The requester cannot correct the copy before it is raised, so a
 	// required-by date that has passed since is not held against it (R2-8);
@@ -669,8 +675,8 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id, managerID in
   vendor_id, vendor_payee, short_title, amount, purpose, needed_by, invoice_no, invoice_date, expense_date,
   advance_reason, counterparty, expected_return_date, repayment_notes, urgent, urgency_reason,
   attachment_exception_reason, requester_id, ?, CURRENT_TIMESTAMP,
-  statutory_category, statutory_period, challan_ref, penalty_amount, duplicate_override_reason, id, invoice_key
- FROM payment_requests WHERE id=? AND status='rejected' AND requester_id=?`, number, in.ManagerID, id, actor.ID)
+  statutory_category, statutory_period, challan_ref, penalty_amount, ?, id, invoice_key
+ FROM payment_requests WHERE id=? AND status='rejected' AND requester_id=?`, number, in.ManagerID, strings.TrimSpace(in.DuplicateReason), id, actor.ID)
 	// The unique index on reraised_from_id is only a backstop: _txlock=immediate
 	// serialises writers, so the lookup above always sees an earlier copy; if it
 	// ever fired, classify would report it as ErrDuplicate.
@@ -731,7 +737,7 @@ func requestInputOf(r Request) RequestInput {
 // (DecideCancellation). A request with money already paid cannot be cancelled.
 func (s *Store) RequestCancellation(ctx context.Context, actor User, id int64, reason string) error {
 	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	if IsBlank(reason) {
 		return fmt.Errorf("%w: say why it should be cancelled", ErrValidation)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
@@ -791,7 +797,7 @@ func (s *Store) RequestCancellation(ctx context.Context, actor User, id int64, r
 // revision the approver saw, like approve, return and reject.
 func (s *Store) DecideCancellation(ctx context.Context, actor User, id int64, accept bool, note string, revisions ...string) error {
 	note = strings.TrimSpace(note)
-	if !accept && note == "" {
+	if !accept && IsBlank(note) {
 		return fmt.Errorf("%w: say why it should still be paid", ErrValidation)
 	}
 	if err := checkLength("note", note, MaxReasonRunes); err != nil {
@@ -877,7 +883,7 @@ func (s *Store) DecideCancellation(ctx context.Context, actor User, id int64, ac
 // saw. Any Accounts hold is cleared, since a cancelled request cannot be on hold.
 func (s *Store) CancelRequest(ctx context.Context, actor User, id int64, reason string, revisions ...string) error {
 	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	if IsBlank(reason) {
 		return fmt.Errorf("%w: a reason is required to cancel a request", ErrValidation)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
@@ -932,7 +938,7 @@ func (s *Store) CancelRequest(ctx context.Context, actor User, id int64, reason 
 // amount or changes a recorded payment. The actor must still be able to see the
 // request, be its approver, and there must be a balance left to pay.
 func (s *Store) ContinuePartial(ctx context.Context, actor User, id int64, note string) error {
-	if strings.TrimSpace(note) == "" {
+	if IsBlank(note) {
 		return fmt.Errorf("%w: explain when the remaining balance should be paid", ErrValidation)
 	}
 	if err := checkLength("note", note, MaxReasonRunes); err != nil {
@@ -1010,7 +1016,7 @@ func MayCloseBalance(ps PermissionSet, uid int64, r Request) bool {
 // least MinCloseReasonRunes characters, is recorded in its history.
 func (s *Store) CloseBalance(ctx context.Context, actor User, id int64, reason string) error {
 	reason = strings.TrimSpace(reason)
-	if utf8.RuneCountInString(reason) < MinCloseReasonRunes {
+	if visibleRunes(reason) < MinCloseReasonRunes {
 		return fmt.Errorf("%w: Write why the balance will not be paid, in at least %d characters.", ErrValidation, MinCloseReasonRunes)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {

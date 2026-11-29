@@ -481,6 +481,11 @@ type PaymentListOptions struct {
 	// scope sees an empty ledger, never every payment.
 	Scope    string
 	ViewerID int64
+	// RequestScope is the viewer's request data scope. A payment against a
+	// request is listed only when this scope reaches that request too, the
+	// request half of the payment rule (ruling R3-6), so the ledger lists
+	// exactly the payments whose page opens. "" reaches no request.
+	RequestScope string
 	// ExcludeRecoverable leaves out payments that settle a recoverable request.
 	// The variance grid sets it: a recoverable is a deposit, not budget spend.
 	ExcludeRecoverable bool
@@ -708,10 +713,6 @@ type RequestListOptions struct {
 	Limit       int
 }
 
-// StaleReservation is how long a reservation may sit before the queue nudges.
-// Nothing is ever released automatically — a bank transfer may be under way.
-const StaleReservation = 24 * time.Hour
-
 // LinkableOptions selects rows for the Accounts queue and the payment picker.
 type LinkableOptions struct {
 	Scope    string // the viewer's request data scope (ScopeOwn | ScopeAssigned | ScopeAll), from auth.Scope
@@ -749,6 +750,10 @@ type LinkableSet struct {
 	Available   []Request
 	Unavailable []Request
 	Counts      LinkableCounts
+	// Reminders are the thresholds the counts were drawn with, so the queue's
+	// stale banner and Resume links follow the same rule (StaleBefore). Zero
+	// with NoCounts.
+	Reminders ReminderThresholds
 	// Total is how many rows the tab and search match, ignoring Limit and
 	// Offset; Offset and Limit are as applied. Truncated reports that matching
 	// rows are on other pages, as on RequestPage.

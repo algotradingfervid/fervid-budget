@@ -10,7 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
+	"unicode/utf8"
 )
 
 // accountsManagerExistsSQL is true when an active user holds
@@ -53,6 +53,11 @@ func (s *Store) SetAccountsReviewEnabled(ctx context.Context, actor User, on boo
 	if err != nil {
 		return err
 	}
+	// A save that leaves the switch as it was writes nothing, so the audit
+	// log shows only real changes (ADM-11).
+	if (prev == "1") == on {
+		return nil
+	}
 	value, word := "0", "off"
 	if on {
 		value, word = "1", "on"
@@ -73,26 +78,47 @@ func (s *Store) SetAccountsReviewEnabled(ctx context.Context, actor User, on boo
 // category: its name, default authority, active flag and sort order. The code,
 // period kind and budget scope are fixed rules, so there is no way to change
 // them here and no way to add a category (id 0 is refused).
+//
+// The name and authority lose invisible characters and repeated spaces, are
+// at most MaxNameLength characters, and the name may not be another
+// category's once case and spacing are ignored (R3-15): the request form
+// offers categories by name.
 func (s *Store) UpsertStatutoryCategory(ctx context.Context, actor User, id int64, name, defaultAuthority string, active bool, sortOrder int) (int64, error) {
-	name = strings.TrimSpace(name)
-	defaultAuthority = strings.TrimSpace(defaultAuthority)
+	name = CleanToken(name)
+	defaultAuthority = CleanToken(defaultAuthority)
 	if id == 0 {
 		return 0, fmt.Errorf("%w: Statutory categories are fixed. Edit an existing one.", ErrValidation)
 	}
 	if name == "" {
 		return 0, fmt.Errorf("%w: A statutory category needs a name.", ErrValidation)
 	}
+	if utf8.RuneCountInString(name) > MaxNameLength || utf8.RuneCountInString(defaultAuthority) > MaxNameLength {
+		return 0, fmt.Errorf("%w: Keep a statutory category's name and default authority within %d characters each.", ErrValidation, MaxNameLength)
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
+	taken, err := nameTakenTx(ctx, tx, name, `SELECT name FROM statutory_categories WHERE id<>?`, id)
+	if err != nil {
+		return 0, err
+	}
+	if taken {
+		return 0, fmt.Errorf("%w: Another statutory category is already named %s. Choose a different name.", ErrValidation, name)
+	}
 	before, err := scanStatutoryCategory(tx.QueryRowContext(ctx, statutoryCategorySelect+` WHERE id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrNotFound
 	}
 	if err != nil {
 		return 0, err
+	}
+	after := before
+	after.Name, after.DefaultAuthority, after.Active, after.SortOrder = name, defaultAuthority, active, sortOrder
+	// A save that changes nothing writes nothing (ADM-11).
+	if after == before {
+		return id, nil
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE statutory_categories SET name=?, default_authority=?, active=?, sort_order=? WHERE id=?`,
 		name, defaultAuthority, boolInt(active), sortOrder, id)
@@ -102,16 +128,21 @@ func (s *Store) UpsertStatutoryCategory(ctx context.Context, actor User, id int6
 	if err := affectedOne(res); err != nil {
 		return 0, err
 	}
-	after := before
-	after.Name, after.DefaultAuthority, after.Active, after.SortOrder = name, defaultAuthority, active, sortOrder
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "update", "statutory_category", &id,
-		actor.Name+" saved statutory category "+name).withChange(before, after)); err != nil {
+		actor.Name+" saved statutory category "+name).withChange(statutoryCategoryAudit(before), statutoryCategoryAudit(after))); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
 	return id, nil
+}
+
+// statutoryCategoryAudit is a statutory category as its audit row records it,
+// with the snake_case keys the other rows use.
+func statutoryCategoryAudit(c StatutoryCategory) map[string]any {
+	return map[string]any{"id": c.ID, "code": c.Code, "name": c.Name, "period_kind": c.PeriodKind,
+		"budget_scope": c.BudgetScope, "default_authority": c.DefaultAuthority, "active": c.Active, "sort_order": c.SortOrder}
 }
 
 // reservationsHeldQ lists, through q, the requests held to pay by the users

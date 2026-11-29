@@ -200,6 +200,17 @@ func (a *App) adminNotificationEventSave(w http.ResponseWriter, r *http.Request)
 // server log only.
 func (a *App) adminNotificationsTest(w http.ResponseWriter, r *http.Request) {
 	user := auth.CurrentUser(r)
+	// A test email goes through the stored SMTP settings to any address, so
+	// it is the Admin's, like the settings themselves (R3-1).
+	admin, err := a.st.IsBuiltInAdmin(r.Context(), user.ID)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if !admin {
+		a.renderAdminNotificationsPage(w, r, http.StatusForbidden, PageData{Error: "Only the Admin can send a test email."})
+		return
+	}
 	to := strings.TrimSpace(r.FormValue("test_to"))
 	if to == "" {
 		to = user.Email

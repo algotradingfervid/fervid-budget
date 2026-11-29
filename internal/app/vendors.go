@@ -38,12 +38,7 @@ func (a *App) vendorsList(w http.ResponseWriter, r *http.Request) {
 		Limit:        vendorListPageSize,
 		Offset:       max(int(parseID(query.Get("offset"))), 0),
 	}
-	vendors, err := a.st.ListVendors(r.Context(), opt, perms)
-	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
-	}
-	totals, err := a.st.VendorListTotals(r.Context(), opt, perms)
+	vendors, totals, err := a.st.VendorListPage(r.Context(), opt, perms)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -222,6 +217,16 @@ func (a *App) vendorUpdate(w http.ResponseWriter, r *http.Request) {
 		a.renderVendorForm(w, r, http.StatusBadRequest, vendorFromInput(id, in), true, fields, msg)
 		return
 	}
+	// So is a name another vendor has, such as a stored twin (R3-15).
+	if err := a.st.CheckVendorName(r.Context(), id, in.Name); err != nil {
+		if _, ok := userError(err); !ok {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		fields, msg := vendorRefusal(err)
+		a.renderVendorForm(w, r, http.StatusBadRequest, vendorFromInput(id, in), true, fields, msg)
+		return
+	}
 	if asked, err := a.vendorDeactivationNeedsConfirm(w, r, id, in); asked || err != nil {
 		if err != nil {
 			a.respondStoreError(w, r, err)
@@ -309,6 +314,10 @@ func vendorRefusal(err error) (store.VendorFieldErrors, string) {
 	var fields store.VendorFieldErrors
 	if errors.As(err, &fields) {
 		return fields, ""
+	}
+	var taken store.VendorNameTakenError
+	if errors.As(err, &taken) {
+		return nil, taken.Message()
 	}
 	return nil, friendly(err)
 }
@@ -459,7 +468,7 @@ func (a *App) vendorRelated(w http.ResponseWriter, r *http.Request) {
 		data.Requests, data.Page = page.Requests, page
 	case "payments":
 		// The same matching rule as the list's "Paid this year" (R1-11).
-		data.Payments, err = a.st.VendorPayments(r.Context(), v, perms.Scope("payment"), u.ID, 51, offset)
+		data.Payments, err = a.st.VendorPayments(r.Context(), v, perms.Scope("payment"), perms.Scope("request"), u.ID, 51, offset)
 		if len(data.Payments) > 50 {
 			data.Page.Truncated = true
 			data.Payments = data.Payments[:50]

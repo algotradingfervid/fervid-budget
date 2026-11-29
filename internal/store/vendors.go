@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // The vendor master: list, search, create and update vendors.
@@ -181,7 +182,7 @@ func vendorNameKey(name string) string { return `lower(trim(` + name + `))` }
 // idx_payments_paid_on serves it: each pair of ? is the year and the next year.
 // The unary + on the IS NULL tests keeps the planner off idx_payments_voided
 // and idx_payments_vendor, whose NULLs cover most of the ledger.
-var vendorPaidCTE = `WITH vendor_paid(vendor_id, amount) AS MATERIALIZED (
+var vendorPaidCTE = `vendor_paid(vendor_id, amount) AS MATERIALIZED (
 	SELECT vendor_id, SUM(amount) FROM (
 		SELECT py.vendor_id AS vendor_id, py.amount AS amount FROM payments py
 		 WHERE py.vendor_id IS NOT NULL AND +py.voided_at IS NULL AND py.paid_on >= ? AND py.paid_on < ?
@@ -193,14 +194,16 @@ var vendorPaidCTE = `WITH vendor_paid(vendor_id, amount) AS MATERIALIZED (
 		JOIN vendors nv ON ` + vendorNameKey("nv.name") + ` = byname.payee)
 	GROUP BY vendor_id) `
 
-// vendorOpenRequests is the list screen's "Open requests" column: the vendor's
+// vendorOpenCTE is the list screen's "Open requests" column: each vendor's
 // requests whose status is in requestBuckets["open"], the same set behind
-// /requests?bucket=open, so the count always matches that list.
+// /requests?bucket=open, so the count always matches that list. They are
+// counted once, grouped by vendor, and joined: a count per vendor row fetched
+// every request the vendor ever had to test its status (PERF-06).
 // vendorOpenStatuses holds the bind arguments in the same order.
-var vendorOpenRequests, vendorOpenStatuses = buildVendorOpenRequests()
+var vendorOpenCTE, vendorOpenStatuses = buildVendorOpenCTE()
 
-// buildVendorOpenRequests builds vendorOpenRequests and its arguments.
-func buildVendorOpenRequests() (string, []any) {
+// buildVendorOpenCTE builds vendorOpenCTE and its arguments.
+func buildVendorOpenCTE() (string, []any) {
 	statuses := append([]string(nil), requestBuckets["open"]...)
 	sort.Strings(statuses) // deterministic SQL text, whatever order the map holds
 	args := make([]any, 0, len(statuses))
@@ -208,14 +211,15 @@ func buildVendorOpenRequests() (string, []any) {
 		args = append(args, st)
 	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(statuses)), ",")
-	return `,(SELECT COUNT(*) FROM payment_requests pr
-		WHERE pr.vendor_id = v.id AND pr.status IN (` + placeholders + `))`, args
+	return `vendor_open(vendor_id, n) AS MATERIALIZED (SELECT vendor_id, COUNT(*) FROM payment_requests
+		WHERE vendor_id IS NOT NULL AND status IN (` + placeholders + `) GROUP BY vendor_id)`, args
 }
 
 // scanVendor reads one row. withBank and withTotals must match the projection
 // vendorSelect produced, so the scan targets and the column list can never
 // drift apart.
-func scanVendor(scanner rowScanner, withBank, withTotals bool) (Vendor, error) {
+// extra are scan targets for any columns after those.
+func scanVendor(scanner rowScanner, withBank, withTotals bool, extra ...any) (Vendor, error) {
 	var v Vendor
 	dest := []any{
 		&v.ID, &v.Name, &v.DisplayName, &v.VendorType, &v.Status, &v.Categories,
@@ -233,7 +237,7 @@ func scanVendor(scanner rowScanner, withBank, withTotals bool) (Vendor, error) {
 	if withTotals {
 		dest = append(dest, &v.PaidThisYear, &v.OpenRequests)
 	}
-	if err := scanner.Scan(dest...); err != nil {
+	if err := scanner.Scan(append(dest, extra...)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return v, ErrNotFound
 		}
@@ -256,24 +260,40 @@ func (s *Store) Vendor(ctx context.Context, id int64, perms PermissionSet) (Vend
 // from opt.Offset. It applies the same bank gate as Vendor: one screen cannot
 // become a side door onto another's secret.
 func (s *Store) ListVendors(ctx context.Context, opt VendorListOptions, perms PermissionSet) ([]Vendor, error) {
+	vendors, _, err := s.VendorListPage(ctx, opt, perms)
+	return vendors, err
+}
+
+// VendorListPage is ListVendors' page and VendorListTotals' footer from one
+// statement, so the year's payments are totalled once per view (PERF-06).
+// Each row carries the footer as window totals over the whole filter; a page
+// past the end has no row to carry them, so they are counted separately.
+func (s *Store) VendorListPage(ctx context.Context, opt VendorListOptions, perms PermissionSet) ([]Vendor, VendorListTotals, error) {
 	withBank := canSeeBank(perms)
-	paidVisible, requestVisible := canSeeVendorTotals(perms)
+	totals := VendorListTotals{}
+	totals.PaidVisible, totals.RequestsVisible = canSeeVendorTotals(perms)
 	query, args := vendorListQuery(opt, perms)
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, totals, err
 	}
 	defer rows.Close()
 	var out []Vendor
 	for rows.Next() {
-		v, err := scanVendor(rows, withBank, true)
+		v, err := scanVendor(rows, withBank, true, &totals.Count, &totals.PaidThisYear, &totals.OpenRequests)
 		if err != nil {
-			return nil, err
+			return nil, totals, err
 		}
-		v.PaidTotalVisible, v.RequestTotalVisible = paidVisible, requestVisible
+		v.PaidTotalVisible, v.RequestTotalVisible = totals.PaidVisible, totals.RequestsVisible
 		out = append(out, v)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, totals, err
+	}
+	if len(out) == 0 && opt.Offset > 0 {
+		totals, err = s.VendorListTotals(ctx, opt, perms)
+	}
+	return out, totals, err
 }
 
 // canSeeVendorTotals reports whether the list may show "Paid this year" and
@@ -308,14 +328,16 @@ func (s *Store) VendorListTotals(ctx context.Context, opt VendorListOptions, per
 	return out, err
 }
 
-// vendorListQuery builds ListVendors' SQL and its arguments: the filter, in
-// name order, one page of it.
+// vendorListQuery builds VendorListPage's SQL and its arguments: the filter,
+// in name order, one page of it, each row followed by the count, paid and
+// open-request totals of the whole filter.
 func vendorListQuery(opt VendorListOptions, perms PermissionSet) (string, []any) {
 	if opt.Limit <= 0 {
 		opt.Limit = 300
 	}
 	query, args := vendorListFilter(opt, perms)
-	return query + ` ORDER BY name COLLATE NOCASE LIMIT ? OFFSET ?`, append(args, opt.Limit, max(opt.Offset, 0))
+	return `SELECT *, COUNT(*) OVER (), SUM(paid_this_year) OVER (), SUM(open_requests) OVER () FROM (` + query + `)
+		ORDER BY name COLLATE NOCASE LIMIT ? OFFSET ?`, append(args, opt.Limit, max(opt.Offset, 0))
 }
 
 // vendorListFilter is every vendor opt matches, with the paid-this-year and
@@ -323,20 +345,25 @@ func vendorListQuery(opt VendorListOptions, perms PermissionSet) (string, []any)
 // unlimited.
 func vendorListFilter(opt VendorListOptions, perms PermissionSet) (string, []any) {
 	// Parameters bind in the order the SQL text names them: the year range
-	// (twice, in the WITH clause), then the open-status list in the projection, then
-	// the WHERE parameters.
+	// (twice) and the open-status list, both in the WITH clause, then the
+	// WHERE parameters.
 	var args []any
-	with, paidProjection, paidJoin, requestProjection := "", ",0 AS paid_this_year", "", ",0 AS open_requests"
+	var ctes []string
+	paidProjection, paidJoin, requestProjection, requestJoin := ",0 AS paid_this_year", "", ",0 AS open_requests", ""
 	paidVisible, requestVisible := canSeeVendorTotals(perms)
 	if paidVisible {
-		with, paidProjection, paidJoin = vendorPaidCTE, ",COALESCE(vp.amount,0) AS paid_this_year", ` LEFT JOIN vendor_paid vp ON vp.vendor_id = v.id`
+		ctes, paidProjection, paidJoin = append(ctes, vendorPaidCTE), ",COALESCE(vp.amount,0) AS paid_this_year", ` LEFT JOIN vendor_paid vp ON vp.vendor_id = v.id`
 		year := time.Now().Year()
 		from, to := strconv.Itoa(year), strconv.Itoa(year+1)
 		args = append(args, from, to, from, to)
 	}
 	if requestVisible {
-		requestProjection = vendorOpenRequests + ` AS open_requests`
+		ctes, requestProjection, requestJoin = append(ctes, vendorOpenCTE), ",COALESCE(vo.n,0) AS open_requests", ` LEFT JOIN vendor_open vo ON vo.vendor_id = v.id`
 		args = append(args, vendorOpenStatuses...)
+	}
+	with := ""
+	if len(ctes) > 0 {
+		with = `WITH ` + strings.Join(ctes, `, `) + ` `
 	}
 	var where []string
 	switch strings.ToLower(strings.TrimSpace(opt.Status)) {
@@ -364,7 +391,7 @@ func vendorListFilter(opt VendorListOptions, perms PermissionSet) (string, []any
 		where = append(where, `trim(gstin)=''`)
 	}
 
-	query := with + `SELECT ` + vendorSelect(canSeeBank(perms)) + paidProjection + requestProjection + ` FROM vendors v` + paidJoin
+	query := with + `SELECT ` + vendorSelect(canSeeBank(perms)) + paidProjection + requestProjection + ` FROM vendors v` + paidJoin + requestJoin
 	if len(where) > 0 {
 		query += ` WHERE ` + strings.Join(where, ` AND `)
 	}
@@ -527,9 +554,10 @@ func CheckVendorInput(in VendorInput) error {
 
 // normalizeVendorInput trims every field and applies the two defaults the
 // approved form itself defaults to, then validates. Returning a cleaned copy
-// keeps the caller's value untouched.
+// keeps the caller's value untouched. The name is cleaned by
+// CleanLine, so a name of invisible characters alone is blank (R3-15).
 func normalizeVendorInput(in VendorInput) (VendorInput, error) {
-	in.Name = strings.TrimSpace(in.Name)
+	in.Name = CleanLine(in.Name)
 	in.DisplayName = strings.TrimSpace(in.DisplayName)
 	in.VendorType = strings.ToLower(strings.TrimSpace(in.VendorType))
 	in.Status = strings.ToLower(strings.TrimSpace(in.Status))
@@ -556,6 +584,12 @@ func normalizeVendorInput(in VendorInput) (VendorInput, error) {
 	}
 	if in.Name == "" {
 		return in, wrapValidation("a vendor name is required")
+	}
+	if utf8.RuneCountInString(in.Name) > MaxNameLength {
+		return in, NameTooLongError{Kind: "vendor"}
+	}
+	if err := checkVendorText(in); err != nil {
+		return in, err
 	}
 	if !slices.Contains(vendorTypes, in.VendorType) {
 		return in, wrapValidation("vendor type must be company, proprietor or individual")
@@ -605,9 +639,9 @@ func validTDSRate(rate string) bool {
 	return err == nil && f <= 100
 }
 
-// validVendorEmail reports whether email is one bare address, with no display
-// name: the form has room for one contact address.
-func validVendorEmail(email string) bool {
+// validOneEmail reports whether email is one bare address, with no display
+// name: a vendor's contact address, or a user's sign-in and mail address.
+func validOneEmail(email string) bool {
 	addr, err := mail.ParseAddress(email)
 	return err == nil && addr.Name == "" && addr.Address == email
 }
@@ -625,7 +659,7 @@ func vendorFieldErrors(in VendorInput) VendorFieldErrors {
 	check("gstin", in.GSTIN, gstinPattern.MatchString(in.GSTIN), "a GSTIN is 15 characters in the form 29AABCS1429B1ZQ; leave it blank if the vendor has none")
 	check("pan", in.PAN, panPattern.MatchString(in.PAN), "a PAN is five letters, four digits and a letter, such as AABCS1429B")
 	check("tds_rate", in.TDSRate, validTDSRate(in.TDSRate), "the TDS rate is a percentage from 0 to 100, such as 2 or 1.5")
-	check("email", in.Email, validVendorEmail(in.Email), "enter one email address, such as accounts@example.com")
+	check("email", in.Email, validOneEmail(in.Email), "enter one email address, such as accounts@example.com")
 	if b := in.Bank; b != nil {
 		check("bank_account_number", b.AccountNumber, accountPattern.MatchString(b.AccountNumber), "an account number is 9 to 18 digits")
 		check("bank_ifsc", b.IFSC, ifscPattern.MatchString(b.IFSC), "an IFSC is four letters, a zero and six letters or digits, such as HDFC0000521")
@@ -663,9 +697,51 @@ func wrapValidation(msg string) error {
 	return fmt.Errorf("%w: %s", ErrValidation, msg)
 }
 
-// CreateVendor inserts a vendor. The case-insensitive unique index on name is
-// what actually rejects a duplicate — checking first and inserting after is a
-// race, so the constraint decides and classify turns it into ErrDuplicate.
+// vendorNameTaken refuses name when a vendor other than id has the same
+// NameKey (R3-15), naming that vendor. q is the caller's write transaction,
+// or the database for CheckVendorName's early check.
+func vendorNameTaken(ctx context.Context, q rowQuerier, name string, id int64) error {
+	var other string
+	err := q.QueryRowContext(ctx, `SELECT name FROM vendors WHERE name_key=? AND id<>? ORDER BY id LIMIT 1`, NameKey(name), id).Scan(&other)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return VendorNameTakenError{Other: other}
+}
+
+// VendorNameTakenError refuses a vendor name another vendor already has once
+// case, spacing and invisible characters are ignored. It is an ErrDuplicate,
+// as the unique index's refusal is, and names the other vendor so the form
+// can say which one to rename.
+type VendorNameTakenError struct{ Other string }
+
+// Message is the sentence the vendor form shows.
+func (e VendorNameTakenError) Message() string {
+	return fmt.Sprintf("Another vendor, %s, already has this name. Rename one of them.", e.Other)
+}
+
+func (e VendorNameTakenError) Error() string { return ErrDuplicate.Error() + ": " + e.Message() }
+
+// Is makes errors.Is(err, ErrDuplicate) true for a VendorNameTakenError.
+func (e VendorNameTakenError) Is(target error) bool { return target == ErrDuplicate }
+
+// CheckVendorName runs the save's name check without saving, so the vendor
+// form can refuse a name another vendor has (a twin v36 listed, say) before
+// it asks to confirm a deactivation that would only end in that refusal.
+func (s *Store) CheckVendorName(ctx context.Context, id int64, name string) error {
+	return vendorNameTaken(ctx, s.db, CleanLine(name), id)
+}
+
+// CreateVendor inserts a vendor, refusing a name another vendor already has
+// once case, spacing and invisible characters are ignored (vendorNameTaken,
+// run inside the write transaction, which holds SQLite's write lock from
+// BEGIN, so no other save slips in between). A stored pair of twins (listed
+// by v36 in the audit log) is refused on its next save until one is renamed.
+// The unique index on lower(name) stays as a backstop and classify turns it
+// into ErrDuplicate.
 func (s *Store) CreateVendor(ctx context.Context, actor User, in VendorInput) (int64, error) {
 	in, err := normalizeVendorInput(in)
 	if err != nil {
@@ -676,13 +752,16 @@ func (s *Store) CreateVendor(ctx context.Context, actor User, in VendorInput) (i
 		return 0, err
 	}
 	defer tx.Rollback()
+	if err := vendorNameTaken(ctx, tx, in.Name, 0); err != nil {
+		return 0, err
+	}
 
 	res, err := tx.ExecContext(ctx, `INSERT INTO vendors(
-		name,display_name,vendor_type,status,categories,
+		name,name_key,display_name,vendor_type,status,categories,
 		gstin,pan,msme_udyam,tds_section,tds_rate,
 		contact_person,phone,email,address,city,state,state_code,notes)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		in.Name, in.DisplayName, in.VendorType, in.Status, in.Categories,
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		in.Name, NameKey(in.Name), in.DisplayName, in.VendorType, in.Status, in.Categories,
 		in.GSTIN, in.PAN, in.MSMEUdyam, in.TDSSection, in.TDSRate,
 		in.ContactPerson, in.Phone, in.Email, in.Address, in.City, in.State, in.StateCode, in.Notes)
 	if err != nil {
@@ -740,13 +819,16 @@ func (s *Store) UpdateVendor(ctx context.Context, actor User, id int64, in Vendo
 	}
 	before := vendorAuditPayload(vendorAuditInput(beforeVendor), false)
 	bankChanged := bankTouched && normalizedVendorBank(*in.Bank) != normalizedVendorBank(*beforeVendor.Bank)
+	if err := vendorNameTaken(ctx, tx, in.Name, id); err != nil {
+		return err
+	}
 
 	if _, err := tx.ExecContext(ctx, `UPDATE vendors SET
-		name=?,display_name=?,vendor_type=?,status=?,categories=?,
+		name=?,name_key=?,display_name=?,vendor_type=?,status=?,categories=?,
 		gstin=?,pan=?,msme_udyam=?,tds_section=?,tds_rate=?,
 		contact_person=?,phone=?,email=?,address=?,city=?,state=?,state_code=?,notes=?,
 		updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-		in.Name, in.DisplayName, in.VendorType, in.Status, in.Categories,
+		in.Name, NameKey(in.Name), in.DisplayName, in.VendorType, in.Status, in.Categories,
 		in.GSTIN, in.PAN, in.MSMEUdyam, in.TDSSection, in.TDSRate,
 		in.ContactPerson, in.Phone, in.Email, in.Address, in.City, in.State, in.StateCode, in.Notes,
 		id); err != nil {
@@ -822,8 +904,11 @@ func normalizedVendorBank(v VendorBank) VendorBank {
 
 // escapeLike neutralises the wildcards in a user-supplied search term so a
 // query for "100%" is a search, not a match-everything. Mirrors ListPayments.
+// It does not change case: LIKE already ignores ASCII case, and folding only
+// the search text (Go lower-cases "É", SQLite does not) made a name typed as
+// displayed find nothing (QUA-05).
 func escapeLike(q string) string {
-	q = strings.ToLower(strings.TrimSpace(q))
+	q = strings.TrimSpace(q)
 	if q == "" {
 		return ""
 	}
@@ -832,12 +917,12 @@ func escapeLike(q string) string {
 
 // VendorPayments is the vendor's Payments tab: the payments the shared rule
 // (see paymentPayeeKey) gives vendor v, voided ones included, newest first,
-// limited to the viewer's payment data scope exactly as ListPayments limits
-// the ledger: "own" and "assigned" keep the payments the viewer entered, only
-// ScopeAll is unrestricted, and any other scope reads no rows.
-func (s *Store) VendorPayments(ctx context.Context, v Vendor, scope string, viewerID int64, limit, offset int) ([]Payment, error) {
+// limited exactly as ListPayments limits the ledger, by the payment rule of
+// ruling R3-6 (paymentRuleSQL): the payment data scope and, for a payment
+// against a request, the request data scope.
+func (s *Store) VendorPayments(ctx context.Context, v Vendor, scope, requestScope string, viewerID int64, limit, offset int) ([]Payment, error) {
 	where := `(py.vendor_id = ? OR (py.vendor_id IS NULL AND ` + paymentPayeeKey + ` = ` + vendorNameKey("?") + `))`
-	inScope, scopeArgs := paymentScopeSQL("py", scope, viewerID)
+	inScope, scopeArgs := paymentRuleSQL("py", scope, requestScope, viewerID)
 	where += ` AND ` + inScope
 	args := append([]any{v.ID, v.Name}, scopeArgs...)
 	args = append(args, limit, max(offset, 0))

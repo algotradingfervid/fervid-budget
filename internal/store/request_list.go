@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // openStatuses are the states from which a request can still end in a
@@ -29,7 +30,10 @@ var requestBuckets = map[string][]string{
 // filters (RoutedToViewer, HeldByViewer) are layered on top of the scope and
 // never replace it: a queue must not list a request whose detail page the same
 // person is refused.
-func requestWhere(opts RequestListOptions) (string, []any) {
+//
+// listing says the clause is for a list read in its order rather than for a
+// count; it changes only how a search uses request_search (see below).
+func requestWhere(opts RequestListOptions, listing bool) (string, []any) {
 	var where []string
 	var args []any
 	scopeSQL, scopeArgs := requestScopeSQL("r", opts.Scope, opts.ViewerID)
@@ -94,6 +98,27 @@ func requestWhere(opts RequestListOptions) (string, []any) {
 		args = append(args, opts.ProjectID)
 	}
 	if q := escapeLike(opts.Query); q != "" {
+		// A viewer whose scope is the whole company searches through
+		// request_search (migration v38, R3-14) first: its trigram index finds
+		// every row holding the text as a substring, whatever the case, so the
+		// LIKE below only re-checks those rows and the result is exactly what
+		// LIKE alone finds. An assigned or own list is already small through
+		// its own index, a trigram needs three characters, and FTS5 refuses a
+		// NUL, so those searches are LIKE alone.
+		//
+		// A count reads the matches straight off the index. A list instead
+		// reads its rows in list order and keeps those among the matches (the
+		// unary + stops the planner driving from the index), so a search
+		// matching most requests, such as "PR-", stops after one page rather
+		// than sorting every match.
+		if text := strings.TrimSpace(opts.Query); opts.Scope == ScopeAll && utf8.RuneCountInString(text) >= 3 && !strings.ContainsRune(text, 0) {
+			match := `r.id IN (SELECT rowid FROM request_search WHERE request_search MATCH ?)`
+			if listing {
+				match = `+` + match
+			}
+			where = append(where, match)
+			args = append(args, `"`+strings.ReplaceAll(text, `"`, `""`)+`"`)
+		}
 		// LIKE alone ignores ASCII case, as lowering the column did. No SQL
 		// string function is called on the columns: lower and substr allocate
 		// for every row, and the SQLite allocator's lock is shared by the
@@ -239,7 +264,7 @@ func effectiveRequestLimit(limit int) int {
 // and the window starting Offset rows in, capped at the effective limit (or
 // uncapped for RequestsUnlimited).
 func requestListQuery(opts RequestPageOptions) (string, []any) {
-	clause, args := requestWhere(opts.RequestListOptions)
+	clause, args := requestWhere(opts.RequestListOptions, true)
 	// Urgent first, then oldest first, so the request kept waiting longest is
 	// at the top. Timestamps are only to the second, so id breaks ties in
 	// arrival order. idx_requests_list_order (migration v23) holds exactly this
@@ -298,7 +323,7 @@ func (s *Store) CountRequests(ctx context.Context, opts RequestListOptions) (int
 
 // requestCountQuery builds CountRequests' query for opts.
 func requestCountQuery(opts RequestListOptions) (string, []any) {
-	clause, args := requestWhere(opts)
+	clause, args := requestWhere(opts, false)
 	q := `SELECT COUNT(*) FROM payment_requests r`
 	if escapeLike(opts.Query) != "" {
 		q += `
@@ -432,13 +457,15 @@ func similarRequestsQuery(opt SimilarRequestOptions) (string, []any) {
 	scope, args := requestScopeSQL("r", opt.Scope, opt.ViewerID)
 	where := []string{scope, `r.id<>?`, `r.status NOT IN ('withdrawn','rejected','cancelled')`, `r.created_at >= datetime('now', ?)`}
 	args = append(args, opt.ExcludeID, fmt.Sprintf("-%d days", opt.Days))
-	payee := strings.ToLower(strings.TrimSpace(opt.Payee))
+	// SQLite's lower() folds both sides by one rule, ASCII only, as every
+	// search does (QUA-05).
+	payee := strings.TrimSpace(opt.Payee)
 	switch {
 	case opt.VendorID > 0:
 		where = append(where, `r.vendor_id=?`)
 		args = append(args, opt.VendorID)
 	case payee != "":
-		where = append(where, `lower(COALESCE(v.name, r.vendor_payee))=?`)
+		where = append(where, `lower(COALESCE(v.name, r.vendor_payee))=lower(?)`)
 		args = append(args, payee)
 	default:
 		return "", nil
@@ -487,7 +514,7 @@ func duplicateInvoicesQuery(in RequestInput, excludeID int64, opts RequestListOp
 	if !ok {
 		return "", nil
 	}
-	clause, args := requestWhere(RequestListOptions{Scope: opts.Scope, ViewerID: opts.ViewerID})
+	clause, args := requestWhere(RequestListOptions{Scope: opts.Scope, ViewerID: opts.ViewerID}, false)
 	return requestSelect + clause + ` AND ` + dup + ` ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
 		append(append(args, dupArgs...), duplicateInvoicesLimit)
 }

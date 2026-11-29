@@ -706,10 +706,11 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 	}
 	// A verbal approval was given by this approver, for this amount, to this
 	// payee, for an urgent request; changing any of those makes it stale
-	// (CR-01, ruling R2-5).
+	// (CR-01, ruling R2-5). A stored payee is compared as CleanLine leaves it,
+	// so an edit that only cleans an old payee keeps the approval.
 	clear := ``
 	if in.ManagerID != before.ManagerID || in.Amount != before.Amount || (before.Urgent && !in.Urgent) ||
-		!sameVendor(before.VendorID, in.VendorID) || in.VendorPayee != before.VendorPayee {
+		!sameVendor(before.VendorID, in.VendorID) || in.VendorPayee != CleanLine(before.VendorPayee) {
 		clear = clearVerbalApprovalSQL
 	}
 	// A duplicate override reason covers one invoice or statutory period. An
@@ -719,12 +720,12 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 	if duplicateKeyChanged(before, in) {
 		reasonSQL = `duplicate_override_reason=?,`
 	}
-	// Pending edits reset the reminder timer and reroute to the chosen approver.
+	// Edits restart the reminder wait (JOB-01) and reroute to the chosen approver.
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET `+reasonSQL+`
  treatment=?, type=?, recoverable_category=?, recoverable_category_id=?, project_id=?, head_id=?, vendor_id=?, vendor_payee=?,
  short_title=?, amount=?, purpose=?, needed_by=?, invoice_no=?, invoice_key=?, invoice_date=?, expense_date=?,
  advance_reason=?, counterparty=?, expected_return_date=?, repayment_notes=?, urgent=?,
- urgency_reason=?, attachment_exception_reason=?, manager_id=?, reminder_last_sent=NULL, `+clear+`
+ urgency_reason=?, attachment_exception_reason=?, manager_id=?, `+restartReminderSQL+clear+`
  statutory_category=?, statutory_period=?, challan_ref=?, penalty_amount=?,
  updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status=? AND requester_id=?`,
@@ -813,7 +814,7 @@ func duplicateNote(in RequestInput) string {
 // open, the reply closes the concern.
 func (s *Store) AddRequestComment(ctx context.Context, actor User, requestID int64, body string) (int64, error) {
 	body = strings.TrimSpace(body)
-	if body == "" {
+	if IsBlank(body) {
 		return 0, fmt.Errorf("%w: comment cannot be empty", ErrValidation)
 	}
 	if err := checkLength("comment", body, MaxCommentRunes); err != nil {

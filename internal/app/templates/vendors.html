@@ -150,9 +150,9 @@
   <fieldset {{if not .VendorEditable}}disabled{{end}}>
     <legend>Identity</legend>
     <div class="form-grid">
-      <div class="field span-6"><label for="v-name">Vendor name <span class="req" aria-hidden="true">*</span></label><input id="v-name" name="name" value="{{.Vendor.Name}}" required></div>
+      <div class="field span-6"><label for="v-name">Vendor name <span class="req" aria-hidden="true">*</span></label><input id="v-name" name="name" maxlength="120" value="{{.Vendor.Name}}" required></div>
       <div class="field span-3 m-half">
-        <label for="v-short">Short name</label><input id="v-short" name="display_name" value="{{.Vendor.DisplayName}}"><span class="hint">Used in lists and dropdowns.</span>
+        <label for="v-short">Short name</label><input id="v-short" name="display_name" maxlength="120" value="{{.Vendor.DisplayName}}"><span class="hint">Used in lists and dropdowns.</span>
       </div>
       <div class="field span-3 m-half"><label for="v-type">Type <span class="req" aria-hidden="true">*</span></label><select id="v-type" name="vendor_type">
         <option value="company" {{select .Vendor.VendorType "company"}}>Company</option>
@@ -176,7 +176,7 @@
         <label for="v-gst">GSTIN</label><input id="v-gst" class="num" name="gstin" value="{{.Vendor.GSTIN}}" maxlength="15" {{with index .VendorFieldErrors "gstin"}}aria-invalid="true" aria-describedby="v-gst-error"{{end}}>{{with index .VendorFieldErrors "gstin"}}<span id="v-gst-error" class="field-error">{{.}}</span>{{end}}<span class="hint">15 characters, or blank if the vendor has none.</span>
       </div>
       <div class="field span-4 m-half"><label for="v-pan">PAN</label><input id="v-pan" class="num" name="pan" value="{{.Vendor.PAN}}" maxlength="10" {{with index .VendorFieldErrors "pan"}}aria-invalid="true" aria-describedby="v-pan-error"{{end}}>{{with index .VendorFieldErrors "pan"}}<span id="v-pan-error" class="field-error">{{.}}</span>{{end}}</div>
-      <div class="field span-4 m-half"><label for="v-msme">MSME / Udyam number</label><input id="v-msme" class="num" name="msme_udyam" value="{{.Vendor.MSMEUdyam}}"></div>
+      <div class="field span-4 m-half"><label for="v-msme">MSME / Udyam number</label><input id="v-msme" class="num" name="msme_udyam" maxlength="120" value="{{.Vendor.MSMEUdyam}}"></div>
       <div class="field span-4 m-half"><label for="v-tds">TDS section</label><select id="v-tds" name="tds_section">
         <option value="" {{select .Vendor.TDSSection ""}}>Not applicable</option>
         <option value="194C" {{select .Vendor.TDSSection "194C"}}>194C — contractors</option>
@@ -191,14 +191,14 @@
   <fieldset {{if not .VendorEditable}}disabled{{end}}>
     <legend>Contact</legend>
     <div class="form-grid">
-      <div class="field span-4 m-half"><label for="v-person">Contact person</label><input id="v-person" name="contact_person" value="{{.Vendor.ContactPerson}}"></div>
-      <div class="field span-4 m-half"><label for="v-phone">Phone</label><input id="v-phone" class="num" name="phone" value="{{.Vendor.Phone}}"></div>
+      <div class="field span-4 m-half"><label for="v-person">Contact person</label><input id="v-person" name="contact_person" maxlength="120" value="{{.Vendor.ContactPerson}}"></div>
+      <div class="field span-4 m-half"><label for="v-phone">Phone</label><input id="v-phone" class="num" name="phone" maxlength="120" value="{{.Vendor.Phone}}"></div>
       <div class="field span-4"><label for="v-email">Email</label><input id="v-email" type="email" name="email" value="{{.Vendor.Email}}" {{with index .VendorFieldErrors "email"}}aria-invalid="true" aria-describedby="v-email-error"{{end}}>{{with index .VendorFieldErrors "email"}}<span id="v-email-error" class="field-error">{{.}}</span>{{end}}</div>
-      <div class="field span-12"><label for="v-addr">Billing address</label><textarea id="v-addr" name="address">{{.Vendor.Address}}</textarea></div>
-      <div class="field span-4 m-half"><label for="v-city">City</label><input id="v-city" name="city" value="{{.Vendor.City}}"></div>
-      <div class="field span-4 m-half"><label for="v-state">State</label><input id="v-state" name="state" value="{{.Vendor.State}}"></div>
+      <div class="field span-12"><label for="v-addr">Billing address</label><textarea id="v-addr" name="address" maxlength="2000">{{.Vendor.Address}}</textarea></div>
+      <div class="field span-4 m-half"><label for="v-city">City</label><input id="v-city" name="city" maxlength="120" value="{{.Vendor.City}}"></div>
+      <div class="field span-4 m-half"><label for="v-state">State</label><input id="v-state" name="state" maxlength="120" value="{{.Vendor.State}}"></div>
       <div class="field span-4 m-half">
-        <label for="v-code">State code</label><input id="v-code" class="num" name="state_code" value="{{.Vendor.StateCode}}"><span class="hint">The first two digits of the GSTIN.</span>
+        <label for="v-code">State code</label><input id="v-code" class="num" name="state_code" maxlength="120" value="{{.Vendor.StateCode}}"><span class="hint">The first two digits of the GSTIN.</span>
       </div>
     </div>
   </fieldset>
@@ -215,7 +215,7 @@
     </div>
     <div class="form-grid">
       <div class="field span-6">
-        <label for="b-name">Account name</label><input id="b-name" name="bank_account_name" value="{{.Vendor.Bank.AccountName}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
+        <label for="b-name">Account name</label><input id="b-name" name="bank_account_name" maxlength="120" value="{{.Vendor.Bank.AccountName}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
       </div>
       <div class="field span-3 m-half">
         <label for="b-acc">Account number</label><input id="b-acc" class="num" name="bank_account_number" value="{{.Vendor.Bank.AccountNumber}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}} inputmode="numeric" maxlength="18" {{with index .VendorFieldErrors "bank_account_number"}}aria-invalid="true" aria-describedby="b-acc-error"{{end}}>{{with index .VendorFieldErrors "bank_account_number"}}<span id="b-acc-error" class="field-error">{{.}}</span>{{end}}
@@ -224,13 +224,13 @@
         <label for="b-ifsc">IFSC</label><input id="b-ifsc" class="num" name="bank_ifsc" value="{{.Vendor.Bank.IFSC}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}} maxlength="11" {{with index .VendorFieldErrors "bank_ifsc"}}aria-invalid="true" aria-describedby="b-ifsc-error"{{end}}>{{with index .VendorFieldErrors "bank_ifsc"}}<span id="b-ifsc-error" class="field-error">{{.}}</span>{{end}}
       </div>
       <div class="field span-3 m-half">
-        <label for="b-bank">Bank</label><input id="b-bank" name="bank_name" value="{{.Vendor.Bank.BankName}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
+        <label for="b-bank">Bank</label><input id="b-bank" name="bank_name" maxlength="120" value="{{.Vendor.Bank.BankName}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
       </div>
       <div class="field span-3 m-half">
-        <label for="b-branch">Branch</label><input id="b-branch" name="bank_branch" value="{{.Vendor.Bank.Branch}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
+        <label for="b-branch">Branch</label><input id="b-branch" name="bank_branch" maxlength="120" value="{{.Vendor.Bank.Branch}}" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
       </div>
       <div class="field span-3 m-half">
-        <label for="b-upi">UPI ID</label><input id="b-upi" name="upi_id" value="{{.Vendor.Bank.UPIID}}" placeholder="Optional" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
+        <label for="b-upi">UPI ID</label><input id="b-upi" name="upi_id" maxlength="120" value="{{.Vendor.Bank.UPIID}}" placeholder="Optional" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}}>
       </div>
       <div class="field span-3 m-half"><label for="b-mode">Default mode</label><select id="b-mode" name="default_payment_mode" {{if not (.Perms.Can "vendor_bank" "edit")}}disabled{{end}} {{with index .VendorFieldErrors "default_payment_mode"}}aria-invalid="true" aria-describedby="b-mode-error"{{end}}>
         <option value="" {{select .Vendor.Bank.DefaultPaymentMode ""}}>Not set</option>
@@ -258,7 +258,7 @@
   <fieldset {{if not .VendorEditable}}disabled{{end}}>
     <legend>Notes</legend>
     <div class="form-grid">
-      <div class="field span-12"><label for="v-notes">Internal notes</label><textarea id="v-notes" name="notes">{{.Vendor.Notes}}</textarea></div>
+      <div class="field span-12"><label for="v-notes">Internal notes</label><textarea id="v-notes" name="notes" maxlength="2000">{{.Vendor.Notes}}</textarea></div>
     </div>
   </fieldset>
 

@@ -137,7 +137,10 @@ func (s *Store) UpdatePaymentWithAttachment(ctx context.Context, actor User, id 
 // longer counts anywhere. Voiding an already-voided payment does nothing. A
 // payment linked to a request, or in a locked month, cannot be voided.
 func (s *Store) VoidPayment(ctx context.Context, actor User, id int64, reason string) error {
-	reason = strings.TrimSpace(reason)
+	reason = CleanLine(reason)
+	if err := checkLength("void reason", reason, MaxReasonRunes); err != nil {
+		return err
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
@@ -306,11 +309,29 @@ func (s *Store) ListPaymentsPage(ctx context.Context, opts PaymentListOptions) (
 	return page, nil
 }
 
+// paymentRuleSQL is the payment rule of ruling R3-6 as a predicate over the
+// payments row aliased as alias, with its bound arguments: the payment data
+// scope (paymentScopeSQL) and, for a payment against a request, a request
+// data scope (requestScopeSQL) that reaches that request. A payment with no
+// request follows the payment scope only. The app's userReadsPayment applies
+// the same rule to one payment; every list of payments uses this one.
+func paymentRuleSQL(alias, scope, requestScope string, viewerID int64) (string, []any) {
+	pay, args := paymentScopeSQL(alias, scope, viewerID)
+	if requestScope == ScopeAll {
+		// Every request is reached, and request_id is a foreign key.
+		return pay, args
+	}
+	req, reqArgs := requestScopeSQL("rr", requestScope, viewerID)
+	return `(` + pay + ` AND (` + alias + `.request_id IS NULL OR EXISTS(SELECT 1 FROM payment_requests rr WHERE rr.id=` + alias + `.request_id AND ` + req + `)))`,
+		append(args, reqArgs...)
+}
+
 // paymentWhere turns the ledger filters into a WHERE clause over paymentFrom.
 func paymentWhere(opts PaymentListOptions) (string, []any) {
-	// The payment data scope (paymentScopeReach).
-	scope, args := paymentScopeSQL("py", opts.Scope, opts.ViewerID)
-	where := []string{scope}
+	// The payment rule of ruling R3-6, so the list holds exactly the
+	// payments whose page opens.
+	rule, args := paymentRuleSQL("py", opts.Scope, opts.RequestScope, opts.ViewerID)
+	where := []string{rule}
 	var paidRange string
 	var rangeArgs []any
 	if validMonth(opts.Month) {
@@ -355,7 +376,9 @@ func paymentWhere(opts PaymentListOptions) (string, []any) {
 		// whole ledger instead of reading idx_payments_paid_on.
 		where = append(where, `+py.voided_at IS NULL`)
 	}
-	search := strings.ToLower(strings.TrimSpace(opts.Query))
+	// Not lower-cased in Go: lower() and LIKE fold ASCII only, so the search
+	// text is folded by the same rule as the columns (QUA-05).
+	search := strings.TrimSpace(opts.Query)
 	if search != "" {
 		where = append(where, `(lower(p.name) LIKE ? ESCAPE '\' OR lower(h.name) LIKE ? ESCAPE '\' OR lower(COALESCE(py.vendor_payee,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.invoice_no,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.reference_no,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.remarks,'')) LIKE ? ESCAPE '\')`)
 		needle := "%" + escapeLike(search) + "%"

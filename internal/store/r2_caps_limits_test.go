@@ -154,7 +154,7 @@ func TestR2CapsRequestCreationThrottle(t *testing.T) {
 	if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), fmt.Sprintf("%d requests in the last 10 minutes", requestCreateLimit)) {
 		t.Fatalf("request %d: want the throttle sentence, got %v", requestCreateLimit+1, err)
 	}
-	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, rejected, 0); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "10 minutes") {
+	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, rejected, 0, ""); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "10 minutes") {
 		t.Fatalf("re-raise past the throttle: %v", err)
 	}
 	// Positive controls: someone else may still raise a request, and once the
@@ -168,7 +168,7 @@ func TestR2CapsRequestCreationThrottle(t *testing.T) {
 	if _, err := w.s.CreateRequest(ctx, w.requester, in); err != nil {
 		t.Fatalf("throttle did not reopen after the window: %v", err)
 	}
-	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, rejected, 0); err != nil {
+	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, rejected, 0, ""); err != nil {
 		t.Fatalf("re-raise after the window: %v", err)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
@@ -136,8 +137,14 @@ func buildRFC822(msg Message, date time.Time, messageID string) string {
 	writeHeader(&b, "Subject", mime.QEncoding.Encode("utf-8", msg.Subject))
 	b.WriteString("MIME-Version: 1.0\r\n")
 	// UTF-8 matters: every amount in this product carries a ₹.
-	b.WriteString("Content-Type: text/plain; charset=UTF-8\r\n\r\n")
-	b.WriteString(msg.Body)
+	b.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
+	// A body line can be thousands of bytes (a long purpose, in an Indian
+	// script). Quoted-printable keeps every line within 76 bytes, far under
+	// SMTP's 998, and any reader decodes it back (INT-06, ruling R3-17).
+	b.WriteString("Content-Transfer-Encoding: quoted-printable\r\n\r\n")
+	qp := quotedprintable.NewWriter(&b)
+	qp.Write([]byte(msg.Body)) // a strings.Builder never fails a write
+	qp.Close()
 	return b.String()
 }
 

@@ -24,9 +24,8 @@ for (let shard = 0; shard < SHARDS; shard++) {
       const id = ids[u.email.toLowerCase()];
       expect(id, `user ${u.email} was not created in phase 2a`).toBeTruthy();
 
-      await page.goto('/users');
-      const opener = page.locator(`[data-open="user-${id}"]`).first();
-      if (await opener.count()) await opener.click();
+      // The Edit button's own way in: this user's sheet, served open.
+      await page.goto(`/users?edit=${id}`);
 
       const form = page.locator(`form[action="/users"]`).filter({
         has: page.locator(`input[name="id"][value="${id}"]`),

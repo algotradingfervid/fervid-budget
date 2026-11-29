@@ -118,7 +118,7 @@ test('CR-02 · requester name on every request list', async ({ page, browser }) 
 
   // 7 · The admin deactivates Sneha; her card says "inactive".
   await login(page, admin.email, admin.password);
-  await page.goto('/users');
+  await page.goto(`/users?q=${encodeURIComponent(sneha.name)}`);
   await caption(page, '6 / 8', 'Sneha leaves the company. The admin deactivates her account on the Users screen.');
   await page.locator('tr', { hasText: sneha.name }).getByRole('button', { name: 'Edit' }).click();
   const sheet = page.locator('.overlay:not([hidden])').filter({ hasText: sneha.email });

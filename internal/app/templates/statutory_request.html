@@ -73,7 +73,7 @@
       <label for="amount">Amount <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "amount"}}<span class="field-error-message" id="error-amount">{{.}}</span>{{end}}
       <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="amount" name="amount" inputmode="decimal" aria-required="true" value="{{if .RequestRawAmount}}{{.RequestRawAmount}}{{else}}{{amountValue .Request2.Amount}}{{end}}"
         {{if $f.Category.CountsInBudget}}hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields" hx-trigger="change"{{end}} {{if index .RequestFieldErrors "amount"}}aria-invalid="true" aria-describedby="error-amount"{{end}}></span>
-      <span class="in-words">{{if .Request2.Amount}}{{inWords .Request2.Amount}}{{else}}Enter the amount to pay{{end}}</span>{{template "you_typed" (dict "Page" $ "Field" "amount")}}
+      <span class="in-words">{{inWords (or .RequestRawAmount (amountValue .Request2.Amount))}}</span>{{template "you_typed" (dict "Page" $ "Field" "amount")}}
     </div>
     <div class="field span-6">
       <label for="st-penalty">Of which interest or penalty</label>{{with index .RequestFieldErrors "st-penalty"}}<span class="field-error-message" id="error-st-penalty">{{.}}</span>{{end}}

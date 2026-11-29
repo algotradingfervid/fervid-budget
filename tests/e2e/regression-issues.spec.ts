@@ -372,8 +372,11 @@ test.describe('documented issue regression guards', () => {
     await sheet.getByLabel('Password').fill('InactivePassword42');
     await sheet.locator('form.setup-form input[name="active"]').uncheck();
     await sheet.getByRole('button', { name: 'Add User' }).click();
+    await expect(adminPage).toHaveURL(/\/users$/);
     // The users table restacked into t-cards, so the state reads off the row's
-    // Status cell rather than an inline per-row checkbox.
+    // Status cell rather than an inline per-row checkbox. The list is paged,
+    // so the row is found by searching for it.
+    await adminPage.goto('/users?q=' + encodeURIComponent(email));
     await expect(
       adminPage.locator('tr', { hasText: email }).locator('td[data-label="Status"]')
     ).toHaveText('Inactive');
@@ -392,7 +395,7 @@ test.describe('documented issue regression guards', () => {
       }
     });
     expect(response.status()).toBe(400);
-    expect(await response.text()).toContain('password must be at least');
+    expect((await response.text()).toLowerCase()).toContain('password must be at least');
   });
 
   // Re-scoped by the 2026-09-27 security review. Locking the account after five

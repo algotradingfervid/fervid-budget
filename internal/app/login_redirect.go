@@ -34,30 +34,37 @@ type loginPage struct {
 // with the permission its route requires (none for a page open to every
 // signed-in user). "/segment/new" needs the create permission instead.
 var loginPages = map[string]loginPage{
-	"grid":           {resource: "grid", action: "view"},
-	"months":         {resource: "month", action: "view"},
-	"budgets":        {resource: "budget", action: "view"},
-	"projects":       {resource: "project", action: "view"},
-	"heads":          {resource: "head", action: "view"},
-	"vendors":        {resource: "vendor", action: "view", subpages: []string{"new"}, records: true},
-	"requests":       {resource: "request", action: "view", subpages: []string{"new"}, records: true},
-	"payments":       {resource: "payment", action: "view", subpages: []string{"new"}, records: true},
-	"reports":        {resource: "report", action: "view", noIndex: true, subpages: []string{"monthly", "projects", "heads"}},
-	"recoverables":   {resource: "recoverable_report", action: "view", subpages: []string{"list"}, records: true},
-	"users":          {resource: "user", action: "view"},
-	"roles":          {resource: "role", action: "view"},
-	"configuration":  {resource: "config", action: "view"},
-	"audit":          {resource: "audit", action: "view"},
-	"backups":        {resource: "backup", action: "view"},
-	"notifications":  {}, // the user's own notification centre: any signed-in user
-	"admin":          {resource: "notification", action: "view", noIndex: true, subpages: []string{"notifications"}},
-	"approvals":      {resource: "approval", action: "approve"},
-	"accounts-queue": {resource: "payment", action: "process"},
+	"grid":            {resource: "grid", action: "view"},
+	"months":          {resource: "month", action: "view"},
+	"budgets":         {resource: "budget", action: "view"},
+	"projects":        {resource: "project", action: "view"},
+	"heads":           {resource: "head", action: "view"},
+	"vendors":         {resource: "vendor", action: "view", subpages: []string{"new"}, records: true},
+	"requests":        {resource: "request", action: "view", subpages: []string{"new"}, records: true},
+	"payments":        {resource: "payment", action: "view", subpages: []string{"new"}, records: true},
+	"reports":         {resource: "report", action: "view", noIndex: true, subpages: []string{"monthly", "projects", "heads"}},
+	"recoverables":    {resource: "recoverable_report", action: "view", subpages: []string{"list"}, records: true},
+	"users":           {resource: "user", action: "view"},
+	"roles":           {resource: "role", action: "view"},
+	"configuration":   {resource: "config", action: "view"},
+	"audit":           {resource: "audit", action: "view"},
+	"backups":         {resource: "backup", action: "view"},
+	"notifications":   {}, // the user's own notification centre: any signed-in user
+	"admin":           {resource: "notification", action: "view", noIndex: true, subpages: []string{"notifications"}},
+	"approvals":       {resource: "approval", action: "approve"},
+	"accounts-queue":  {resource: "payment", action: "process"},
+	"accounts-review": {resource: "accounts_review", action: "approve"},
 }
 
 // vendorTabs are the tabs of a vendor page (/vendors/{id}/{tab}) and the
 // resource each one needs view permission on.
 var vendorTabs = map[string]string{"requests": "request", "payments": "payment", "history": "audit"}
+
+// requestPanels are the pages under a request (/requests/{id}/{panel}) that a
+// sign-in may return to, with the permission each one's route needs.
+var requestPanels = map[string]struct{ resource, action string }{
+	"accounts-review": {resource: "accounts_review", action: "approve"},
+}
 
 // authorizedLoginNext returns where to send u after sign-in: the requested
 // path raw (made safe by auth.SafeReturnPath) when it is a known page that u
@@ -99,8 +106,8 @@ func (a *App) authorizedLoginNext(r *http.Request, u store.User, raw string) str
 }
 
 // knownLoginPage reports whether the path segments name a page in loginPages:
-// /segment, /segment/{subpage}, /segment/{id}, or a vendor tab
-// /vendors/{id}/{tab}.
+// /segment, /segment/{subpage}, /segment/{id}, a vendor tab
+// /vendors/{id}/{tab}, or a request panel /requests/{id}/{panel}.
 func knownLoginPage(parts []string) bool {
 	page, ok := loginPages[parts[0]]
 	if !ok {
@@ -113,7 +120,8 @@ func knownLoginPage(parts []string) bool {
 		return slices.Contains(page.subpages, parts[1]) || (page.records && positiveID(parts[1]) > 0)
 	case 3:
 		_, tab := vendorTabs[parts[2]]
-		return parts[0] == "vendors" && positiveID(parts[1]) > 0 && tab
+		_, panel := requestPanels[parts[2]]
+		return positiveID(parts[1]) > 0 && ((parts[0] == "vendors" && tab) || (parts[0] == "requests" && panel))
 	}
 	return false
 }
@@ -132,6 +140,9 @@ func (a *App) canOpenLoginRecord(ctx context.Context, u store.User, resource str
 		req, err := a.st.Request(ctx, id)
 		return err == nil && req.Treatment == "recoverable" && a.userSeesRequest(u, req)
 	case "request":
+		if len(parts) == 3 && !a.auth.Can(u, requestPanels[parts[2]].resource, requestPanels[parts[2]].action) {
+			return false
+		}
 		req, err := a.st.Request(ctx, id)
 		return err == nil && a.userSeesRequest(u, req)
 	case "payment":
@@ -160,10 +171,10 @@ func (a *App) userSeesRequest(u store.User, req store.Request) bool {
 
 // userReadsPayment is canReadPayment for an explicit user, for the same
 // reason. It is the payment-visibility rule of ruling R3-6: payment:view and a
-// payment scope that reaches the payment (as the ledger list and the
-// statutory register apply them) and, for a payment linked to a request, a
-// request scope that reaches that request too, because the payment's page
-// shows it. The ledger list does not yet apply that request half.
+// payment scope that reaches the payment and, for a payment linked to a
+// request, a request scope that reaches that request too, because the
+// payment's page shows it. Every list of payments applies the same rule in
+// SQL (store's paymentRuleSQL).
 func (a *App) userReadsPayment(ctx context.Context, u store.User, p store.Payment) bool {
 	if !a.auth.Can(u, "payment", "view") || !store.PaymentScopeReaches(a.auth.Scope(u, "payment"), u.ID, p) {
 		return false

@@ -102,19 +102,20 @@ export async function projectIdMap(page: Page): Promise<Record<string, number>> 
   return out;
 }
 
-/** Map email -> user id, read from the per-user edit forms on /users. */
+/** Map email -> user id, read from each row's Edit button on every page of /users. */
 export async function userIdMap(page: Page): Promise<Record<string, number>> {
-  await page.goto('/users');
-  const rows = page.locator('form[action="/users"] input[name="id"]');
-  const n = await rows.count();
   const out: Record<string, number> = {};
-  for (let i = 0; i < n; i++) {
-    const idAttr = await rows.nth(i).getAttribute('value');
-    const id = Number(idAttr);
-    if (!Number.isFinite(id)) continue;
-    const form = rows.nth(i).locator('xpath=ancestor::form[1]');
-    const email = await form.locator('input[name="email"]').first().getAttribute('value');
-    if (email) out[email.toLowerCase()] = id;
+  for (let offset = 0; ; ) {
+    await page.goto(`/users?offset=${offset}`);
+    const rows = page.locator('tbody tr').filter({ has: page.locator('input[name="edit"]') });
+    const n = await rows.count();
+    for (let i = 0; i < n; i++) {
+      const id = Number(await rows.nth(i).locator('input[name="edit"]').getAttribute('value'));
+      const email = (await rows.nth(i).locator('td[data-label="Email"]').innerText()).trim();
+      if (Number.isFinite(id) && email) out[email.toLowerCase()] = id;
+    }
+    if (n === 0 || !(await page.getByRole('link', { name: 'Next →' }).count())) break;
+    offset += n;
   }
   return out;
 }

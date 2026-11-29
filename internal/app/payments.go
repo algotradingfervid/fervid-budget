@@ -4,6 +4,7 @@ package app
 // payment detail page, editing and voiding, and who may read a payment.
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -49,7 +50,7 @@ func (a *App) payments(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
 	page, err := a.st.ListPaymentsPage(r.Context(), store.PaymentListOptions{
 		Month: month, Status: status, Query: q, PaidOnVerbal: show == "verbal",
-		Scope: a.auth.Scope(u, "payment"), ViewerID: u.ID, Offset: int(parseID(r.URL.Query().Get("offset"))),
+		Scope: a.auth.Scope(u, "payment"), RequestScope: a.auth.Scope(u, "request"), ViewerID: u.ID, Offset: int(parseID(r.URL.Query().Get("offset"))),
 	})
 	if err != nil {
 		a.respondStoreError(w, r, err)
@@ -200,12 +201,20 @@ func (a *App) paymentDetail(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	audit, err := a.st.Audit(r.Context(), "payment", id, 50)
+	a.renderUnlinkedPayment(w, r, http.StatusOK, p, atts, "")
+}
+
+// renderUnlinkedPayment draws the page of a payment without a request: its
+// own history and whether its month is locked, with the refusal shown in the
+// banner when it is not "".
+func (a *App) renderUnlinkedPayment(w http.ResponseWriter, r *http.Request, status int, p store.Payment, atts []store.Attachment, refusal string) {
+	audit, err := a.st.Audit(r.Context(), "payment", p.ID, 50)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	a.render(w, r, "payment_detail", PageData{Title: "Payment Detail", Payment: p, Attachments: atts, Audit: audit, Locked: a.st.IsLocked(r.Context(), p.PaidOn[:7])})
+	a.renderStatus(w, r, status, "payment_detail", PageData{Title: "Payment Detail", Payment: p, Attachments: atts, Audit: audit,
+		Locked: a.st.IsLocked(r.Context(), p.PaidOn[:7]), Error: refusal})
 }
 
 // loadReadablePayment loads the payment named in the URL path. A payment the
@@ -322,6 +331,16 @@ func (a *App) paymentVoid(w http.ResponseWriter, r *http.Request) {
 	}
 	id := payment.ID
 	if err := a.st.VoidPayment(r.Context(), auth.CurrentUser(r), id, r.FormValue("reason")); err != nil {
+		// A refused reason is shown on the payment's own page (R3-15).
+		if errors.Is(err, store.ErrValidation) && payment.RequestID == nil {
+			atts, aerr := a.st.Attachments(r.Context(), id)
+			if aerr != nil {
+				a.respondStoreError(w, r, aerr)
+				return
+			}
+			a.renderUnlinkedPayment(w, r, http.StatusBadRequest, payment, atts, sentence(friendly(err)))
+			return
+		}
 		a.respondStoreError(w, r, err)
 		return
 	}
@@ -339,6 +358,43 @@ func (a *App) paymentVoid(w http.ResponseWriter, r *http.Request) {
 // payment:view and a payment scope that reaches it.
 func (a *App) canReadPayment(r *http.Request, p store.Payment) bool {
 	return a.userReadsPayment(r.Context(), auth.CurrentUser(r), p)
+}
+
+// PaymentAccess is what a request screen may show of each of the request's
+// payments (PageData.PaymentAccess). Open holds the payments the reader may
+// open (canReadPayment, ruling R3-6): only those get a link to their page,
+// their proof and their audit rows. Summary holds the payments whose summary
+// (date, amount, mode, bank reference) the screen may show: the ones in Open,
+// and every payment of the request for a party to it (partyToRequest).
+type PaymentAccess struct {
+	Summary, Open map[int64]bool
+}
+
+// readablePayments works out PaymentAccess for payments of req, as the
+// signed-in reader sees them. A payment not recorded against req is left out
+// of Summary unless the reader may open it, so the party rule never reaches
+// another request's payments.
+func (a *App) readablePayments(r *http.Request, req store.Request, payments ...store.Payment) PaymentAccess {
+	u := auth.CurrentUser(r)
+	access := PaymentAccess{Summary: map[int64]bool{}, Open: map[int64]bool{}}
+	for _, p := range payments {
+		if p.ID == 0 {
+			continue
+		}
+		if a.canReadPayment(r, p) {
+			access.Open[p.ID], access.Summary[p.ID] = true, true
+		} else if partyToRequest(u, req, p) {
+			access.Summary[p.ID] = true
+		}
+	}
+	return access
+}
+
+// partyToRequest reports whether u raised or decides req and p was recorded
+// against req: the payee and the approver see the summary of the request's
+// own payments without payment access.
+func partyToRequest(u store.User, req store.Request, p store.Payment) bool {
+	return p.RequestID != nil && *p.RequestID == req.ID && u.ID != 0 && (req.RequesterID == u.ID || req.ManagerID == u.ID)
 }
 
 // paymentInput reads the payment form. It refuses (as a validation error) a

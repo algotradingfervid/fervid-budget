@@ -70,10 +70,10 @@ func validateRequestInput(in RequestInput, rules map[string]recoverableRule) err
 	if in.Amount <= 0 || in.Amount > money.MaxAmount {
 		return fmt.Errorf("%w: a positive amount is required", ErrValidation)
 	}
-	if strings.TrimSpace(in.ShortTitle) == "" {
+	if IsBlank(in.ShortTitle) {
 		return fmt.Errorf("%w: a short title is required — it is what your approver sees in their list", ErrValidation)
 	}
-	if strings.TrimSpace(in.Purpose) == "" {
+	if IsBlank(in.Purpose) {
 		return fmt.Errorf("%w: purpose is required", ErrValidation)
 	}
 	if in.ManagerID <= 0 {
@@ -120,13 +120,13 @@ func validateRequestInput(in RequestInput, rules map[string]recoverableRule) err
 		if !validDate(in.ExpectedReturnDate) {
 			return fmt.Errorf("%w: expected return date is required for recoverables", ErrValidation)
 		}
-		if strings.TrimSpace(in.RepaymentNotes) == "" {
+		if IsBlank(in.RepaymentNotes) {
 			return fmt.Errorf("%w: repayment or refund terms are required for recoverables", ErrValidation)
 		}
 		if rule.RequiresProject && in.ProjectID <= 0 {
 			return fmt.Errorf("%w: this recoverable category always belongs to a project", ErrValidation)
 		}
-		if rule.RequiresCounterparty && strings.TrimSpace(in.Counterparty) == "" {
+		if rule.RequiresCounterparty && IsBlank(in.Counterparty) {
 			return fmt.Errorf("%w: this recoverable category needs a counterparty company", ErrValidation)
 		}
 		return nil
@@ -159,7 +159,7 @@ func validateRequestInput(in RequestInput, rules map[string]recoverableRule) err
 		if err := needsVendor(); err != nil {
 			return err
 		}
-		if strings.TrimSpace(in.AdvanceReason) == "" {
+		if IsBlank(in.AdvanceReason) {
 			return fmt.Errorf("%w: say what the advance is for", ErrValidation)
 		}
 	case "reimbursement":
@@ -167,7 +167,7 @@ func validateRequestInput(in RequestInput, rules map[string]recoverableRule) err
 			return fmt.Errorf("%w: the expense date is required", ErrValidation)
 		}
 	case "employee_advance":
-		if strings.TrimSpace(in.AdvanceReason) == "" {
+		if IsBlank(in.AdvanceReason) {
 			return fmt.Errorf("%w: say what the money is for", ErrValidation)
 		}
 		if in.Treatment == "budget" {
@@ -192,7 +192,7 @@ func validateRequestInput(in RequestInput, rules map[string]recoverableRule) err
 			return err
 		}
 		// The payee is free text but may not be blank: it is who Accounts pays.
-		if strings.TrimSpace(in.VendorPayee) == "" {
+		if IsBlank(in.VendorPayee) {
 			return fmt.Errorf("%w: say who receives the money — the counterparty company or the authority holding the deposit", ErrValidation)
 		}
 	}
@@ -415,6 +415,7 @@ func prepareRequestInput(ctx context.Context, q querier, actor User, in RequestI
 	}
 	in = scrubFieldsNotOwned(in)
 	in.InvoiceNo, in.ChallanRef = CleanToken(in.InvoiceNo), CleanToken(in.ChallanRef)
+	in.ShortTitle, in.VendorPayee, in.Counterparty = CleanLine(in.ShortTitle), CleanLine(in.VendorPayee), CleanLine(in.Counterparty)
 	rules, err := recoverableRules(ctx, q)
 	if err != nil {
 		return in, 0, err
@@ -476,6 +477,12 @@ func requireApproverChoice(ctx context.Context, q rowQuerier, requesterID, manag
 	return nil
 }
 
+// UrgencyMode is urgencyMode for the forms, so they offer exactly what a
+// save will ask for (INT-08).
+func (s *Store) UrgencyMode(ctx context.Context) (string, error) {
+	return urgencyMode(ctx, s.db)
+}
+
 // urgencyMode returns the configured urgency policy: "reason" (the default:
 // an urgent request must say why), "free" (no reason needed) or "disabled"
 // (nothing may be marked urgent).
@@ -510,7 +517,7 @@ func validateUrgency(in RequestInput, mode string) error {
 	case "free":
 		return nil
 	default:
-		if strings.TrimSpace(in.UrgencyReason) == "" {
+		if IsBlank(in.UrgencyReason) {
 			return ErrUrgencyReasonRequired
 		}
 	}
@@ -524,7 +531,7 @@ func validateAttachmentPolicy(required bool, attachmentCount int, exceptionReaso
 	if !required || attachmentCount > 0 {
 		return nil
 	}
-	if strings.TrimSpace(exceptionReason) == "" {
+	if IsBlank(exceptionReason) {
 		return fmt.Errorf("%w: attach a supporting document, or say why you cannot", ErrValidation)
 	}
 	return nil
@@ -541,10 +548,10 @@ func (s *Store) attachmentsRequired(ctx context.Context) (bool, error) {
 // characters, not bytes.
 const minDuplicateReasonRunes = 10
 
-// shortDuplicateReason reports whether reason, trimmed, is too short to
-// override a duplicate warning.
+// shortDuplicateReason reports whether reason has too few visible characters
+// to override a duplicate warning (R3-15).
 func shortDuplicateReason(reason string) bool {
-	return utf8.RuneCountInString(strings.TrimSpace(reason)) < minDuplicateReasonRunes
+	return visibleRunes(reason) < minDuplicateReasonRunes
 }
 
 // ErrDuplicateInvoice refuses a vendor invoice that is already on another live
@@ -562,22 +569,28 @@ var ErrDuplicateInvoice = fmt.Errorf("%w: this vendor invoice already exists; re
 // old and new rows stop matching. The load-test seed writes it too.
 func InvoiceKey(invoiceNo string) string {
 	s := strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r):
+		if unicode.IsSpace(r) {
 			return -1
-		case r >= '‐' && r <= '―', r == '−':
-			return '-'
 		}
-		return r
+		return foldDash(r)
 	}, norm.NFKC.String(CleanToken(invoiceNo)))
 	// Folding can leave a string that is not NFKC, so normalise again.
 	return norm.NFKC.String(cases.Fold().String(s))
 }
 
+// foldDash makes every Unicode dash (U+2010 to U+2015, U+2212) "-" and
+// leaves any other rune as it is. InvoiceKey and NameKey both use it.
+func foldDash(r rune) rune {
+	if r >= '‐' && r <= '―' || r == '−' {
+		return '-'
+	}
+	return r
+}
+
 // duplicateInvoiceSQL is the predicate on payment_requests r for "another
 // live request for the same vendor invoice": a vendor invoice with the same
-// vendor and invoice key, an invoice date in the same year, and not withdrawn,
-// rejected or cancelled. The save check and the warning panel both use it.
+// vendor (or a stored twin with the same name key) and invoice key, an
+// invoice date in the same year, and not withdrawn, rejected or cancelled. The save check and the warning panel both use it.
 // It reads through idx_requests_invoice_key. ok is false when in has no vendor,
 // invoice number or invoice year to match on.
 func duplicateInvoiceSQL(in RequestInput, excludeID int64) (clause string, args []any, ok bool) {
@@ -590,9 +603,14 @@ func duplicateInvoiceSQL(in RequestInput, excludeID int64) (clause string, args 
 		return "", nil, false
 	}
 	// A year range rather than substr(invoice_date,1,4), so the index is used.
-	return `r.id<>? AND r.type='vendor_invoice' AND r.vendor_id=? AND r.invoice_key=? AND r.invoice_date>=? AND r.invoice_date<?
+	// The vendor is the picked one or a stored twin with the same name key
+	// (R3-15), so the look-alike vendor is no way round the check. The unary +
+	// keeps the planner off the type index, which the IN list would otherwise
+	// make it prefer to idx_requests_invoice_key.
+	return `r.id<>? AND +r.type='vendor_invoice' AND r.vendor_id IN (SELECT ? UNION SELECT t.id FROM vendors v JOIN vendors t ON t.name_key=v.name_key WHERE v.id=? AND v.name_key<>'')
+ AND r.invoice_key=? AND r.invoice_date>=? AND r.invoice_date<?
  AND r.status NOT IN ('withdrawn','rejected','cancelled')`,
-		[]any{excludeID, in.VendorID, key, fmt.Sprintf("%04d", year), fmt.Sprintf("%04d", year+1)}, true
+		[]any{excludeID, in.VendorID, in.VendorID, key, fmt.Sprintf("%04d", year), fmt.Sprintf("%04d", year+1)}, true
 }
 
 // requireDuplicateReasonTx refuses a vendor invoice that matches another live

@@ -55,7 +55,10 @@ func advTableDump(t *testing.T, s *Store, table string) []string {
 // advUserTables lists the database's own tables (not sqlite_*).
 func advUserTables(t *testing.T, s *Store) []string {
 	t.Helper()
-	rows, err := s.DB().Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	// request_search and its shadow tables (v38) are a search index derived
+	// from payment_requests, rebuilt whenever v38 runs; the requests
+	// themselves are dumped.
+	rows, err := s.DB().Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'request_search%' ORDER BY name`)
 	if err != nil {
 		t.Fatal(err)
 	}

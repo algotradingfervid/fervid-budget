@@ -29,7 +29,7 @@ const (
 	// before it is assumed abandoned by a crashed process and queued again.
 	// It is far longer than one send, which the transport caps at ten seconds.
 	MailClaimTimeout = 10 * time.Minute
-	// Sent emails are kept a month, failed ones six months so an admin can
+	// Sent and dropped emails are kept a month, failed ones six months so an admin can
 	// still see what was lost; queued ones are never pruned.
 	sentMailRetention   = 30 * 24 * time.Hour
 	failedMailRetention = 180 * 24 * time.Hour
@@ -53,6 +53,15 @@ type OutboxMail struct {
 	// LastError and FailedAt are set on an email given up on (FailedMail).
 	LastError string
 	FailedAt  time.Time
+	// RequestState is the state of the request that the email asks its
+	// reader to act on, as notify wrote it when the email was queued. It is
+	// "" for an email that reports something that happened, which stays
+	// true. The worker drops the email unsent once the request has left that
+	// state (ruling R3-17).
+	RequestState string
+	// TokenHash is the hash of a password-reset email's token. The worker
+	// drops the email unsent once that token has expired or been replaced.
+	TokenHash string
 	// ClaimToken identifies the claim ClaimNextMail returned the email under.
 	// Marking or releasing it needs that same token, so a worker whose claim
 	// went stale and was taken over cannot touch the new claimer's row.
@@ -99,6 +108,77 @@ CREATE INDEX IF NOT EXISTS idx_mail_outbox_due ON mail_outbox(next_attempt_at, i
 			len(verbalApprovalNotificationSettings)+len(accountsManagerNotificationSettings))
 }
 
+// upMailOutboxDropped is migration v41 (ruling R3-17). It rebuilds the outbox,
+// because SQLite cannot change a CHECK in place, and adds:
+//   - a 'dropped' status, for an email the worker did not send because it had
+//     gone stale, stamped dropped_at, with the reason in last_error;
+//   - request_state and token_hash, which say when an email goes stale
+//     (OutboxMail.RequestState and TokenHash);
+//   - an index on (request_id, event) for Retry all's one copy per request and
+//     event, and a partial index for pruning dropped emails.
+//
+// The v26 and v30 indexes are created again on the new table. Run again on a
+// table that already has the v41 columns, it keeps their values too.
+func upMailOutboxDropped(tx *sql.Tx) error {
+	cols := "id,from_header,to_list,cc_list,subject,body,event,request_id,status,attempts,next_attempt_at,claimed_at,claim_token,last_error,created_at,sent_at,failed_at"
+	var rerun bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('mail_outbox') WHERE name='request_state')`).Scan(&rerun); err != nil {
+		return err
+	}
+	if rerun {
+		cols += ",request_state,token_hash,dropped_at"
+	}
+	_, err := tx.Exec(`
+DROP TABLE IF EXISTS mail_outbox_v41;
+CREATE TABLE mail_outbox_v41 (
+  id              INTEGER PRIMARY KEY,
+  from_header     TEXT NOT NULL DEFAULT '',
+  to_list         TEXT NOT NULL DEFAULT '',
+  cc_list         TEXT NOT NULL DEFAULT '',
+  subject         TEXT NOT NULL DEFAULT '',
+  body            TEXT NOT NULL DEFAULT '',
+  event           TEXT NOT NULL DEFAULT '',
+  request_id      INTEGER NOT NULL DEFAULT 0,
+  status          TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','sending','sent','failed','dropped')),
+  attempts        INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at DATETIME NOT NULL,
+  claimed_at      DATETIME,
+  claim_token     TEXT NOT NULL DEFAULT '',
+  last_error      TEXT NOT NULL DEFAULT '',
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  sent_at         DATETIME,
+  failed_at       DATETIME,
+  request_state   TEXT NOT NULL DEFAULT '',
+  token_hash      TEXT NOT NULL DEFAULT '',
+  dropped_at      DATETIME
+);
+INSERT INTO mail_outbox_v41(` + cols + `) SELECT ` + cols + ` FROM mail_outbox;
+DROP TABLE mail_outbox;
+ALTER TABLE mail_outbox_v41 RENAME TO mail_outbox;
+CREATE INDEX idx_mail_outbox_due ON mail_outbox(next_attempt_at, id) WHERE status='queued';
+CREATE INDEX idx_mail_outbox_sending ON mail_outbox(claimed_at) WHERE status='sending';
+CREATE INDEX idx_mail_outbox_sent ON mail_outbox(sent_at) WHERE status='sent';
+CREATE INDEX idx_mail_outbox_failed ON mail_outbox(failed_at) WHERE status='failed';
+CREATE INDEX idx_mail_outbox_dropped ON mail_outbox(dropped_at) WHERE status='dropped';
+CREATE INDEX idx_mail_outbox_request_event ON mail_outbox(request_id, event);`)
+	return err
+}
+
+// LastRequestAudit returns the id of the newest audit row on request id whose
+// action is one of actions, or 0 when there is none. The mail worker uses it
+// to tell one pass through a state from the next (ruling R3-17): a hold
+// placed again, or a request approved and sent back, writes a new row.
+func (s *Store) LastRequestAudit(ctx context.Context, id int64, actions ...string) (int64, error) {
+	args := []any{id}
+	for _, a := range actions {
+		args = append(args, a)
+	}
+	var last int64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(id),0) FROM audit_log WHERE entity_type='payment_request' AND entity_id=?
+		AND action IN (?`+strings.Repeat(",?", len(actions)-1)+`)`, args...).Scan(&last)
+	return last, err
+}
+
 // EnqueueMail queues m to be sent as soon as the worker next runs at or after
 // now.
 func (s *Store) EnqueueMail(ctx context.Context, m OutboxMail, now time.Time) error {
@@ -107,9 +187,9 @@ func (s *Store) EnqueueMail(ctx context.Context, m OutboxMail, now time.Time) er
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO mail_outbox(from_header,to_list,cc_list,subject,body,event,request_id,next_attempt_at)
-		VALUES(?,?,?,?,?,?,?,?)`,
-		m.From, strings.Join(m.To, ","), strings.Join(m.Cc, ","), m.Subject, m.Body, m.Event, m.RequestID, now.UTC()); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO mail_outbox(from_header,to_list,cc_list,subject,body,event,request_id,request_state,token_hash,next_attempt_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		m.From, strings.Join(m.To, ","), strings.Join(m.Cc, ","), m.Subject, m.Body, m.Event, m.RequestID, m.RequestState, m.TokenHash, now.UTC()); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -136,8 +216,8 @@ func (s *Store) ClaimNextMail(ctx context.Context, due, claimedAt time.Time) (m 
 	err = tx.QueryRowContext(ctx, `UPDATE mail_outbox SET status='sending', claimed_at=?, claim_token=?
 		WHERE id=(SELECT id FROM mail_outbox WHERE status='queued' AND next_attempt_at <= ? ORDER BY next_attempt_at, id LIMIT 1)
 		  AND status='queued'
-		RETURNING id,from_header,to_list,cc_list,subject,body,event,request_id,attempts`, claimedAt.UTC(), m.ClaimToken, due.UTC()).
-		Scan(&m.ID, &m.From, &to, &cc, &m.Subject, &m.Body, &m.Event, &m.RequestID, &m.Attempts)
+		RETURNING id,from_header,to_list,cc_list,subject,body,event,request_id,request_state,token_hash,attempts`, claimedAt.UTC(), m.ClaimToken, due.UTC()).
+		Scan(&m.ID, &m.From, &to, &cc, &m.Subject, &m.Body, &m.Event, &m.RequestID, &m.RequestState, &m.TokenHash, &m.Attempts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, false, nil
 	}
@@ -148,7 +228,7 @@ func (s *Store) ClaimNextMail(ctx context.Context, due, claimedAt time.Time) (m 
 	return m, true, tx.Commit()
 }
 
-// The three writes below act only on a row still held under m's claim
+// The four writes below act only on a row still held under m's claim
 // (status 'sending' and m.ClaimToken). Anything else — the row was requeued
 // as stale and perhaps claimed by another worker — is refused with
 // ErrRequestRaced and changes nothing.
@@ -177,6 +257,16 @@ func (s *Store) MarkMailAttemptFailed(ctx context.Context, m OutboxMail, now, ne
 		WHERE id=? AND status='sending' AND claim_token=?`, next.UTC(), reason, m.ID, m.ClaimToken)
 }
 
+// DropMail records that the claimed email m was not sent and never will be,
+// because it had gone stale (ruling R3-17). reason says why, for the
+// operator. A dropped email is not in the failed list, so it cannot be
+// retried. A dropped reset email loses its link, as a failed one does.
+func (s *Store) DropMail(ctx context.Context, m OutboxMail, now time.Time, reason string) error {
+	return s.updateMail(ctx, `UPDATE mail_outbox SET status='dropped', dropped_at=?, last_error=?, claim_token='',
+		body=CASE WHEN event=? THEN '' ELSE body END
+		WHERE id=? AND status='sending' AND claim_token=?`, now.UTC(), reason, MailEventPasswordReset, m.ID, m.ClaimToken)
+}
+
 // ReleaseMail gives back the claimed email m, not sent (the worker was
 // stopping), without counting an attempt.
 func (s *Store) ReleaseMail(ctx context.Context, m OutboxMail) error {
@@ -196,10 +286,11 @@ const (
 	requeueStaleMailSQL = `UPDATE mail_outbox SET status='queued', claim_token='' WHERE status='sending' AND claimed_at < ?`
 	pruneSentMailSQL    = `DELETE FROM mail_outbox WHERE status='sent' AND sent_at < ?`
 	pruneFailedMailSQL  = `DELETE FROM mail_outbox WHERE status='failed' AND failed_at < ?`
+	pruneDroppedMailSQL = `DELETE FROM mail_outbox WHERE status='dropped' AND dropped_at < ?`
 )
 
-// PruneMail deletes sent emails older than 30 days and failed ones older than
-// 180 days, so the outbox does not grow for ever.
+// PruneMail deletes sent and dropped emails older than 30 days and failed
+// ones older than 180 days, so the outbox does not grow for ever.
 func (s *Store) PruneMail(ctx context.Context, now time.Time) error {
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
@@ -210,6 +301,9 @@ func (s *Store) PruneMail(ctx context.Context, now time.Time) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, pruneFailedMailSQL, now.Add(-failedMailRetention).UTC()); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, pruneDroppedMailSQL, now.Add(-sentMailRetention).UTC()); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -223,30 +317,45 @@ const MsgResetNotRetryable = "A password-reset email cannot be sent again: its l
 // ErrNotFound when id is not a failed email (already retried, dismissed or
 // pruned), and refuses a password-reset email (Retryable).
 func (s *Store) RetryFailedMail(ctx context.Context, actor User, id int64, now time.Time) error {
-	return s.resolveFailedMail(ctx, actor, id, true, retryFailedMailSQL+` AND id=?`, now.UTC(), MailEventPasswordReset, id)
+	return s.resolveFailedMail(ctx, actor, id, true, now, retryFailedMailSQL+` AND id=?`, now.UTC(), MailEventPasswordReset, id)
 }
 
 // DismissFailedMail deletes the failed email id: an admin has seen it and
 // wants it off the list. It answers ErrNotFound when id is not a failed email.
 func (s *Store) DismissFailedMail(ctx context.Context, actor User, id int64) error {
-	return s.resolveFailedMail(ctx, actor, id, false, dismissFailedMailSQL+` AND id=?`, id)
+	return s.resolveFailedMail(ctx, actor, id, false, time.Time{}, dismissFailedMailSQL+` AND id=?`, id)
 }
 
 // RetryAllFailedMail queues every failed email again, as RetryFailedMail does
-// for one, except password-reset emails.
+// for one, except password-reset emails. It queues at most one copy per
+// request and event (ruling R3-17): a failed email is dropped instead when a
+// newer copy of it failed too, or a copy is already queued or sending. A
+// reminder given up on each day of an outage goes out once, not once a day.
 func (s *Store) RetryAllFailedMail(ctx context.Context, actor User, now time.Time) error {
-	return s.resolveFailedMail(ctx, actor, 0, true, retryFailedMailSQL, now.UTC(), MailEventPasswordReset)
+	return s.resolveFailedMail(ctx, actor, 0, true, now, retryFailedMailSQL, now.UTC(), MailEventPasswordReset)
 }
 
 // DismissAllFailedMail deletes every failed email.
 func (s *Store) DismissAllFailedMail(ctx context.Context, actor User) error {
-	return s.resolveFailedMail(ctx, actor, 0, false, dismissFailedMailSQL)
+	return s.resolveFailedMail(ctx, actor, 0, false, time.Time{}, dismissFailedMailSQL)
 }
 
 const (
 	retryFailedMailSQL   = `UPDATE mail_outbox SET status='queued', attempts=0, next_attempt_at=?, failed_at=NULL WHERE status='failed' AND event<>?`
 	dismissFailedMailSQL = `DELETE FROM mail_outbox WHERE status='failed'`
+	// dropMailCopiesSQL drops the failed emails Retry all would queue a second
+	// copy of. Each EXISTS reads idx_mail_outbox_request_event; an email about
+	// no request (request_id 0) has no copies.
+	dropMailCopiesSQL = `UPDATE mail_outbox SET status='dropped', dropped_at=?, last_error=?
+		WHERE status='failed' AND event<>? AND request_id<>0
+		  AND (EXISTS(SELECT 1 FROM mail_outbox n WHERE n.request_id=mail_outbox.request_id AND n.event=mail_outbox.event
+		              AND n.status='failed' AND n.id>mail_outbox.id)
+		    OR EXISTS(SELECT 1 FROM mail_outbox n WHERE n.request_id=mail_outbox.request_id AND n.event=mail_outbox.event
+		              AND n.status IN ('queued','sending')))`
 )
+
+// MsgMailCopyDropped is the last error of a failed email Retry all dropped.
+const MsgMailCopyDropped = "Not sent: Retry all sends one copy of an email per request, and another copy of this one was queued."
 
 // failedMailAudit is what the audit row keeps about one retried or dismissed
 // email.
@@ -259,8 +368,10 @@ type failedMailAudit struct {
 // audits it, after re-reading inside the transaction that the actor may edit
 // notification rules. id is the one failed email it acts on, which must
 // still be failed (ErrNotFound otherwise) and, for a retry, Retryable; 0
-// means every failed email, and when none changes nothing is audited.
-func (s *Store) resolveFailedMail(ctx context.Context, actor User, id int64, retry bool, query string, args ...any) error {
+// means every failed email, and when none changes nothing is audited. now is
+// when a retry happens; Retry all stamps the copies it drops with it, and a
+// dismiss does not use it.
+func (s *Store) resolveFailedMail(ctx context.Context, actor User, id int64, retry bool, now time.Time, query string, args ...any) error {
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
@@ -290,6 +401,17 @@ func (s *Store) resolveFailedMail(ctx context.Context, actor User, id int64, ret
 		}
 		before, entityID = m, &id
 	}
+	var copies int64
+	if retry && id == 0 {
+		// Retry all sends one copy per request and event (ruling R3-17).
+		res, err := tx.ExecContext(ctx, dropMailCopiesSQL, now.UTC(), MsgMailCopyDropped, MailEventPasswordReset)
+		if err != nil {
+			return err
+		}
+		if copies, err = res.RowsAffected(); err != nil {
+			return err
+		}
+	}
 	res, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
@@ -303,15 +425,19 @@ func (s *Store) resolveFailedMail(ctx context.Context, actor User, id int64, ret
 			return err
 		}
 	}
-	if n == 0 {
+	if n == 0 && copies == 0 {
 		return nil // nothing failed: nothing to record
 	}
 	action, verb := "mail_dismiss", "dismissed"
 	if retry {
 		action, verb = "mail_retry", "retried"
 	}
+	summary := actor.Name + " " + verb + " " + failedMailCount(n)
+	if copies > 0 {
+		summary += " and dropped " + strconv.FormatInt(copies, 10) + " more as copies"
+	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name, Action: action,
-		EntityType: "mail_outbox", EntityID: entityID, Summary: actor.Name + " " + verb + " " + failedMailCount(n), Before: before}); err != nil {
+		EntityType: "mail_outbox", EntityID: entityID, Summary: summary, Before: before}); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -93,7 +93,15 @@ func (s *Store) createUserWithRoles(ctx context.Context, actor User, email, name
 		}
 	}
 	if actor.ID != 0 {
-		if err := recordAuditTx(ctx, tx, auditBy(actor, "create", "user", &id, "Created user "+email)); err != nil {
+		// The same fields the edit row records, so the roles granted at
+		// creation are on record (ADM-04).
+		roleIDs, err := userRoleIDs(ctx, tx, id)
+		if err != nil {
+			return 0, err
+		}
+		slices.Sort(roleIDs)
+		if err := recordAuditTx(ctx, tx, auditBy(actor, "create", "user", &id, "Created user "+email).withChange(nil,
+			map[string]any{"email": email, "name": name, "role": role, "active": active, "role_ids": roleIDs})); err != nil {
 			return 0, err
 		}
 	}
@@ -439,10 +447,14 @@ func scanUser(scanner rowScanner) (User, error) {
 }
 
 // validateUserFields checks the email, name and users.role value ("" means
-// the default).
+// the default). The email must be one bare address (R3-15), as a vendor's
+// is: the mailer drops anything else without a word.
 func validateUserFields(email, name, role string) error {
 	if strings.TrimSpace(email) == "" || !strings.Contains(email, "@") || strings.TrimSpace(name) == "" {
 		return fmt.Errorf("%w: email and name are required", ErrValidation)
+	}
+	if !validOneEmail(email) {
+		return fmt.Errorf("%w: enter one email address, such as rani@example.com", ErrValidation)
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(name)) > MaxNameLength {
 		return NameTooLongError{Kind: "user"}
@@ -483,4 +495,45 @@ func legacyRoleTx(ctx context.Context, tx *sql.Tx, roleIDs []int64) (string, err
 		}
 	}
 	return role, nil
+}
+
+// UserListOptions is one page of the users screen: the users whose name or
+// email holds Query (ignoring ASCII case), Limit of them (100 when unset)
+// from Offset.
+type UserListOptions struct {
+	Query  string
+	Limit  int
+	Offset int
+}
+
+// ListUsersPage returns one page of the users opt matches, ordered by name,
+// and how many users match in all, counted over the whole filter (PERF-08).
+func (s *Store) ListUsersPage(ctx context.Context, opt UserListOptions) ([]User, int, error) {
+	where, args := ``, []any{}
+	if q := escapeLike(opt.Query); q != "" {
+		where = ` WHERE name LIKE ? ESCAPE '\' OR email LIKE ? ESCAPE '\'`
+		args = append(args, "%"+q+"%", "%"+q+"%")
+	}
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	if opt.Limit <= 0 {
+		opt.Limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,email,name,password_hash,role,active,created_at,updated_at,default_approver_id,session_version
+		FROM users`+where+` ORDER BY name, id LIMIT ? OFFSET ?`, append(args, opt.Limit, max(opt.Offset, 0))...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []User
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, u)
+	}
+	return out, total, rows.Err()
 }

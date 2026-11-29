@@ -27,7 +27,7 @@
   <div class="metric"><span class="metric-label">Waiting review</span><span class="metric-value">{{$v.Page.Total}}</span><span class="metric-foot">{{money $v.Total}}{{if $v.TotalPartPaid}} unpaid{{end}}</span></div>
   <div class="metric{{if $v.VerbalCount}} bad{{end}}"><span class="metric-label">Urgent · verbal</span><span class="metric-value">{{$v.VerbalCount}}</span><span class="metric-foot">shown first</span></div>
   <div class="metric{{if $v.OldestLong}} warn{{end}}"><span class="metric-label">Oldest</span><span class="metric-value">{{if $v.OldestWait}}{{$v.OldestWait}}{{else}}—{{end}}</span><span class="metric-foot">{{if $v.OldestNumber}}{{$v.OldestNumber}}{{else}}Nothing waiting{{end}}</span></div>
-  <div class="metric"><span class="metric-label">Assigned, not paid</span><span class="metric-value">{{$v.AssignedOpen}}</span><span class="metric-foot">{{if $v.AssignedStale}}{{$v.AssignedStale}} open over a day{{else}}All recent{{end}}</span></div>
+  <div class="metric"><span class="metric-label">Assigned, not paid</span><span class="metric-value">{{$v.AssignedOpen}}</span><span class="metric-foot">{{if $v.AssignedStale}}{{$v.AssignedStale}} open over {{staleAge $.Reminders}}{{else}}All recent{{end}}</span></div>
 </div>
 
 <form class="toolbar" method="get" action="/accounts-review">
@@ -185,7 +185,7 @@
         </div>
         <p class="hint" style="margin:6px 0 0">Only active people who can record payments and see this request are listed.</p>
       </div>
-      <div class="field"><label for="assign-note"><span data-note-label>Note to {{if $v.FirstName}}{{$v.FirstName}}{{else}}the assignee{{end}}</span> <span class="opt">optional</span></label><textarea id="assign-note" name="note" style="min-height:58px">{{$v.Note}}</textarea></div>
+      <div class="field"><label for="assign-note"><span data-note-label>Note to {{if $v.FirstName}}{{$v.FirstName}}{{else}}the assignee{{end}}</span> <span class="opt">optional</span></label><textarea id="assign-note" name="note" maxlength="2000" style="min-height:58px">{{$v.Note}}</textarea></div>
       {{if $v.Verbal}}<label class="checkline" style="padding:10px 11px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-sm)"><input type="checkbox" name="checked" required {{if $v.Checked}}checked{{end}}><span><b>I've checked this verbal approval</b> <span class="req" aria-hidden="true">*</span><br><small class="muted">{{$r.ManagerName}} will be asked to record the approval from their own login.</small></span></label>{{end}}
       <div class="action-bar review-actions">
         <button class="btn approve" type="submit" data-approve-btn>Approve &amp; assign{{if $v.FirstName}} to {{$v.FirstName}}{{end}}</button>
@@ -207,7 +207,7 @@
       {{template "sheet_close" (dict "ID" "send-back-sheet" "Href" $sbHref)}}
     </div>
     <div class="sh-body stack-12">
-      <div class="field"><label for="sb-comment">What needs fixing <span class="req" aria-hidden="true">*</span></label><textarea id="sb-comment" name="comment" required minlength="10"{{if $v.SendBackErr}} aria-invalid="true" aria-describedby="sb-error" data-dialog-initial-focus{{end}}>{{$v.Comment}}</textarea>{{with $v.SendBackErr}}<span class="field-error-message" id="sb-error" role="alert">{{.}}</span>{{end}}</div>
+      <div class="field"><label for="sb-comment">What needs fixing <span class="req" aria-hidden="true">*</span></label><textarea id="sb-comment" name="comment" required minlength="10" maxlength="2000"{{if $v.SendBackErr}} aria-invalid="true" aria-describedby="sb-error" data-dialog-initial-focus{{end}}>{{$v.Comment}}</textarea>{{with $v.SendBackErr}}<span class="field-error-message" id="sb-error" role="alert">{{.}}</span>{{end}}</div>
       {{if $v.NewApprovers}}
       <div class="field"><label for="sb-approver">New approver <span class="req" aria-hidden="true">*</span></label><select id="sb-approver" name="approver_id" required aria-describedby="sb-approver-hint"><option value="">Choose an approver</option>{{range $v.NewApprovers}}<option value="{{.ID}}" {{if eq .ID $v.NewApproverID}}selected{{end}}>{{.Name}}</option>{{end}}</select><span class="hint" id="sb-approver-hint">{{$r.ManagerName}} can no longer approve requests, so choose who approves it now.</span></div>
       <p class="hint" style="margin:0">It goes back to <b>Awaiting approval</b> with the approver you choose, and {{$r.RequesterName}} is told.
@@ -227,10 +227,10 @@
 {{define "deduction_row"}}{{$dedErr := .AccountsReview.DedError}}{{range $i, $l := .AccountsReview.Lines}}{{$first := and (eq $i 0) $dedErr}}
 <div class="ded-row">
   <div class="c-kind"><span class="ml" aria-hidden="true">Kind</span><select name="ded_kind" aria-label="Kind"><option value="tds" {{select .Kind "tds"}}>TDS</option><option value="tcs" {{select .Kind "tcs"}}>TCS</option><option value="gst" {{select .Kind "gst"}}>GST</option><option value="other" {{select .Kind "other"}}>Other</option></select></div>
-  <div class="c-sec"><span class="ml" aria-hidden="true">Section</span><input name="ded_section" aria-label="Section" value="{{.Section}}"></div>
+  <div class="c-sec"><span class="ml" aria-hidden="true">Section</span><input name="ded_section" aria-label="Section" maxlength="120" value="{{.Section}}"></div>
   <div class="c-rate"><span class="ml" aria-hidden="true">Rate %</span><input name="ded_rate" aria-label="Rate" value="{{.Rate}}" inputmode="decimal"{{if .BadRate}} class="bad" aria-invalid="true"{{end}}></div>
   <div class="c-amt"><span class="ml" aria-hidden="true">Amount</span><span class="amt-in"><input name="ded_amount" aria-label="Amount" value="{{.Amount}}" inputmode="decimal"{{if .Bad}} class="bad" aria-invalid="true"{{end}}{{if $first}} aria-describedby="ded-error" autofocus{{end}}></span></div>
-  <div class="c-note"><span class="ml" aria-hidden="true">Note</span><input name="ded_note" aria-label="Note" value="{{.Note}}" placeholder="Note (optional)"></div>
+  <div class="c-note"><span class="ml" aria-hidden="true">Note</span><input name="ded_note" aria-label="Note" maxlength="2000" value="{{.Note}}" placeholder="Note (optional)"></div>
   <div class="c-x"><button class="x" type="submit" name="ded_op" value="remove:{{$i}}" formnovalidate data-ded-remove aria-label="Remove this deduction">✕</button></div>
 </div>{{end}}{{end}}
 
@@ -246,7 +246,7 @@
 {{/* Phones: one card each with the net top right (mock-up C). */}}
 <div class="req-list m-only">
   {{range .AccountsReview.Assigned}}{{$r := .Req}}
-  <a class="req-card is-mine{{if $r.Urgent}} is-urgent{{end}}" href="{{if stale $r.ProcessingAt}}/requests/{{$r.ID}}/reservation/stale{{else}}/payments/new?request={{$r.ID}}{{end}}">
+  <a class="req-card is-mine{{if $r.Urgent}} is-urgent{{end}}" href="{{if stale $r.ProcessingAt $.Linkable.Reminders}}/requests/{{$r.ID}}/reservation/stale{{else}}/payments/new?request={{$r.ID}}{{end}}">
     <span class="rc-top"><span class="rc-no">{{$r.Number}}</span><span class="rc-amt">{{money .Net}}</span></span>
     <span class="rc-title">{{$r.ShortTitle}}</span>
     <span class="rc-meta">{{template "requester_who" (dict "Req" $r "ViewerID" $.User.ID)}}{{if $r.Urgent}}<span class="pill urgent">Urgent</span> {{end}}{{if eq $r.Type "statutory"}}<span class="pill statutory no-dot">{{statutoryPill $r}}</span> {{end}}{{$r.Vendor}} · {{if .Deductions}}net of {{.Deductions}} · approved {{money (approvedOf $r)}}{{else}}no deductions{{end}}</span>
@@ -266,7 +266,7 @@
         <td class="t-lead" data-label="Request"><a href="/requests/{{$r.ID}}">{{$r.Number}}</a>{{if $r.Urgent}} <span class="pill urgent">Urgent</span>{{end}}<span class="t-sub">{{template "requester_who" (dict "Req" $r "ViewerID" $.User.ID)}} {{$r.ShortTitle}}</span></td>
         <td data-label="Payee">{{$r.Vendor}}<span class="t-sub">{{if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else}}Outside the budget{{end}}</span></td>
         <td data-label="Assigned by">{{if $r.AssignedByName}}{{$r.AssignedByName}}{{else}}Taken by you{{end}}{{if $r.ProcessingAt}} · {{dayLong $r.ProcessingAt}}{{end}}{{with $r.AssignNote}}<span class="t-sub">“{{.}}”</span>{{end}}</td>
-        <td class="num" data-label="Net to transfer"><b class="net-big">{{money .Net}}</b><span class="t-sub">{{if .Deductions}}of {{money (sub (approvedOf $r) $r.PaidAmount)}} · {{.Deductions}}{{else}}no deductions{{end}}</span><a class="btn small primary" href="{{if stale $r.ProcessingAt}}/requests/{{$r.ID}}/reservation/stale{{else}}/payments/new?request={{$r.ID}}{{end}}">Record payment</a></td>
+        <td class="num" data-label="Net to transfer"><b class="net-big">{{money .Net}}</b><span class="t-sub">{{if .Deductions}}of {{money (sub (approvedOf $r) $r.PaidAmount)}} · {{.Deductions}}{{else}}no deductions{{end}}</span><a class="btn small primary" href="{{if stale $r.ProcessingAt $.Linkable.Reminders}}/requests/{{$r.ID}}/reservation/stale{{else}}/payments/new?request={{$r.ID}}{{end}}">Record payment</a></td>
       </tr>
       {{else}}
       <tr><td colspan="4" class="empty">Nothing is assigned to you right now.</td></tr>

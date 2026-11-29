@@ -26,6 +26,12 @@ import (
 // request itself. PageData carries it as AccountsReview.
 type AccountsReviewView struct {
 	Enabled bool // the accounts_review_enabled switch
+	// MayPayVerbal is whether the reader may pay on a verbal approval now
+	// (store.MayPayVerbal): the payment queue offers its verbal tab.
+	MayPayVerbal bool
+	// VerbalPayable is, per request id on the verbal tab, whether the reader
+	// may pay that request on its verbal approval (store.MayPayVerbalOn).
+	VerbalPayable map[int64]bool
 
 	// The review list (screen A). Rows are one page of Page; the figures are
 	// the whole list's.
@@ -202,6 +208,13 @@ func (a *App) accountsReviewList(w http.ResponseWriter, r *http.Request) {
 		view.AssignedOpen += c.Open
 		view.AssignedStale += c.Stale
 	}
+	// The stale age the metric names follows "Reservation goes stale after
+	// (days)" (JOB-06), the rule AssigneeCandidates counted Stale with.
+	thresholds, err := a.st.ReminderThresholds(r.Context())
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	notice := ""
 	if id := parseID(r.URL.Query().Get("assigned")); id > 0 {
 		if req, err := a.st.Request(r.Context(), id); err == nil && a.canSeeRequest(r, req) {
@@ -213,7 +226,7 @@ func (a *App) accountsReviewList(w http.ResponseWriter, r *http.Request) {
 			notice = req.Number + " went back to " + req.ManagerName + " for approval."
 		}
 	}
-	a.render(w, r, "accounts_review", PageData{Title: "Accounts review", Query: q, Notice: notice, AccountsReview: view})
+	a.render(w, r, "accounts_review", PageData{Title: "Accounts review", Query: q, Notice: notice, AccountsReview: view, Reminders: thresholds})
 }
 
 // accountsReviewPage is the review page for one request (GET
@@ -264,7 +277,12 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 		a.respondStoreError(w, r, err)
 		return
 	}
-	view.Candidates = a.assigneeOptions(r, u, req, cands)
+	thresholds, err := a.st.ReminderThresholds(r.Context())
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	view.Candidates = a.assigneeOptions(r, u, req, cands, thresholds)
 	if view.NewApprovers, err = a.sendBackApprovers(r, u, req); err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -353,7 +371,7 @@ func (a *App) appliedDeductions(r *http.Request, req store.Request) ([]Deduction
 // store's order), the reader last as "You" (N5). Anyone canWorkTheQueue
 // refuses is left out, as the store would refuse them: who cannot see the
 // request (ruling R2-2), and who raised or approved it (ruling R3-5).
-func (a *App) assigneeOptions(r *http.Request, u store.User, req store.Request, cands []store.AssigneeLoad) []AssigneeOption {
+func (a *App) assigneeOptions(r *http.Request, u store.User, req store.Request, cands []store.AssigneeLoad, th store.ReminderThresholds) []AssigneeOption {
 	var out []AssigneeOption
 	var you *AssigneeOption
 	for _, c := range cands {
@@ -372,7 +390,7 @@ func (a *App) assigneeOptions(r *http.Request, u store.User, req store.Request, 
 		}
 		o.Sub = roles
 		if c.Stale > 0 {
-			o.Sub = fmt.Sprintf("! %d open over a day", c.Stale)
+			o.Sub = fmt.Sprintf("! %d open over %s", c.Stale, staleAge(th))
 		}
 		if c.User.ID == u.ID {
 			o.You, o.First = true, "yourself"
@@ -629,6 +647,13 @@ const (
 	msgChooseDeductions = "Choose whether to deduct anything from this payment."
 )
 
+// maxDeductionLines is how many deduction lines one approval may carry
+// (R3-15), as many as a statutory request's split lines.
+const maxDeductionLines = store.MaxSplitLines
+
+// msgTooManyDeductions refuses more than maxDeductionLines lines.
+var msgTooManyDeductions = fmt.Sprintf("A payment can carry at most %d deduction lines. Combine some of them.", maxDeductionLines)
+
 // accountsApprove approves a request for payment and assigns it (POST
 // /requests/{id}/accounts-approve). A verbal-approval request is taken on its
 // verbal approval in the same step (spec §7.4).
@@ -650,9 +675,12 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 	case "none":
 		// D2: the lines stay on the form for switching back, but none is saved.
 	case "deduct":
-		if len(lines) == 0 {
+		switch {
+		case len(lines) == 0:
 			err = fmt.Errorf("%w: %s", store.ErrValidation, msgAddADeduction)
-		} else {
+		case len(lines) > maxDeductionLines:
+			err = fmt.Errorf("%w: %s", store.ErrValidation, msgTooManyDeductions)
+		default:
 			ds, err = lineDeductions(lines)
 		}
 	default:
@@ -667,7 +695,7 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 		mayAssign := a.auth.Can(u, "reservation", "assign")
 		if verbal {
 			err = a.st.PayOnVerbalAndAssign(r.Context(), u, req.ID, r.FormValue("checked") == "on", nil, d,
-				a.auth.Can(u, "payment", "pay_verbal") && a.auth.Can(u, "accounts_review", "approve") && mayAssign)
+				store.MayPayVerbal(a.auth.Permissions(u), true))
 		} else {
 			err = a.st.AccountsApprove(r.Context(), u, req.ID, d, a.auth.Can(u, "accounts_review", "approve") && mayAssign)
 		}
@@ -750,6 +778,12 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	if verbal {
 		a.fire(r, notify.EventApprovalToRecord, req.ID)
+		// Taking it on its verbal approval stands in for the approval, which
+		// is when an urgent request's management copy goes out (R3-16). The
+		// assignee is told by request_assigned below, not by this.
+		if req.Urgent {
+			a.fire(r, notify.EventRequestUrgent, req.ID)
+		}
 	}
 	a.fire(r, notify.EventRequestAssigned, req.ID)
 	http.Redirect(w, r, fmt.Sprintf("/accounts-review?assigned=%d", req.ID), http.StatusSeeOther)

@@ -91,8 +91,12 @@ func (e *SplitTotalError) Unwrap() error { return ErrValidation }
 // StatutoryDuplicateError is the duplicate warning for a statutory request:
 // the same category and period (and, for split categories, the same
 // projects) is already live. An override reason of at least 10 characters
-// lets it through.
-type StatutoryDuplicateError struct{ Msg string }
+// lets it through. Msg names the matching request, MatchID; a screen shows
+// it only to a reader who may open that request.
+type StatutoryDuplicateError struct {
+	Msg     string
+	MatchID int64
+}
 
 func (e *StatutoryDuplicateError) Error() string { return ErrValidation.Error() + ": " + e.Msg }
 func (e *StatutoryDuplicateError) Unwrap() error { return ErrValidation }
@@ -136,11 +140,18 @@ func validateStatutoryTx(ctx context.Context, tx *sql.Tx, in *RequestInput) erro
 		}
 		return statutoryRefusal("choose the financial year or quarter the period belongs to")
 	}
+	if PeriodBeyondNextFY(in.StatutoryPeriod, time.Now()) {
+		return statutoryRefusal("the period can't be later than the next financial year")
+	}
 	if strings.TrimSpace(in.VendorPayee) == "" {
 		return statutoryRefusal("say which authority is paid")
 	}
 	if !validDate(in.NeededBy) {
 		return statutoryRefusal("enter the date it is due by")
+	}
+	// The due date may be in the past (R2-8a), but not before 2000 (R3-15).
+	if in.NeededBy < "2000-01-01" {
+		return statutoryRefusal("the due date can't be before 1 January 2000")
 	}
 	if in.PenaltyAmount < 0 {
 		return statutoryRefusal("interest or penalty can't be negative")
@@ -220,7 +231,7 @@ func requireStatutoryDuplicateReasonTx(ctx context.Context, tx *sql.Tx, in Reque
 			continue
 		}
 		return &StatutoryDuplicateError{Msg: fmt.Sprintf("%s for %s was already raised as %s. Give a reason to raise it again.",
-			StatutoryShortName(in.StatutoryCategory), StatutoryPeriodLabel(in.StatutoryPeriod, false), m.number)}
+			StatutoryShortName(in.StatutoryCategory), StatutoryPeriodLabel(in.StatutoryPeriod, false), m.number), MatchID: m.id}
 	}
 	return nil
 }

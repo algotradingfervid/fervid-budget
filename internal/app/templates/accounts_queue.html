@@ -28,7 +28,7 @@
     <span class="metric-label">Approved, unclaimed</span><span class="metric-value">{{.Linkable.Counts.Approved}}</span><span class="metric-foot">{{money .Linkable.Counts.ApprovedAmount}}</span>
   </div>
   <div class="metric">
-    <span class="metric-label">Reserved by you</span><span class="metric-value">{{.Linkable.Counts.ReservedByMe}}</span><span class="metric-foot">{{if .Linkable.Counts.StaleReservations}}{{.Linkable.Counts.StaleReservations}} open over a day{{else}}All recent{{end}}</span>
+    <span class="metric-label">Reserved by you</span><span class="metric-value">{{.Linkable.Counts.ReservedByMe}}</span><span class="metric-foot">{{if .Linkable.Counts.StaleReservations}}{{.Linkable.Counts.StaleReservations}} open over {{staleAge .Linkable.Reminders}}{{else}}All recent{{end}}</span>
   </div>
   <div class="metric">
     <span class="metric-label">Reserved by others</span><span class="metric-value">{{.Linkable.Counts.ReservedByOthers}}</span><span class="metric-foot">Visible, not yours</span>
@@ -41,7 +41,7 @@
   {{$counts := .Linkable.Counts}}
   {{template "accounts_assigned_tab" .}}
   {{if or (not .AccountsReview.Enabled) $counts.Approved (eq .Tab "approved")}}<a class="{{if eq .Tab "approved"}}is-active{{end}}" {{if eq .Tab "approved"}}aria-current="page"{{end}} href="/accounts-queue?tab=approved">Approved, unclaimed <span class="n">{{$counts.Approved}}</span></a>{{end}}
-  {{if and (.Perms.Can "payment" "pay_verbal") (or (not .AccountsReview.Enabled) (.Perms.Can "accounts_review" "approve"))}}<a class="{{if eq .Tab "verbal"}}is-active{{end}}" {{if eq .Tab "verbal"}}aria-current="page"{{end}} href="/accounts-queue?tab=verbal">Urgent · verbal approval <span class="n">{{$counts.Verbal}}</span></a>{{end}}
+  {{if .AccountsReview.MayPayVerbal}}<a class="{{if eq .Tab "verbal"}}is-active{{end}}" {{if eq .Tab "verbal"}}aria-current="page"{{end}} href="/accounts-queue?tab=verbal">Urgent · verbal approval <span class="n">{{$counts.Verbal}}</span></a>{{end}}
   <a class="{{if eq .Tab "processing"}}is-active{{end}}" {{if eq .Tab "processing"}}aria-current="page"{{end}} href="/accounts-queue?tab=processing">Processing <span class="n">{{$counts.Processing}}</span></a>
   <a class="{{if eq .Tab "hold"}}is-active{{end}}" {{if eq .Tab "hold"}}aria-current="page"{{end}} href="/accounts-queue?tab=hold">On hold <span class="n">{{$counts.Hold}}</span></a>
   <a class="{{if eq .Tab "partial_review"}}is-active{{end}}" {{if eq .Tab "partial_review"}}aria-current="page"{{end}} href="/accounts-queue?tab=partial_review">Partial review <span class="n">{{$counts.PartialReview}}</span></a>
@@ -69,7 +69,7 @@
   <span class="b-ico" aria-hidden="true">◷</span>
   <div>
     <b>You have {{.Linkable.Counts.ReservedByMe}} {{plural .Linkable.Counts.ReservedByMe "request" "requests"}} reserved</b>
-    <p>{{.Linkable.Counts.StaleReservations}} of them {{plural .Linkable.Counts.StaleReservations "has" "have"}} been open for more than a day. Finish {{plural .Linkable.Counts.StaleReservations "it" "them"}} or release {{plural .Linkable.Counts.StaleReservations "it" "them"}} so someone else can.</p>
+    <p>{{.Linkable.Counts.StaleReservations}} of them {{plural .Linkable.Counts.StaleReservations "has" "have"}} been open for more than {{staleAge .Linkable.Reminders}}. Finish {{plural .Linkable.Counts.StaleReservations "it" "them"}} or release {{plural .Linkable.Counts.StaleReservations "it" "them"}} so someone else can.</p>
   </div>
   <span class="b-actions"><a class="btn small outline" href="/accounts-queue?tab=processing">Review</a></span>
 </div>
@@ -108,7 +108,7 @@
           {{if and .Urgent (ne .Status "completed") (ne .Status "completed_partial")}}<span class="pill urgent">Urgent</span> {{end}}
           {{if .OnHold}}<span class="pill hold">On hold{{if .HoldAnswered}} · replied{{end}}</span>
           {{else if eq .Status "partial_review"}}{{$p := statusPill . $.User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>
-          {{else if eq .Status "completed_partial"}}<span class="pill completed-partial">Completed — partial accepted</span>
+          {{else if eq .Status "completed_partial"}}<span class="pill completed-partial">Completed — partly paid</span>
           {{else if eq .Status "completed"}}<span class="pill completed">Completed</span>
           {{else if and .ProcessingBy (eq (deref .ProcessingBy) $.User.ID)}}<span class="pill processing">Reserved by you · {{reservedLabel .ProcessingAt}}</span>
           {{else}}<span class="pill processing">Reserved by {{.ProcessingByName}}</span>{{end}}
@@ -122,7 +122,7 @@
           {{/* Resume shows only while the request is still processing:
                processing_by survives settlement, and a paid request's payment
                form would answer a conflict, so a paid row links to the request. */}}
-          {{else if and .ProcessingBy (eq (deref .ProcessingBy) $.User.ID) (eq .Status "processing")}}<a class="btn small" href="{{if stale .ProcessingAt}}/requests/{{.ID}}/reservation/stale{{else}}/payments/new?request={{.ID}}{{end}}">Resume</a>
+          {{else if and .ProcessingBy (eq (deref .ProcessingBy) $.User.ID) (eq .Status "processing")}}<a class="btn small" href="{{if stale .ProcessingAt $.Linkable.Reminders}}/requests/{{.ID}}/reservation/stale{{else}}/payments/new?request={{.ID}}{{end}}">Resume</a>
           {{else if and (eq .Status "processing") .ProcessingBy ($.Perms.Can "reservation" "reassign")}}<a class="btn small outline" href="/requests/{{.ID}}/reservation">Reassign</a>
           {{else}}<a class="btn small outline" href="/requests/{{.ID}}">View</a>{{end}}
         </td>
@@ -291,6 +291,10 @@
 
 <div class="card">
   <div class="card-head"><h2>The payment that was recorded</h2><span class="pill neutral no-dot">Cannot be edited</span></div>
+  {{/* Its details for a party to the request or a reader who may open the payment; its proof (Attachments) only for the latter (PaymentAccess, R3-6). */}}
+  {{if not (index .PaymentAccess.Summary .Payment.ID)}}
+  <p class="hint">{{money .Payment.Amount}} was paid. Its bank details are on the payment, which you can't open.</p>
+  {{else}}
   <dl class="dl">
     <div><dt>Amount paid</dt><dd class="big">{{money .Payment.Amount}}</dd></div>
     <div><dt>Paid on</dt><dd>{{dateLong .Payment.PaidOn}}</dd></div>
@@ -299,6 +303,7 @@
     <div><dt>Recorded by</dt><dd>{{.Payment.EnteredByName}} at {{date .Payment.CreatedAt}}</dd></div>
     {{if and .Attachments (.Perms.Can "attachment" "view")}}<div><dt>Proof</dt><dd>{{range .Attachments}}<a href="/attachments/{{.ID}}">{{.OriginalName}}</a> {{end}}</dd></div>{{end}}
   </dl>
+  {{end}}
 </div>
 
 {{/* One stream, both entities: the request's own history, the payment's and the
@@ -384,7 +389,7 @@
         <div class="cmp-row"><span class="l">Total paid and accepted</span><span class="v">{{money .Request2.PaidAmount}}</span></div>
         <div class="cmp-row diff"><span class="l">Written off from this request</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span></div>
       </div>
-      <p class="hint" style="margin:0">The request closes as <b>Completed — partial accepted</b>. Only accept this if the balance is no longer owed. Otherwise choose Keep balance payable to continue against this approval.</p>
+      <p class="hint" style="margin:0">The request closes as <b>Completed — partly paid</b>. Only accept this if the balance is no longer owed. Otherwise choose Keep balance payable to continue against this approval.</p>
       <div class="field">
         <label for="cl-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="cl-note" name="note" placeholder="Recorded in the history and visible to everyone." maxlength="2000"></textarea>
       </div>

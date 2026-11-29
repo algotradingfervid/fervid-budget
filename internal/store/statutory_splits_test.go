@@ -102,7 +102,7 @@ func TestSplitEPFChargesEachHead(t *testing.T) {
 
 	// The report drill-down for each head lists the payment.
 	for _, head := range []int64{f.headA, f.headB} {
-		ps, err := s.ListPayments(t.Context(), PaymentListOptions{Month: "2026-06", HeadID: head, ProjectID: projectOfHead(t, s, head), Scope: ScopeAll})
+		ps, err := s.ListPayments(t.Context(), PaymentListOptions{Month: "2026-06", HeadID: head, ProjectID: projectOfHead(t, s, head), Scope: ScopeAll, RequestScope: ScopeAll})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -114,8 +114,11 @@ export default page({
     ]),
     note(
       'The note under the block covers two things people get wrong: reminders are counted in days, ' +
-      'not working hours, and a request put on hold is waiting on the requester by design and is ' +
-      'never reminded about.',
+      'not working hours, and a request put on hold is waiting on the requester, so its approver and ' +
+      'the Accounts Managers are not reminded about it. Two reminders carry on during a hold: an ' +
+      'approver who gave a verbal approval is still asked to record it, and an accountant holding ' +
+      'the reservation is still reminded. The stale setting also decides when the payment queue ' +
+      'calls a reservation stale.',
       'How the counting works',
     ),
     note(

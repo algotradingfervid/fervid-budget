@@ -39,16 +39,149 @@ func retryDelay(failures int) time.Duration {
 	return min(d, maxRetryDelay)
 }
 
-// enqueue queues one email and wakes the worker.
+// enqueue queues one email about req, with the request state it is tied to
+// (mailState), and wakes the worker.
 func (s *Service) enqueue(ctx context.Context, event string, req store.Request, msg Message) error {
-	if err := s.st.EnqueueMail(ctx, store.OutboxMail{
+	state, err := s.mailState(ctx, event, req)
+	if err != nil {
+		return err
+	}
+	return s.queue(ctx, store.OutboxMail{
 		From: msg.From, To: msg.To, Cc: msg.Cc, Subject: msg.Subject, Body: msg.Body,
-		Event: event, RequestID: req.ID,
-	}, time.Now()); err != nil {
+		Event: event, RequestID: req.ID, RequestState: state,
+	})
+}
+
+// queue stores m in the outbox, due now, and wakes the worker.
+func (s *Service) queue(ctx context.Context, m store.OutboxMail) error {
+	if err := s.st.EnqueueMail(ctx, m, time.Now()); err != nil {
 		return err
 	}
 	s.WakeMailWorker()
 	return nil
+}
+
+// mailState is the state of req that an email about event asks its reader to
+// act on, or "" when the email reports something that happened, which stays
+// true whatever the request does next (ruling R3-17). The worker recomputes
+// it from the request just before sending and drops the email when it
+// differs: the request has left the state the email is about.
+//
+// Each state carries a marker of when the request entered it, so a request
+// that left the state and came back (returned and resubmitted, approved and
+// sent back, a hold lifted and placed again) does not match an email queued
+// on the earlier pass. The markers are stored data: the newest audit row of
+// the transitions that enter the state, or the request's own timestamp of it.
+//
+//   - request_submitted, request_edited, request_reraised,
+//     approval_reassigned, request_sent_back: pending with this approver,
+//     since the last submit, approval, reassignment or verbal reservation.
+//   - request_urgent: as above, pending with this approver, or (sent to
+//     Accounts) approved.
+//   - reminder_pending: as above and not on hold; for a request paid on a
+//     verbal approval, its approval not yet recorded.
+//   - approval_to_record: its approval not yet recorded by this approver.
+//   - request_verbal_approval: still pending, as above (Accounts may pay).
+//   - accounts_review_needed: in Accounts review since this approval
+//     (approved_at).
+//   - reminder_accounts_review: as above and not on hold.
+//   - request_assigned, reminder_stale_reservation: reserved by this holder
+//     since processing_at.
+//   - payment_partial_review: in partial review.
+//   - payment_partial_concern: in partial review with the concern open.
+//   - request_cancellation_requested: this cancellation request still to be
+//     decided.
+//   - request_returned: still returned, since this return.
+//   - request_on_hold, request_hold_answered: still on this hold.
+//
+// An email about no stored request (ID 0) has no state.
+func (s *Service) mailState(ctx context.Context, event string, req store.Request) (string, error) {
+	if req.ID == 0 {
+		return "", nil
+	}
+	since := func(actions ...string) (string, error) {
+		id, err := s.st.LastRequestAudit(ctx, req.ID, actions...)
+		return fmt.Sprintf("since audit %d", id), err
+	}
+	approver := func(extra string) (string, error) {
+		mark, err := since("submit", "approve", "approval_reassign", "reserve_verbal")
+		return fmt.Sprintf("status %s, approver %d%s, %s", req.Status, req.ManagerID, extra, mark), err
+	}
+	switch event {
+	case EventRequestSubmitted, EventRequestEdited, EventRequestReraised, EventApproverReassigned, EventRequestSentBack, EventRequestUrgent, EventRequestVerbalApproval:
+		return approver("")
+	case EventReminderPending:
+		if req.PaidOnVerbal {
+			return fmt.Sprintf("approver %d, approval recorded %t", req.ManagerID, req.ApprovalRecordedAt != nil), nil
+		}
+		return approver(fmt.Sprintf(", on hold %t", req.OnHold))
+	case EventApprovalToRecord, EventReminderApprovalToRecord:
+		return fmt.Sprintf("approver %d, approval recorded %t", req.ManagerID, req.ApprovalRecordedAt != nil), nil
+	case EventAccountsReviewNeeded:
+		return fmt.Sprintf("status %s, since %s", req.Status, stamp(req.ApprovedAt)), nil
+	case EventReminderAccountsReview:
+		return fmt.Sprintf("status %s, on hold %t, since %s", req.Status, req.OnHold, stamp(req.ApprovedAt)), nil
+	case EventRequestAssigned, EventReminderStaleReservation:
+		holder := int64(0)
+		if req.ProcessingBy != nil {
+			holder = *req.ProcessingBy
+		}
+		return fmt.Sprintf("status %s, held by %d, since %s", req.Status, holder, stamp(req.ProcessingAt)), nil
+	case EventPaymentPartialReview:
+		return "status " + req.Status, nil
+	case EventPaymentPartialConcern:
+		return fmt.Sprintf("status %s, concern open %t", req.Status, req.ConcernOpen), nil
+	case EventCancellationRequested:
+		mark, err := since("cancel_request")
+		return "status " + req.Status + ", " + mark, err
+	case EventRequestReturned:
+		mark, err := since("return")
+		return "status " + req.Status + ", " + mark, err
+	case EventRequestOnHold, EventHoldAnswered:
+		mark, err := since("hold")
+		return fmt.Sprintf("on hold %t, %s", req.OnHold, mark), err
+	}
+	return "", nil
+}
+
+// stamp writes a stored time for a state marker, "none" when unset.
+func stamp(t *time.Time) string {
+	if t == nil {
+		return "none"
+	}
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+// staleReason says why the claimed email m must not be sent, or "" when it
+// may be: its request has left the state it was queued for (or is gone), or
+// it is a reset email whose link has expired or been replaced (ruling R3-17).
+// A reset email without a token hash cannot be checked, so it is dropped too.
+func (s *Service) staleReason(ctx context.Context, m store.OutboxMail, now time.Time) (string, error) {
+	if m.Event == store.MailEventPasswordReset {
+		live, err := s.st.ValidPasswordReset(ctx, m.TokenHash, now)
+		if err != nil || live {
+			return "", err
+		}
+		return "Not sent: its reset link had expired or been replaced by a newer one.", nil
+	}
+	if m.RequestState == "" {
+		return "", nil
+	}
+	req, err := s.st.Request(ctx, m.RequestID)
+	if errors.Is(err, store.ErrNotFound) {
+		return "Not sent: the request it is about no longer exists.", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	current, err := s.mailState(ctx, m.Event, req)
+	if err != nil {
+		return "", err
+	}
+	if current != m.RequestState {
+		return fmt.Sprintf("Not sent: %s is no longer in the state this email is about (queued at %q, now %q).", req.Number, m.RequestState, current), nil
+	}
+	return "", nil
 }
 
 // WakeMailWorker asks the mail worker to run a pass now rather than on its
@@ -60,17 +193,22 @@ func (s *Service) WakeMailWorker() {
 	}
 }
 
-// QueueMail queues an email that is about no request (a password-reset link)
-// for the mail worker, so the caller never waits on the mail server.
-func (s *Service) QueueMail(ctx context.Context, event string, msg Message) error {
-	return s.enqueue(ctx, event, store.Request{}, msg)
+// QueueResetMail queues the password-reset email for the token whose hash is
+// tokenHash, so the caller never waits on the mail server. The worker drops
+// it unsent once that token has expired or been replaced.
+func (s *Service) QueueResetMail(ctx context.Context, tokenHash string, msg Message) error {
+	return s.queue(ctx, store.OutboxMail{
+		From: msg.From, To: msg.To, Cc: msg.Cc, Subject: msg.Subject, Body: msg.Body,
+		Event: store.MailEventPasswordReset, TokenHash: tokenHash,
+	})
 }
 
 // DeliverQueuedMail first queues again any email a crashed process left
 // claimed and prunes old sent and failed emails, then claims and sends every
-// queued email due at now, one at a time. Each result is recorded on that
-// email alone: sent, or failed and due again after retryDelay, or failed for
-// good after maxMailAttempts. The failures are returned together once the
+// queued email due at now, one at a time. An email gone stale (staleReason)
+// is dropped unsent. Each result is recorded on that email alone: dropped,
+// sent, or failed and due again after retryDelay, or failed for good after
+// maxMailAttempts. The failures are returned together once the
 // pass is over. If ctx ends mid-send, that email is released back to the
 // queue with the attempt not counted, and the pass stops; so does a failure to
 // record a result.
@@ -95,6 +233,16 @@ func (s *Service) DeliverQueuedMail(ctx context.Context, now time.Time) error {
 		}
 		if !ok {
 			return errors.Join(failures...)
+		}
+		reason, err := s.staleReason(ctx, m, now)
+		if err != nil { // not checked, so not sent: it waits for the next pass
+			return errors.Join(append(failures, err, s.st.ReleaseMail(record, m))...)
+		}
+		if reason != "" {
+			if err := s.st.DropMail(record, m, now, reason); err != nil {
+				return errors.Join(append(failures, err)...)
+			}
+			continue
 		}
 		sendErr := s.mailer.Send(ctx, Message{From: m.From, To: m.To, Cc: m.Cc, Subject: m.Subject, Body: m.Body})
 		if sendErr != nil && ctx.Err() != nil {

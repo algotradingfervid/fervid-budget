@@ -91,7 +91,7 @@ type AuditQuery struct {
 	EntityType string
 	EntityID   int64
 	Action     string
-	// Actor matches a case-insensitive substring of actor_name.
+	// Actor matches a substring of actor_name, ignoring ASCII case.
 	Actor  string
 	From   time.Time
 	To     time.Time
@@ -107,9 +107,10 @@ type AuditQuery struct {
 //
 //   - A payment_request row needs request:view and a request scope that
 //     reaches the request (requestScopeSQL).
-//   - A payment row needs payment:view and a payment scope that reaches the
-//     payment (paymentAccessSQL) and, for a payment against a request, a
-//     request scope that reaches that request: the app's userReadsPayment.
+//   - A payment row needs payment:view and the payment rule
+//     (paymentAccessSQL with RequestScope): a payment scope that reaches the
+//     payment and, for a payment against a request, a request scope that
+//     reaches that request: the app's userReadsPayment.
 //   - Such a row without an id, or whose record is gone, is hidden.
 //   - Every other row (budgets, users, settings …) is shown.
 type AuditReader struct {
@@ -128,11 +129,12 @@ func auditReaderSQL(rd AuditReader) (string, []any) {
 		requestRow = `EXISTS(SELECT 1 FROM payment_requests r WHERE r.id=audit_log.entity_id AND ` + inScope + `)`
 		args = scopeArgs
 	}
-	payInScope, payArgs := paymentAccessSQL("py", rd.Payment)
-	reqInScope, reqArgs := requestScopeSQL("r", rd.RequestScope, rd.ViewerID)
-	paymentRow := `EXISTS(SELECT 1 FROM payments py LEFT JOIN payment_requests r ON r.id=py.request_id
-		WHERE py.id=audit_log.entity_id AND ` + payInScope + ` AND (py.request_id IS NULL OR (r.id IS NOT NULL AND ` + reqInScope + `)))`
-	args = append(append(args, payArgs...), reqArgs...)
+	// The payment rule (paymentAccessSQL), with the reader's request scope.
+	access := rd.Payment
+	access.RequestScope = rd.RequestScope
+	payInScope, payArgs := paymentAccessSQL("py", access)
+	paymentRow := `EXISTS(SELECT 1 FROM payments py WHERE py.id=audit_log.entity_id AND ` + payInScope + `)`
+	args = append(args, payArgs...)
 	return `(COALESCE(entity_type,'') NOT IN ('payment','payment_request')
 		OR (entity_type='payment_request' AND ` + requestRow + `)
 		OR (entity_type='payment' AND ` + paymentRow + `))`, args
@@ -167,8 +169,10 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 		where = append(where, "action=?")
 		args = append(args, q.Action)
 	}
-	if actor := strings.ToLower(strings.TrimSpace(q.Actor)); actor != "" {
-		where = append(where, "instr(lower(COALESCE(actor_name,'')),?)>0")
+	// SQLite's lower() folds both sides, by the same ASCII-only rule as the
+	// other searches' LIKE (QUA-05).
+	if actor := strings.TrimSpace(q.Actor); actor != "" {
+		where = append(where, "instr(lower(COALESCE(actor_name,'')),lower(?))>0")
 		args = append(args, actor)
 	}
 	// created_at is CURRENT_TIMESTAMP, i.e. UTC text; datetime() normalises it

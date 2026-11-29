@@ -75,6 +75,17 @@ func (s *Service) Notify(ctx context.Context, event string, req store.Request) e
 	return err
 }
 
+// NotifyExcept is Notify that does not tell the user except about their own
+// action: they get no in-app row, and as the requester, the approver or one
+// of the Accounts group their address is left off the email (the rule's own
+// address lists are kept as typed). Blanking the holder's address would send
+// a holder-routed email to the whole group instead, so it is not; no rule
+// that routes to the holder is sent this way.
+func (s *Service) NotifyExcept(ctx context.Context, event string, req store.Request, except int64) error {
+	_, _, err := s.notifyExcept(ctx, event, req, except)
+	return err
+}
+
 // notify is Notify that also returns the names of the people who got an
 // in-app notification, and whether an email was queued. The reminder job
 // records both on the request's history; taking them from the delivery
@@ -86,6 +97,12 @@ func (s *Service) Notify(ctx context.Context, event string, req store.Request) e
 // approver's or holder's email address is blanked if that person may not see
 // it. An unknown event (no rule row) is silently ignored.
 func (s *Service) notify(ctx context.Context, event string, req store.Request) (told []string, emailed bool, err error) {
+	return s.notifyExcept(ctx, event, req, 0)
+}
+
+// notifyExcept is notify leaving out the user except (see NotifyExcept); 0
+// leaves out nobody.
+func (s *Service) notifyExcept(ctx context.Context, event string, req store.Request, except int64) (told []string, emailed bool, err error) {
 	cfg, err := s.st.NotificationSetting(ctx, event)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, false, nil // unknown event: nothing configured, nothing to deliver
@@ -101,7 +118,7 @@ func (s *Service) notify(ctx context.Context, event string, req store.Request) (
 	if err != nil {
 		return nil, false, err
 	}
-	accountUsers, err := s.accountsUsers(ctx, event, cfg)
+	accountUsers, err := s.accountsUsers(ctx, event, cfg, req)
 	if err != nil {
 		return nil, false, err
 	}
@@ -115,10 +132,15 @@ func (s *Service) notify(ctx context.Context, event string, req store.Request) (
 			return nil, false, err
 		}
 	}
-	if !s.st.UserCanViewRequest(ctx, req.RequesterID, req) {
+	if except != 0 {
+		isExcept := func(u store.User) bool { return u.ID == except }
+		accountUsers = slices.DeleteFunc(accountUsers, isExcept)
+		copies = slices.DeleteFunc(copies, isExcept)
+	}
+	if req.RequesterID == except || !s.st.UserCanViewRequest(ctx, req.RequesterID, req) {
 		view.RequesterEmail = ""
 	}
-	if !s.st.UserCanViewRequest(ctx, req.ManagerID, req) {
+	if req.ManagerID == except || !s.st.UserCanViewRequest(ctx, req.ManagerID, req) {
 		view.ManagerEmail = ""
 	}
 
@@ -126,7 +148,7 @@ func (s *Service) notify(ctx context.Context, event string, req store.Request) (
 		view.HolderEmail = ""
 	}
 	// 1. In-app, always.
-	told, err = s.writeInApp(ctx, event, cfg, req, view, accountUsers, copies)
+	told, err = s.writeInApp(ctx, event, cfg, req, view, accountUsers, copies, except)
 	if err != nil {
 		return told, false, err
 	}
@@ -146,6 +168,9 @@ func (s *Service) notify(ctx context.Context, event string, req store.Request) (
 	if err != nil {
 		return told, false, fmt.Errorf("notification %q subject: %w", event, err)
 	}
+	if urgentForHolder(event, req) && view.HolderEmail != "" && slices.Contains(to, strings.ToLower(view.HolderEmail)) {
+		subject = urgentPrefix + subject
+	}
 	body, err := renderTemplate(cfg.BodyTemplate, view)
 	if err != nil {
 		return told, false, fmt.Errorf("notification %q body: %w", event, err)
@@ -158,20 +183,31 @@ func (s *Service) notify(ctx context.Context, event string, req store.Request) (
 
 // accountsUsers loads the Accounts group when the rule includes Accounts, and
 // nobody otherwise. The group is everyone who can process payments, except:
-//   - accounts_review_needed and reminder_accounts_review: the Accounts
-//     Managers, the people who can review (accounts_review:approve);
+//   - accounts_review_needed and reminder_accounts_review, and request_urgent
+//     on a request in Accounts review: the Accounts Managers, the people who
+//     can review (accounts_review:approve);
 //   - request_assigned: nobody, so the assignee (the holder, routesToHolder)
 //     is the only Accounts recipient and an unassigned request never falls
-//     back to the whole group.
-func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.NotificationSetting) ([]store.User, error) {
+//     back to the whole group;
+//   - request_urgent on a request an Accounts Manager has just taken on its
+//     verbal approval and assigned: nobody. The assignee hears it through
+//     their own request_assigned, marked urgent (urgentForHolder), and the
+//     email still copies management, once, as the approval would;
+//   - request_verbal_approval: those who may pay it now (ruling R3-16,
+//     store.VerbalPayers).
+func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.NotificationSetting, req store.Request) ([]store.User, error) {
 	if !cfg.IncludeAccounts {
 		return nil, nil
 	}
-	switch event {
-	case EventAccountsReviewNeeded, EventReminderAccountsReview:
+	switch {
+	case event == EventAccountsReviewNeeded, event == EventReminderAccountsReview,
+		event == EventRequestUrgent && req.Status == "accounts_review":
 		return s.st.UsersWithPermission(ctx, "accounts_review", "approve")
-	case EventRequestAssigned:
+	case event == EventRequestAssigned,
+		event == EventRequestUrgent && req.Status == "processing" && req.AssignedBy != nil:
 		return nil, nil
+	case event == EventRequestVerbalApproval:
+		return s.st.VerbalPayers(ctx, req)
 	}
 	return s.st.UsersWithPermission(ctx, "payment", "process")
 }
@@ -195,7 +231,7 @@ func (s *Service) accountsManagerCopies(ctx context.Context, event string, cfg s
 // reminderStandIns are the people a reminder goes to in place of the one it is
 // for, when that person may no longer see the request — deactivated, or their
 // grant or scope taken away (ruling R1-3): the other active approvers for a
-// pending-approval reminder, the other active accountants (payment:process)
+// pending-approval or record-approval reminder, the other active accountants (payment:process)
 // for a stale reservation. Only those who may see the request are returned,
 // and never the requester, who cannot decide their own request. It is nobody
 // for every other event and whenever the person the reminder is for can still
@@ -204,7 +240,7 @@ func (s *Service) reminderStandIns(ctx context.Context, event string, cfg store.
 	var users []store.User
 	var err error
 	switch {
-	case event == EventReminderPending && cfg.IncludeManager && req.ManagerID != 0 &&
+	case (event == EventReminderPending || event == EventReminderApprovalToRecord) && cfg.IncludeManager && req.ManagerID != 0 &&
 		!s.st.UserCanViewRequest(ctx, req.ManagerID, req):
 		users, err = s.st.ListApprovers(ctx, req.RequesterID)
 	case event == EventReminderStaleReservation && cfg.IncludeAccounts && req.ProcessingBy != nil &&
@@ -240,7 +276,7 @@ func (s *Service) visibleTo(ctx context.Context, users []store.User, req store.R
 //
 // Kind is left empty: store.AddNotification derives it from the event, which is
 // the one definition the notification centre's filter queries.
-func (s *Service) writeInApp(ctx context.Context, event string, cfg store.NotificationSetting, req store.Request, v RequestView, accountUsers, copies []store.User) ([]string, error) {
+func (s *Service) writeInApp(ctx context.Context, event string, cfg store.NotificationSetting, req store.Request, v RequestView, accountUsers, copies []store.User, except int64) ([]string, error) {
 	var accountIDs []int64
 	names := map[int64]string{}
 	for _, u := range accountUsers {
@@ -279,12 +315,16 @@ func (s *Service) writeInApp(ctx context.Context, event string, cfg store.Notifi
 	}
 	var told []string
 	for _, uid := range recipients {
-		if !s.st.UserCanViewRequest(ctx, uid, req) {
+		if uid == except || !s.st.UserCanViewRequest(ctx, uid, req) {
 			continue
+		}
+		t := title
+		if urgentForHolder(event, req) && uid == *req.ProcessingBy {
+			t = urgentPrefix + title
 		}
 		if _, err := s.st.AddNotification(ctx, store.Notification{
 			UserID: uid, Event: event, RequestID: reqID,
-			Title: title, Body: body, Href: requestHref(req),
+			Title: t, Body: body, Href: requestHref(req),
 		}); err != nil {
 			return told, err
 		}
@@ -333,11 +373,14 @@ type audience struct {
 // An approval that went to Accounts review (status accounts_review, which only
 // happens while accounts_review_enabled is on) is not the Accounts group's
 // news yet: the Accounts Managers hear of it through accounts_review_needed,
-// and the colleagues only when one of them is assigned it.
+// and the colleagues only when one of them is assigned it. Its urgency does
+// reach Accounts: accountsUsers makes the Accounts side of request_urgent the
+// Accounts Managers while the request is in review, and the assignee's own
+// notice is marked urgent (urgentForHolder).
 func audienceFor(event string, cfg store.NotificationSetting, status string) audience {
 	urgentBeforeApproval := event == EventRequestUrgent && status == "pending"
 	urgentAfterApproval := event == EventRequestUrgent && status != "pending"
-	inReview := status == "accounts_review" && (event == EventRequestApproved || event == EventRequestUrgent)
+	inReview := status == "accounts_review" && event == EventRequestApproved
 	return audience{
 		requester:      cfg.IncludeRequester,
 		manager:        cfg.IncludeManager && !urgentAfterApproval,
@@ -440,6 +483,20 @@ func routesToHolder(event string) bool {
 		return true
 	}
 	return false
+}
+
+// urgentPrefix marks a holder's notice about an urgent request.
+const urgentPrefix = "URGENT: "
+
+// urgentForHolder reports whether event, on req, is the notice that hands an
+// urgent request to the one person who now holds it (ruling R3-16): its
+// assignment, or its reassignment to a new holder. That person's in-app
+// title, and the email when it is addressed to them, start with
+// urgentPrefix. Only they are marked; the urgent event itself is not sent
+// again, so management is not copied a second time.
+func urgentForHolder(event string, req store.Request) bool {
+	return req.Urgent && req.ProcessingBy != nil &&
+		(event == EventRequestAssigned || event == EventReservationReassigned)
 }
 
 // requestHref is the site-relative link to a request's page, or to the

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // migration is one upgrade step: Up moves the database to Version.
@@ -89,6 +90,25 @@ type migration struct {
 //	v34 the "hold answered" notification rule, to the Accounts group (R2 USR-06)
 //	v35 index payments(head_id, paid_on) for a head's payments over a report
 //	    period (R3 PERF-04)
+//	v36 vendors.name_key (NameKey of the name, back-filled and indexed), so
+//	    look-alike vendor names count as one; stored twins are kept and each
+//	    is listed in the audit log for the admin (R3-15)
+//	v37 the "balance closed unpaid" notification rule, to the requester and
+//	    the approver (R3 ACCOUNTS-Q3)
+//	v38 request_search, an FTS5 trigram index over what the request list
+//	    searches, kept by triggers and back-filled (R3-14, PERF-03)
+//	v39 partial index payment_requests(approved_at, id) over the paid
+//	    statuses, the Accounts "Paid" tab's order (R3 PERF-08)
+//	v40 payment_requests.reminder_wait_from, so an edit, a reassignment or a
+//	    send-back restarts the reminder wait (R3 JOB-01); and the
+//	    record-approval reminder rule (R3 JOB-07)
+//	v41 mail_outbox rebuilt with a 'dropped' status, request_state,
+//	    token_hash and dropped_at, and an index on (request_id, event): stale
+//	    email is dropped unsent and Retry all queues one copy per request and
+//	    event (R3-17, MAILQ)
+//	v42 the stored payee and counterparty of every request cleaned as
+//	    CleanLine cleans new ones, so old twins that differ only in spacing
+//	    or invisible characters group together (R3-15)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -428,6 +448,111 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 33, Name: "request_invoice_key", Up: upInvoiceKey},
 	{Version: 34, Name: "hold_answered_notification", Up: upHoldAnsweredNotification},
 	{Version: 35, Name: "payments_head_paid_on_index", Up: upPaymentsHeadPaidOnIndex},
+	{Version: 36, Name: "vendor_name_key", Up: upVendorNameKey},
+	{Version: 37, Name: "balance_closed_notification", Up: upBalanceClosedNotification},
+	{Version: 38, Name: "request_search_index", Up: upRequestSearch},
+	{Version: 39, Name: "requests_paid_order_index", Up: upRequestsPaidOrderIndex},
+	{Version: 40, Name: "reminder_wait_from", Up: upReminderWait},
+	{Version: 41, Name: "mail_outbox_dropped", Up: upMailOutboxDropped},
+	{Version: 42, Name: "clean_request_payees", Up: upCleanRequestPayees},
+}
+
+// upCleanRequestPayees is migration v42 (R3-15), safe to re-run. New requests
+// store their payee and counterparty through CleanLine; this cleans the rows
+// saved before, so the recoverables rollup and the verbal-approval payee
+// check see one name where the old rows held spacing or invisible-character
+// variants. Titles are not grouped, so they are left as they are.
+func upCleanRequestPayees(tx *sql.Tx) error {
+	rows, err := tx.Query(`SELECT id, COALESCE(vendor_payee,''), COALESCE(counterparty,'') FROM payment_requests WHERE vendor_payee<>'' OR counterparty<>''`)
+	if err != nil {
+		return err
+	}
+	type cleaned struct{ payee, counterparty string }
+	changed := map[int64]cleaned{}
+	for rows.Next() {
+		var id int64
+		var payee, counterparty string
+		if err := rows.Scan(&id, &payee, &counterparty); err != nil {
+			rows.Close()
+			return err
+		}
+		if c := (cleaned{CleanLine(payee), CleanLine(counterparty)}); c.payee != payee || c.counterparty != counterparty {
+			changed[id] = c
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	update, err := tx.Prepare(`UPDATE payment_requests SET vendor_payee=?, counterparty=? WHERE id=?`)
+	if err != nil {
+		return err
+	}
+	defer update.Close()
+	for id, c := range changed {
+		if _, err := update.Exec(c.payee, c.counterparty, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A migration that rebuilds payment_requests, vendors or users must re-create these triggers.
+//
+// upRequestSearch is migration v38 (R3-14), safe to re-run. request_search is
+// an FTS5 trigram index over the six things the request list searches: the
+// number, short title, purpose, invoice number, payee as displayed (the
+// vendor's name, else the typed payee) and the requester's name, one row per
+// request with the request's id as its rowid. A trigram index finds any
+// substring of three characters or more, so it can stand in front of the LIKE
+// search (see requestWhere). Triggers keep it exact on every row written: a
+// request's own columns, a vendor's rename (only that vendor's requests) and a
+// person's rename (only their requests). The index is rebuilt from the
+// requests here, so it is complete whatever was there before.
+func upRequestSearch(tx *sql.Tx) error {
+	const row = `SELECT r.id, r.number, r.short_title, r.purpose, r.invoice_no,
+ COALESCE((SELECT v.name FROM vendors v WHERE v.id=r.vendor_id), r.vendor_payee),
+ (SELECT u.name FROM users u WHERE u.id=r.requester_id)
+ FROM payment_requests r`
+	_, err := tx.Exec(`
+CREATE VIRTUAL TABLE IF NOT EXISTS request_search USING fts5(number, short_title, purpose, invoice_no, payee, requester, tokenize='trigram');
+DELETE FROM request_search;
+INSERT INTO request_search(rowid, number, short_title, purpose, invoice_no, payee, requester) ` + row + `;
+DROP TRIGGER IF EXISTS request_search_insert;
+DROP TRIGGER IF EXISTS request_search_update;
+DROP TRIGGER IF EXISTS request_search_delete;
+DROP TRIGGER IF EXISTS request_search_vendor_name;
+DROP TRIGGER IF EXISTS request_search_requester_name;
+CREATE TRIGGER request_search_insert AFTER INSERT ON payment_requests BEGIN
+ INSERT INTO request_search(rowid, number, short_title, purpose, invoice_no, payee, requester) ` + row + ` WHERE r.id=NEW.id;
+END;
+CREATE TRIGGER request_search_update AFTER UPDATE OF id, number, short_title, purpose, invoice_no, vendor_id, vendor_payee, requester_id ON payment_requests
+ WHEN OLD.id IS NOT NEW.id OR OLD.number IS NOT NEW.number OR OLD.short_title IS NOT NEW.short_title OR OLD.purpose IS NOT NEW.purpose
+ OR OLD.invoice_no IS NOT NEW.invoice_no OR OLD.vendor_id IS NOT NEW.vendor_id OR OLD.vendor_payee IS NOT NEW.vendor_payee
+ OR OLD.requester_id IS NOT NEW.requester_id BEGIN
+ DELETE FROM request_search WHERE rowid=OLD.id;
+ INSERT INTO request_search(rowid, number, short_title, purpose, invoice_no, payee, requester) ` + row + ` WHERE r.id=NEW.id;
+END;
+CREATE TRIGGER request_search_delete AFTER DELETE ON payment_requests BEGIN
+ DELETE FROM request_search WHERE rowid=OLD.id;
+END;
+CREATE TRIGGER request_search_vendor_name AFTER UPDATE OF name ON vendors WHEN OLD.name IS NOT NEW.name BEGIN
+ UPDATE request_search SET payee=NEW.name WHERE rowid IN (SELECT id FROM payment_requests WHERE vendor_id=NEW.id);
+END;
+CREATE TRIGGER request_search_requester_name AFTER UPDATE OF name ON users WHEN OLD.name IS NOT NEW.name BEGIN
+ UPDATE request_search SET requester=NEW.name WHERE rowid IN (SELECT id FROM payment_requests WHERE requester_id=NEW.id);
+END;`)
+	return err
+}
+
+// upRequestsPaidOrderIndex is migration v39, safe to re-run. The Accounts
+// "Paid" tab lists the paid requests newest approval first; this index holds
+// them in that order, so a page reads one page of rows instead of sorting
+// every paid request. Its WHERE must stay the tab's status filter word for word, or SQLite
+// cannot use it.
+func upRequestsPaidOrderIndex(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_paid_order ON payment_requests(approved_at, id) WHERE status IN ('completed','completed_partial')`)
+	return err
 }
 
 // upPaymentsHeadPaidOnIndex is migration v35, safe to re-run. A one-head
@@ -436,6 +561,80 @@ ON CONFLICT(key) DO NOTHING;
 // the period.
 func upPaymentsHeadPaidOnIndex(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_payments_head_paid_on ON payments(head_id, paid_on)`)
+	return err
+}
+
+// upVendorNameKey is migration v36 (R3-15). name_key holds NameKey of the
+// vendor's name, so the name check and the duplicate-invoice guard treat
+// look-alike names (case, NBSP, repeated spaces, invisible characters, width)
+// as one vendor. The key needs Unicode normalisation, which SQL cannot do, so
+// existing rows are filled here in Go. Stored vendors whose keys collide are
+// kept as they are, never merged: each is listed once in the audit log
+// (action name_clash) for the admin to rename one. Safe to re-run.
+func upVendorNameKey(tx *sql.Tx) error {
+	if err := addColumnIfMissing(tx, "vendors", "name_key", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	type vendor struct {
+		id        int64
+		name, key string
+	}
+	rows, err := tx.Query(`SELECT id, name, name_key FROM vendors ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	var all []vendor
+	byKey := map[string][]vendor{}
+	stale := map[int64]string{}
+	for rows.Next() {
+		var v vendor
+		var stored string
+		if err := rows.Scan(&v.id, &v.name, &stored); err != nil {
+			rows.Close()
+			return err
+		}
+		v.key = NameKey(v.name)
+		if v.key != stored {
+			stale[v.id] = v.key
+		}
+		all = append(all, v)
+		byKey[v.key] = append(byKey[v.key], v)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, key := range stale {
+		if _, err := tx.Exec(`UPDATE vendors SET name_key=? WHERE id=?`, key, id); err != nil {
+			return err
+		}
+	}
+	ctx := context.Background()
+	for _, v := range all {
+		var twins []string
+		for _, other := range byKey[v.key] {
+			if other.id != v.id {
+				twins = append(twins, fmt.Sprintf("%q (vendor #%d)", other.name, other.id))
+			}
+		}
+		if len(twins) == 0 {
+			continue
+		}
+		var listed bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM audit_log WHERE entity_type='vendor' AND entity_id=? AND action='name_clash')`, v.id).Scan(&listed); err != nil {
+			return err
+		}
+		if listed {
+			continue
+		}
+		id := v.id
+		if err := recordAuditTx(ctx, tx, AuditInput{ActorName: "Fervid Budget", Action: "name_clash", EntityType: "vendor", EntityID: &id,
+			Summary: fmt.Sprintf("Vendor %q has the same name as %s once case, spacing and invisible characters are ignored. Rename all but one of them: until then each is refused when it is saved, and the duplicate-invoice check treats them as one vendor.",
+				v.name, strings.Join(twins, ", "))}); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(`CREATE INDEX IF NOT EXISTS idx_vendors_name_key ON vendors(name_key)`)
 	return err
 }
 

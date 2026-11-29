@@ -103,9 +103,8 @@ export default page({
     shot('accounts/reservation-stale', 'The nudge. It names how long the claim has been open, and lists what may be done about it.'),
     prose(
       `Once a reservation has been open for the number of days an administrator has configured
-       (one, unless they changed it), the holder is sent a reminder. Separately, once it has been
-       open more than a day, the queue flags it and starts sending **Resume** here rather than back
-       to the payment form.
+       (one, unless they changed it), the holder is sent a reminder. At the same point the queue
+       flags it and starts sending **Resume** here rather than back to the payment form.
        Nothing is released automatically, and the banner explains why: a transfer may already be
        under way, so a person decides.`,
     ),

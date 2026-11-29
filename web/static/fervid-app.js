@@ -14,6 +14,52 @@
    htmx is present.
    ========================================================================== */
 
+/* The typed-amount parser, shared by the money fields below and the Accounts
+   review's deductions further down: one reading of an amount, the server's
+   money.ParsePaise. */
+
+/* Remove display decoration only. Signs, extra decimals and other invalid
+   characters must remain available for the user to correct. */
+function rawAmount(value) {
+  return String(value == null ? "" : value).trim().replace(/^₹\s*/, "").replace(/,/g, "");
+}
+
+// Parses a typed amount into integer paise, kept as a decimal string the
+// same way the Go parser works. A floating-point conversion would lose paise
+// before they could be validated. Returns { raw, error, paise, decimal }.
+function moneyValue(value) {
+  const raw = rawAmount(value);
+  const result = { raw, error: "", paise: "", decimal: "" };
+  if (!raw) result.error = "Enter an amount.";
+  else if (/^[-−]/.test(raw)) result.error = "Enter a positive amount; negative amounts are not supported.";
+  const match = /^\+?(\d*\.?\d*)(?:[eE]([+-]?\d+))?$/.exec(raw);
+  if (!result.error && (!match || !/\d/.test(match[1]))) result.error = "Enter a valid amount using digits and up to two decimal places.";
+  if (result.error) return result;
+  const parts = match[1].split(".");
+  const fraction = parts[1] || "";
+  const digits = (parts[0] + fraction).replace(/^0+/, "");
+  const exponent = Number(match[2] || "0");
+  if (!digits) result.error = "Enter an amount greater than zero.";
+  else if (exponent < fraction.length - 2) result.error = "Use no more than two decimal places; the amount has not been rounded.";
+  else if (exponent > fraction.length + 19 || !Number.isSafeInteger(exponent)) result.error = "This amount is too large.";
+  if (result.error) return result;
+  const zeros = 2 - (fraction.length - exponent);
+  if (digits.length + zeros > 19) {
+    result.error = "This amount is too large.";
+    return result;
+  }
+  const paise = digits + "0".repeat(zeros);
+  // 9223372036854775807 is the largest int64, the server's limit.
+  if (paise.length === 19 && paise > "9223372036854775807") {
+    result.error = "This amount is too large.";
+    return result;
+  }
+  result.paise = paise;
+  const padded = paise.padStart(3, "0");
+  result.decimal = `${padded.slice(0, -2)}.${padded.slice(-2)}`;
+  return result;
+}
+
 (() => {
   "use strict";
 
@@ -138,38 +184,6 @@
   }
 
   /**
-   * Fills the approver <select>s inside a panel when it opens, copying the
-   * options from the page's single <template id="approver-options"> so the
-   * list is sent once rather than once per person. The panel's own user is
-   * left out: nobody may approve their own requests.
-   */
-  function fillApproverPicker(root) {
-    const source = document.getElementById("approver-options");
-    if (!source) return;
-    for (const sel of root.querySelectorAll("select[data-approver-select]")) {
-      if (sel.dataset.filled === "1") continue;
-      const self = sel.getAttribute("data-self");
-      const chosen = sel.getAttribute("data-chosen") || "0";
-      let found = chosen === "0";
-      for (const opt of source.content.cloneNode(true).querySelectorAll("option")) {
-        if (opt.value === self) continue;
-        if (opt.value === chosen) {
-          opt.selected = true;
-          found = true;
-        }
-        sel.appendChild(opt);
-      }
-      // A saved approver who can no longer approve stays chosen, marked, so
-      // a save is refused rather than quietly clearing them.
-      if (!found) {
-        const stale = new Option(`${sel.getAttribute("data-chosen-name") || "Unknown user"} (can't approve now)`, chosen, true, true);
-        sel.appendChild(stale);
-      }
-      sel.dataset.filled = "1";
-    }
-  }
-
-  /**
    * Fills a row's project <select> the first time someone reaches for it.
    * Each row ships only its current project; the full list comes from the
    * page's single <template id="project-options">.
@@ -203,7 +217,6 @@
      makes the page behind it inert and moves focus into it. */
   function openDialog(el, opener) {
     if (!el || dialogIndex(el) !== -1) return;
-    fillApproverPicker(el);
     const sheet = el.querySelector(".sheet") || el;
     sheet.setAttribute("role", "dialog");
     sheet.setAttribute("aria-modal", "true");
@@ -371,48 +384,6 @@
       const type = (input.getAttribute("type") || "text").toLowerCase();
       return type === "text" || type === "tel" || type === "search" || type === "number";
     });
-  }
-
-  /* Remove display decoration only. Signs, extra decimals and other invalid
-     characters must remain available for the user to correct. */
-  function rawAmount(value) {
-    return String(value == null ? "" : value).trim().replace(/^₹\s*/, "").replace(/,/g, "");
-  }
-
-  // Parses a typed amount into integer paise, kept as a decimal string the
-  // same way the Go parser works. A floating-point conversion would lose paise
-  // before they could be validated. Returns { raw, error, paise, decimal }.
-  function moneyValue(value) {
-    const raw = rawAmount(value);
-    const result = { raw, error: "", paise: "", decimal: "" };
-    if (!raw) result.error = "Enter an amount.";
-    else if (/^[-−]/.test(raw)) result.error = "Enter a positive amount; negative amounts are not supported.";
-    const match = /^\+?(\d*\.?\d*)(?:[eE]([+-]?\d+))?$/.exec(raw);
-    if (!result.error && (!match || !/\d/.test(match[1]))) result.error = "Enter a valid amount using digits and up to two decimal places.";
-    if (result.error) return result;
-    const parts = match[1].split(".");
-    const fraction = parts[1] || "";
-    const digits = (parts[0] + fraction).replace(/^0+/, "");
-    const exponent = Number(match[2] || "0");
-    if (!digits) result.error = "Enter an amount greater than zero.";
-    else if (exponent < fraction.length - 2) result.error = "Use no more than two decimal places; the amount has not been rounded.";
-    else if (exponent > fraction.length + 19 || !Number.isSafeInteger(exponent)) result.error = "This amount is too large.";
-    if (result.error) return result;
-    const zeros = 2 - (fraction.length - exponent);
-    if (digits.length + zeros > 19) {
-      result.error = "This amount is too large.";
-      return result;
-    }
-    const paise = digits + "0".repeat(zeros);
-    // 9223372036854775807 is the largest int64, the server's limit.
-    if (paise.length === 19 && paise > "9223372036854775807") {
-      result.error = "This amount is too large.";
-      return result;
-    }
-    result.paise = paise;
-    const padded = paise.padStart(3, "0");
-    result.decimal = `${padded.slice(0, -2)}.${padded.slice(-2)}`;
-    return result;
   }
 
   /* 12345678.5 -> "1,23,45,678.5": the last three digits, then pairs. */
@@ -1110,9 +1081,10 @@
   /* Without JavaScript a closed sheet is a native popover, opened and closed
      by its buttons' popovertarget (R2-18). With it, the sheet becomes an
      ordinary hidden overlay that openDialog and closeDialog drive, so the
-     focus trap, the inert page and the dialog stack work as before. */
+     focus trap, the inert page and the dialog stack work as before. The
+     phone More sheet is adopted the same way. */
   function adoptPopoverSheets(root) {
-    for (const el of root.querySelectorAll(".overlay[popover]")) {
+    for (const el of root.querySelectorAll(".overlay[popover], .more-sheet[popover]")) {
       // A sheet opened natively before this script ran stays open.
       let open = false;
       try { open = el.matches(":popover-open"); } catch (e) { open = false; }
@@ -1217,10 +1189,30 @@
   "use strict";
   const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2 });
   const fmt = (paise) => rupees.format(paise / 100);
+  /* A deduction amount in paise, read as the server's parseSigned reads it
+     (QUA-06): an optional leading "-", then money.ParsePaise, which is
+     moneyValue plus three rules of its own. Commas must group the digits
+     (the money fields regroup as typed, so moneyValue leaves that out); the
+     amount is at most money.MaxAmount; and only what Go's strings.TrimSpace
+     counts as space is trimmed (it trims NEL but not a BOM, unlike JS trim).
+     null when the server would refuse it, so it counts for nothing in the
+     net, as in the server's own summary. */
+  const groupedAmount = /^[+]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]{1,2})?$/;
+  const goSpace = "[\\t\\n\\v\\f\\r \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]";
+  const goTrim = (text) => text.replace(new RegExp(`^${goSpace}+|${goSpace}+$`, "gu"), "");
+  const maxAmount = 100000000000n; // money.MaxAmount, 100 crore rupees in paise
   const parse = (text) => {
-    const clean = String(text || "").replace(/[₹,\s]/g, "");
-    if (clean === "" || isNaN(Number(clean))) return null;
-    return Math.round(Number(clean) * 100);
+    let amount = goTrim(String(text || ""));
+    const negative = amount.startsWith("-");
+    if (negative) amount = amount.slice(1);
+    const bare = goTrim(goTrim(amount).replace(/^₹/, ""));
+    // What is left must be exactly what moneyValue reads: it trims and drops
+    // a ₹ by JavaScript's rules, which would accept what Go refuses.
+    if (bare !== bare.trim() || bare.startsWith("₹")) return null;
+    if (bare.includes(",") && !groupedAmount.test(bare)) return null;
+    const value = moneyValue(bare);
+    if (value.error || BigInt(value.paise) > maxAmount) return null;
+    return negative ? -Number(value.paise) : Number(value.paise);
   };
   /* A typed rate, read as the server's ratePercent reads it: a plain decimal
      from 0 to 100, with a trailing % and spaces allowed. Anything else
@@ -1273,10 +1265,14 @@
     const { deduct, marked } = syncDeductionsChoice(form);
     let net = gross;
     let negative = false;
+    let unreadable = false;
     const rows = [];
     for (const row of deduct ? form.querySelectorAll(".ded-row") : []) {
-      const amount = parse(row.querySelector('[name="ded_amount"]').value);
-      if (amount === null || amount === 0) continue;
+      const typed = row.querySelector('[name="ded_amount"]').value;
+      const amount = parse(typed);
+      // The server refuses an amount it cannot read (lineDeductions).
+      if (amount === null && typed.trim() !== "") unreadable = true;
+      if (amount === null) continue;
       if (amount < 0) negative = true;
       const section = row.querySelector('[name="ded_section"]').value.trim();
       const rate = row.querySelector('[name="ded_rate"]').value.trim().replace(/%$/, "");
@@ -1304,7 +1300,7 @@
     // line says what share of the approved amount it is.
     for (const input of form.querySelectorAll('[name="ded_amount"]')) {
       const amount = parse(input.value);
-      const bad = input === marked || (deduct && amount !== null && (amount < 0 || (net <= 0 && amount > 0)));
+      const bad = input === marked || (deduct && (amount === null ? input.value.trim() !== "" : amount < 0 || (net <= 0 && amount > 0)));
       input.classList.toggle("bad", bad);
       if (bad) input.setAttribute("aria-invalid", "true");
       else input.removeAttribute("aria-invalid");
@@ -1328,7 +1324,8 @@
     if (button) {
       button.textContent = first ? "Approve & assign to " + first : "Approve & assign";
       let why = "";
-      if (negative) why = "A deduction can't be negative.";
+      if (unreadable) why = "Enter each deduction's amount in rupees, for example 2,000.";
+      else if (negative) why = "A deduction can't be negative.";
       else if (net <= 0) why = "Net to transfer must be more than ₹0.";
       else if (!chosen) why = "Choose who will pay it.";
       button.disabled = why !== "";

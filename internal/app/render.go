@@ -74,6 +74,9 @@ func (a *App) renderStatus(w http.ResponseWriter, r *http.Request, status int, n
 	// rather than a sidebar, and skips badge queries that could fail too.
 	if isFragmentRequest(r) || name == "error_page" {
 		data.Shell = Shell{Chrome: chromeNone}
+		if name == "error_page" {
+			data.Shell.BackHref = a.errorBackHref(r, data.User, data.Perms)
+		}
 	} else {
 		data.Shell = a.buildPageShell(r, data.User, data.Perms, data.Title)
 		// The caption under the user's name lists the roles they hold. It is

@@ -16,7 +16,7 @@ export default page({
     steps([
       {
         text: 'On the request form, find **Mark this urgent** in the **Amount and timing** fieldset.',
-        note: 'The hint beneath reads: *Urgent requests follow the same approval rules. They send an immediate email to your approver, and to Accounts once approved.*',
+        note: 'The hint beneath reads: *Urgent requests follow the same approval rules. Your approver is notified at once, and Accounts once it is approved.*',
       },
       {
         text: 'Tick the box.',

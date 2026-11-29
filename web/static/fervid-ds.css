@@ -1458,6 +1458,7 @@ tr.total .pctxt {
 
 .locked,
 .alert.error,
+.alert.warn,
 .alert.success {
   display: flex;
   align-items: flex-start;
@@ -1477,6 +1478,14 @@ tr.total .pctxt {
   color: var(--bad);
   background: var(--bad-soft);
   border-color: var(--bad-line);
+}
+
+/* Something went wrong that is no error of the form, such as a change lost
+   to a sign-out. */
+.alert.warn {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-line);
 }
 
 .alert.success {
@@ -3706,7 +3715,8 @@ td .t-sub {
   text-decoration: none;
 }
 
-.tabbar a {
+.tabbar a,
+.tabbar .js-more {
   display: grid;
   justify-items: center;
   gap: 2px;
@@ -3717,9 +3727,21 @@ td .t-sub {
   text-decoration: none;
 }
 
+/* More is a button (it opens the More sheet through popovertarget without
+   JavaScript), drawn like the link tabs beside it. */
+.tabbar .js-more {
+  width: 100%;
+  min-height: 0;
+  line-height: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
 .tabbar a:hover { text-decoration: none; }
 
-.tabbar a .ti {
+.tabbar a .ti,
+.tabbar .js-more .ti {
   font-size: 16px;
   line-height: 1;
 }
@@ -3761,6 +3783,16 @@ td .t-sub {
   padding: 0 0 90px;
   overflow-y: auto;
   background: var(--paper);
+}
+
+/* Without JavaScript the More sheet is a native popover; undo the browser's
+   popover box so it fills the screen as above. */
+.more-sheet[popover] {
+  width: auto;
+  height: auto;
+  margin: 0;
+  border: 0;
+  color: inherit;
 }
 
 .more-sheet .ms-head {

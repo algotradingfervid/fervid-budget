@@ -276,25 +276,75 @@ func (s *Store) LatestPlannedMonth(ctx context.Context) (string, error) {
 	return month, err
 }
 
-// ListMonthPlans lists every month that has a plan, a budget, a payment or a
-// lock, newest first, with its budget-versus-actual totals. The totals and the
-// head count are the ones Grid shows for the month, worked out for every month
-// in one grouped query from the same spend rule (spendRowsSQL) and the same
-// row rule (gridRowRule). LockOnly marks a month listed by its lock alone.
-func (s *Store) ListMonthPlans(ctx context.Context) ([]MonthPlan, error) {
-	rows, err := s.db.QueryContext(ctx, `WITH head_month(month,head_id,actual) AS (
-			SELECT substr(paid_on,1,7), head_id, SUM(amount) FROM (`+spendRowsSQL+`) GROUP BY 1,2),
+// MonthPlanPageSize is how many months one page of the monthly plans screen
+// lists.
+const MonthPlanPageSize = 24
+
+// plannedMonthsSQL lists the months that have a plan, a budget or a payment.
+// The payment months are found by seeking idx_payments_paid_on once per month
+// (the first payment on or after the next month's first day), so the cost
+// follows the number of months, not the number of payments.
+const plannedMonthsSQL = `WITH RECURSIVE paid_month(month) AS (
+			SELECT substr(MIN(paid_on),1,7) FROM payments
+			UNION ALL SELECT (SELECT substr(MIN(paid_on),1,7) FROM payments WHERE paid_on >= date(pm.month||'-01','+1 month'))
+			FROM paid_month pm WHERE pm.month IS NOT NULL),
 		planned(month) AS (
 			SELECT month FROM budget_months
 			UNION SELECT month FROM budgets
-			UNION SELECT substr(paid_on,1,7) FROM (SELECT DISTINCT paid_on FROM payments)),
-		months(month) AS (SELECT month FROM planned UNION SELECT month FROM month_locks),
+			UNION SELECT month FROM paid_month WHERE month IS NOT NULL)`
+
+// ListMonthPlans lists one page of the months that have a plan, a budget, a
+// payment or a lock, newest first from offset, with their budget-versus-actual
+// totals, and how many such months there are in all. The totals and the head
+// count are the ones Grid shows for the month, worked out in one grouped query
+// from the same spend rule (spendRowsSQL) and the same row rule (gridRowRule),
+// over the page's months only, so a view's cost does not grow with all of
+// history (PERF-07). LockOnly marks a month listed by its lock alone.
+func (s *Store) ListMonthPlans(ctx context.Context, offset int) ([]MonthPlan, int, error) {
+	var months []string
+	rows, err := s.db.QueryContext(ctx, plannedMonthsSQL+`
+		SELECT month FROM planned UNION SELECT month FROM month_locks ORDER BY 1 DESC`)
+	if err != nil {
+		return nil, 0, err
+	}
+	for rows.Next() {
+		var m string
+		if err := rows.Scan(&m); err != nil {
+			rows.Close()
+			return nil, 0, err
+		}
+		months = append(months, m)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	offset = max(offset, 0)
+	if offset >= len(months) {
+		return nil, len(months), nil
+	}
+	page := months[offset:min(offset+MonthPlanPageSize, len(months))]
+	// The page is a run of consecutive listed months, so it is every listed
+	// month from its oldest to its newest.
+	first, last := page[len(page)-1], page[0]
+	from, _ := monthBounds(first)
+	_, to := monthBounds(last)
+	plans, err := s.monthPlans(ctx, first, last, from, to)
+	return plans, len(months), err
+}
+
+// monthPlansSQL is monthPlans' query. Its arguments are the payment range
+// [from, to) and the first and last listed month.
+var monthPlansSQL = plannedMonthsSQL + `,
+		head_month(month,head_id,actual) AS (
+			SELECT substr(paid_on,1,7), head_id, SUM(amount) FROM (` + spendRowsSQL + `) WHERE paid_on>=? AND paid_on<? GROUP BY 1,2),
+		months(month) AS (SELECT month FROM (SELECT month FROM planned UNION SELECT month FROM month_locks) WHERE month>=? AND month<=?),
 		figures(month,budget,actual,heads) AS (
 			SELECT m.month, SUM(COALESCE(b.amount,0)), SUM(COALESCE(hs.actual,0)), COUNT(*)
 			FROM months m CROSS JOIN heads h JOIN projects p ON p.id=h.project_id
 			LEFT JOIN budgets b ON b.head_id=h.id AND b.month=m.month
 			LEFT JOIN head_month hs ON hs.head_id=h.id AND hs.month=m.month
-			WHERE `+gridRowRule+`
+			WHERE ` + gridRowRule + `
 			GROUP BY m.month)
 		SELECT m.month,COALESCE(bm.status,''),COALESCE(bm.source_month,''),COALESCE(u.name,''),bm.created_at,ml.locked_at,COALESCE(ml.reason,''),
 			pl.month IS NULL,COALESCE(f.budget,0),COALESCE(f.actual,0),COALESCE(f.heads,0)
@@ -304,7 +354,12 @@ func (s *Store) ListMonthPlans(ctx context.Context) ([]MonthPlan, error) {
 		LEFT JOIN budget_months bm ON bm.month=m.month
 		LEFT JOIN users u ON u.id=bm.created_by
 		LEFT JOIN month_locks ml ON ml.month=m.month
-		ORDER BY m.month DESC`)
+		ORDER BY m.month DESC`
+
+// monthPlans is ListMonthPlans' figures for the listed months from first to
+// last, whose payments are dated in [from, to).
+func (s *Store) monthPlans(ctx context.Context, first, last, from, to string) ([]MonthPlan, error) {
+	rows, err := s.db.QueryContext(ctx, monthPlansSQL, from, to, first, last)
 	if err != nil {
 		return nil, err
 	}
@@ -344,27 +399,35 @@ func (s *Store) ListMonthPlans(ctx context.Context) ([]MonthPlan, error) {
 	return out, rows.Err()
 }
 
-// The two refusals of a lock or unlock that the grid explains in place.
+// The refusals of a lock or unlock that the grid explains in place.
 var (
 	ErrLockReasonRequired = fmt.Errorf("%w: a reason is required to lock or unlock a month", ErrValidation)
 	ErrMonthNotLocked     = fmt.Errorf("%w: the month is not locked", ErrValidation)
+	ErrMonthAlreadyLocked = fmt.Errorf("%w: the month is already locked", ErrValidation)
+	ErrLockReasonTooLong  = fmt.Errorf("%w: keep the reason within %d characters", ErrValidation, MaxReasonRunes)
 )
 
-// checkLockInput refuses a lock or unlock of an invalid month or without a reason.
+// checkLockInput refuses a lock or unlock of an invalid month, without a
+// reason, or with a reason over the reason limit.
 func checkLockInput(month, reason string) error {
 	if !validMonth(month) {
 		return fmt.Errorf("%w: a valid month is required", ErrValidation)
 	}
-	if strings.TrimSpace(reason) == "" {
+	if IsBlank(reason) {
 		return ErrLockReasonRequired
+	}
+	if checkLength("reason", reason, MaxReasonRunes) != nil {
+		return ErrLockReasonTooLong
 	}
 	return nil
 }
 
 // LockMonth locks a month so no budget or payment in it can change. A reason
-// is required. Locking never creates a month plan: a month without one is
+// is required, and a month that is already locked is refused
+// (ErrMonthAlreadyLocked). Locking never creates a month plan: a month without one is
 // listed by its lock alone.
 func (s *Store) LockMonth(ctx context.Context, actor User, month, reason string) error {
+	reason = CleanLine(reason)
 	if err := checkLockInput(month, reason); err != nil {
 		return err
 	}
@@ -375,9 +438,17 @@ func (s *Store) LockMonth(ctx context.Context, actor User, month, reason string)
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO month_locks(month,locked_by,reason) VALUES(?,?,?)
-		ON CONFLICT(month) DO UPDATE SET locked_by=excluded.locked_by, locked_at=CURRENT_TIMESTAMP, reason=excluded.reason`, month, actor.ID, reason); err != nil {
+	// A month already locked keeps its first lock: who, when and why
+	// (ADM-12). The grid names that lock in its refusal.
+	res, err := tx.ExecContext(ctx, `INSERT INTO month_locks(month,locked_by,reason) VALUES(?,?,?)
+		ON CONFLICT(month) DO NOTHING`, month, actor.ID, reason)
+	if err != nil {
 		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrMonthAlreadyLocked
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE budget_months SET status='locked', updated_at=CURRENT_TIMESTAMP WHERE month=?`, month); err != nil {
 		return err
@@ -391,6 +462,7 @@ func (s *Store) LockMonth(ctx context.Context, actor User, month, reason string)
 // UnlockMonth reopens a locked month. A reason is required, and a month that is
 // not locked is refused. Like locking, it never creates a month plan.
 func (s *Store) UnlockMonth(ctx context.Context, actor User, month, reason string) error {
+	reason = CleanLine(reason)
 	if err := checkLockInput(month, reason); err != nil {
 		return err
 	}

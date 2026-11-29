@@ -379,7 +379,7 @@ func TestPartialScreensNameThePayeeAndStopOwingAfterAcceptance(t *testing.T) {
 
 	s.login(rita.Email, "RitaPass1234")
 	closed := s.get(fmt.Sprintf("/requests/%d", reqID))
-	mustContain(t, "closed request", closed, "Completed — partial accepted", "Nothing pending", "Balance written off", "2,500.00")
+	mustContain(t, "closed request", closed, "Completed — partly paid", "Nothing pending", "Balance written off", "2,500.00")
 	mustNotContain(t, "closed request", closed, "Still owed")
 	s.loginAdmin()
 	pay, err := s.st.PaymentForRequest(s.ctx, reqID)

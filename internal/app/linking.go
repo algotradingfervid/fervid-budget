@@ -223,8 +223,11 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 		a.respondError(w, r, http.StatusBadRequest, "That queue tab does not exist.", nil)
 		return
 	}
-	if tab == "verbal" && !a.auth.Can(u, "payment", "pay_verbal") {
-		a.respondError(w, r, http.StatusForbidden, "You do not have permission to pay on a verbal approval.", nil)
+	// The verbal tab is answered only for those who may pay from it (ruling
+	// R3-16); anyone else, say from an old bookmark, gets a tab they can use
+	// and the reason.
+	if tab == "verbal" && !a.mayPayVerbal(r) {
+		http.Redirect(w, r, "/accounts-queue?verbal=unavailable", http.StatusSeeOther)
 		return
 	}
 	query := r.URL.Query().Get("q")
@@ -236,10 +239,18 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	data := PageData{Title: "Payment queue", Linkable: set, Tab: tab, Query: query}
+	data := PageData{Title: "Payment queue", Linkable: set, Tab: tab, Query: query, Error: a.verbalRefusal(r)}
 	if err := a.accountsQueueReview(r, &data); err != nil {
 		a.respondStoreError(w, r, err)
 		return
+	}
+	data.AccountsReview.MayPayVerbal = a.mayPayVerbal(r)
+	if tab == "verbal" {
+		ps, review := a.auth.Permissions(u), a.reviewEnabled(r)
+		data.AccountsReview.VerbalPayable = map[int64]bool{}
+		for _, req := range set.Unavailable {
+			data.AccountsReview.VerbalPayable[req.ID] = store.MayPayVerbalOn(ps, u.ID, req, review)
+		}
 	}
 	a.render(w, r, "accounts_queue", data)
 }
@@ -269,7 +280,7 @@ func (a *App) pickerData(r *http.Request) (PageData, error) {
 // (the ledger comes back ordered by payment date), and names each row from the
 // request it paid.
 func (a *App) recentPaidByActor(r *http.Request, actorID int64, limit int) ([]PaidRequestRow, error) {
-	payments, err := a.st.ListPayments(r.Context(), store.PaymentListOptions{Status: "all", Limit: 200, Scope: "own", ViewerID: actorID})
+	payments, err := a.st.ListPayments(r.Context(), store.PaymentListOptions{Status: "all", Limit: 200, Scope: "own", RequestScope: a.auth.Scope(auth.CurrentUser(r), "request"), ViewerID: actorID})
 	if err != nil {
 		return nil, err
 	}
@@ -568,18 +579,24 @@ func (a *App) requestPartialReview(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	// The payment's documents (such as the bank advice) are shown too.
-	atts, err := a.st.Attachments(r.Context(), pay.ID)
-	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
+	// The payment's summary is shown to a party to the request or a reader
+	// who may open the payment; its documents (such as the bank advice) only
+	// to the latter (R3-6).
+	access := a.readablePayments(r, req, pay)
+	var atts []store.Attachment
+	if access.Open[pay.ID] {
+		if atts, err = a.st.Attachments(r.Context(), pay.ID); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
 	}
 	a.render(w, r, "partial_review", PageData{
-		Title:       "Partial payment " + req.Number,
-		Request2:    req,
-		Payment:     pay,
-		Attachments: atts,
-		Trail:       partialTrail(trail, comments),
+		Title:         "Partial payment " + req.Number,
+		Request2:      req,
+		Payment:       pay,
+		PaymentAccess: access,
+		Attachments:   atts,
+		Trail:         partialTrail(trail, comments),
 	})
 }
 
@@ -622,8 +639,9 @@ func partialTrail(entries []store.AuditEntry, comments []store.RequestComment) [
 }
 
 // requestAcceptPartial records the approver's decision on a partial payment.
-// decision=continue keeps the request open for more payment (ContinuePartial);
-// otherwise the partial payment is accepted and the request closes as
+// decision=continue keeps the request open for more payment (ContinuePartial),
+// and while Accounts review is on tells the Accounts Managers it is back with
+// them; otherwise the partial payment is accepted and the request closes as
 // completed_partial (not completed, so the written-off balance stays visible),
 // and the requester and accountant are notified.
 func (a *App) requestAcceptPartial(w http.ResponseWriter, r *http.Request) {
@@ -636,6 +654,7 @@ func (a *App) requestAcceptPartial(w http.ResponseWriter, r *http.Request) {
 			a.respondStoreError(w, r, err)
 			return
 		}
+		a.fireAccountsReviewNeeded(r, id)
 		http.Redirect(w, r, fmt.Sprintf("/requests/%d", id), http.StatusSeeOther)
 		return
 	}
@@ -649,14 +668,18 @@ func (a *App) requestAcceptPartial(w http.ResponseWriter, r *http.Request) {
 
 // requestCloseBalance closes a partly paid request whose balance will not be
 // paid (ruling R3-3) and returns to its page. A refused reason draws the page
-// again with the close sheet open and what was typed kept. No event is set
-// up for it, so nothing is sent; the history records it. The route needs
+// again with the close sheet open and what was typed kept. The requester and
+// the approver are told, except whichever of them closed it. The route needs
 // only a session: the approver (approval:accept_partial) and Accounts
 // (payment:settle) hold different grants, and the store checks which.
 func (a *App) requestCloseBalance(w http.ResponseWriter, r *http.Request) {
 	a.decideRequest(w, r, "", "/requests/{id}", store.Request.BalanceClosable, decisionSheet{"close-balance-sheet", "reason", "request_detail"},
 		func(ctx context.Context, u store.User, id int64) error {
-			return a.st.CloseBalance(ctx, u, id, r.FormValue("reason"))
+			if err := a.st.CloseBalance(ctx, u, id, r.FormValue("reason")); err != nil {
+				return err
+			}
+			a.fireExcept(r, notify.EventBalanceClosed, id, u.ID)
+			return nil
 		})
 }
 
@@ -927,7 +950,8 @@ func (a *App) requestStale(w http.ResponseWriter, r *http.Request) {
 }
 
 // mergedTrail returns the audit history of a request and of every payment
-// recorded against it, oldest first (ties broken by id).
+// recorded against it that the reader may open (canReadPayment, ruling R3-6),
+// oldest first (ties broken by id).
 func (a *App) mergedTrail(r *http.Request, requestID int64) ([]store.AuditEntry, error) {
 	entries, err := a.st.Audit(r.Context(), "payment_request", requestID, 200)
 	if err != nil {
@@ -938,6 +962,9 @@ func (a *App) mergedTrail(r *http.Request, requestID int64) ([]store.AuditEntry,
 		return nil, err
 	}
 	for _, payment := range payments {
+		if !a.canReadPayment(r, payment) {
+			continue
+		}
 		pay, perr := a.st.Audit(r.Context(), "payment", payment.ID, 200)
 		if perr != nil {
 			return nil, perr

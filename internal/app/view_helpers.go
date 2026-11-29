@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -197,7 +198,7 @@ var requestStatusTexts = map[string]string{
 	"processing":             "With Accounts",
 	"partial_review":         "Partial — manager review",
 	"completed":              "Completed",
-	"completed_partial":      "Completed — partial accepted",
+	"completed_partial":      "Completed — partly paid",
 }
 
 // requestStatusText is the status as a person reads it; an unknown status is
@@ -318,6 +319,65 @@ func amountValue(paise int64) string {
 		return ""
 	}
 	return strings.TrimPrefix(money.FormatPaise(paise), "₹")
+}
+
+// amountWordsPattern is moneyValue's amount pattern in fervid-app.js.
+var amountWordsPattern = regexp.MustCompile(`^\+?(\d*\.?\d*)(?:[eE]([+-]?\d+))?$`)
+
+// amountInWords is the line under a money field for the value the field
+// shows (as typed, or as amountValue writes it): exactly what fervid-app.js
+// writes there (formatMoney, moneyValue and amountInWords), so a refused form
+// reads the same with JavaScript off. A value that is not an amount gets the
+// script's message for it, and an empty field its prompt.
+func amountInWords(shown string) string {
+	raw := strings.TrimSpace(shown)
+	if rest, ok := strings.CutPrefix(raw, "₹"); ok {
+		raw = strings.TrimLeftFunc(rest, unicode.IsSpace)
+	}
+	raw = strings.ReplaceAll(raw, ",", "")
+	const tooLarge = "This amount is too large."
+	switch {
+	case raw == "":
+		return "Enter the amount you are requesting"
+	case strings.HasPrefix(raw, "-") || strings.HasPrefix(raw, "−"):
+		return "Enter a positive amount; negative amounts are not supported."
+	}
+	m := amountWordsPattern.FindStringSubmatch(raw)
+	if m == nil || !strings.ContainsAny(m[1], "0123456789") {
+		return "Enter a valid amount using digits and up to two decimal places."
+	}
+	whole, fraction, _ := strings.Cut(m[1], ".")
+	digits := strings.TrimLeft(whole+fraction, "0")
+	exponent, hugeExponent := 0, false
+	if m[2] != "" {
+		e, err := strconv.Atoi(strings.TrimPrefix(m[2], "+"))
+		exponent, hugeExponent = e, err != nil
+	}
+	switch {
+	case digits == "":
+		return "Enter an amount greater than zero."
+	case hugeExponent && strings.HasPrefix(m[2], "-"):
+		return "Use no more than two decimal places; the amount has not been rounded."
+	case hugeExponent:
+		return tooLarge
+	case exponent < len(fraction)-2:
+		return "Use no more than two decimal places; the amount has not been rounded."
+	case exponent > len(fraction)+19:
+		return tooLarge
+	}
+	zeros := 2 - (len(fraction) - exponent)
+	if len(digits)+zeros > 19 {
+		return tooLarge
+	}
+	paise, err := strconv.ParseInt(digits+strings.Repeat("0", zeros), 10, 64)
+	if err != nil {
+		return tooLarge
+	}
+	// The script spells only rupees it can hold exactly (Number.isSafeInteger).
+	if paise/100 > 1<<53-1 {
+		return "Amount too large to display in words"
+	}
+	return money.InWords(paise)
 }
 
 // threadDot is the colour class of a line's dot in the request conversation
@@ -473,23 +533,33 @@ func since(t *time.Time) string {
 	return fmt.Sprintf("%d h", int(d.Hours()))
 }
 
-// reservedLabel describes when a reservation was made: the clock time while it
-// is younger than store.StaleReservation, and the elapsed hours after that.
+// reservedLabel describes when a reservation was made: the clock time within
+// the last day, and the elapsed hours after that, when a bare clock time
+// would no longer say which day.
 func reservedLabel(t *time.Time) string {
 	if t == nil {
 		return ""
 	}
-	if time.Since(*t) < store.StaleReservation {
+	if time.Since(*t) < 24*time.Hour {
 		return hhmm(t)
 	}
 	return since(t)
 }
 
-// stale reports whether a reservation made at t is older than
-// store.StaleReservation, so the queue can link that row to the "reserved too
-// long" screen.
-func stale(t *time.Time) bool {
-	return t != nil && time.Since(*t) >= store.StaleReservation
+// stale reports whether a reservation made at t is stale by the configured
+// rule (store.ReminderThresholds.StaleBefore, JOB-06), so the queue can link
+// that row to the "reserved too long" screen.
+func stale(t *time.Time, th store.ReminderThresholds) bool {
+	return th.ReservationStale(t, time.Now())
+}
+
+// staleAge names the configured stale age for a sentence: "a day" or
+// "3 days", as in "open over a day".
+func staleAge(th store.ReminderThresholds) string {
+	if th.StaleAfterDays <= 1 {
+		return "a day"
+	}
+	return fmt.Sprintf("%d days", th.StaleAfterDays)
 }
 
 // trailAction is the action name used to draw an audit entry on a merged

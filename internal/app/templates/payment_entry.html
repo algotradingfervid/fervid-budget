@@ -77,7 +77,7 @@
       <div class="field span-6 money-field">
         <label for="amount">Amount actually paid <span class="req" aria-hidden="true">*</span></label>
         <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="amount" name="amount" inputmode="decimal" value="{{if .PaymentAmount}}{{.PaymentAmount}}{{else}}{{amountValue .Payment.Amount}}{{end}}" required></span>
-        <span class="in-words">{{inWords .Payment.Amount}}</span>
+        <span class="in-words">{{inWords (or .PaymentAmount (amountValue .Payment.Amount))}}</span>
       </div>
       <div class="field span-12">
         <div class="banner good" id="diff-banner" style="margin:0">
@@ -377,7 +377,7 @@
         <td data-label="Payee">{{.Payee}}</td>
         <td class="num" data-label="Paid">{{money .Amount}}</td>
         <td data-label="Date">{{dateLong .PaidOn}}</td>
-        <td data-label="Status">{{if eq .Status "partial_review"}}<span class="pill partial">Partial — manager review</span>{{else if eq .Status "completed_partial"}}<span class="pill completed-partial">Completed — partial accepted</span>{{else}}<span class="pill completed">Completed</span>{{end}}</td>
+        <td data-label="Status">{{if eq .Status "partial_review"}}<span class="pill partial">Partial — manager review</span>{{else if eq .Status "completed_partial"}}<span class="pill completed-partial">Completed — partly paid</span>{{else}}<span class="pill completed">Completed</span>{{end}}</td>
       </tr>
       {{else}}<tr><td colspan="5" class="empty">You have not recorded a payment yet.</td></tr>{{end}}
     </tbody>

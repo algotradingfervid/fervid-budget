@@ -37,15 +37,15 @@ async function addPerson(page: Page, first: string, last: string, roles: RegExp[
 }
 
 async function userId(adminPage: Page, email: string): Promise<string> {
-  await adminPage.goto('/users');
-  const open = await adminPage.locator('tr', { hasText: email }).getByRole('button', { name: 'Edit' }).getAttribute('data-open');
-  if (!open) throw new Error(`no users row for ${email}`);
-  return open.replace('user-', '');
+  await adminPage.goto(`/users?q=${encodeURIComponent(email)}`);
+  const id = await adminPage.locator('tr', { hasText: email }).locator('input[name="edit"]').getAttribute('value');
+  if (!id) throw new Error(`no users row for ${email}`);
+  return id;
 }
 
 /** Replaces a user's roles with exactly the one whose checkbox label starts with `role`. */
 async function setOnlyRole(adminPage: Page, email: string, role: string) {
-  await adminPage.goto('/users');
+  await adminPage.goto(`/users?q=${encodeURIComponent(email)}`);
   await adminPage.locator('tr', { hasText: email }).getByRole('button', { name: 'Edit' }).click();
   const edit = adminPage.locator('.overlay:not([hidden])');
   await expect(edit).toBeVisible();

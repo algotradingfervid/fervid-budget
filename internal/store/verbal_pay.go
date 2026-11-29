@@ -32,9 +32,66 @@ func (s *Store) PayOnVerbalApproval(ctx context.Context, actor User, id int64, c
 // version of the request.
 const MsgVerbalChanged = "This request changed after you opened it. Nothing was paid. Look at the amount, payee and verbal approval again before paying."
 
+// verbalPayRefusal is the one rule for who may pay on a verbal approval
+// (ruling R3-16), as the refusal, or nil when ps may: the
+// payment:pay_verbal grant and, while Accounts review is on (CR-03/05, C11),
+// the Accounts Manager's accounts_review:approve and reservation:assign,
+// because under review the pay-out is taken and assigned in one step (spec
+// §7.4). Paying one particular request also needs refuseOwnPayment to pass;
+// MayPayVerbalOn checks both.
+func verbalPayRefusal(ps PermissionSet, review bool) error {
+	switch {
+	case !ps.Can("payment", "pay_verbal"):
+		return fmt.Errorf("%w: paying on a verbal approval needs the pay-on-verbal-approval permission", ErrForbidden)
+	case review && !ps.Can("accounts_review", "approve"):
+		return fmt.Errorf("%w: while Accounts review is on, only an Accounts Manager may pay on a verbal approval", ErrForbidden)
+	case review && !ps.Can("reservation", "assign"):
+		return errNoAssignGrant
+	}
+	return nil
+}
+
+// MayPayVerbal reports whether a person with permissions ps may pay on a
+// verbal approval at all, with Accounts review on or off: the queue's
+// "Urgent · verbal approval" tab is theirs.
+func MayPayVerbal(ps PermissionSet, review bool) bool {
+	return verbalPayRefusal(ps, review) == nil
+}
+
+// MayPayVerbalOn reports whether user uid, with permissions ps, may pay r on
+// its verbal approval: MayPayVerbal, and r is not a request they raised or
+// approve.
+func MayPayVerbalOn(ps PermissionSet, uid int64, r Request, review bool) bool {
+	return MayPayVerbal(ps, review) && refuseOwnPayment(uid, r) == nil
+}
+
+// VerbalPayers lists the active users who may pay r on its verbal approval
+// now (MayPayVerbalOn under the current Accounts review setting). Whether
+// each may see r is the caller's check.
+func (s *Store) VerbalPayers(ctx context.Context, r Request) ([]User, error) {
+	review, err := s.AccountsReviewEnabled(ctx)
+	if err != nil {
+		return nil, err
+	}
+	users, err := s.UsersWithPermission(ctx, "payment", "pay_verbal")
+	if err != nil {
+		return nil, err
+	}
+	var out []User
+	for _, u := range users {
+		ps, err := s.EffectivePermissions(ctx, u.ID)
+		if err != nil {
+			return nil, err
+		}
+		if MayPayVerbalOn(ps, u.ID, r, review) {
+			out = append(out, u)
+		}
+	}
+	return out, nil
+}
+
 // payOnVerbal is PayOnVerbalApproval, and with d set PayOnVerbalAndAssign.
-// While Accounts review is switched on (CR-03/05, C11) only an Accounts
-// Manager (accounts_review:approve) may pay on a verbal approval.
+// Who may is verbalPayRefusal's rule.
 func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked bool, v *VerbalApproval, revision string, d *AccountsDecision, authorized bool) error {
 	if !authorized {
 		return fmt.Errorf("%w: paying on a verbal approval needs the pay-on-verbal-approval permission", ErrForbidden)
@@ -52,15 +109,15 @@ func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked b
 	if err != nil {
 		return err
 	}
-	// The grant again, as it is now: a role change since the handler looked
-	// must not let the payment through.
-	if !ps.Can("payment", "pay_verbal") {
-		return fmt.Errorf("%w: paying on a verbal approval needs the pay-on-verbal-approval permission", ErrForbidden)
-	}
-	if on, err := appSetting(ctx, tx, SettingAccountsReview); err != nil {
+	// The grants again, as they are now: a role change since the handler
+	// looked must not let the payment through. The review page's pay-out
+	// (d set) is always taken under the review rule.
+	on, err := appSetting(ctx, tx, SettingAccountsReview)
+	if err != nil {
 		return err
-	} else if on == "1" && !ps.Can("accounts_review", "approve") {
-		return fmt.Errorf("%w: while Accounts review is on, only an Accounts Manager may pay on a verbal approval", ErrForbidden)
+	}
+	if err := verbalPayRefusal(ps, on == "1" || d != nil); err != nil {
+		return err
 	}
 	if err := refuseOwnPayment(actor.ID, req); err != nil {
 		return err

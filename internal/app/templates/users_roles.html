@@ -67,6 +67,11 @@
   <div class="pb-actions">{{if .Perms.Can "user" "create"}}<button class="btn primary" type="button" data-open="user-new" popovertarget="user-new">＋ Add user</button>{{end}}</div>
 </section>
 
+<form class="toolbar" method="get" action="/users">
+  <div class="field search"><label for="users-q">Search</label><input id="users-q" name="q" value="{{.Query}}" placeholder="Name or email"></div>
+  <button class="btn outline" type="submit">Search</button>
+</form>
+
 <div class="table-wrap">
   <table class="t-cards">
     <thead><tr><th>Name</th><th>Email</th><th>Roles</th><th>Default approver</th><th class="c">Status</th><th class="c">Edit</th></tr></thead>
@@ -78,31 +83,41 @@
         <td data-label="Roles">{{$uid := .ID}}{{range $.AllRoles}}{{if index (index $.UserRoleIDs $uid) .ID}}<span class="pill neutral no-dot">{{.Name}}</span> {{end}}{{end}}</td>
         <td data-label="Default approver">{{if .DefaultApproverID}}{{index $.ApproverNames .DefaultApproverID}}{{if not (approverAvailable .DefaultApproverID $.Approvers)}} <span class="pill warn">Can't approve now</span>{{end}}{{else}}—{{end}}</td>
         <td class="c" data-label="Status"><span class="pill {{if .Active}}good{{else}}neutral{{end}}">{{boolText .Active}}</span></td>
-        <td class="c" data-label="">{{if $.Perms.Can "user" "edit"}}{{/* With JavaScript the button opens the sheet in place; without it, the
-             form asks the server for this page with the sheet open and its
-             approver list filled (?edit=). */}}<form method="get" action="/users"><input type="hidden" name="edit" value="{{.ID}}"><button class="btn small outline" type="submit" data-open="user-{{.ID}}">Edit</button></form>{{end}}</td>
+        <td class="c" data-label="">{{if $.Perms.Can "user" "edit"}}{{/* The page draws no sheet per row: the form asks the server for this
+             page with this user's sheet open and its approver list filled
+             (?edit=), with or without JavaScript. */}}<form method="get" action="/users"><input type="hidden" name="edit" value="{{.ID}}">{{if $.Query}}<input type="hidden" name="q" value="{{$.Query}}">{{end}}{{if $.Page.Offset}}<input type="hidden" name="offset" value="{{$.Page.Offset}}">{{end}}<button class="btn small outline" type="submit">Edit</button></form>{{end}}</td>
       </tr>
       {{else}}
-      <tr><td colspan="6" class="empty">No users yet.</td></tr>
+      <tr><td colspan="6" class="empty">{{if .Query}}No users match this search.{{else}}No users yet.{{end}}</td></tr>
       {{end}}
     </tbody>
   </table>
 </div>
+{{if or .Page.Truncated .Page.Offset}}
+<div class="cluster" style="margin-top:14px">
+  <span class="muted small">Showing {{if .Users}}{{add .Page.Offset 1}}–{{add .Page.Offset (len .Users)}}{{else}}0{{end}} of {{.Page.Total}}</span>
+  {{if .Page.Offset}}<a class="btn outline" href="/users?q={{urlquery .Query}}&amp;offset={{sub0 .Page.Offset .Page.Limit}}">← Previous</a>{{end}}
+  {{if .Page.Truncated}}<a class="btn outline" href="/users?q={{urlquery .Query}}&amp;offset={{add .Page.Offset (len .Users)}}">Next →</a>{{end}}
+</div>
+{{end}}
 
-{{/* The sheet the server serves open (data-open-on-load) is EditUser's: a
-     refused edit, with the reason inline and what was posted in place of the
-     stored values ($refused), or ?edit=, the Edit button's way in without
-     JavaScript, with the stored values. Either way its approver list is
-     filled here and its Cancel is a link back to the page. */}}
-{{range .Users}}{{$edit := eq $.EditUser.ID .ID}}{{$refused := and $edit $.EditUser.Error}}{{$back := and $edit "/users"}}
+{{/* The one sheet drawn (EditSheet) is EditUser's, served open
+     (data-open-on-load): a refused edit, with the reason inline and what was
+     posted in place of the stored values ($refused), or ?edit=, the Edit
+     button's way in, with the stored values. Either way its approver list is
+     filled here, and its Cancel and close go back to the list it was opened
+     from ($back), whose search and page a refused save keeps too. */}}
+{{range .EditSheet}}{{$refused := $.EditUser.Error}}
+{{$back := "/users"}}{{if or $.Query $.Page.Offset}}{{$back = printf "/users?q=%s&offset=%d" (urlquery $.Query) $.Page.Offset}}{{end}}
 {{$apr := .DefaultApproverID}}{{if $refused}}{{$apr = $.EditUser.DefaultApproverID}}{{end}}
 {{$stale := and $apr (not (approverAvailable $apr $.Approvers))}}
-<div class="overlay" id="user-{{.ID}}" {{if $edit}}data-open-on-load{{else}}hidden{{end}}>
+<div class="overlay" id="user-{{.ID}}" data-open-on-load>
   <div class="sheet">
     <form method="post" action="/users">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       <input type="hidden" name="id" value="{{.ID}}">
       <input type="hidden" name="email" value="{{.Email}}">
+      {{if $.Query}}<input type="hidden" name="q" value="{{$.Query}}">{{end}}{{if $.Page.Offset}}<input type="hidden" name="offset" value="{{$.Page.Offset}}">{{end}}
       <div class="sh-head"><div><h2>{{.Name}}</h2><p class="sh-sub">{{.Email}}</p></div>{{template "sheet_close" (dict "ID" (printf "user-%d" .ID) "Href" $back)}}</div>
       <div class="sh-body stack-12">
         {{if $refused}}<div class="alert error" role="alert">{{$.EditUser.Error}}{{if $.EditUser.PasswordTyped}} The password is never kept, so enter it again.{{end}}</div>{{end}}
@@ -113,19 +128,13 @@
           </div>
         </div>
         <div class="field"><label for="u-apr-{{.ID}}">Default approver for their own requests</label>
-          {{/* Left empty on purpose. fervid-app.js fills it from the single
-               shared option list at the foot of this page when the panel opens,
-               because rendering every approver inside every user's panel grows
-               with the square of the user count. The one sheet the server
-               serves open is filled here. A saved approver who can no longer
-               approve is shown, marked, and the store refuses it on save
-               (data-chosen-name names them for the script); it is never
-               quietly swapped for None. */}}
-          <select id="u-apr-{{.ID}}" name="default_approver_id"
-                  data-approver-select data-self="{{.ID}}" data-chosen="{{$apr}}"{{if $apr}} data-chosen-name="{{index $.ApproverNames $apr}}"{{end}}{{if $edit}} data-filled="1"{{end}}>
+          {{/* Filled here, in the one sheet drawn. A saved approver who can
+               no longer approve is shown, marked, and the store refuses it on
+               save; it is never quietly swapped for None. */}}
+          <select id="u-apr-{{.ID}}" name="default_approver_id">
             <option value="0">None</option>
-            {{- if $edit}}{{range $.Approvers}}{{if ne .ID $uid}}<option value="{{.ID}}"{{if eq .ID $apr}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
-            {{- if $stale}}<option value="{{$apr}}" selected>{{index $.ApproverNames $apr}} (can't approve now)</option>{{end}}{{end}}
+            {{- range $.Approvers}}{{if ne .ID $uid}}<option value="{{.ID}}"{{if eq .ID $apr}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+            {{- if $stale}}<option value="{{$apr}}" selected>{{index $.ApproverNames $apr}} (can't approve now)</option>{{end}}
           </select>
           <span class="hint">Only active users who can approve requests and see the requests sent to them are offered. Self-approval is not allowed.</span>{{if and .DefaultApproverID (not (approverAvailable .DefaultApproverID $.Approvers))}}<span class="field-error-message">The saved default approver can no longer approve requests, or cannot see the requests sent to them. Choose an eligible approver before saving.</span>{{end}}
         </div>
@@ -140,13 +149,6 @@
   </div>
 </div>
 {{end}}
-
-{{/* Every approver, once. Each user's panel borrows these when it opens rather
-     than carrying its own copy — see the select above. A <template> is inert:
-     the browser parses it but does not render it or submit anything inside it. */}}
-<template id="approver-options">
-  {{range .Approvers}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
-</template>
 
 {{/* A refused create comes back with this sheet open (data-open-on-load),
      the reason shown inline and what was typed still in place. The password

@@ -32,7 +32,7 @@ test('a list with an inactive requester passes colour contrast', async ({ adminP
   }
 
   // Deactivate the requester. Open requests ask for a confirmation first.
-  await adminPage.goto('/users');
+  await adminPage.goto(`/users?q=${encodeURIComponent(requester.email)}`);
   await adminPage.locator('tr', { hasText: requester.email }).getByRole('button', { name: 'Edit' }).click();
   const sheet = adminPage.locator('.overlay:not([hidden])');
   await sheet.getByRole('checkbox', { name: 'Active' }).uncheck();

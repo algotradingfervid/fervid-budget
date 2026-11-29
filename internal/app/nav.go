@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 
+	"fervidbudget/internal/auth"
 	"fervidbudget/internal/store"
 )
 
@@ -305,8 +306,9 @@ var centreActions = []struct {
 }
 
 // homeTab and moreTab are the fixed tabs: Home first, the More sheet last.
+// More has no href: it is a button that opens the More sheet (shell_tabbar).
 var homeTab = TabItem{Key: "dashboard", Label: "Home", Href: "/", Icon: "⌂"}
-var moreTab = TabItem{Key: "more", Label: "More", Href: "#more", Icon: "⋯"}
+var moreTab = TabItem{Key: "more", Label: "More", Icon: "⋯"}
 
 // resolveTabs builds the mobile tab bar from permissions alone. Left and right
 // hold at most two items each and More is always the last one.
@@ -335,6 +337,28 @@ func resolveTabs(perms store.PermissionSet) TabBar {
 	}
 	tabs.Right = append(tabs.Right, moreTab)
 	return tabs
+}
+
+// errorBackHref is where an error page's "Go back" leads. It is a link the
+// server draws, because the CSP blocks a javascript: link and it must work
+// with JavaScript off: the same-site page the user came from, when the
+// sign-in return rule (authorizedLoginNext) would send user there and it is
+// not the failing page itself; otherwise the list of the section the failing
+// page belongs to, when the user may open it. It is "" when neither exists,
+// and the page offers only Home.
+func (a *App) errorBackHref(r *http.Request, user store.User, perms store.PermissionSet) string {
+	if back := a.authorizedLoginNext(r, user, auth.RefererPage(r)); back != "/" && back != r.URL.RequestURI() {
+		return back
+	}
+	key := activeNavKey(r.URL.Path)
+	for _, group := range buildShell(perms) {
+		for _, item := range group.Items {
+			if item.Key == key && item.Href != "/" && item.Href != r.URL.Path {
+				return item.Href
+			}
+		}
+	}
+	return ""
 }
 
 // can reports whether perms grants action on resource; a nil set grants

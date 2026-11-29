@@ -25,6 +25,8 @@
 {{define "login_bottom"}}</main></body></html>{{end}}
 {{define "login_flash"}}{{if .Error}}
   <div class="alert error" role="alert" aria-live="assertive">{{.Error}}</div>
+{{end}}{{if .Warning}}
+  <div class="alert warn" role="status">{{.Warning}}</div>
 {{end}}{{if .Notice}}
   <div class="alert success" role="status">{{.Notice}}</div>
 {{end}}{{end}}

@@ -248,7 +248,7 @@ func readStatutoryFields(r *http.Request, in *store.RequestInput) error {
 		return err
 	}
 	penalty := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(r.FormValue("penalty_amount")), "₹"))
-	if strings.Trim(penalty, "0.,") == "" {
+	if penalty == "" || zeroAmount(penalty) {
 		in.PenaltyAmount = 0
 		return nil
 	}
@@ -259,6 +259,14 @@ func readStatutoryFields(r *http.Request, in *store.RequestInput) error {
 		return fmt.Errorf("%w: enter the interest or penalty as an amount, or leave it empty", store.ErrValidation)
 	}
 	return nil
+}
+
+// zeroAmount reports whether s is a zero written as digits, such as "0" or
+// "0.00", which ParsePaise refuses as not positive. Text like "0.0.0" or ",,"
+// is not a zero, so it goes to ParsePaise and is refused (INP-11).
+func zeroAmount(s string) bool {
+	whole, fraction, _ := strings.Cut(s, ".")
+	return whole+fraction != "" && len(fraction) <= 2 && strings.Trim(whole+fraction, "0") == ""
 }
 
 // splitRowsFromForm reads the split editor's lines in order, dropping lines
@@ -427,7 +435,7 @@ func statutoryFieldErrors(in store.RequestInput) map[string]string {
 	if !validDateInput(in.NeededBy) {
 		out["st-due"] = "Enter the date it is due by."
 	}
-	if strings.TrimSpace(in.VendorPayee) == "" {
+	if store.IsBlank(in.VendorPayee) {
 		out["st-authority"] = "Say which authority is paid."
 	}
 	if in.Amount <= 0 {
@@ -436,7 +444,7 @@ func statutoryFieldErrors(in store.RequestInput) map[string]string {
 	if in.PenaltyAmount > in.Amount && in.Amount > 0 {
 		out["st-penalty"] = "Interest or penalty can't be more than the amount."
 	}
-	if strings.TrimSpace(in.Purpose) == "" {
+	if store.IsBlank(in.Purpose) {
 		out["purpose"] = "Explain the purpose."
 	}
 	if in.ManagerID <= 0 {
@@ -448,7 +456,7 @@ func statutoryFieldErrors(in store.RequestInput) map[string]string {
 // applyStatutoryRefusal puts a store refusal where the form shows it: the
 // split banner (F2), the duplicate warning with its reason field, or the
 // page's error alert.
-func applyStatutoryRefusal(data *PageData, in store.RequestInput, refusal error) {
+func (a *App) applyStatutoryRefusal(r *http.Request, data *PageData, in store.RequestInput, refusal error) {
 	data.RequestFieldErrors = statutoryFieldErrors(in)
 	addStoreFieldError(data.RequestFieldErrors, refusal)
 	data.DuplicateReason = in.DuplicateReason
@@ -463,7 +471,7 @@ func applyStatutoryRefusal(data *PageData, in store.RequestInput, refusal error)
 			data.Statutory.MismatchBody = "They must equal the amount, " + money.FormatPaise(split.Amount) + ". Take " + money.FormatPaise(-gap) + " off the lines."
 		}
 	case errors.As(refusal, &dup):
-		data.Statutory.Duplicate = dup.Msg
+		data.Statutory.Duplicate = a.statutoryDuplicateText(r, dup)
 	default:
 		data.Error = upperFirst(friendly(refusal))
 	}
@@ -480,7 +488,7 @@ func (a *App) statutoryRejectedNew(w http.ResponseWriter, r *http.Request, statu
 		a.respondStoreError(w, r, err)
 		return
 	}
-	applyStatutoryRefusal(&data, in, refusal)
+	a.applyStatutoryRefusal(r, &data, in, refusal)
 	data.DroppedAttachment = droppedAttachmentName(r, refusal)
 	if data.SubmissionKey, err = submissionKeyFor(r); err != nil {
 		a.respondStoreError(w, r, err)
@@ -568,7 +576,7 @@ func (a *App) statutoryRejectedEdit(w http.ResponseWriter, r *http.Request, stor
 		a.respondStoreError(w, r, err)
 		return
 	}
-	applyStatutoryRefusal(&data, in, refusal)
+	a.applyStatutoryRefusal(r, &data, in, refusal)
 	if _, err := a.refusedRevision(r, &data, stored, refusal); err != nil {
 		a.respondStoreError(w, r, err)
 		return

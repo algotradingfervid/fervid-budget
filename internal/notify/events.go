@@ -91,6 +91,10 @@ const (
 	// answer, which is why the store files it under "mention" rather than
 	// "activity".
 	EventPaymentPartialConcern = "payment_partial_concern"
+	// EventBalanceClosed: the approver or Accounts closed a partly paid
+	// request whose balance will not be paid (store.CloseBalance). Told to
+	// the requester and the approver, never to the person who closed it.
+	EventBalanceClosed = "payment_balance_closed"
 
 	// Reservations (an accountant claiming an approved request to pay it).
 
@@ -108,6 +112,10 @@ const (
 	// past the pending-approval wait (ruling R1-1). Told to the Accounts
 	// Managers (holders of accounts_review:approve).
 	EventReminderAccountsReview = "reminder_accounts_review"
+	// EventReminderApprovalToRecord: a request Accounts paid on a verbal
+	// approval is still waiting for the approver to record it (JOB-07). Told
+	// to the approver, in its own words: the request may be complete.
+	EventReminderApprovalToRecord = "reminder_approval_to_record"
 )
 
 // AllEvents lists every event in the order the admin rules screen shows them,
@@ -126,11 +134,13 @@ var AllEvents = []string{
 	EventAccountsReviewNeeded, EventRequestAssigned, EventRequestSentBack,
 	EventReminderAccountsReview,
 	EventHoldAnswered,
+	EventBalanceClosed,
+	EventReminderApprovalToRecord,
 }
 
 // reminderLabel names which reminder went out, for the history row
-// MarkReminderSent writes on the request. Both reminders can land on the same
-// request's history, and two rows both reading "Reminder sent" would not say
+// MarkReminderSent writes on the request. Several reminders can land on the
+// same request's history, and rows all reading "Reminder sent" would not say
 // which one it was.
 func reminderLabel(event string) string {
 	switch event {
@@ -140,6 +150,8 @@ func reminderLabel(event string) string {
 		return "Stale-reservation reminder"
 	case EventReminderAccountsReview:
 		return "Accounts-review reminder"
+	case EventReminderApprovalToRecord:
+		return "Record-approval reminder"
 	default:
 		return "Reminder"
 	}

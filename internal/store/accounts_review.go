@@ -49,8 +49,9 @@ const MsgNetNotPositive = "Net to transfer must be more than ₹0."
 // (INP-08). The review form marks the line it belongs to.
 const MsgBadDeductionRate = "Write each deduction's rate as a percentage from 0 to 100, such as 2 or 1.5."
 
-// CleanDeductions trims the lines, lower-cases their kinds and checks them
-// against the gross amount: a rate, if given, from 0 to 100 (stored without
+// CleanDeductions trims the lines, lower-cases their kinds, cleans their
+// section and note to one line within the name and reason limits, and checks
+// them against the gross amount: a rate, if given, from 0 to 100 (stored without
 // its "%"), no negative amount, no line above the entry cap, something left
 // to transfer, and ValidateDeductions' rules. It returns the cleaned lines.
 func CleanDeductions(gross int64, ds []Deduction) ([]Deduction, error) {
@@ -58,9 +59,15 @@ func CleanDeductions(gross int64, ds []Deduction) ([]Deduction, error) {
 	var total int64
 	for _, d := range ds {
 		d.Kind = strings.ToLower(strings.TrimSpace(d.Kind))
-		d.Section = strings.TrimSpace(d.Section)
+		d.Section = CleanLine(d.Section)
 		d.Rate = strings.TrimSpace(d.Rate)
-		d.Note = strings.TrimSpace(d.Note)
+		d.Note = CleanLine(d.Note)
+		if err := checkLengths(
+			lengthRule{"deduction section", d.Section, MaxNameLength},
+			lengthRule{"deduction note", d.Note, MaxReasonRunes},
+		); err != nil {
+			return nil, err
+		}
 		if d.Rate != "" {
 			if !validTDSRate(d.Rate) {
 				return nil, fmt.Errorf("%w: %s", ErrValidation, MsgBadDeductionRate)
@@ -232,6 +239,9 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 	if !authorized {
 		return fmt.Errorf("%w: approving for payment needs the Accounts review and Reservations: assign permissions", ErrForbidden)
 	}
+	if err := checkLength("note to the assignee", d.Note, MaxReasonRunes); err != nil {
+		return err
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
@@ -309,8 +319,11 @@ func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comm
 		return fmt.Errorf("%w: sending a request back needs the Accounts review permission", ErrForbidden)
 	}
 	comment = strings.TrimSpace(comment)
-	if utf8.RuneCountInString(comment) < 10 {
+	if visibleRunes(comment) < 10 {
 		return fmt.Errorf("%w: Write what needs fixing, in at least 10 characters.", ErrValidation)
+	}
+	if err := checkLength("comment", comment, MaxReasonRunes); err != nil {
+		return err
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
@@ -339,7 +352,7 @@ func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comm
 	// The approver decides again, so a verbal approval of the old version no
 	// longer stands (ruling R2-5), as on a return.
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='pending', manager_id=?, approved_amount=NULL, approved_by=NULL, approved_at=NULL,
-		decision_reason=?, reminder_last_sent=NULL, on_hold=0, hold_reason='', `+clearVerbalApprovalSQL+`updated_at=CURRENT_TIMESTAMP
+		decision_reason=?, on_hold=0, hold_reason='', `+restartReminderSQL+clearVerbalApprovalSQL+`updated_at=CURRENT_TIMESTAMP
 		WHERE id=? AND status='accounts_review' AND manager_id=?`, approverID, comment, id, before.ManagerID)
 	if err != nil {
 		return err
@@ -393,11 +406,11 @@ func (s *Store) PayOnVerbalAndAssign(ctx context.Context, actor User, id int64, 
 // saves the deductions and moves the reservation to the assignee. It returns
 // the history line's tail.
 func verbalDecisionTx(ctx context.Context, tx *sql.Tx, actor User, req Request, ps PermissionSet, d AccountsDecision) (string, error) {
-	if !ps.Can("accounts_review", "approve") {
-		return "", fmt.Errorf("%w: paying on a verbal approval needs the Accounts review permission", ErrForbidden)
+	if err := verbalPayRefusal(ps, true); err != nil {
+		return "", err
 	}
-	if !ps.Can("reservation", "assign") {
-		return "", errNoAssignGrant
+	if err := checkLength("note to the assignee", d.Note, MaxReasonRunes); err != nil {
+		return "", err
 	}
 	name, err := assigneeTx(ctx, tx, d.AssigneeID, req)
 	if err != nil {
@@ -513,10 +526,14 @@ func (s *Store) AccountsReviewList(ctx context.Context, opts AccountsReviewOptio
 
 // AssigneeCandidates lists the active people who may record payments, each
 // with the requests they hold in processing now (Open) and how many of those
-// have been held longer than StaleReservation (Stale). Fewest open first,
+// are stale by the configured rule (Stale, StaleBefore). Fewest open first,
 // then by name.
 func (s *Store) AssigneeCandidates(ctx context.Context) ([]AssigneeLoad, error) {
-	cutoff := time.Now().UTC().Add(-StaleReservation).Format("2006-01-02 15:04:05")
+	th, err := s.ReminderThresholds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cutoff := th.StaleBefore(time.Now()).Format("2006-01-02 15:04:05")
 	rows, err := s.db.QueryContext(ctx, `SELECT u.id,
 		(SELECT COUNT(*) FROM payment_requests r WHERE r.status='processing' AND r.processing_by=u.id),
 		(SELECT COUNT(*) FROM payment_requests r WHERE r.status='processing' AND r.processing_by=u.id AND r.processing_at IS NOT NULL AND r.processing_at<=?)

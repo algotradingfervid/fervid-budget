@@ -17,7 +17,7 @@ checks={
  '12-installments-04-trail':['₹7,000.00','₹5,000.00','Completed'],
  '13-deductions-settlement-02-settled':['₹10,800.00','₹1,200.00','Fully settled'],
  '14-manager-shortfall-02-keep':['₹4,000.00','Balance payable'],
- '14-manager-shortfall-03-writeoff':['₹4,000.00','Completed — partial accepted'],
+ '14-manager-shortfall-03-writeoff':['₹4,000.00','Completed — partly paid'],
  '14-manager-shortfall-04-concern':['Partial — under discussion'],
  '19-payment-evidence-02-proof':['Proof','/attachments/1','Read-only']}
 results=[]

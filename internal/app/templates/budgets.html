@@ -63,6 +63,13 @@
     </tbody>
   </table>
 </div>
+{{if or .Page.Truncated .Page.Offset}}
+<div class="cluster" style="margin-top:14px">
+  <span class="muted small">Showing {{if .MonthPlans}}{{add .Page.Offset 1}}–{{add .Page.Offset (len .MonthPlans)}}{{else}}0{{end}} of {{.Page.Total}} months</span>
+  {{if .Page.Offset}}<a class="btn outline" href="/months?offset={{sub0 .Page.Offset .Page.Limit}}">← Newer</a>{{end}}
+  {{if .Page.Truncated}}<a class="btn outline" href="/months?offset={{add .Page.Offset (len .MonthPlans)}}">Older →</a>{{end}}
+</div>
+{{end}}
 {{template "bottom" .}}
 {{end}}
 

@@ -138,7 +138,7 @@ func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason
 		return false, fmt.Errorf("%w: confirm that no payment was initiated before releasing", ErrValidation)
 	}
 	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	if IsBlank(reason) {
 		return false, fmt.Errorf("%w: a reason is required so the requester and approver know why", ErrValidation)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
@@ -232,7 +232,7 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 		return fmt.Errorf("%w: reassigning someone else's reservation needs the reassign permission", ErrForbidden)
 	}
 	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	if IsBlank(reason) {
 		return fmt.Errorf("%w: a reason is required when a reservation changes hands", ErrValidation)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
@@ -338,7 +338,7 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if settlement != "settled" && settlement != "partial" && settlement != "installment" {
 		return 0, fmt.Errorf("%w: choose how the remaining balance should be handled", ErrValidation)
 	}
-	if settlement == "partial" && partialReason == "" {
+	if settlement == "partial" && IsBlank(partialReason) {
 		return 0, fmt.Errorf("%w: a reason is required for a partial settlement", ErrValidation)
 	}
 	if attachment != nil {
@@ -478,7 +478,7 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 		}
 		in.Amount = bank + dedTotal
 	}
-	if in.Amount < remaining && settlement == "settled" && partialReason == "" {
+	if in.Amount < remaining && settlement == "settled" && IsBlank(partialReason) {
 		return 0, fmt.Errorf("%w: explain the deduction or agreed adjustment before closing a short payment", ErrValidation)
 	}
 	if in.Amount > remaining {
@@ -647,7 +647,7 @@ func (s *Store) AcceptPartial(ctx context.Context, actor User, id int64, note st
 // may raise one.
 func (s *Store) RaiseConcern(ctx context.Context, actor User, id int64, comment string) error {
 	comment = strings.TrimSpace(comment)
-	if comment == "" {
+	if IsBlank(comment) {
 		return fmt.Errorf("%w: a concern comment is required", ErrValidation)
 	}
 	if err := checkLength("concern", comment, MaxReasonRunes); err != nil {
@@ -734,7 +734,7 @@ func holdKeeper(ps PermissionSet, uid int64, r Request) bool {
 // Who may hold what is MayHold, checked on this transaction.
 func (s *Store) HoldRequest(ctx context.Context, actor User, id int64, reason string) error {
 	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	if IsBlank(reason) {
 		return fmt.Errorf("%w: a hold reason is required", ErrValidation)
 	}
 	if err := checkLength("hold reason", reason, MaxReasonRunes); err != nil {
@@ -841,10 +841,6 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 	if now.IsZero() {
 		now = time.Now()
 	}
-	// Staleness is measured against an injected clock, never julianday('now'):
-	// a test must be able to decide what "26 hours ago" means. CURRENT_TIMESTAMP
-	// writes UTC in this format, so the cutoff compares as plain text.
-	staleCutoff := now.UTC().Add(-StaleReservation).Format("2006-01-02 15:04:05")
 	var out LinkableSet
 
 	// The queue shows the caller exactly the requests their request data scope
@@ -858,6 +854,16 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 	// tabs whose rows do not include them. A caller that does not draw the
 	// counts skips them.
 	if !opts.NoCounts {
+		// Staleness is the configured rule (StaleBefore, JOB-06), measured
+		// against an injected clock, never julianday('now'): a test must be
+		// able to decide what "26 hours ago" means. CURRENT_TIMESTAMP writes
+		// UTC in this format, so the cutoff compares as plain text.
+		th, err := s.ReminderThresholds(ctx)
+		if err != nil {
+			return out, err
+		}
+		out.Reminders = th
+		staleCutoff := th.StaleBefore(now).Format("2006-01-02 15:04:05")
 		countQ, countArgs := accountsQueueCountsSQL(opts.Scope, opts.ViewerID, staleCutoff)
 		if err := s.db.QueryRowContext(ctx, countQ, countArgs...).Scan(
 			&out.Counts.Approved, &out.Counts.ApprovedAmount, &out.Counts.Processing,
@@ -919,14 +925,20 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		// for every row, and the SQLite allocator's lock is shared by the
 		// whole process (R2-25).
 		//
-		// The amount is searched as it is displayed too: "7,431.00" or "₹7,431"
-		// matches the exact amount (money.ParsePaise normalises it), and a
-		// substring of the stored paise integer (743100) still matches as text.
-		amountClause := ` OR CAST(r.amount AS TEXT) LIKE ? ESCAPE '\'`
+		// The amount is searched as it is displayed too (QUA-04): the figure
+		// the row shows, which is what is left of the approved amount while
+		// the request can still be paid and the approved amount after.
+		// "7,431.00" or "₹7,431" matches it exactly (money.ParsePaise
+		// normalises it), and a substring of the paise integer (743100) still
+		// matches as text.
+		const shown = `(CASE WHEN r.status IN ('approved','processing')
+			THEN COALESCE(r.approved_amount,r.amount) - (SELECT COALESCE(SUM(py.amount),0) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL)
+			ELSE COALESCE(r.approved_amount,r.amount) END)`
+		amountClause := ` OR CAST(` + shown + ` AS TEXT) LIKE ? ESCAPE '\'`
 		needle := "%" + escapeLike(search) + "%"
 		extra := []any{needle, needle, needle, needle, needle, needle}
 		if paise, err := money.ParsePaise(search); err == nil {
-			amountClause += ` OR r.amount = ?`
+			amountClause += ` OR ` + shown + ` = ?`
 			extra = append(extra, paise)
 		}
 		from += ` LEFT JOIN projects p ON p.id=r.project_id
@@ -971,7 +983,17 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 	// title and paid amount as the request's own screen. Choosing first keeps
 	// the sort small: sorting the full rows of a long tab (the Paid tab holds
 	// most of the database) costs seconds.
-	q = requestSelect + ` WHERE r.id IN (SELECT r.id` + q + order + ` LIMIT ? OFFSET ?)` + order
+	//
+	// The Paid tab with the whole company in scope reads its page in order
+	// from idx_requests_paid_order and stops after one page; left to itself
+	// SQLite picks idx_requests_status and sorts every paid request (PERF-08).
+	// A narrower scope sorts only the reader's own rows, which is cheaper than
+	// walking everyone's.
+	page := q
+	if opts.Status == "paid" && opts.Scope == ScopeAll {
+		page = strings.Replace(q, ` FROM payment_requests r`, ` FROM payment_requests r INDEXED BY idx_requests_paid_order`, 1)
+	}
+	q = requestSelect + ` WHERE r.id IN (SELECT r.id` + page + order + ` LIMIT ? OFFSET ?)` + order
 	args = append(args, limit, out.Offset)
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
