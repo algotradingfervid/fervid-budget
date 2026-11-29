@@ -122,13 +122,13 @@
 <h2 id="the-fields">The fields</h2>
 <div class="table-wrap"><table class="fields"><thead><tr><th scope="col">Field</th><th scope="col"></th><th scope="col">What it is for</th></tr></thead><tbody>
 <tr><td><strong>Account name</strong></td><td><span class="opt">Optional</span></td><td>The name the account is held in. It will not always match the vendor name.</td></tr>
-<tr><td><strong>Account number</strong></td><td><span class="opt">Optional</span></td><td>Recorded as given.</td></tr>
-<tr><td><strong>IFSC</strong></td><td><span class="opt">Optional</span></td><td>Stored upper-case. It is not otherwise checked.</td></tr>
+<tr><td><strong>Account number</strong></td><td><span class="opt">Optional</span></td><td>9 to 18 digits, or blank.</td></tr>
+<tr><td><strong>IFSC</strong></td><td><span class="opt">Optional</span></td><td>Four letters, a zero and six letters or digits, such as <code>HDFC0000521</code>, or blank. Stored upper-case.</td></tr>
 <tr><td><strong>Bank</strong></td><td><span class="opt">Optional</span></td><td>The bank.</td></tr>
 <tr><td><strong>Branch</strong></td><td><span class="opt">Optional</span></td><td>The branch.</td></tr>
 <tr><td><strong>UPI ID</strong></td><td><span class="opt">Optional</span></td><td>Optional, and marked as such on the form.</td></tr>
-<tr><td><strong>Default mode</strong></td><td><span class="opt">Optional</span></td><td>The enabled payment modes from Configuration, or Not set. Existing legacy values remain visible. When Accounts has bank-detail access, an enabled vendor default is preselected on payment entry; a disabled legacy default is not automatically selected.</td></tr>
-<tr><td><strong>Payment terms (days)</strong></td><td><span class="opt">Optional</span></td><td>How many days the vendor is normally given. A whole number of 0 or more; left blank, it is saved as 0.</td></tr>
+<tr><td><strong>Default mode</strong></td><td><span class="opt">Optional</span></td><td>The enabled payment modes from Configuration, or Not set. Existing legacy values remain visible. When Accounts has bank-detail access, an enabled vendor default is preselected on payment entry; a disabled legacy default is not automatically selected. A configured mode that is not one of the product’s payment modes is never offered. A vendor’s stored mode of that kind is shown selected, marked “(not a known mode)”, and the record cannot be saved until a known mode is chosen.</td></tr>
+<tr><td><strong>Payment terms (days)</strong></td><td><span class="opt">Optional</span></td><td>How many days the vendor is normally given. A whole number from 0 to 365; left blank, it is saved as 0.</td></tr>
 </tbody></table></div>
 <ol class="steps">
 <li>Open the vendor from <a href="../admin/vendors.html">Vendors</a>.</li>

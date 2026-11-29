@@ -132,14 +132,14 @@
 <ol class="steps">
 <li>Choose a <strong>Project</strong> in the form at the top.<p class="step-note">Only active projects are offered here. A new head cannot be filed under a retired project.</p></li>
 <li>Type a <strong>Head name</strong>.</li>
-<li>Type a <strong>Due day</strong> if the head has a usual payment day.<p class="step-note">A day of the month from 1 to 31, or leave it blank. Anything else is refused with <code>due day must be a day from 1 to 31</code>.</p></li>
+<li>Type a <strong>Due day</strong> if the head has a usual payment day.<p class="step-note">A day of the month from 1 to 31, or leave it blank. Anything else is refused with <code>Due day must be a day from 1 to 31.</code></p></li>
 <li>Set <strong>Order</strong> if the head should sit somewhere particular within its project.</li>
 <li>Leave <strong>Active</strong> ticked.</li>
 <li>Select <strong>Add Head</strong>.<p class="step-note">The head appears in the table. It has no budget yet — set that on <a href="../admin/budgets.html">Budgets</a>, month by month.</p></li>
 </ol>
 <div class="table-wrap"><table class="fields"><thead><tr><th scope="col">Field</th><th scope="col"></th><th scope="col">What it is for</th></tr></thead><tbody>
 <tr><td><strong>Project</strong></td><td><span class="req">Required</span></td><td>Required. Active projects only.</td></tr>
-<tr><td><strong>Head name</strong></td><td><span class="req">Required</span></td><td>Required. A name of only spaces is refused with <code>project and head name are required</code>. Two heads in the same project cannot share a name: that is refused with <code>A record with this name already exists.</code></td></tr>
+<tr><td><strong>Head name</strong></td><td><span class="req">Required</span></td><td>Required. A name of only spaces is refused with <code>Project and head name are required.</code> Two heads in the same project cannot share a name: that is refused under the name with <code>A head with this name already exists in this project. Choose a different name.</code></td></tr>
 <tr><td><strong>Due day</strong></td><td><span class="opt">Optional</span></td><td>A number from 1 to 31, or blank. It is what the variance grid uses to decide whether a head is overdue in the month you are looking at.</td></tr>
 <tr><td><strong>Order</strong></td><td><span class="opt">Optional</span></td><td>Sort position within the project.</td></tr>
 <tr><td><strong>Active</strong></td><td><span class="opt">Optional</span></td><td>Untick to retire the head. See below.</td></tr>
@@ -150,7 +150,7 @@
 <li>Select <strong>Save</strong> on that row.</li>
 </ol>
 <p>Renaming a head is safe: it keeps its identity, so every budget and every payment already booked against it follows the new name.</p>
-<aside class="callout callout-warning"><p class="callout-title">Moving a head between projects</p><p>You can change the <strong>Project</strong> on a row only while the head has never been used. Once it has a budget figure, a payment or a request against it, saving it under another project is refused with <code>a head with financial history cannot move between projects; create a new head</code>. Create the head again under the right project and retire the old one instead.</p></aside>
+<aside class="callout callout-warning"><p class="callout-title">Moving a head between projects</p><p>You can change the <strong>Project</strong> on a row only while the head has never been used. Once it has a budget figure, a payment or a request against it, saving it under another project is refused with <code>A head with financial history cannot move between projects; create a new head.</code> Create the head again under the right project and retire the old one instead.</p></aside>
 <aside class="callout callout-note"><p>The row select lists every project, including retired ones — a retired project reads <code>(retired)</code> after its name. That is deliberate: a head whose project has been retired needs a matching option in its own row, or saving anything else about it would move it somewhere nobody chose.</p></aside>
 <h2 id="retiring-a-head">Retiring a head</h2>
 <p>There is no delete. Untick <strong>Active</strong> and save the row.</p>
@@ -162,7 +162,7 @@
 <li>Select <strong>Deactivate anyway</strong>.<p class="step-note"><strong>Cancel</strong> goes back to the heads screen and changes nothing.</p></li>
 </ol>
 <div class="table-wrap"><table class="fields"><thead><tr><th scope="col">Field</th><th scope="col"></th><th scope="col">What it is for</th></tr></thead><tbody>
-<tr><td><strong>New requests and payments</strong></td><td><span class="opt">Optional</span></td><td>The request form no longer offers the head, and a request that still names it is refused with <code>that budget head has been retired — choose a head that is still open</code>. A payment booked against a retired head is refused with <code>This project/head is inactive.</code></td></tr>
+<tr><td><strong>New requests and payments</strong></td><td><span class="opt">Optional</span></td><td>The request form no longer offers the head, and a request that still names it is refused with <code>That budget head has been retired — choose a head that is still open.</code> A payment booked against a retired head is refused with <code>This project/head is inactive.</code></td></tr>
 <tr><td><strong>Budgets</strong></td><td><span class="opt">Optional</span></td><td>A retired head keeps its row on <a href="../admin/budgets.html">Budgets</a> for any month in which it has a budget figure or a payment. It carries a <code>Retired</code> pill and its budget box is disabled, with the hint &quot;Retired: kept for history, not editable.&quot;</td></tr>
 <tr><td><strong>The variance grid</strong></td><td><span class="opt">Optional</span></td><td>Same rule: the row stays for any month it has a budget or spending in, and its Action cell reads <code>Retired</code> instead of offering <strong>Add</strong>. In a month where it has neither, it drops off both screens.</td></tr>
 <tr><td><strong>History</strong></td><td><span class="opt">Optional</span></td><td>Every figure already recorded stays exactly where it is.</td></tr>
