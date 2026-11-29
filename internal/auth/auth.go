@@ -135,21 +135,56 @@ func (m *Manager) Middleware(next http.Handler) http.Handler {
 	})
 }
 
-// RequireLogin lets signed-in users through. Anyone else is redirected to
-// /login; for a GET of any page but the home page, that page is passed along
-// as ?next= so the user comes back to it after signing in.
+// RequireLogin lets signed-in users through. Anyone else is sent to the
+// login page (ruling R3-18):
+//   - A page load comes back, after sign-in, to the page it asked for
+//     (?next=), unless that is Home.
+//   - An htmx request or a form post comes back to the page it was sent from,
+//     its same-site Referer, not the fragment or form action URL.
+//   - A post was not saved, so its login page says so (?signed_out=1).
+//   - An htmx request gets HX-Redirect, not a redirect: the browser would
+//     follow a redirect and htmx would then swap the login page into the open
+//     form. A history restore replaces the whole page, so it keeps the
+//     redirect.
 func (m *Manager) RequireLogin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if CurrentUser(r).ID == 0 {
-			target := "/login"
-			if r.Method == http.MethodGet && r.URL.RequestURI() != "/" {
-				target += "?next=" + url.QueryEscape(SafeReturnPath(r.URL.RequestURI()))
-			}
-			http.Redirect(w, r, target, http.StatusSeeOther)
+		if CurrentUser(r).ID != 0 {
+			next.ServeHTTP(w, r)
 			return
 		}
-		next.ServeHTTP(w, r)
+		htmx := r.Header.Get("HX-Request") != "" && r.Header.Get("HX-History-Restore-Request") == ""
+		posted := r.Method != http.MethodGet && r.Method != http.MethodHead
+		page := r.URL.RequestURI()
+		if htmx || posted {
+			page = RefererPage(r)
+		}
+		query := url.Values{}
+		if page = SafeReturnPath(page); page != "/" {
+			query.Set("next", page)
+		}
+		if posted {
+			query.Set("signed_out", "1")
+		}
+		target := "/login"
+		if len(query) > 0 {
+			target += "?" + query.Encode()
+		}
+		if htmx {
+			w.Header().Set("HX-Redirect", target)
+			return
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
 	})
+}
+
+// RefererPage returns the path and query of the request's Referer when it is
+// a page on this site, otherwise "".
+func RefererPage(r *http.Request) string {
+	u, err := url.Parse(r.Referer())
+	if err != nil || u.Host != r.Host || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	return u.RequestURI()
 }
 
 // permissionCache remembers the permission sets already read during one

@@ -13,9 +13,17 @@ import (
 	"fervidbudget/internal/store"
 )
 
+// signedOutNotice is shown on the sign-in page reached by a form posted after
+// the session ended (?signed_out=1, set by auth.RequireLogin).
+const signedOutNotice = "You were signed out, so your last change was not saved."
+
 // loginForm shows the sign-in page, keeping a safe ?next= to return to.
 func (a *App) loginForm(w http.ResponseWriter, r *http.Request) {
-	a.render(w, r, "login", PageData{Title: "Login", LoginNext: auth.SafeReturnPath(r.URL.Query().Get("next"))})
+	data := PageData{Title: "Login", LoginNext: auth.SafeReturnPath(r.URL.Query().Get("next"))}
+	if r.URL.Query().Get("signed_out") == "1" {
+		data.Warning = signedOutNotice
+	}
+	a.render(w, r, "login", data)
 }
 
 // loginPost signs a user in. A wrong email, wrong password or inactive

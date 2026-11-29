@@ -232,8 +232,10 @@ func TestResolveTabsPicksTheCentreActionByPermission(t *testing.T) {
 				t.Fatalf("last right tab = %q, want the More sheet", last.Key)
 			}
 			for _, item := range append(append([]TabItem{}, tabs.Left...), tabs.Right...) {
-				if item.Key == "" || item.Icon == "" || item.Href == "" {
-					t.Fatalf("tab %#v is missing key, icon or href", item)
+				// More opens the More sheet (a popovertarget button), so it has
+				// no href; every other tab is a link.
+				if item.Key == "" || item.Icon == "" || (item.Href == "") != (item.Key == "more") {
+					t.Fatalf("tab %#v is missing key or icon, or has the wrong href (More has none, every other tab one)", item)
 				}
 			}
 		})
