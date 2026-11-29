@@ -140,7 +140,10 @@ type PageData struct {
 	// CanReassignApprover is mayReassignApprover's answer for this request,
 	// worked out once so the button and the sheet agree with the route.
 	CanReassignApprover bool
-	NewUser             newUserForm
+	// ReraiseApprovers, when set, puts an approver choice on the re-raise
+	// form: the request's approver can no longer decide a copy of it.
+	ReraiseApprovers []store.User
+	NewUser          newUserForm
 	// MarkUrgent is the requester's "Mark as urgent" window (verbal_mark.go);
 	// nil when the reader may not use it on this request.
 	MarkUrgent *markUrgentSheet

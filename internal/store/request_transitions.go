@@ -441,14 +441,15 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 	if newManagerID == actor.ID {
 		return fmt.Errorf("%w: you cannot reassign a request to yourself", ErrValidation)
 	}
-	if err := requireApprover(ctx, s.db, newManagerID); err != nil {
-		return err
-	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	// Read on the transaction, so a role change cannot slip in between.
+	if err := requireApprover(ctx, tx, newManagerID); err != nil {
+		return err
+	}
 	before, err := requestInTx(ctx, tx, id)
 	if err != nil {
 		return err
@@ -497,6 +498,53 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 	return tx.Commit()
 }
 
+// reraiseApproverTx picks the approver of a re-raised copy: chosen, when the
+// requester chose one; else the original approver while they may still
+// approve it (approverSQL); else the requester's default approver if they
+// may. With neither it refuses with ErrReraiseNeedsApprover, or with
+// ErrReraiseNoDefaultApprover while approver choice is off. Whoever it
+// picks is checked again with the rest of the copy (prepareRequestInput and
+// the approver-choice rule).
+func reraiseApproverTx(ctx context.Context, tx *sql.Tx, requesterID, original, chosen int64) (int64, error) {
+	if chosen > 0 {
+		return chosen, nil
+	}
+	_, eligible, err := approverStanding(ctx, tx, original)
+	if err != nil || eligible {
+		return original, err
+	}
+	var def sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT default_approver_id FROM users WHERE id=?`, requesterID).Scan(&def); err != nil {
+		return 0, err
+	}
+	if def.Valid && def.Int64 != requesterID {
+		if _, eligible, err = approverStanding(ctx, tx, def.Int64); err != nil {
+			return 0, err
+		}
+		if eligible {
+			return def.Int64, nil
+		}
+	}
+	choice, err := appSetting(ctx, tx, "allow_approver_choice")
+	if err != nil {
+		return 0, err
+	}
+	if choice == "0" {
+		return 0, ErrReraiseNoDefaultApprover
+	}
+	return 0, ErrReraiseNeedsApprover
+}
+
+// ReraisedSourceID is the id of the rejected request that request id was
+// re-raised from, or 0 if it is not a re-raised copy.
+func (s *Store) ReraisedSourceID(ctx context.Context, id int64) (int64, error) {
+	var source sql.NullInt64
+	if err := s.db.QueryRowContext(ctx, `SELECT reraised_from_id FROM payment_requests WHERE id=?`, id).Scan(&source); err != nil {
+		return 0, err
+	}
+	return source.Int64, nil
+}
+
 // ReraisedCopyID is the id of the request re-raised from request id, or 0 if
 // it has not been re-raised.
 func (s *Store) ReraisedCopyID(ctx context.Context, id int64) (int64, error) {
@@ -507,6 +555,16 @@ func (s *Store) ReraisedCopyID(ctx context.Context, id int64) (int64, error) {
 	}
 	return copyID, err
 }
+
+// ErrReraiseNeedsApprover refuses a re-raise whose original approver may no
+// longer decide it when the requester has no default approver who may either.
+// The request page then offers an approver choice on its re-raise form.
+var ErrReraiseNeedsApprover = fmt.Errorf("%w: The approver of this request can no longer approve it, and you have no default approver who can. Choose an approver below to raise it again.", ErrValidation)
+
+// ErrReraiseNoDefaultApprover is that refusal while approver choice is off
+// (allow_approver_choice '0'): requests must go to the default approver, so
+// choosing another is no way forward and only an administrator can help.
+var ErrReraiseNoDefaultApprover = fmt.Errorf("%w: The approver of this request can no longer approve it, and your default approver cannot take it either. Ask an administrator to change your default approver, then raise it again.", ErrValidation)
 
 // ReraiseRequest copies the requester's own rejected request into a new
 // request, which is pending from the start with its own number, and carries its
@@ -521,12 +579,17 @@ func (s *Store) ReraisedCopyID(ctx context.Context, id int64) (int64, error) {
 //
 // The copy is a new request, so inside the transaction it is validated exactly
 // as CreateRequest validates one (prepareRequestInput, the attachment rule, the
-// approver-choice rule, then the duplicate and statutory checks): an approver
-// who can no longer approve, a retired project or head, an inactive vendor, an
-// urgency flag the policy now forbids, a missing document or an invoice or
-// statutory period now live on another request is refused with the message a
-// new request would get.
-func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64, bool, error) {
+// approver-choice rule, then the duplicate and statutory checks): a retired
+// project or head, an inactive vendor, an urgency flag the policy now forbids,
+// a missing document or an invoice or statutory period now live on another
+// request is refused with the message a new request would get.
+//
+// The approver is managerID when the requester chose one (it is checked like
+// any approver). Otherwise the copy keeps the original's approver while they
+// may still approve it (approverSQL), or goes to the requester's default
+// approver if that person may; with neither, it is refused with
+// ErrReraiseNeedsApprover so the requester can choose one.
+func (s *Store) ReraiseRequest(ctx context.Context, actor User, id, managerID int64) (int64, bool, error) {
 	required, err := s.attachmentsRequired(ctx)
 	if err != nil {
 		return 0, false, err
@@ -555,6 +618,9 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64
 		return 0, false, err
 	}
 	srcIn := requestInputOf(src)
+	if srcIn.ManagerID, err = reraiseApproverTx(ctx, tx, actor.ID, src.ManagerID, managerID); err != nil {
+		return 0, false, err
+	}
 	if srcIn.Splits, err = requestSplitsQ(ctx, tx, id); err != nil {
 		return 0, false, err
 	}
@@ -603,9 +669,9 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64
  SELECT ?, 'pending', treatment, type, recoverable_category, recoverable_category_id, project_id, head_id,
   vendor_id, vendor_payee, short_title, amount, purpose, needed_by, invoice_no, invoice_date, expense_date,
   advance_reason, counterparty, expected_return_date, repayment_notes, urgent, urgency_reason,
-  attachment_exception_reason, requester_id, manager_id, CURRENT_TIMESTAMP,
+  attachment_exception_reason, requester_id, ?, CURRENT_TIMESTAMP,
   statutory_category, statutory_period, challan_ref, penalty_amount, duplicate_override_reason, id
- FROM payment_requests WHERE id=? AND status='rejected' AND requester_id=?`, number, id, actor.ID)
+ FROM payment_requests WHERE id=? AND status='rejected' AND requester_id=?`, number, in.ManagerID, id, actor.ID)
 	// The unique index on reraised_from_id is only a backstop: _txlock=immediate
 	// serialises writers, so the lookup above always sees an earlier copy; if it
 	// ever fired, classify would report it as ErrDuplicate.

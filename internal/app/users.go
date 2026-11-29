@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/store"
@@ -142,7 +141,6 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 	}
 	active := r.FormValue("active") == "on"
 	var err error
-	var savedID int64
 	if id == 0 {
 		if hash == "" {
 			a.refuseNewUser(w, r, "A password is required.", roleIDs)
@@ -152,7 +150,7 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 			a.refuseNewUser(w, r, "Choose at least one role for the new user.", roleIDs)
 			return
 		}
-		savedID, err = a.st.CreateManagedUser(r.Context(), auth.CurrentUser(r), r.FormValue("email"), r.FormValue("name"), hash, active, roleIDs)
+		_, err = a.st.CreateManagedUser(r.Context(), auth.CurrentUser(r), r.FormValue("email"), r.FormValue("name"), hash, active, roleIDs)
 	} else {
 		current := auth.CurrentUser(r)
 		// The role ceiling and last-administrator checks come first, so the
@@ -180,7 +178,6 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 			RoleIDs:           roleIDs,
 			DefaultApproverID: parseID(r.FormValue("default_approver_id")),
 		})
-		savedID = id
 	}
 	if err != nil {
 		if id == 0 && errors.Is(err, store.ErrDuplicate) {
@@ -189,13 +186,6 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 		}
 		a.respondStoreError(w, r, err)
 		return
-	}
-	// SaveUser audits an edit itself, in its own transaction; a new user is
-	// audited here.
-	if id == 0 {
-		u := auth.CurrentUser(r)
-		a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "create", EntityType: "user", EntityID: &savedID,
-			Summary: "Created user " + strings.ToLower(strings.TrimSpace(r.FormValue("email")))})
 	}
 	http.Redirect(w, r, "/users", http.StatusSeeOther)
 }

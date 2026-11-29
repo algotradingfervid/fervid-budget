@@ -23,23 +23,26 @@ func (s *Store) CreateUser(ctx context.Context, email, name, hash, role string, 
 // With no roles named, the role string decides the first role
 // (assignDefaultRoleTx), which is how seeding and tests create users.
 func (s *Store) CreateUserWithRoles(ctx context.Context, email, name, hash, role string, active bool, roleIDs []int64) (int64, error) {
-	return s.createUserWithRoles(ctx, 0, email, name, hash, role, active, roleIDs)
+	return s.createUserWithRoles(ctx, User{}, email, name, hash, role, active, roleIDs)
 }
 
 // CreateManagedUser creates a user from the Users screen. At least one role is
 // required, and actor may only grant roles within their own permissions (the
-// delegation ceiling), checked in the same transaction as the insert.
+// delegation ceiling), checked in the same transaction as the insert, which
+// also writes the audit row.
 func (s *Store) CreateManagedUser(ctx context.Context, actor User, email, name, hash string, active bool, roleIDs []int64) (int64, error) {
 	if len(roleIDs) == 0 {
 		return 0, ErrValidation
 	}
-	return s.createUserWithRoles(ctx, actor.ID, email, name, hash, "data_entry", active, roleIDs)
+	return s.createUserWithRoles(ctx, actor, email, name, hash, "data_entry", active, roleIDs)
 }
 
 // createUserWithRoles inserts the user and their roles in one transaction.
-// actorID 0 means an internal caller (seeding, tests): no delegation check, and
-// role decides users.role. Otherwise users.role follows the granted roles.
-func (s *Store) createUserWithRoles(ctx context.Context, actorID int64, email, name, hash, role string, active bool, roleIDs []int64) (int64, error) {
+// An actor with id 0 means an internal caller (seeding, tests): no delegation
+// check, no audit row, and role decides users.role. Otherwise users.role
+// follows the granted roles and the creation is audited in the same
+// transaction.
+func (s *Store) createUserWithRoles(ctx context.Context, actor User, email, name, hash, role string, active bool, roleIDs []int64) (int64, error) {
 	email = strings.ToLower(CleanToken(email))
 	name = strings.TrimSpace(name)
 	if err := validateUserFields(email, name, role); err != nil {
@@ -53,12 +56,12 @@ func (s *Store) createUserWithRoles(ctx context.Context, actorID int64, email, n
 		return 0, err
 	}
 	defer tx.Rollback()
-	if actorID != 0 {
-		if err := requireRoleCeiling(ctx, tx, actorID, roleIDs); err != nil {
+	if actor.ID != 0 {
+		if err := requireRoleCeiling(ctx, tx, actor.ID, roleIDs); err != nil {
 			return 0, err
 		}
 	}
-	if actorID != 0 {
+	if actor.ID != 0 {
 		if role, err = legacyRoleTx(ctx, tx, roleIDs); err != nil {
 			return 0, err
 		}
@@ -87,6 +90,11 @@ func (s *Store) createUserWithRoles(ctx context.Context, actorID int64, email, n
 				id, rid); err != nil {
 				return 0, classify(err)
 			}
+		}
+	}
+	if actor.ID != 0 {
+		if err := recordAuditTx(ctx, tx, auditBy(actor, "create", "user", &id, "Created user "+email)); err != nil {
+			return 0, err
 		}
 	}
 	if err := tx.Commit(); err != nil {

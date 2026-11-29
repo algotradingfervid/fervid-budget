@@ -1731,16 +1731,18 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     ).toBeChecked();
   });
 
-  test('TC-A-119 — seven granted verbs are named by no route gate, three of them by nothing at all', async () => {
+  test('TC-A-119 — six granted verbs are named by no route gate, one of them by nothing at all', async () => {
     // Transcribed from the route table's permission gates and the save handlers
     // that check a verb themselves, cross-checked against templates. A verb an
     // administrator can grant, and that nothing consumes, is a promise the
     // product does not keep.
     //
-    // Three saves serve both "create" and "edit" from one route, so each checks
+    // Four saves serve both "create" and "edit" from one route, so each checks
     // the verb the press needs inside its handler — create when `id` is 0, edit
     // otherwise — and both verbs count here: `userSave` (behind
-    // `requireAnyOf("user", ["create","edit"])`), `projectSave` and `headSave`.
+    // `requireAnyOf("user", ["create","edit"])`), `projectSave`, `headSave` and,
+    // since ruling R2-3, `recoverableCategorySave` (behind
+    // `requireAnyOf("recoverable_category", ["create","edit"])`).
     // If a change deletes a gate, this list fails on the size, which is the
     // point of pinning it.
     const routeGates = new Set([
@@ -1750,7 +1752,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
       'attachment:view', 'attachment:create',
       'grid:view', 'grid:export', 'report:view', 'report:export',
       'recoverable_report:view', 'recoverable_report:export',
-      'recoverable_category:edit', 'recoverable_category:delete',
+      'recoverable_category:create', 'recoverable_category:edit', 'recoverable_category:delete',
       'notification:view', 'notification:edit',
       'budget:view', 'budget:edit',
       'project:view', 'project:create', 'project:edit', 'head:view', 'head:create', 'head:edit',
@@ -1765,36 +1767,34 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
       'user:view', 'user:create', 'user:edit', 'role:view', 'role:edit', 'role:create', 'role:delete',
       'config:view', 'config:edit', 'audit:view', 'backup:view', 'backup:create'
     ]);
-    expect(routeGates.size, 'routes and save handlers name 66 distinct pairs').toBe(66);
+    expect(routeGates.size, 'routes and save handlers name 67 distinct pairs').toBe(67);
 
     const all = Object.entries(VOCABULARY).flatMap(([r, acts]) => acts.map(a => `${r}:${a}`));
     const unconsumed = all.filter(p => !routeGates.has(p)).sort();
     expect(unconsumed, 'the pairs no route gate names').toEqual([
       'payment:mark_partial',
-      'recoverable_category:create',
       'recoverable_category:view',
       'reservation:assign',
       'statutory_category:view',
       'vendor_bank:edit',
       'vendor_bank:view'
     ]);
-    // Three of the five are enforced *below* the route, which is the right place
+    // Five of the six are enforced *below* the route, which is the right place
     // for each of them: the store leaves the bank columns out of its SELECT
     // without vendor_bank:view and the vendor form disables them without
-    // vendor_bank:edit; and payment:mark_partial cannot be a route gate at all,
+    // vendor_bank:edit; payment:mark_partial cannot be a route gate at all,
     // because it applies to one value of one field — `paymentCreate` checks it
-    // when settlement=partial. The remaining two are consulted by nothing: no
-    // route, no handler, no template. They are still a promise the roles screen
-    // makes and the product does not keep.
-    // statutory_category:view (CR-03/05) is checked by the Configuration
-    // handler, which leaves the category master out without it.
-    const enforcedBelowTheRoute = ['payment:mark_partial', 'vendor_bank:view', 'vendor_bank:edit', 'statutory_category:view'];
+    // when settlement=partial; statutory_category:view (CR-03/05) is checked by
+    // the Configuration handler, which leaves the category master out without
+    // it, and so is recoverable_category:view (ruling R2-3) for the recoverable
+    // categories. The remaining one is consulted by nothing: no route, no
+    // handler, no template. It is still a promise the roles screen makes and
+    // the product does not keep.
+    const enforcedBelowTheRoute = ['payment:mark_partial', 'vendor_bank:view', 'vendor_bank:edit', 'statutory_category:view', 'recoverable_category:view'];
     const enforcedNowhere = unconsumed.filter(p => !enforcedBelowTheRoute.includes(p));
     // reservation:assign (CR-03/05) is granted to the Accounts Manager role, but
     // the approve-and-assign route and store check accounts_review:approve only.
-    expect(enforcedNowhere, 'three pairs are enforced by nothing at all').toEqual([
-      'recoverable_category:create',
-      'recoverable_category:view',
+    expect(enforcedNowhere, 'one pair is enforced by nothing at all').toEqual([
       'reservation:assign'
     ]);
     // Every gate a route does name has to be inside the vocabulary, or an

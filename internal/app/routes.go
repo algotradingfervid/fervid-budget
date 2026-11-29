@@ -231,8 +231,10 @@ func (a *App) routes(mux *http.ServeMux) {
 	read("GET /configuration", "config", "view", a.configuration)
 	write("POST /configuration", "config", "edit", a.configurationSave)
 	// Recoverable categories live on the configuration screen but have
-	// their own permissions; deleting one is separate from editing it.
-	write("POST /configuration/recoverable-categories", "recoverable_category", "edit", a.recoverableCategorySave)
+	// their own permissions; deleting one is separate from editing it. A save
+	// needs create or edit, and the handler checks which one the posted id
+	// asks for, as for projects and heads (ruling R2-3).
+	mux.Handle("POST /configuration/recoverable-categories", a.requireAnyOf("recoverable_category", []string{"create", "edit"}, http.HandlerFunc(a.withCSRF(a.recoverableCategorySave))))
 	write("POST /configuration/recoverable-categories/{id}/delete", "recoverable_category", "delete", a.recoverableCategoryDelete)
 	// W1-E (CR-03/05): the Accounts review switch and the statutory category master.
 	write("POST /configuration/accounts-review", "config", "edit", a.accountsReviewSwitch)
