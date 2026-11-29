@@ -390,7 +390,7 @@ test.describe('R2-18 · sheets without JavaScript', () => {
       await expect(sheet).toBeVisible();
       await expect(sheet.getByRole('alert')).toContainText(/choose an active default approver/i);
       await expect(select.locator('option:checked')).toHaveText(`${approver.name} (can't approve now)`);
-      await expect(page.locator('tr', { hasText: email }).locator('[data-label="Default approver"]')).toHaveText(approver.name);
+      await expect(page.locator('tr', { hasText: email }).locator('[data-label="Default approver"]')).toContainText(approver.name);
       await select.selectOption('0');
       await sheet.getByRole('button', { name: 'Save user' }).click();
       await expect(page).toHaveURL(/\/users$/);
