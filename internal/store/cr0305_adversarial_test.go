@@ -199,7 +199,7 @@ func TestAdvRaceApproveVsSendBack(t *testing.T) {
 				return f.s.AccountsApprove(context.Background(), f.am, id, AccountsDecision{AssigneeID: f.acc1.ID, Deductions: reviewTDS2000, Revision: rev}, true)
 			},
 			func() error {
-				return f.s.AccountsSendBack(context.Background(), am2, id, "Invoice is for another block", rev, true)
+				return f.s.AccountsSendBack(context.Background(), am2, id, "Invoice is for another block", rev, 0, true)
 			},
 		)
 		win := cr5OneWinner(t, errs)

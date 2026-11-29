@@ -381,6 +381,9 @@ test.describe('R2-18 · sheets without JavaScript', () => {
       await aprSheet.getByRole('checkbox', { name: /^Manager/ }).uncheck();
       await aprSheet.getByRole('checkbox', { name: /^Requester/ }).check();
       await aprSheet.getByRole('button', { name: 'Save user' }).click();
+      // They are still someone's default approver, so the change asks first (ruling R3-13).
+      await page.getByRole('checkbox', { name: /give these users a new default approver/ }).check();
+      await page.getByRole('button', { name: 'Save anyway' }).click();
       await expect(page).toHaveURL(/\/users$/);
 
       await page.locator('tr', { hasText: email }).getByRole('button', { name: 'Edit' }).click();
@@ -421,6 +424,9 @@ test.describe('R2-18 · sheets without JavaScript', () => {
       await sheet.getByRole('checkbox', { name: /^Manager/ }).uncheck();
       await sheet.getByRole('checkbox', { name: /^Requester/ }).check();
       await sheet.getByRole('button', { name: 'Save user' }).click();
+      // They are still someone's default approver, so the change asks first (ruling R3-13).
+      await page.getByRole('checkbox', { name: /give these users a new default approver/ }).check();
+      await page.getByRole('button', { name: 'Save anyway' }).click();
       await expect(page).toHaveURL(/\/users$/);
     } finally {
       await page.context().close();

@@ -860,7 +860,7 @@ func TestAdvDeactivatedApproverThenReassign(t *testing.T) {
 		t.Fatal(err)
 	}
 	listed := map[int64]bool{}
-	for _, w := range waiting {
+	for _, w := range waiting.Rows {
 		listed[w.ID] = true
 	}
 	if !listed[id] || !listed[unpaid] {
@@ -891,7 +891,7 @@ func TestAdvDeactivatedApproverThenReassign(t *testing.T) {
 	if err := s.ReassignRequest(ctx, admin, id, p.manager.ID, "again", true); err == nil {
 		t.Fatal("a completed request with its approval recorded was reassigned")
 	}
-	if waiting, err := s.RequestsAwaitingApprover(ctx, p.other.ID); err != nil || len(waiting) != 0 {
+	if waiting, err := s.RequestsAwaitingApprover(ctx, p.other.ID); err != nil || waiting.Total != 0 {
 		t.Fatalf("after recording the new approver still has %v waiting (%v)", waiting, err)
 	}
 }

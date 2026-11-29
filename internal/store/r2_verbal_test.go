@@ -220,7 +220,7 @@ func TestR2VerbalSendBackClearsTheVerbalApproval(t *testing.T) {
 	ctx := t.Context()
 	id := f.inReview(t, requestRow{"urgent": 1, "urgency_reason": "Crane hire today",
 		"verbal_how": "phone", "verbal_on": localDay(0), "verbal_note": "OK on call", "verbal_recorded_by": f.requester.ID})
-	if err := f.s.AccountsSendBack(ctx, f.am, id, "Wrong vendor bank details on the invoice", f.revision(t, id), true); err != nil {
+	if err := f.s.AccountsSendBack(ctx, f.am, id, "Wrong vendor bank details on the invoice", f.revision(t, id), 0, true); err != nil {
 		t.Fatal(err)
 	}
 	r, err := f.s.Request(ctx, id)

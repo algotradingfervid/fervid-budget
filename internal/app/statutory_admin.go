@@ -74,14 +74,10 @@ func (a *App) unstaffedReviewCount(r *http.Request, perms store.PermissionSet) (
 	return a.st.UnreviewedWithoutAccountsManager(r.Context())
 }
 
-// heldRequestsForConfirm lists the requests userID holds to pay, whether an
-// Accounts Manager assigned them or they reserved them themselves, in the
-// shape the deactivation confirmation shows, and counts the self-reserved ones.
-func (a *App) heldRequestsForConfirm(r *http.Request, userID int64) (held []store.OpenRequest, selfReserved int, err error) {
-	reqs, err := a.st.ReservationsHeldBy(r.Context(), userID)
-	if err != nil {
-		return nil, 0, err
-	}
+// heldForConfirm is the requests a user holds to pay, whether an Accounts
+// Manager assigned them or they reserved them themselves, in the shape the
+// deactivation confirmation shows, and counts the self-reserved ones.
+func heldForConfirm(reqs []store.Request) (held []store.OpenRequest, selfReserved int) {
 	held = make([]store.OpenRequest, 0, len(reqs))
 	for _, req := range reqs {
 		amount := req.Amount
@@ -94,7 +90,7 @@ func (a *App) heldRequestsForConfirm(r *http.Request, userID int64) (held []stor
 		held = append(held, store.OpenRequest{ID: req.ID, Number: req.Number, Title: openRequestTitle(req), Status: req.Status, Amount: amount,
 			RequesterID: req.RequesterID, ManagerID: req.ManagerID})
 	}
-	return held, selfReserved, nil
+	return held, selfReserved
 }
 
 // heldLead is the confirmation's lead line for the n requests a user holds to

@@ -511,7 +511,7 @@ func (s *Store) SearchVendorNames(ctx context.Context, q string, limit int) ([]V
 // OpenRequestsForVendor lists the vendor's requests that can still end in a
 // payment, which deactivating the vendor leaves payable but unpickable for new
 // work (R2-19).
-func (s *Store) OpenRequestsForVendor(ctx context.Context, vendorID int64) ([]OpenRequest, error) {
+func (s *Store) OpenRequestsForVendor(ctx context.Context, vendorID int64) (OpenRequestList, error) {
 	return s.openRequests(ctx, `vendor_id=? AND status IN (`+headOpenStatuses+`)`, vendorID)
 }
 

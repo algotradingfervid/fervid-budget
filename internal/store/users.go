@@ -289,21 +289,28 @@ type UserSaveInput struct {
 // A new password or a deactivation also ends the user's sessions and cancels
 // their password-reset links.
 func (s *Store) SaveUser(ctx context.Context, actor User, in UserSaveInput) error {
-	name := strings.TrimSpace(in.Name)
-	if err := validateUserFields("placeholder@example.invalid", name, in.Role); err != nil {
-		return err
-	}
-	if in.DefaultApproverID != 0 && in.DefaultApproverID == in.ID {
-		return fmt.Errorf("%w: a user cannot be their own default approver", ErrValidation)
-	}
-	// Zero stays in, so the role check below rejects it as an unknown role.
-	roleIDs := dedupeIDs(in.RoleIDs, false)
-
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := saveUserTx(ctx, tx, actor, in); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// saveUserTx is SaveUser inside tx. UserChangeStrands runs it too, in a
+// transaction it rolls back.
+func saveUserTx(ctx context.Context, tx *sql.Tx, actor User, in UserSaveInput) error {
+	name := strings.TrimSpace(in.Name)
+	if err := validateUserFields("placeholder@example.invalid", name, in.Role); err != nil {
+		return err
+	}
+	// Zero stays in, so the role check below rejects it as an unknown role.
+	roleIDs := dedupeIDs(in.RoleIDs, false)
+
+	var err error
 	if err := protectUserChange(ctx, tx, actor.ID, in.ID, roleIDs, in.Active); err != nil {
 		return err
 	}
@@ -329,8 +336,16 @@ func (s *Store) SaveUser(ctx context.Context, actor User, in UserSaveInput) erro
 	}
 	slices.Sort(currentRoleIDs)
 	var approver any
-	if err := requireDefaultApproverTx(ctx, tx, in.ID, in.DefaultApproverID); err != nil {
-		return err
+	// A leaver raises nothing more, so deactivating them neither asks for a
+	// usable default approver nor changes the stored one, whatever was posted
+	// (ruling R3-13). Reactivating them checks it again. requireDefaultApproverTx
+	// also refuses a user as their own default approver.
+	if in.Active {
+		if err := requireDefaultApproverTx(ctx, tx, in.ID, in.DefaultApproverID); err != nil {
+			return err
+		}
+	} else {
+		in.DefaultApproverID = currentApprover
 	}
 	if in.DefaultApproverID != 0 {
 		approver = in.DefaultApproverID
@@ -367,21 +382,7 @@ func (s *Store) SaveUser(ctx context.Context, actor User, in UserSaveInput) erro
 			"role_ids": roleIDs, "default_approver_id": in.DefaultApproverID, "password_changed": in.PasswordHash != ""})); err != nil {
 		return err
 	}
-	return tx.Commit()
-}
-
-// CheckUserChange runs SaveUser's permission checks (the role ceiling over the
-// user's current and new roles, and the last-administrator guard) without
-// saving anything. The Users screen calls it before showing a deactivation
-// confirmation, so someone who may not make the change learns nothing from that
-// page. SaveUser checks again when the change is saved.
-func (s *Store) CheckUserChange(ctx context.Context, actor User, userID int64, roleIDs []int64, active bool) error {
-	tx, err := s.beginReadTx(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	return protectUserChange(ctx, tx, actor.ID, userID, dedupeIDs(roleIDs, false), active)
+	return nil
 }
 
 // RequireAnotherActiveAdmin prevents disabling or demoting the final active

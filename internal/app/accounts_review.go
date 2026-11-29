@@ -72,6 +72,11 @@ type AccountsReviewView struct {
 	SendBack    bool   // reopen the send-back window
 	SendBackErr string
 	Comment     string
+	// NewApprovers is the send-back window's approver choice, offered when
+	// the request's approver can no longer approve (ruling R3-13), and
+	// NewApproverID the one chosen.
+	NewApprovers  []store.User
+	NewApproverID int64
 
 	// The "Assigned to me" queue tab (screen C).
 	Assigned      []AssignedRow
@@ -260,6 +265,10 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 		return
 	}
 	view.Candidates = a.assigneeOptions(r, u, req, cands)
+	if view.NewApprovers, err = a.sendBackApprovers(r, u, req); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	if err := a.reviewChecks(r, u, req, &view); err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -291,6 +300,26 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 		data.RequestRevision = r.FormValue("revision") // a no-JS line redraw keeps the form's revision
 	}
 	a.renderStatus(w, r, status, "accounts_review_page", data)
+}
+
+// sendBackApprovers is the send-back window's approver choice: nil while the
+// approver of req in Accounts review can still approve, else everyone who may
+// (ListApprovers) except the requester and u, as the store accepts.
+func (a *App) sendBackApprovers(r *http.Request, u store.User, req store.Request) ([]store.User, error) {
+	if req.Status != "accounts_review" || !a.auth.Can(u, "accounts_review", "return") {
+		return nil, nil
+	}
+	approvers, err := a.st.ListApprovers(r.Context(), req.RequesterID)
+	if err != nil || approverAvailable(req.ManagerID, approvers) {
+		return nil, err
+	}
+	out := make([]store.User, 0, len(approvers))
+	for _, p := range approvers {
+		if p.ID != u.ID {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 // appliedDeductions lists the deduction lines the request's live payments
@@ -781,7 +810,8 @@ func (a *App) accountsSendBack(w http.ResponseWriter, r *http.Request) {
 	}
 	u := auth.CurrentUser(r)
 	comment := r.FormValue("comment")
-	err := a.st.AccountsSendBack(r.Context(), u, req.ID, comment, r.FormValue("revision"), a.auth.Can(u, "accounts_review", "return"))
+	newApprover := parseID(r.FormValue("approver_id"))
+	err := a.st.AccountsSendBack(r.Context(), u, req.ID, comment, r.FormValue("revision"), newApprover, a.auth.Can(u, "accounts_review", "return"))
 	if err != nil {
 		status, ok := userError(err)
 		if !ok || !reviewable(req) || errors.Is(err, store.ErrForbidden) {
@@ -800,7 +830,7 @@ func (a *App) accountsSendBack(w http.ResponseWriter, r *http.Request) {
 		}
 		a.renderReview(w, r, status, fresh, err, func(v *AccountsReviewView) {
 			lines, deduct, _ := a.savedOrSuggestedLines(r, fresh)
-			v.Lines, v.Deduct, v.Comment = lines, deduct, comment
+			v.Lines, v.Deduct, v.Comment, v.NewApproverID = lines, deduct, comment, newApprover
 			// A stale send-back keeps the comment in the shut window, so the
 			// changes on the page are read first (ruling R2-17).
 			var stale store.StaleRevisionError
@@ -809,7 +839,7 @@ func (a *App) accountsSendBack(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			v.SendBack = true
-			v.SendBackErr = friendly(err)
+			v.SendBackErr = sentence(friendly(err))
 			if strings.HasPrefix(v.SendBackErr, "Write what needs fixing") {
 				v.SendBackErr = "Write what needs fixing. " + req.ManagerName + " and " + req.RequesterName + " will read it."
 			}

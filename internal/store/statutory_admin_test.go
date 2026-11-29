@@ -162,7 +162,7 @@ func TestDeactivationListsAssignedRequests(t *testing.T) {
 	insertRequestRow(t, s, paid)
 
 	// R2-20: a self-reserved request is held too, so it is listed.
-	got, err := s.ReservationsHeldBy(ctx, payer.ID)
+	got, err := reservationsHeldQ(ctx, s.DB(), `SELECT ?`, payer.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
