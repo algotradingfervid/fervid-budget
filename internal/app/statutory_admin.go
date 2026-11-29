@@ -74,29 +74,41 @@ func (a *App) unstaffedReviewCount(r *http.Request, perms store.PermissionSet) (
 	return a.st.UnreviewedWithoutAccountsManager(r.Context())
 }
 
-// assignedRequestsForConfirm lists the requests assigned to userID to pay, in
-// the shape the deactivation confirmation shows.
-func (a *App) assignedRequestsForConfirm(r *http.Request, userID int64) ([]store.OpenRequest, error) {
-	held, err := a.st.AssignedRequestsHeldBy(r.Context(), userID)
+// heldRequestsForConfirm lists the requests userID holds to pay, whether an
+// Accounts Manager assigned them or they reserved them themselves, in the
+// shape the deactivation confirmation shows, and counts the self-reserved ones.
+func (a *App) heldRequestsForConfirm(r *http.Request, userID int64) (held []store.OpenRequest, selfReserved int, err error) {
+	reqs, err := a.st.ReservationsHeldBy(r.Context(), userID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	out := make([]store.OpenRequest, 0, len(held))
-	for _, req := range held {
+	held = make([]store.OpenRequest, 0, len(reqs))
+	for _, req := range reqs {
 		amount := req.Amount
 		if req.ApprovedAmount != nil {
 			amount = *req.ApprovedAmount
 		}
-		out = append(out, store.OpenRequest{ID: req.ID, Number: req.Number, Title: openRequestTitle(req), Status: req.Status, Amount: amount,
+		if req.AssignedBy == nil {
+			selfReserved++
+		}
+		held = append(held, store.OpenRequest{ID: req.ID, Number: req.Number, Title: openRequestTitle(req), Status: req.Status, Amount: amount,
 			RequesterID: req.RequesterID, ManagerID: req.ManagerID})
 	}
-	return out, nil
+	return held, selfReserved, nil
 }
 
-// assignedLead is the confirmation's lead line for assigned requests, for
-// example "2 unfinished requests are assigned to Lakshmi Iyer to pay."
-func assignedLead(n int, name string) string {
-	return fmt.Sprintf("%s assigned to %s to pay.", countRequests(n, "is", "are"), name)
+// heldLead is the confirmation's lead line for the n requests a user holds to
+// pay, selfReserved of them reserved by the user, for example "2 unfinished
+// requests are assigned to Lakshmi Iyer to pay."
+func heldLead(n, selfReserved int, name string) string {
+	how := "assigned to or reserved by"
+	switch selfReserved {
+	case 0:
+		how = "assigned to"
+	case n:
+		how = "reserved by"
+	}
+	return fmt.Sprintf("%s %s %s to pay.", countRequests(n, "is", "are"), how, name)
 }
 
 // openRequestTitle is the short title, or the purpose when there is none, as

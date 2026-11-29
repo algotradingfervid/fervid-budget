@@ -70,6 +70,8 @@ type migration struct {
 //	v27 payment_requests.reraised_from_id, unique, so a request is re-raised
 //	    once, and payment_requests.duplicate_override_reason; both back-filled
 //	    from the audit trail
+//	v28 index payment_requests(head_id, status), (project_id, status) and
+//	    request_splits(head_id), (project_id) for the deactivation listing
 var migrations = []migration{
 	{
 		Version: 1,
@@ -401,6 +403,20 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 25, Name: "financial_running_totals", Up: installFinancialLimitsTx},
 	{Version: 26, Name: "mail_outbox", Up: upMailOutbox},
 	{Version: 27, Name: "reraise_link", Up: upReraiseLink},
+	{Version: 28, Name: "head_project_request_indexes", Up: upHeadProjectRequestIndexes},
+}
+
+// upHeadProjectRequestIndexes is migration v28 (R2-20). Retiring a head or
+// project lists the open requests filed under it or with a split line on it
+// (openOnColumnWhere); these indexes let that read only those rows. Safe to
+// re-run.
+func upHeadProjectRequestIndexes(tx *sql.Tx) error {
+	_, err := tx.Exec(`
+CREATE INDEX IF NOT EXISTS idx_requests_head_status ON payment_requests(head_id, status);
+CREATE INDEX IF NOT EXISTS idx_requests_project_status ON payment_requests(project_id, status);
+CREATE INDEX IF NOT EXISTS idx_request_splits_head ON request_splits(head_id);
+CREATE INDEX IF NOT EXISTS idx_request_splits_project ON request_splits(project_id);`)
+	return err
 }
 
 // upReraiseLink is migration v27 (R1-7), safe to re-run.
