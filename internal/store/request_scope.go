@@ -86,3 +86,49 @@ func requestVisibleTx(ctx context.Context, tx *sql.Tx, actorID, requestID int64)
 	}
 	return req, ps, nil
 }
+
+// Giving people work on a request (ruling R2-2). Work handed to someone who
+// cannot see the request never reaches them: it is missing from their queue,
+// its page answers 404, no notification goes out, and the request is stuck.
+// So the pickers offer, and the store accepts, only people whose request scope
+// reaches the request. These two helpers are the rule.
+
+// CanPayRequest reports whether a person may be given the payment of request
+// r, by assignment in Accounts review or by a reservation handed to them: they
+// record payments (payment:process) and can see r (CanViewRequest). Whether
+// they are active is the caller's check, made on the user row.
+func CanPayRequest(ps PermissionSet, uid int64, r Request) bool {
+	return ps != nil && ps.Can("payment", "process") && CanViewRequest(ps, uid, r)
+}
+
+// approverSQL is true for the user aliased u who may have requests routed to
+// them for approval: active, holding approval:approve and request:view, with a
+// request scope of assigned or all. Either scope reaches every request routed
+// to them (RequestInScope); with "own", or without request:view, a request
+// sent to them would never appear in their approvals and would wait for good.
+// The approver pickers (ListApprovers) and every store check on a chosen
+// approver use it. approverGrantSQL is its first half (active, with
+// approval:approve), which approverStanding uses to say why someone is refused.
+const approverSQL = approverGrantSQL + `
+ AND EXISTS(SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id
+  WHERE ur.user_id=u.id AND rp.resource='request' AND rp.action='view')
+ AND EXISTS(SELECT 1 FROM user_roles ur JOIN role_data_scope ds ON ds.role_id=ur.role_id
+  WHERE ur.user_id=u.id AND ds.resource='request' AND ds.scope IN ('` + ScopeAssigned + `','` + ScopeAll + `'))`
+
+const approverGrantSQL = `u.active=1
+ AND EXISTS(SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id
+  WHERE ur.user_id=u.id AND rp.resource='approval' AND rp.action='approve')`
+
+// approverStanding reads, through q, whether user id is active with
+// approval:approve (approves) and whether they pass approverSQL (eligible).
+// One who approves but is not eligible cannot see the requests sent to them.
+func approverStanding(ctx context.Context, q rowQuerier, id int64) (approves, eligible bool, err error) {
+	err = q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users u WHERE u.id=? AND `+approverGrantSQL+`),
+ EXISTS(SELECT 1 FROM users u WHERE u.id=? AND `+approverSQL+`)`, id, id).Scan(&approves, &eligible)
+	return approves, eligible, err
+}
+
+// msgApproverCannotSee starts the refusal for an approver who may approve but
+// cannot see the requests sent to them. It keeps "that person cannot approve
+// requests", the phrase the audit specs match.
+const msgApproverCannotSee = "that person cannot approve requests they cannot see"

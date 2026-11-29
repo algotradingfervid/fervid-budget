@@ -58,6 +58,10 @@ func requireTotalsMatchTables(t *testing.T, s *Store) {
 	}
 }
 
+// r1OldTableCapShortfall is how far R2-1 moved the table cap up from the old
+// triggers' 9e14 paise.
+const r1OldTableCapShortfall = maxTableTotal - 900_000_000_000_000
+
 func TestR1MonthLimitTriggersRefuseExactlyWhatTheOldOnesRefused(t *testing.T) {
 	stores := map[string]*Store{"old": newTestStore(t), "new": newTestStore(t)}
 	installOldFinancialLimits(t, stores["old"])
@@ -87,6 +91,11 @@ func TestR1MonthLimitTriggersRefuseExactlyWhatTheOldOnesRefused(t *testing.T) {
 			installOldFinancialLimits(t, s)
 		} else if err := installFinancialLimits(s.DB()); err != nil {
 			t.Fatal(err)
+		} else {
+			// R2-1 raised the table cap far past the old 9e14. Start the
+			// running total the same distance below the new cap as the
+			// bulk load is below the old one, so both refuse at the same row.
+			execSQL(t, s, `UPDATE financial_totals SET total=total+? WHERE tbl='payments'`, r1OldTableCapShortfall)
 		}
 		run("over table cap", insert, head, max, u.ID)
 		run("under table cap", insert, head, 1000, u.ID)
@@ -107,6 +116,7 @@ func TestR1MonthLimitTriggersRefuseExactlyWhatTheOldOnesRefused(t *testing.T) {
 	if log[0] != log[1] {
 		t.Fatalf("old and new limits differ\n old %s\n new %s", log[0], log[1])
 	}
+	execSQL(t, stores["new"], `UPDATE financial_totals SET total=total-? WHERE tbl='payments'`, r1OldTableCapShortfall)
 	for _, want := range []string{"small=true", "negative=false", "at max=true", "over max=false", "overflow=false", "text=false",
 		"over table cap=false", "under table cap=true", "multi-row over cap=false", "intermediate over cap=false",
 		"non-amount column=true", "delete=true", "insert after delete=true", "over cap again=false"} {

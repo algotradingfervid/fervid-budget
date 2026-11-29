@@ -328,12 +328,9 @@ func (a *App) renderRejectedRequestForm(w http.ResponseWriter, r *http.Request, 
 	data.RequestRawAmount = r.FormValue("amount")
 	data.RequestFieldErrors = requestFieldErrors(in)
 	addStoreFieldError(data.RequestFieldErrors, refusal)
-	if in.Type == "vendor_invoice" {
-		data.Similar, err = a.st.DuplicateInvoices(r.Context(), in, store.RequestListOptions{Scope: a.auth.Scope(auth.CurrentUser(r), "request"), ViewerID: auth.CurrentUser(r).ID})
-		if err != nil {
-			a.respondStoreError(w, r, err)
-			return
-		}
+	if err := a.showDuplicateInvoices(r, &data, in, 0, refusal); err != nil {
+		a.respondStoreError(w, r, err)
+		return
 	}
 	data.Request2 = requestFromInput(in)
 	if err := a.setFormType(r, &data, in.Type, in.RecoverableCategory); err != nil {
@@ -387,6 +384,23 @@ func (a *App) requestSubmitted(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("again") == "1" {
 		data.Notice = "This form was already submitted; this is the request it raised."
 	}
+	// A re-raised copy whose original approver could no longer decide it went
+	// to someone else (ReraiseRequest); say so.
+	sourceID, err := a.st.ReraisedSourceID(r.Context(), req.ID)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if sourceID > 0 {
+		src, err := a.st.Request(r.Context(), sourceID)
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		if src.ManagerID != req.ManagerID {
+			data.Notice = "Raised again. It goes to " + req.ManagerName + ", because " + src.ManagerName + " can no longer approve it."
+		}
+	}
 	a.render(w, r, "request_submitted", data)
 }
 
@@ -435,13 +449,40 @@ func (a *App) loadViewableRequest(w http.ResponseWriter, r *http.Request) (store
 	return a.loadRequestByID(w, r, pathID(r))
 }
 
+// showDuplicateInvoices fills the possible-duplicate panel of a refused
+// vendor-invoice form with the matching requests the reader may open, other
+// than excludeID (the request being edited). When the save was refused as a
+// duplicate but the reader may open none of the matches, the message says so
+// instead of pointing at a request they cannot see (USR-13).
+func (a *App) showDuplicateInvoices(r *http.Request, data *PageData, in store.RequestInput, excludeID int64, refusal error) error {
+	if in.Type != "vendor_invoice" {
+		return nil
+	}
+	u := auth.CurrentUser(r)
+	similar, err := a.st.DuplicateInvoices(r.Context(), in, excludeID, store.RequestListOptions{Scope: a.auth.Scope(u, "request"), ViewerID: u.ID})
+	if err != nil {
+		return err
+	}
+	data.Similar = similar
+	if len(similar) == 0 && errors.Is(refusal, store.ErrDuplicateInvoice) {
+		data.Error = "This vendor invoice is already on a request you can't open. Check with Accounts that it is not a repeat, then give an override reason of at least 10 characters."
+	}
+	return nil
+}
+
 // requestDuplicateCheck returns the "possible duplicate" warning fragment for
 // the form being filled in. It is only advice: it always answers 200, saving a
 // request never depends on it, and a failed check is logged and shows nothing.
 // Only matches the reader may see are listed.
 func (a *App) requestDuplicateCheck(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
-	amount, _ := money.ParsePaise(r.FormValue("amount"))
+	// An amount still being typed, or one that does not parse, is not
+	// matched on: the check falls back to the invoice number, and the submit
+	// refuses the amount itself with its reason.
+	var amount int64
+	if parsed, err := money.ParsePaise(r.FormValue("amount")); err == nil {
+		amount = parsed
+	}
 	payee := r.FormValue("vendor_payee")
 	// Reimbursements and employee advances are paid to the requester, so that
 	// is the payee to look for.
@@ -454,12 +495,13 @@ func (a *App) requestDuplicateCheck(w http.ResponseWriter, r *http.Request) {
 		Payee:     payee,
 		Amount:    amount,
 		InvoiceNo: r.FormValue("invoice_no"),
+		Scope:     a.auth.Scope(u, "request"),
+		ViewerID:  u.ID,
 	})
 	if err != nil {
 		a.log.ErrorContext(r.Context(), "duplicate check failed", "request_id", requestID(r), "error", err)
 		return
 	}
-	similar = slices.DeleteFunc(similar, func(match store.Request) bool { return !a.canSeeRequest(r, match) })
 	if len(similar) == 0 {
 		return
 	}
@@ -1016,6 +1058,10 @@ func (a *App) renderRejectedEdit(w http.ResponseWriter, r *http.Request, stored 
 	data.RequestFieldErrors = requestFieldErrors(in)
 	addStoreFieldError(data.RequestFieldErrors, refusal)
 	data.DuplicateReason = in.DuplicateReason
+	if err := a.showDuplicateInvoices(r, &data, in, stored.ID, refusal); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	name := "request_edit"
 	if stored.Status == "returned" {
 		name = "request_returned"
@@ -1471,14 +1517,48 @@ func (a *App) requestWithdraw(w http.ResponseWriter, r *http.Request) {
 
 // requestReraise raises a rejected request again as a new pending request
 // with its own number, notifies the approver about the new one, and shows its
-// confirmation page.
+// confirmation page. When the request's approver can no longer decide the
+// copy and the requester has no default approver who can, the request page is
+// shown again with the reason and an approver choice on its re-raise form
+// (manager_id); a refused choice is shown the same way. While approver choice
+// is off a choice would be refused, so the page gives the reason alone. The
+// confirmation page says when the copy went to a different approver
+// (requestSubmitted).
 func (a *App) requestReraise(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.loadViewableRequest(w, r); !ok {
+	req, ok := a.loadViewableRequest(w, r)
+	if !ok {
 		return
 	}
-	id, created, err := a.st.ReraiseRequest(r.Context(), auth.CurrentUser(r), pathID(r))
+	chosen := parseID(r.FormValue("manager_id"))
+	id, created, err := a.st.ReraiseRequest(r.Context(), auth.CurrentUser(r), req.ID, chosen)
+	needsApprover := errors.Is(err, store.ErrReraiseNeedsApprover) || (chosen > 0 && errors.Is(err, store.ErrValidation))
+	if needsApprover || errors.Is(err, store.ErrReraiseNoDefaultApprover) {
+		data, derr := a.requestDetailData(r, req, req.Number)
+		if derr == nil && needsApprover {
+			data.ReraiseApprovers, derr = a.st.ListApprovers(r.Context(), req.RequesterID)
+		}
+		if derr != nil {
+			a.respondStoreError(w, r, derr)
+			return
+		}
+		data.Error = friendly(err)
+		a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
+		return
+	}
 	if err != nil {
-		a.respondStoreError(w, r, err)
+		// A validation refusal (such as the throttle) is a banner on the
+		// request's own page, where the Re-raise button is.
+		if !errors.Is(err, store.ErrValidation) {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		data, derr := a.requestDetailData(r, req, req.Number)
+		if derr != nil {
+			a.respondStoreError(w, r, derr)
+			return
+		}
+		data.Error = friendly(err)
+		a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
 		return
 	}
 	if created {

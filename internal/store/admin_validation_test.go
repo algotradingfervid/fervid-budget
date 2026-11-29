@@ -16,7 +16,9 @@ func TestDefaultApproverRequiresLiveApprovalGrantInBothWriters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.UpdateRolePermissions(ctx, admin, role, []Grant{{Resource: "approval", Action: "approve"}}, nil); err != nil {
+	// An approver also needs request:view with scope assigned or all (ruling R2-2).
+	if err = s.UpdateRolePermissions(ctx, admin, role, []Grant{{Resource: "approval", Action: "approve"}, {Resource: "request", Action: "view"}},
+		[]ScopeGrant{{Resource: "request", Scope: ScopeAssigned}}); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.SetUserRoles(ctx, admin, candidate, []int64{role}); err != nil {
