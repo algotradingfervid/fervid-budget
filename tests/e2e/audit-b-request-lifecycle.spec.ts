@@ -2017,7 +2017,8 @@ it.describe('H · the conversation', () => {
     const id = await raiseOk(world.requester.page, validBody(world, 'reimbursement'));
     const probe = await probePost(world.requester.page, `/requests/${id}/comment`, { body: '   ' });
     expect(probe.status, `got ${probe.outcome}`).toBe(400);
-    expect(message(probe)).toContain('comment cannot be empty');
+    // The refusal is shown as a sentence (capital first letter), so match the words, not their case.
+    expect(message(probe).toLowerCase()).toContain('comment cannot be empty');
   });
 });
 
