@@ -370,9 +370,9 @@ type audience struct {
 // past approval it is Accounts' (with management copied on the email) and no
 // longer the approver's.
 //
-// An approval that went to Accounts review (status accounts_review, which only
-// happens while accounts_review_enabled is on) is not the Accounts group's
-// news yet: the Accounts Managers hear of it through accounts_review_needed,
+// An approval, or a balance kept payable, that went to Accounts review
+// (status accounts_review, which only happens while accounts_review_enabled
+// is on) is not the Accounts group's news yet: the Accounts Managers hear of it through accounts_review_needed,
 // and the colleagues only when one of them is assigned it. Its urgency does
 // reach Accounts: accountsUsers makes the Accounts side of request_urgent the
 // Accounts Managers while the request is in review, and the assignee's own
@@ -380,7 +380,7 @@ type audience struct {
 func audienceFor(event string, cfg store.NotificationSetting, status string) audience {
 	urgentBeforeApproval := event == EventRequestUrgent && status == "pending"
 	urgentAfterApproval := event == EventRequestUrgent && status != "pending"
-	inReview := status == "accounts_review" && event == EventRequestApproved
+	inReview := status == "accounts_review" && (event == EventRequestApproved || event == EventBalancePayable)
 	return audience{
 		requester:      cfg.IncludeRequester,
 		manager:        cfg.IncludeManager && !urgentAfterApproval,

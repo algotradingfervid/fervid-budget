@@ -366,14 +366,18 @@
 </div>
 
 {{if and (eq .Request2.ManagerID .User.ID) (.Perms.Can "approval" "accept_partial")}}
-  <form class="card stack-12" method="post" action="/requests/{{.Request2.ID}}/accept-partial">
+  {{/* Not a sheet: a refused note (USR-02) comes back here, kept, with the
+       refusal under it (DecisionSheet "continue-form"). */}}
+  <form class="card stack-12" id="continue-form" method="post" action="/requests/{{.Request2.ID}}/accept-partial">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="decision" value="continue">
     <h2>Pay the remaining balance later</h2>
     <p>Keep {{money (sub (approvedOf .Request2) .Request2.PaidAmount)}} payable on this approval. No new request is needed.</p>
-    <label for="continue-note">Payment plan or reason</label><textarea id="continue-note" name="note" required maxlength="2000"></textarea><button class="btn primary" type="submit">Keep balance payable</button>
+    <label for="continue-note">Payment plan or reason</label><textarea id="continue-note" name="note" required maxlength="2000"{{if eq .DecisionSheet "continue-form"}} autofocus{{end}}>{{if eq .DecisionSheet "continue-form"}}{{.DecisionText}}{{end}}</textarea>
+    {{template "decision_sheet_error" (dict "Page" . "ID" "continue-form")}}
+    <button class="btn primary" type="submit">Keep balance payable</button>
   </form>
 {{end}}
-<div class="overlay" id="close-sheet" popover>
+<div class="overlay" id="close-sheet" {{template "decision_sheet_open" (dict "Page" . "ID" "close-sheet")}}>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/accept-partial">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="sh-head">
@@ -391,14 +395,15 @@
       </div>
       <p class="hint" style="margin:0">The request closes as <b>Completed — partly paid</b>. Only accept this if the balance is no longer owed. Otherwise choose Keep balance payable to continue against this approval.</p>
       <div class="field">
-        <label for="cl-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="cl-note" name="note" placeholder="Recorded in the history and visible to everyone." maxlength="2000"></textarea>
+        <label for="cl-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="cl-note" name="note" placeholder="Recorded in the history and visible to everyone." maxlength="2000">{{if eq .DecisionSheet "close-sheet"}}{{.DecisionText}}{{end}}</textarea>
+        {{template "decision_sheet_error" (dict "Page" . "ID" "close-sheet")}}
       </div>
     </div>
     {{template "sheet_foot" (dict "ID" "close-sheet" "Back" "Back" "Tone" "primary" "Submit" "Accept and close")}}
   </form>
 </div>
 
-<div class="overlay" id="concern-sheet" popover>
+<div class="overlay" id="concern-sheet" {{template "decision_sheet_open" (dict "Page" . "ID" "concern-sheet")}}>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/raise-concern">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="sh-head">
@@ -410,7 +415,8 @@
     </div>
     <div class="sh-body stack-12">
       <div class="field">
-        <label for="cn-reason">What is wrong <span class="req" aria-hidden="true">*</span></label><textarea id="cn-reason" name="comment" required placeholder="Accounts can reply in the conversation, but the recorded payment cannot be changed." maxlength="2000"></textarea>
+        <label for="cn-reason">What is wrong <span class="req" aria-hidden="true">*</span></label><textarea id="cn-reason" name="comment" required placeholder="Accounts can reply in the conversation, but the recorded payment cannot be changed." maxlength="2000">{{if eq .DecisionSheet "concern-sheet"}}{{.DecisionText}}{{end}}</textarea>
+        {{template "decision_sheet_error" (dict "Page" . "ID" "concern-sheet")}}
       </div>
       <div class="banner warn" style="margin:0">
         <span class="b-ico" aria-hidden="true">i</span>

@@ -257,6 +257,7 @@ type PageData struct {
 	PayVerbal        store.VerbalApproval // the pay-on-verbal window's typed fields (CR-01)
 	PayVerbalChanged bool                 // the redrawn window shows a request that changed since it was opened
 	RecentPaid       []PaidRequestRow
+	PickerMore       int // matching requests the capped payment picker leaves out (R4-9)
 	Settlement       SettlementPreview
 	ReserveMine      bool
 	Holder           string
