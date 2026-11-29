@@ -88,7 +88,7 @@
 {{if .ReportHeadID}}{{if .Perms.Can "payment" "view"}}
     <section class="report-payments">
       <h2>Payments behind these actuals</h2>
-      <p class="muted">Active budget payments for this head and date range, limited to the latest 300 per month and your payment access. Recoverable deposits and voided payments are excluded. Restricted payment access may show fewer records than the report total.</p>
+      <p class="muted">Active budget payments for this head across the whole date range, newest first, that your payment access reaches: {{.PaymentPage.Total}} {{plural .PaymentPage.Total "payment" "payments"}}, total {{money .PaymentPage.ActiveTotal}}. Recoverable deposits and voided payments are excluded. Restricted payment access may show fewer records than the report total.</p>
       <div class="table-wrap">
         <table class="t-cards">
           <thead>
@@ -111,6 +111,16 @@
           </tbody>
         </table>
       </div>
+      {{/* Paging keeps the range, the head and the report page; the count and
+           total above cover every matching payment. */}}
+      {{with .PaymentPage}}{{if or .Truncated .Offset}}
+      <div class="cluster" style="margin-top:14px">
+        <span class="muted small">Showing {{if $.Payments}}{{add .Offset 1}}–{{add .Offset (len $.Payments)}}{{else}}0{{end}} of {{.Total}} payments</span>
+        <span class="row-end"></span>
+        {{with $.ReportPaymentsPrevURL}}<a class="btn outline" href="{{.}}">← Newer</a>{{end}}
+        {{with $.ReportPaymentsNextURL}}<a class="btn outline" href="{{.}}">Older →</a>{{end}}
+      </div>
+      {{end}}{{end}}
     </section>
   {{end}}{{end}}
 {{template "bottom" .}}

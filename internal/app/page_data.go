@@ -128,6 +128,9 @@ type PageData struct {
 	ReportURL            string
 	ReportContext        string
 	ErrorCode            int
+	// ReportPaymentsPrevURL and ReportPaymentsNextURL page the payments listed
+	// under a one-head report ("" when there is no page that way).
+	ReportPaymentsPrevURL, ReportPaymentsNextURL string
 	// UrgencyReasonError marks .Error as the missing urgency reason, so the
 	// shell ties the alert to that field (data-server-error-for) for the script.
 	UrgencyReasonError bool

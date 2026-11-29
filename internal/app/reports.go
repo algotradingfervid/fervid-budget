@@ -125,15 +125,33 @@ func (a *App) report(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
 	// The aggregate report permission does not grant permission to individual payments.
 	if headID > 0 && a.auth.Can(u, "payment", "view") {
-		for _, row := range rows {
-			payments, err := a.st.ListPayments(r.Context(), store.PaymentListOptions{Month: row.Period,
-				HeadID: headID, ProjectID: projectID, Status: "active", ExcludeRecoverable: true,
-				Scope: a.auth.Scope(u, "payment"), ViewerID: u.ID, Limit: 300})
-			if err != nil {
-				a.respondStoreError(w, r, err)
-				return
+		// One ranged query for the whole period, a page at a time; the count
+		// and total cover every matching payment, not the page.
+		payments, err := a.st.ListPaymentsPage(r.Context(), store.PaymentListOptions{Month: from, ToMonth: to,
+			HeadID: headID, ProjectID: projectID, ExcludeRecoverable: true,
+			Scope: a.auth.Scope(u, "payment"), ViewerID: u.ID,
+			Offset: int(parseID(r.URL.Query().Get("payments_offset")))})
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		data.Payments, data.PaymentPage = payments.Payments, payments
+		paymentsAt := func(offset int) string {
+			q := maps.Clone(query)
+			if page.Offset > 0 {
+				q.Set("offset", strconv.Itoa(page.Offset))
 			}
-			data.Payments = append(data.Payments, payments...)
+			if offset > 0 {
+				q.Set("payments_offset", strconv.Itoa(offset))
+			}
+			return "/reports/" + mode + "?" + q.Encode()
+		}
+		if payments.Offset > 0 {
+			data.ReportURL = paymentsAt(payments.Offset)
+			data.ReportPaymentsPrevURL = paymentsAt(max(payments.Offset-payments.Limit, 0))
+		}
+		if payments.Truncated {
+			data.ReportPaymentsNextURL = paymentsAt(payments.Offset + len(payments.Payments))
 		}
 	}
 	a.render(w, r, "reports", data)

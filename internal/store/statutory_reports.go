@@ -253,6 +253,14 @@ type ComparisonRow struct {
 	PaidBy, DueOn              string
 }
 
+// deductionTotalsSQL totals TDS and TCS withheld by month over a paid_on
+// range. The unary + keeps the planner on idx_payments_paid_on rather than
+// idx_payments_voided, whose NULLs cover every live payment.
+const deductionTotalsSQL = `SELECT substr(py.paid_on,1,7),pd.kind,SUM(pd.amount),COUNT(DISTINCT py.id)
+		FROM payment_deductions pd JOIN payments py ON py.id=pd.payment_id
+		WHERE +py.voided_at IS NULL AND pd.kind IN ('tds','tcs') AND py.paid_on>=? AND py.paid_on<?
+		GROUP BY 1,2`
+
 // DeductionComparison compares TDS and TCS deducted with TDS and TCS paid,
 // month by month from fromMonth to toMonth ("YYYY-MM", inclusive). Voided
 // payments count on neither side. Only months with something deducted or
@@ -272,10 +280,7 @@ func (s *Store) DeductionComparison(ctx context.Context, fromMonth, toMonth stri
 	}
 
 	_, paidBefore := monthBounds(toMonth)
-	ded, err := s.db.QueryContext(ctx, `SELECT substr(py.paid_on,1,7),pd.kind,SUM(pd.amount),COUNT(DISTINCT py.id)
-		FROM payment_deductions pd JOIN payments py ON py.id=pd.payment_id
-		WHERE py.voided_at IS NULL AND pd.kind IN ('tds','tcs') AND py.paid_on>=? AND py.paid_on<?
-		GROUP BY 1,2`, fromMonth, paidBefore)
+	ded, err := s.db.QueryContext(ctx, deductionTotalsSQL, fromMonth, paidBefore)
 	if err != nil {
 		return nil, err
 	}
@@ -376,6 +381,21 @@ type DeductionDetailRow struct {
 	Amount                                         int64
 }
 
+// deductionDetailSQL lists one kind's deduction lines over a paid_on range,
+// narrowed by the payment access predicate scope. The unary + is there for the
+// reason deductionTotalsSQL gives.
+func deductionDetailSQL(scope string) string {
+	return `SELECT py.id,COALESCE(py.request_id,0),COALESCE(r.number,''),
+		COALESCE(NULLIF(v.name,''),NULLIF(py.vendor_payee,''),NULLIF(r.vendor_payee,''),''),
+		COALESCE(p.name,''),pd.section,pd.rate,py.paid_on,pd.amount
+		FROM payment_deductions pd JOIN payments py ON py.id=pd.payment_id
+		LEFT JOIN payment_requests r ON r.id=py.request_id
+		LEFT JOIN vendors v ON v.id=COALESCE(py.vendor_id,r.vendor_id)
+		LEFT JOIN heads h ON h.id=py.head_id LEFT JOIN projects p ON p.id=h.project_id
+		WHERE +py.voided_at IS NULL AND pd.kind=? AND py.paid_on>=? AND py.paid_on<? AND ` + scope + `
+		ORDER BY 4,py.paid_on,py.id,pd.id`
+}
+
 // DeductionDetail lists the deduction lines of one kind on payments made in
 // one month ("YYYY-MM"), voided payments left out, by vendor then date. Each
 // line is an individual payment, so only payments access reaches are listed
@@ -383,15 +403,7 @@ type DeductionDetailRow struct {
 func (s *Store) DeductionDetail(ctx context.Context, period, kind string, access PaymentAccess) ([]DeductionDetailRow, error) {
 	scope, scopeArgs := paymentAccessSQL("py", access)
 	from, to := monthBounds(period)
-	rows, err := s.db.QueryContext(ctx, `SELECT py.id,COALESCE(py.request_id,0),COALESCE(r.number,''),
-		COALESCE(NULLIF(v.name,''),NULLIF(py.vendor_payee,''),NULLIF(r.vendor_payee,''),''),
-		COALESCE(p.name,''),pd.section,pd.rate,py.paid_on,pd.amount
-		FROM payment_deductions pd JOIN payments py ON py.id=pd.payment_id
-		LEFT JOIN payment_requests r ON r.id=py.request_id
-		LEFT JOIN vendors v ON v.id=COALESCE(py.vendor_id,r.vendor_id)
-		LEFT JOIN heads h ON h.id=py.head_id LEFT JOIN projects p ON p.id=h.project_id
-		WHERE py.voided_at IS NULL AND pd.kind=? AND py.paid_on>=? AND py.paid_on<? AND `+scope+`
-		ORDER BY 4,py.paid_on,py.id,pd.id`, append([]any{kind, from, to}, scopeArgs...)...)
+	rows, err := s.db.QueryContext(ctx, deductionDetailSQL(scope), append([]any{kind, from, to}, scopeArgs...)...)
 	if err != nil {
 		return nil, err
 	}

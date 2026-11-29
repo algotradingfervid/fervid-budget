@@ -255,28 +255,49 @@ const paymentLedgerPageSize = 300
 type PaymentPage struct {
 	Payments []Payment
 	Total    int
-	// ActiveTotal sums the whole payment amounts of the matching payments
-	// that are not voided. It is not narrowed to split shares, so a
-	// head- or project-filtered list must not show it.
+	// ActiveTotal sums the matching payments that are not voided. In a head-
+	// or project-filtered list a split payment adds the share its lines
+	// charge that head or project, as applySplitShares shows it.
 	ActiveTotal int64
 	Offset      int
 	Limit       int
 	Truncated   bool
 }
 
+// paymentCountSelect counts the payments a ledger filter matches and totals
+// the ones not voided; paymentWhere's clause follows it.
+const paymentCountSelect = `SELECT COUNT(*), COALESCE(SUM(CASE WHEN py.voided_at IS NULL THEN py.amount END),0) ` + paymentFrom
+
+// paymentShareCountSelect is paymentCountSelect for a head- or
+// project-filtered list: a split payment adds the share its lines charge that
+// head or project (the lines applySplitShares reads), and a payment with none
+// its whole amount. Its four arguments (head, head, project, project) come
+// before paymentWhere's.
+const paymentShareCountSelect = `SELECT COUNT(*), COALESCE(SUM(CASE WHEN py.voided_at IS NULL THEN
+	COALESCE((SELECT SUM(ps.amount) FROM payment_splits ps JOIN heads sh ON sh.id=ps.head_id
+		WHERE ps.payment_id=py.id AND (?=0 OR ps.head_id=?) AND (?=0 OR sh.project_id=?)),py.amount) END),0) ` + paymentFrom
+
 // ListPaymentsPage returns a page of the ledger with the count and active
-// total of everything the filter matches.
+// total of everything the filter matches. An offset past the end shows the
+// last page instead.
 func (s *Store) ListPaymentsPage(ctx context.Context, opts PaymentListOptions) (PaymentPage, error) {
 	if opts.Limit <= 0 {
 		opts.Limit = paymentLedgerPageSize
 	}
 	opts.Offset = max(opts.Offset, 0)
 	clause, args := paymentWhere(opts)
-	page := PaymentPage{Offset: opts.Offset, Limit: opts.Limit}
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(CASE WHEN py.voided_at IS NULL THEN py.amount END),0) `+paymentFrom+clause, args...).
-		Scan(&page.Total, &page.ActiveTotal); err != nil {
+	page := PaymentPage{Limit: opts.Limit}
+	count, countArgs := paymentCountSelect+clause, args
+	if opts.HeadID > 0 || opts.ProjectID > 0 {
+		count, countArgs = paymentShareCountSelect+clause, append([]any{opts.HeadID, opts.HeadID, opts.ProjectID, opts.ProjectID}, args...)
+	}
+	if err := s.db.QueryRowContext(ctx, count, countArgs...).Scan(&page.Total, &page.ActiveTotal); err != nil {
 		return PaymentPage{}, err
 	}
+	if opts.Offset >= page.Total && page.Total > 0 {
+		opts.Offset = (page.Total - 1) / opts.Limit * opts.Limit
+	}
+	page.Offset = opts.Offset
 	var err error
 	if page.Payments, err = s.ListPayments(ctx, opts); err != nil {
 		return PaymentPage{}, err
@@ -290,9 +311,15 @@ func paymentWhere(opts PaymentListOptions) (string, []any) {
 	// The payment data scope (paymentScopeReach).
 	scope, args := paymentScopeSQL("py", opts.Scope, opts.ViewerID)
 	where := []string{scope}
+	var paidRange string
+	var rangeArgs []any
 	if validMonth(opts.Month) {
 		// A date range, not substr(paid_on,…), so idx_payments_paid_on serves it.
 		from, to := monthBounds(opts.Month)
+		if validMonth(opts.ToMonth) && opts.ToMonth > opts.Month {
+			_, to = monthBounds(opts.ToMonth)
+		}
+		paidRange, rangeArgs = ` AND hp.paid_on>=? AND hp.paid_on<?`, []any{from, to}
 		where = append(where, `py.paid_on>=? AND py.paid_on<?`)
 		args = append(args, from, to)
 	}
@@ -302,8 +329,13 @@ func paymentWhere(opts PaymentListOptions) (string, []any) {
 		args = append(args, opts.ProjectID, opts.ProjectID)
 	}
 	if opts.HeadID > 0 {
-		where = append(where, `(py.head_id=? OR EXISTS(SELECT 1 FROM payment_splits ps WHERE ps.payment_id=py.id AND ps.head_id=?))`)
-		args = append(args, opts.HeadID, opts.HeadID)
+		// The head's own payments in the range (idx_payments_head_paid_on) and
+		// the payments with a split line on it. Written as an OR with EXISTS,
+		// only the paid_on range could drive the query, and a long report
+		// period read most of the ledger.
+		where = append(where, `py.id IN (SELECT hp.id FROM payments hp WHERE hp.head_id=?`+paidRange+`
+			UNION ALL SELECT ps.payment_id FROM payment_splits ps WHERE ps.head_id=?)`)
+		args = append(append(append(args, opts.HeadID), rangeArgs...), opts.HeadID)
 	}
 	// The same COALESCE Grid uses, so a payment with no request stays in, as it
 	// counts as spend there.
@@ -318,7 +350,10 @@ func paymentWhere(opts PaymentListOptions) (string, []any) {
 		where = append(where, `py.voided_at IS NOT NULL`)
 	case "all":
 	default:
-		where = append(where, `py.voided_at IS NULL`)
+		// The unary + keeps the planner off idx_payments_voided, which holds
+		// NULL for every live payment: without it, a month's list walks the
+		// whole ledger instead of reading idx_payments_paid_on.
+		where = append(where, `+py.voided_at IS NULL`)
 	}
 	search := strings.ToLower(strings.TrimSpace(opts.Query))
 	if search != "" {
@@ -329,6 +364,9 @@ func paymentWhere(opts PaymentListOptions) (string, []any) {
 	return ` WHERE ` + strings.Join(where, ` AND `), args
 }
 
+// paymentListOrder is the ledger's order and page window, after paymentWhere.
+const paymentListOrder = ` ORDER BY py.paid_on DESC, py.created_at DESC, py.id DESC LIMIT ? OFFSET ?`
+
 // ListPayments returns ledger payments matching opts, newest payment date
 // first (paymentLedgerPageSize at most when opts.Limit is 0), limited to the
 // viewer's payment data scope.
@@ -337,7 +375,7 @@ func (s *Store) ListPayments(ctx context.Context, opts PaymentListOptions) ([]Pa
 		opts.Limit = paymentLedgerPageSize
 	}
 	clause, args := paymentWhere(opts)
-	q := paymentSelect + clause + ` ORDER BY py.paid_on DESC, py.created_at DESC, py.id DESC LIMIT ? OFFSET ?`
+	q := paymentSelect + clause + paymentListOrder
 	args = append(args, opts.Limit, max(opts.Offset, 0))
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
