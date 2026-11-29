@@ -174,13 +174,24 @@
     {{/* The empty spacer cells only hold the total under its column on a
          desktop. Below 860px the footer restacks into a card, where they would
          be blank stripes, so they are .d-only. */}}
-    <td data-label="">{{len .Recoverables}} shown</td>
+    {{/* The count and total cover every row the filters match, not only
+         this page. */}}
+    <td data-label="">{{.RecoverablePage.Total}} {{plural .RecoverablePage.Total "recoverable" "recoverables"}}</td>
     <td class="d-only" data-label=""></td><td class="d-only" data-label=""></td><td class="d-only" data-label=""></td>
-    <td class="num" data-label="Outstanding">{{money .RecoverableTotal}}</td><td class="d-only" data-label=""></td><td class="d-only" data-label=""></td>
+    <td class="num" data-label="Outstanding">{{money .RecoverablePage.Outstanding}}</td><td class="d-only" data-label=""></td><td class="d-only" data-label=""></td>
     <td class="d-only" data-label=""></td><td class="d-only" data-label=""></td><td class="d-only" data-label=""></td>
     <td class="d-only" data-label=""></td><td class="d-only" data-label=""></td><td class="d-only" data-label=""></td>
   </tr></tfoot>
 </table></div>
+{{/* Paging: the links keep every filter, so a page boundary never widens the set. */}}
+{{with .RecoverablePage}}{{if or .Truncated .Offset}}
+<div class="cluster" style="margin-top:14px">
+  <span class="muted small">Showing {{if $.Recoverables}}{{add .Offset 1}}–{{add .Offset (len $.Recoverables)}}{{else}}0{{end}} of {{.Total}}</span>
+  <span class="row-end"></span>
+  {{if .Offset}}<a class="btn outline" href="/recoverables/list?category={{$.CategoryID}}&amp;ageing={{$.Ageing}}&amp;q={{$.Query}}&amp;counterparty={{$.RecoveryCounterparty}}&amp;from={{$.From}}&amp;to={{$.To}}&amp;order={{$.RecoveryOrder}}&amp;offset={{sub0 .Offset .Limit}}">← Previous</a>{{end}}
+  {{if .Truncated}}<a class="btn outline" href="/recoverables/list?category={{$.CategoryID}}&amp;ageing={{$.Ageing}}&amp;q={{$.Query}}&amp;counterparty={{$.RecoveryCounterparty}}&amp;from={{$.From}}&amp;to={{$.To}}&amp;order={{$.RecoveryOrder}}&amp;offset={{add .Offset (len $.Recoverables)}}">Next →</a>{{end}}
+</div>
+{{end}}{{end}}
 {{template "bottom" .}}
 {{end}}
 

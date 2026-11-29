@@ -70,6 +70,8 @@ type migration struct {
 //	v27 payment_requests.reraised_from_id, unique, so a request is re-raised
 //	    once, and payment_requests.duplicate_override_reason; both back-filled
 //	    from the audit trail
+//	v31 recoverables indexes: payment_requests by recoverable category, and
+//	    the recoverable requests alone, for the register and category counts
 var migrations = []migration{
 	{
 		Version: 1,
@@ -401,6 +403,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 25, Name: "financial_running_totals", Up: installFinancialLimitsTx},
 	{Version: 26, Name: "mail_outbox", Up: upMailOutbox},
 	{Version: 27, Name: "reraise_link", Up: upReraiseLink},
+	{Version: 31, Name: "recoverable_indexes", Up: upRecoverableIndexes},
 }
 
 // upReraiseLink is migration v27 (R1-7), safe to re-run.

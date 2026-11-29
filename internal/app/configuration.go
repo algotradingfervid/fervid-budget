@@ -104,6 +104,22 @@ func (a *App) configuration(w http.ResponseWriter, r *http.Request) {
 // message. The categories are always re-read, so after a refused delete the
 // "In use" count shown is the one that refused it.
 func (a *App) renderConfiguration(w http.ResponseWriter, r *http.Request, status int, errMsg string) {
+	a.renderConfigurationDraft(w, r, status, errMsg, nil)
+}
+
+// CategoryDraft is a recoverable category save the store refused, drawn back
+// into the row it came from (ID) or the new-category form (ID 0) so the admin
+// keeps what they typed. SortOrder is the posted text, so a value the save
+// refused is shown as it was sent.
+type CategoryDraft struct {
+	ID                        int64
+	Name, Requires, SortOrder string
+	Active                    bool
+}
+
+// renderConfigurationDraft is renderConfiguration with a refused category
+// save's draft, when there is one.
+func (a *App) renderConfigurationDraft(w http.ResponseWriter, r *http.Request, status int, errMsg string, draft *CategoryDraft) {
 	settings, err := a.st.AppSettings(r.Context())
 	if err != nil {
 		a.respondStoreError(w, r, err)
@@ -123,17 +139,20 @@ func (a *App) renderConfiguration(w http.ResponseWriter, r *http.Request, status
 	}
 	a.renderStatus(w, r, status, "configuration", PageData{
 		Title: "Configuration", Config: settings, CategoryUsage: catUsage, Error: errMsg,
-		StatutoryCategories: statutory,
+		StatutoryCategories: statutory, CategoryDraft: draft,
 	})
 }
 
 // recoverableCategorySave creates or updates one recoverable category from
 // its own sub-form, so a category can be saved without re-posting the rest of
 // the screen. The form's single "requires" select (none, project,
-// counterparty or both) is turned into the two stored flags here.
+// counterparty or both) is turned into the two stored flags here. A refusal is
+// a sentence on the Configuration screen, with the typed values kept.
 func (a *App) recoverableCategorySave(w http.ResponseWriter, r *http.Request) {
+	draft := &CategoryDraft{ID: parseID(r.FormValue("id")), Name: r.FormValue("name"), Requires: r.FormValue("requires"),
+		SortOrder: r.FormValue("sort_order"), Active: r.FormValue("active") == "on"}
 	var requiresProject, requiresCounterparty bool
-	switch r.FormValue("requires") {
+	switch draft.Requires {
 	case "project":
 		requiresProject = true
 	case "counterparty":
@@ -143,18 +162,26 @@ func (a *App) recoverableCategorySave(w http.ResponseWriter, r *http.Request) {
 	case "none", "":
 		// nothing extra
 	default:
-		a.respondError(w, r, http.StatusBadRequest, "That category requirement is not recognised.", nil)
+		a.renderConfigurationDraft(w, r, http.StatusBadRequest, "That category requirement is not recognised.", draft)
 		return
 	}
 	// The order travels in a hidden field, so a refusal is the page alert.
-	sortOrder, err := parseSortOrder(r.FormValue("sort_order"))
+	sortOrder, err := parseSortOrder(draft.SortOrder)
 	if err != nil {
-		a.renderConfiguration(w, r, http.StatusBadRequest, sortOrderMessage)
+		a.renderConfigurationDraft(w, r, http.StatusBadRequest, sortOrderMessage, draft)
 		return
 	}
-	_, err = a.st.UpsertRecoverableCategory(r.Context(), auth.CurrentUser(r), parseID(r.FormValue("id")),
-		r.FormValue("name"), requiresProject, requiresCounterparty, r.FormValue("active") == "on", sortOrder)
-	if err != nil {
+	_, err = a.st.UpsertRecoverableCategory(r.Context(), auth.CurrentUser(r), draft.ID,
+		draft.Name, requiresProject, requiresCounterparty, draft.Active, sortOrder)
+	switch {
+	case errors.Is(err, store.ErrDuplicate):
+		a.renderConfigurationDraft(w, r, http.StatusBadRequest,
+			"A recoverable category named "+strings.TrimSpace(draft.Name)+" already exists. Choose another name.", draft)
+		return
+	case errors.Is(err, store.ErrValidation):
+		a.renderConfigurationDraft(w, r, http.StatusBadRequest, friendly(err), draft)
+		return
+	case err != nil:
 		a.respondStoreError(w, r, err)
 		return
 	}

@@ -235,14 +235,16 @@ type PageData struct {
 	// Recoverables. RecMetrics and the two rollups drive the dashboard;
 	// Recoverables is the register list; Recoverable is the one row the detail
 	// screen shows, read by the same query as the list so the two agree.
-	RecMetrics       store.RecoverableMetrics
-	ByCategory       []store.RecoverableRollup
-	ByCounterparty   []store.RecoverableRollup
-	Recoverables     []store.RecoverableRow
-	RecoverableTotal int64
-	Categories       []store.RecoverableCategory
-	CategoryUsage    []store.RecoverableCategoryUsage
-	CategoryID       int64
+	RecMetrics      store.RecoverableMetrics
+	ByCategory      []store.RecoverableRollup
+	ByCounterparty  []store.RecoverableRollup
+	Recoverables    []store.RecoverableRow
+	RecoverablePage store.RecoverablePage
+	Categories      []store.RecoverableCategory
+	CategoryUsage   []store.RecoverableCategoryUsage
+	CategoryID      int64
+	// CategoryDraft is a refused category save, drawn back into its form.
+	CategoryDraft *CategoryDraft
 	// StatutoryCategories is the statutory category master on Configuration
 	// (CR-03/05), empty when the reader may not view it.
 	StatutoryCategories []store.StatutoryCategory
