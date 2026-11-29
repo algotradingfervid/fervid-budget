@@ -57,11 +57,13 @@ func (a *App) resetBase(mail store.MailSettings) string {
 }
 
 // resetPageData is the data both sign-in help pages start from: who to
-// contact, and whether emailed reset links are available (SMTP host, sender
-// address and a trusted base URL are all configured).
+// contact, and whether emailed reset links are available (an SMTP host the
+// operator allows in FERVID_SMTP_ALLOWED_HOSTS, a sender address and a
+// trusted base URL are all configured; ruling R4-7).
 func (a *App) resetPageData(r *http.Request) PageData {
 	cfg, _ := a.st.GetMailSettings(r.Context())
-	return PageData{Title: "Sign-in help", RecoveryName: a.cfg.AdminName, RecoveryContact: a.cfg.AdminEmail, ResetEmailAvailable: strings.TrimSpace(cfg.SMTPHost) != "" && strings.TrimSpace(cfg.SMTPFromAddr) != "" && a.resetBase(cfg) != ""}
+	return PageData{Title: "Sign-in help", RecoveryName: a.cfg.AdminName, RecoveryContact: a.cfg.AdminEmail,
+		ResetEmailAvailable: notify.AllowedSMTPHost(cfg.SMTPHost, a.cfg.SMTPAllowedHosts) && strings.TrimSpace(cfg.SMTPFromAddr) != "" && a.resetBase(cfg) != ""}
 }
 
 // loginHelp shows the "Sign-in help" page.
