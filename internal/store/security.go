@@ -36,6 +36,13 @@ func adminMember(ctx context.Context, q querier, id int64) (bool, error) {
 	return yes, err
 }
 
+// IsBuiltInAdmin reports whether user id is active and holds the built-in
+// Admin role. A screen uses it to show what only the Admin may change; the
+// write checks again inside its own transaction.
+func (s *Store) IsBuiltInAdmin(ctx context.Context, id int64) (bool, error) {
+	return adminMember(ctx, s.db, id)
+}
+
 // isAdminRole reports whether roleID is the built-in Admin role. A role id that
 // does not exist returns sql.ErrNoRows.
 func isAdminRole(ctx context.Context, q querier, roleID int64) (bool, error) {

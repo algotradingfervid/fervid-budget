@@ -294,6 +294,9 @@ type PageData struct {
 	NotifOffset   int
 	NotifSettings []store.NotificationSetting
 	MailCfg       store.MailSettings
+	// MailAdmin is whether the viewer is the built-in Admin, the only one who
+	// may change the mail settings and the rules' fixed To and Cc (R3-1).
+	MailAdmin bool
 	// MailPortText is a refused SMTP port exactly as typed, shown in place of
 	// MailCfg.SMTPPort when it was not a number.
 	MailPortText string

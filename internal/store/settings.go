@@ -63,6 +63,15 @@ func (s *Store) SetAppSettings(ctx context.Context, actor User, values map[strin
 		return err
 	}
 	defer tx.Rollback()
+	if err := setAppSettingsTx(ctx, tx, actor, values); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// setAppSettingsTx is SetAppSettings inside the caller's transaction, which
+// the caller commits.
+func setAppSettingsTx(ctx context.Context, tx *sql.Tx, actor User, values map[string]string) error {
 	keys := make([]string, 0, len(values))
 	for k := range values {
 		keys = append(keys, k)
@@ -90,9 +99,6 @@ func (s *Store) SetAppSettings(ctx context.Context, actor User, values map[strin
 	if len(changed) == 0 {
 		return nil
 	}
-	if err := recordAuditTx(ctx, tx, auditBy(actor, "settings", "app_setting", nil,
-		"Updated configuration: "+strings.Join(changed, ", ")).withChange(before, after)); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return recordAuditTx(ctx, tx, auditBy(actor, "settings", "app_setting", nil,
+		"Updated configuration: "+strings.Join(changed, ", ")).withChange(before, after))
 }
