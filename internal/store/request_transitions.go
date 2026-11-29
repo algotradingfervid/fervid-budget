@@ -104,7 +104,7 @@ func statusPhrase(status string) string {
 	case "partial_review":
 		return "a request in partial review"
 	case "completed_partial":
-		return "a completed (partial accepted) request"
+		return "a completed (partly paid) request"
 	}
 	return "a " + strings.ReplaceAll(status, "_", " ") + " request"
 }

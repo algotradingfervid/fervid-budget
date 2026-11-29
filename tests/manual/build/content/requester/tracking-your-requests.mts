@@ -29,7 +29,7 @@ export default page({
       [
         [`**Open**`, `Everything still live: awaiting approval, returned for correction, approved and awaiting payment, cancellation requested, With Accounts, and Partial — manager review. An installment with a remaining balance is open.`],
         [`**Needs me**`, `Only what cannot move until you act — for a requester, the requests your approver returned.`],
-        [`**Closed**`, `All terminal outcomes: Completed, Completed — partial accepted, Rejected, Withdrawn and Cancelled. Closed includes requests settled through payment as well as those ended without payment.`],
+        [`**Closed**`, `All terminal outcomes: Completed, Completed — partly paid, Rejected, Withdrawn and Cancelled. Closed includes requests settled through payment as well as those ended without payment.`],
         [`**All**`, `Every request you have raised, whatever its state.`],
       ],
     ),
@@ -79,7 +79,7 @@ export default page({
         [`**With Accounts**`, `An accountant has claimed it and is working on it.`, `Waiting on Accounts`],
         [`**Partial — manager review**`, `Less was paid than approved; your approver is deciding about the difference.`, `Waiting on your approver, by name`],
         [`**Completed**`, `Accounts marked the obligation fully settled, including any recorded explanation for an agreed deduction. Nothing remains payable on this request.`, `Nothing pending`],
-        [`**Completed — partial accepted**`, `Paid short, and the approver accepted the shortfall.`, `Nothing pending`],
+        [`**Completed — partly paid**`, `Paid short, and the rest will not be paid: the approver accepted the shortfall, or the balance was closed.`, `Nothing pending`],
         [`**Rejected — final**`, `Refused. It cannot be revived.`, `Closed. Raise a new request if needed`],
         [`**Withdrawn**`, `You took it back before anybody decided it.`, `Withdrawn by the requester`],
         [`**Cancelled**`, `Killed after approval. Nothing will be paid.`, `Cancelled. Nothing can be paid against it`],

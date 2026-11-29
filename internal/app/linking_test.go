@@ -823,7 +823,7 @@ func TestPartialReviewScreenAndManagerDecision(t *testing.T) {
 		`class="banner warn"`, "Vendor delivered 700 of the 1,000 copies.",
 		`class="pill neutral no-dot"`, "Cannot be edited",
 		`<ol class="thread">`, `class="comment-box"`,
-		`id="close-sheet"`, "Accept and close", "Completed — partial accepted",
+		`id="close-sheet"`, "Accept and close", "Completed — partly paid",
 		`id="concern-sheet"`, "Raise a concern", "This does not reverse anything",
 		`class="overlay"`, `class="sheet"`,
 	)
@@ -845,7 +845,7 @@ func TestPartialReviewScreenAndManagerDecision(t *testing.T) {
 		t.Fatalf("status after accept = %q, want completed_partial (G14)", got)
 	}
 	after := s.get(fmt.Sprintf("/requests/%d", reqID))
-	if !strings.Contains(after, `class="pill completed-partial"`) || !strings.Contains(after, "Completed — partial accepted") {
+	if !strings.Contains(after, `class="pill completed-partial"`) || !strings.Contains(after, "Completed — partly paid") {
 		t.Fatalf("accepted request does not render .pill.completed-partial:\n%s", after)
 	}
 

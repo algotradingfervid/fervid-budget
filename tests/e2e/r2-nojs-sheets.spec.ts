@@ -232,7 +232,7 @@ test.describe('R2-18 · sheets without JavaScript', () => {
       await expect(sheet).toBeVisible();
       await sheet.getByRole('button', { name: 'Accept and close' }).click();
       await page.goto(`/requests/${close.id}`);
-      await expect(page.locator('.rh-status')).toContainText('Completed — partial accepted');
+      await expect(page.locator('.rh-status')).toContainText('Completed — partly paid');
 
       await page.goto(`/requests/${concern.id}/partial-review`);
       await page.getByRole('button', { name: 'Raise a concern' }).click();

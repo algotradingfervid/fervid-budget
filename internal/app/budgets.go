@@ -57,7 +57,7 @@ func (a *App) grid(w http.ResponseWriter, r *http.Request) {
 	// page, so a cache must key on the header that tells them apart.
 	w.Header().Add("Vary", "HX-Request")
 	a.render(w, r, "grid", PageData{Title: "Variance Grid", Grid: grid, CloseGrid: closeGrid, Month: month, Status: status, Query: q, Payments: payments,
-		Error: lockErrorMessage(r.URL.Query().Get("lock_error"), month)})
+		Error: a.lockErrorMessage(r, r.URL.Query().Get("lock_error"), month)})
 }
 
 // monthsPageData is the monthly plans screen: every plan, newest first.
@@ -233,8 +233,9 @@ func reRenderStatus(err error) int {
 
 // setMonthLock returns the handler that locks or unlocks (depending on
 // change) the month in the path, with the reason from the form, and then
-// shows that month's grid, the screen that displays the lock. A missing reason
-// or an unlock of a month that is not locked goes back to the grid with a
+// shows that month's grid, the screen that displays the lock. A missing reason,
+// an unlock of a month that is not locked or a lock of one that is goes back
+// to the grid with a
 // lock_error code the grid turns into a message (lockErrorMessage).
 func (a *App) setMonthLock(change func(ctx context.Context, u store.User, month, reason string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -245,6 +246,8 @@ func (a *App) setMonthLock(change func(ctx context.Context, u store.User, month,
 			http.Redirect(w, r, "/grid?month="+month+"&lock_error=reason", http.StatusSeeOther)
 		case errors.Is(err, store.ErrMonthNotLocked):
 			http.Redirect(w, r, "/grid?month="+month+"&lock_error=not-locked", http.StatusSeeOther)
+		case errors.Is(err, store.ErrMonthAlreadyLocked):
+			http.Redirect(w, r, "/grid?month="+month+"&lock_error=already-locked", http.StatusSeeOther)
 		case err != nil:
 			a.respondStoreError(w, r, err)
 		default:
@@ -254,13 +257,19 @@ func (a *App) setMonthLock(change func(ctx context.Context, u store.User, month,
 }
 
 // lockErrorMessage is the grid's message for a lock_error code from
-// setMonthLock; an unknown code shows nothing.
-func lockErrorMessage(code, month string) string {
+// setMonthLock; an unknown code shows nothing. A refused re-lock names the
+// lock that stands, read now (ADM-12).
+func (a *App) lockErrorMessage(r *http.Request, code, month string) string {
 	switch code {
 	case "reason":
 		return "Give a reason to lock or unlock " + month + "."
 	case "not-locked":
 		return month + " is not locked, so there is nothing to unlock."
+	case "already-locked":
+		if lock, err := a.st.MonthLock(r.Context(), month); err == nil {
+			return month + " is already locked by " + lock.ActorName + " on " + dateText(lock.LockedAt) + "."
+		}
+		return month + " is already locked."
 	}
 	return ""
 }

@@ -186,7 +186,7 @@ func (s *Store) SaveBudgetPlan(ctx context.Context, actor User, in BudgetPlan, e
 	if _, err = tx.ExecContext(ctx, `INSERT INTO budget_months(month,status,source_month,created_by) VALUES(?,'open',NULLIF(?,''),?) ON CONFLICT(month) DO NOTHING`, in.Month, source, actor.ID); err != nil {
 		return classify(err)
 	}
-	w := newPlanWriter(tx, perms, in.Month, before, edit)
+	w := newPlanWriter(tx, actor, perms, in.Month, before, edit)
 	for _, project := range in.Projects {
 		if err := w.saveProject(ctx, project); err != nil {
 			return err
@@ -257,6 +257,7 @@ func checkPlanPreconditions(ctx context.Context, tx *sql.Tx, in BudgetPlan, edit
 // the running line count and total, and the heads of the plan being replaced.
 type planWriter struct {
 	tx           *sql.Tx
+	actor        User
 	perms        PermissionSet
 	month        string
 	edit         bool
@@ -269,8 +270,8 @@ type planWriter struct {
 }
 
 // newPlanWriter prepares a planWriter for saving over the plan before.
-func newPlanWriter(tx *sql.Tx, perms PermissionSet, month string, before BudgetPlan, edit bool) *planWriter {
-	w := &planWriter{tx: tx, perms: perms, month: month, edit: edit,
+func newPlanWriter(tx *sql.Tx, actor User, perms PermissionSet, month string, before BudgetPlan, edit bool) *planWriter {
+	w := &planWriter{tx: tx, actor: actor, perms: perms, month: month, edit: edit,
 		oldHeads: map[int64]PlanHead{}, seenProjects: map[int64]bool{},
 		seenHeads: map[int64]bool{}, names: map[string]bool{}}
 	for _, p := range before.Projects {
@@ -340,6 +341,12 @@ func (w *planWriter) resolveProject(ctx context.Context, project PlanProject) (i
 	}
 	pid, err := res.LastInsertId()
 	if err != nil {
+		return 0, false, err
+	}
+	// The same row UpsertProject writes, so the project's own history shows
+	// its creation (ADM-10).
+	if err := recordAuditTx(ctx, w.tx, auditBy(w.actor, "create", "project", &pid, "Created project "+project.Name).withChange(nil,
+		map[string]any{"name": project.Name, "active": 1, "sort_order": 0})); err != nil {
 		return 0, false, err
 	}
 	return pid, true, nil
@@ -422,6 +429,11 @@ func (w *planWriter) resolveHead(ctx context.Context, pid int64, projectActive b
 	}
 	hid, err := res.LastInsertId()
 	if err != nil {
+		return 0, false, err
+	}
+	// The same row UpsertHead writes (ADM-10).
+	if err := recordAuditTx(ctx, w.tx, auditBy(w.actor, "create", "head", &hid, "Created head "+head.Name).withChange(nil,
+		map[string]any{"project_id": pid, "name": head.Name, "due_day": "", "active": 1, "sort_order": 0})); err != nil {
 		return 0, false, err
 	}
 	return hid, true, nil

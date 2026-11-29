@@ -108,7 +108,7 @@
           {{if and .Urgent (ne .Status "completed") (ne .Status "completed_partial")}}<span class="pill urgent">Urgent</span> {{end}}
           {{if .OnHold}}<span class="pill hold">On hold{{if .HoldAnswered}} · replied{{end}}</span>
           {{else if eq .Status "partial_review"}}{{$p := statusPill . $.User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>
-          {{else if eq .Status "completed_partial"}}<span class="pill completed-partial">Completed — partial accepted</span>
+          {{else if eq .Status "completed_partial"}}<span class="pill completed-partial">Completed — partly paid</span>
           {{else if eq .Status "completed"}}<span class="pill completed">Completed</span>
           {{else if and .ProcessingBy (eq (deref .ProcessingBy) $.User.ID)}}<span class="pill processing">Reserved by you · {{reservedLabel .ProcessingAt}}</span>
           {{else}}<span class="pill processing">Reserved by {{.ProcessingByName}}</span>{{end}}
@@ -384,7 +384,7 @@
         <div class="cmp-row"><span class="l">Total paid and accepted</span><span class="v">{{money .Request2.PaidAmount}}</span></div>
         <div class="cmp-row diff"><span class="l">Written off from this request</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span></div>
       </div>
-      <p class="hint" style="margin:0">The request closes as <b>Completed — partial accepted</b>. Only accept this if the balance is no longer owed. Otherwise choose Keep balance payable to continue against this approval.</p>
+      <p class="hint" style="margin:0">The request closes as <b>Completed — partly paid</b>. Only accept this if the balance is no longer owed. Otherwise choose Keep balance payable to continue against this approval.</p>
       <div class="field">
         <label for="cl-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="cl-note" name="note" placeholder="Recorded in the history and visible to everyone." maxlength="2000"></textarea>
       </div>

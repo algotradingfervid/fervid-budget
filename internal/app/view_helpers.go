@@ -197,7 +197,7 @@ var requestStatusTexts = map[string]string{
 	"processing":             "With Accounts",
 	"partial_review":         "Partial — manager review",
 	"completed":              "Completed",
-	"completed_partial":      "Completed — partial accepted",
+	"completed_partial":      "Completed — partly paid",
 }
 
 // requestStatusText is the status as a person reads it; an unknown status is

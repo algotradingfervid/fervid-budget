@@ -1876,7 +1876,7 @@ test.describe('D · settlement outcomes', () => {
       await expect(
         page.locator('.rh-status .pill.completed-partial'),
         'a written-off balance stays visible for the life of the record'
-      ).toHaveText('Completed — partial accepted');
+      ).toHaveText('Completed — partly paid');
       await expect(
         page.locator('ol.thread li').filter({ hasText: `Balance written off ${runId}` }),
         'and the note the manager left is in the history'

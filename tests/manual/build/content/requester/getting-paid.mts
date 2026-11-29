@@ -19,7 +19,7 @@ export default page({
         [`**Approved — awaiting payment**`, `Your approver signed it. Nobody in Accounts has claimed it yet.`, `Accounts`],
         [`**With Accounts — taken by …**`, `An accountant has claimed the request and is working on it; the pill names them. Nobody else can pay it while they hold it.`, `That accountant`],
         [`**Completed**`, `The payment has been recorded and covers what was approved.`, `Nothing pending`],
-        [`**Completed — partial accepted**`, `Less was paid than approved, and your approver agreed to close it anyway.`, `Nothing pending`],
+        [`**Completed — partly paid**`, `Less was paid than approved, and the rest will not be paid: your approver accepted the shortfall, or the balance was closed with a reason.`, `Nothing pending`],
       ],
     ),
 
@@ -68,7 +68,7 @@ export default page({
         [`**Difference · agreed deduction or adjustment · confirmed settled by Accounts**`, `The request is **Completed**, but less than the approved figure was paid. Accounts declared the obligation discharged and recorded why; nothing more is owed.`],
         [`**Still owed to the payee · awaiting manager decision**`, `A genuine shortfall. The balance has not been paid, and the request has gone to your approver to decide what happens to it.`],
         [`**Still owed to the payee · remaining approved balance**`, `An installment. Part has been paid and the rest is still payable under the same approval.`],
-        [`**Balance written off · shortfall accepted by …**`, `Your approver, named in the row, accepted the shortfall and the request closed as **Completed — partial accepted**.`],
+        [`**Balance written off · shortfall accepted by …**`, `Your approver, named in the row, accepted the shortfall and the request closed as **Completed — partly paid**.`],
       ],
     ),
 
@@ -77,8 +77,8 @@ export default page({
        the accountant's name and the words **provided this settlement reason**, their sentence
        beneath it. A shortfall review turns the status to **Partial — manager review** and sends the
        request to your approver, who can choose **Keep balance payable** so the rest can be paid in
-       another installment, **Accept and close** so the request ends as **Completed — partial
-       accepted**, or **Raise a concern** with Accounts. While a concern is open the pill reads
+       another installment, **Accept and close** so the request ends as **Completed — partly
+       paid**, or **Raise a concern** with Accounts. While a concern is open the pill reads
        **Partial — under discussion**.`),
 
     warning(`Nobody can pay more than was approved. An attempt to is refused outright, with a message
@@ -136,7 +136,7 @@ export default page({
 
     section(`The end of the story`),
 
-    prose(`**Completed** and **Completed — partial accepted** are both terminal: there is nothing
+    prose(`**Completed** and **Completed — partly paid** are both terminal: there is nothing
        further to do, and the waiting sentence says **Nothing pending**. The request stays readable
        for good, with its whole history — submission, approval, reservation, payment — in one
        stream.`),

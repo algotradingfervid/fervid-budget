@@ -261,8 +261,8 @@ if not done(V14, '02-accept-shortfall'):
     login('mira@demo.fervid.local', 'DemoPass2026!')
     goto(shortfall_accept_req)
     with scene(V14, '02-accept-shortfall', 'Manager accepts shortfall and writes off balance',
-               'Mira reviews the penalty justification. Agreeing that the remaining three thousand rupees is no longer owed, she clicks Accept and close. This permanently closes the request as Completed with partial accepted.',
-               expected='Completed — partial accepted'):
+               'Mira reviews the penalty justification. Agreeing that the remaining three thousand rupees is no longer owed, she clicks Accept and close. This permanently closes the request as Completed, partly paid.',
+               expected='Completed — partly paid'):
         click('link', 'Decide the partial payment')
         click('button', 'Accept and close')
         fill('Note', 'Confirmed penalty deduction with project coordinator. Shortfall accepted.')

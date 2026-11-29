@@ -291,8 +291,16 @@ func recoverableCategoryAudit(name string, requiresProject, requiresCounterparty
 	return map[string]any{"name": name, "requires_project": requiresProject, "requires_counterparty": requiresCounterparty, "active": active, "sort_order": sortOrder}
 }
 
+// BuiltIn reports whether c is the Employee advance category, which the
+// employee advance request type depends on by its code. It can be deactivated
+// but never deleted.
+func (c RecoverableCategory) BuiltIn() bool {
+	return c.Code == employeeAdvanceCategory
+}
+
 // DeleteRecoverableCategory removes a category that no request uses yet, such
-// as one added by mistake. A category in use is refused with ErrForbidden and
+// as one added by mistake. The built-in Employee advance category is always
+// refused (ADM-15). A category in use is refused with ErrForbidden and
 // the number of requests using it; deactivating it is the way to retire it. The
 // check runs in the same transaction as the delete, because the database has no
 // foreign key that would stop a delete from orphaning requests. The count is
@@ -304,13 +312,17 @@ func (s *Store) DeleteRecoverableCategory(ctx context.Context, actor User, id in
 	}
 	defer tx.Rollback()
 
-	var name string
-	err = tx.QueryRowContext(ctx, `SELECT name FROM recoverable_categories WHERE id=?`, id).Scan(&name)
+	var c RecoverableCategory
+	err = tx.QueryRowContext(ctx, `SELECT name,code FROM recoverable_categories WHERE id=?`, id).Scan(&c.Name, &c.Code)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
+	}
+	name := c.Name
+	if c.BuiltIn() {
+		return fmt.Errorf("%w: %s is built in: employee advance requests depend on it, so it cannot be deleted. Deactivate it instead by unticking Active.", ErrForbidden, name)
 	}
 	var inUse int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests WHERE recoverable_category_id=?`, id).Scan(&inUse); err != nil {

@@ -31,6 +31,7 @@
           <label for="cf-{{.Key}}">{{.Label}}</label>
           {{$current := index $.Config .Key}}
           <select id="cf-{{.Key}}" name="{{.Key}}">
+            {{if not (.HasOption $current)}}<option value="{{$current}}" selected>{{$current}} (not a known choice)</option>{{end}}
             {{range .Options}}<option value="{{.Value}}" {{select $current .Value}}>{{.Label}}</option>{{end}}
           </select>
         {{else}}
@@ -117,11 +118,14 @@
            There is no confirm() dialog because the server is the guard: it counts
            the requests that use the category and refuses the delete with that
            count, so the "In use" figure only forecasts the answer. A refused
-           delete tells the reader to deactivate the category instead. */}}
+           delete tells the reader to deactivate the category instead. The
+           built-in Employee advance category has no Delete at all (ADM-15). */}}
       {{if or ($.Perms.Can "recoverable_category" "edit") ($.Perms.Can "recoverable_category" "delete")}}
       <td class="actions-cell" data-label="Actions">
         {{if $.Perms.Can "recoverable_category" "edit"}}<button form="rc-{{.ID}}" class="btn small outline" type="submit">Save<span class="sr-only"> {{.Name}}</span></button>{{end}}
-        {{if $.Perms.Can "recoverable_category" "delete"}}
+        {{if and ($.Perms.Can "recoverable_category" "delete") .BuiltIn}}
+        <span class="hint">Built in: employee advances need it. Untick Active to retire it.</span>
+        {{else if $.Perms.Can "recoverable_category" "delete"}}
         <form method="post" action="/configuration/recoverable-categories/{{.ID}}/delete">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <button class="btn small danger" type="submit">Delete<span class="sr-only"> {{.Name}}</span></button>
@@ -342,6 +346,7 @@
     <div class="row-end"></div>
     {{if not $ro}}<div class="stack-8" style="margin-top:10px"><button class="btn primary" type="submit">Save email settings</button></div>{{end}}
   </form>
+  {{if not $ro}}
   <form method="post" action="/admin/notifications/test" style="margin-top:10px">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="form-grid">
@@ -349,6 +354,7 @@
       <div class="field span-4 m-half" style="align-self:end"><button class="btn outline" type="submit">Send a test email</button></div>
     </div>
   </form>
+  {{end}}
 </fieldset>
 
 <div class="table-wrap"><table class="t-cards">

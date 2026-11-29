@@ -344,10 +344,11 @@ func (s *Store) ListMonthPlans(ctx context.Context) ([]MonthPlan, error) {
 	return out, rows.Err()
 }
 
-// The two refusals of a lock or unlock that the grid explains in place.
+// The refusals of a lock or unlock that the grid explains in place.
 var (
 	ErrLockReasonRequired = fmt.Errorf("%w: a reason is required to lock or unlock a month", ErrValidation)
 	ErrMonthNotLocked     = fmt.Errorf("%w: the month is not locked", ErrValidation)
+	ErrMonthAlreadyLocked = fmt.Errorf("%w: the month is already locked", ErrValidation)
 )
 
 // checkLockInput refuses a lock or unlock of an invalid month or without a reason.
@@ -362,7 +363,8 @@ func checkLockInput(month, reason string) error {
 }
 
 // LockMonth locks a month so no budget or payment in it can change. A reason
-// is required. Locking never creates a month plan: a month without one is
+// is required, and a month that is already locked is refused
+// (ErrMonthAlreadyLocked). Locking never creates a month plan: a month without one is
 // listed by its lock alone.
 func (s *Store) LockMonth(ctx context.Context, actor User, month, reason string) error {
 	if err := checkLockInput(month, reason); err != nil {
@@ -375,9 +377,17 @@ func (s *Store) LockMonth(ctx context.Context, actor User, month, reason string)
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO month_locks(month,locked_by,reason) VALUES(?,?,?)
-		ON CONFLICT(month) DO UPDATE SET locked_by=excluded.locked_by, locked_at=CURRENT_TIMESTAMP, reason=excluded.reason`, month, actor.ID, reason); err != nil {
+	// A month already locked keeps its first lock: who, when and why
+	// (ADM-12). The grid names that lock in its refusal.
+	res, err := tx.ExecContext(ctx, `INSERT INTO month_locks(month,locked_by,reason) VALUES(?,?,?)
+		ON CONFLICT(month) DO NOTHING`, month, actor.ID, reason)
+	if err != nil {
 		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrMonthAlreadyLocked
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE budget_months SET status='locked', updated_at=CURRENT_TIMESTAMP WHERE month=?`, month); err != nil {
 		return err
