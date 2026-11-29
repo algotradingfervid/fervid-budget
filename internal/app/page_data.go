@@ -72,6 +72,7 @@ type PageData struct {
 	MonthPlans           []store.MonthPlan
 	Audit                []store.AuditEntry
 	Reports              []store.ReportRow
+	ReportPage           reportPage
 	StatutoryReport      *StatutoryReportView // Reports → Statutory (CR-03/05)
 	Summary              ReportSummary
 	Backups              []string
@@ -128,6 +129,7 @@ type PageData struct {
 	PermMatrix     []permRow
 	RoleUserCounts map[int64]int
 	NewRole        newRoleForm
+	CopyRole       newRoleForm
 	RolePosted     *postedRole
 
 	// Users screen.
@@ -139,6 +141,7 @@ type PageData struct {
 	// worked out once so the button and the sheet agree with the route.
 	CanReassignApprover bool
 	NewUser             newUserForm
+	EditUser            editUserForm
 	// MarkUrgent is the requester's "Mark as urgent" window (verbal_mark.go);
 	// nil when the reader may not use it on this request.
 	MarkUrgent *markUrgentSheet

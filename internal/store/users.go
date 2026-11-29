@@ -92,6 +92,29 @@ func (s *Store) createUserWithRoles(ctx context.Context, actorID int64, email, n
 	return id, nil
 }
 
+// UserRoleSets maps every user who holds a role to the set of role ids they
+// hold, in one query: the Users and Roles screens read it instead of asking
+// for each user's roles in turn.
+func (s *Store) UserRoleSets(ctx context.Context) (map[int64]map[int64]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT user_id,role_id FROM user_roles`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	sets := map[int64]map[int64]bool{}
+	for rows.Next() {
+		var userID, roleID int64
+		if err := rows.Scan(&userID, &roleID); err != nil {
+			return nil, err
+		}
+		if sets[userID] == nil {
+			sets[userID] = map[int64]bool{}
+		}
+		sets[userID][roleID] = true
+	}
+	return sets, rows.Err()
+}
+
 // EnsureUser creates the user unless one with this email already exists.
 func (s *Store) EnsureUser(ctx context.Context, email, name, hash, role string) error {
 	var id int64

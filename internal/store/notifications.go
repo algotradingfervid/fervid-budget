@@ -206,27 +206,63 @@ func (s *Store) SetNotificationSetting(ctx context.Context, actor User, in Notif
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `UPDATE notification_settings SET
+	was, err := notificationRuleTx(ctx, tx, in.Event)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE notification_settings SET
 		email_enabled=?, to_recipients=?, cc_recipients=?,
 		include_requester=?, include_manager=?, include_accounts=?,
 		subject_template=?, body_template=? WHERE event=?`,
 		boolInt(in.EmailEnabled), strings.TrimSpace(in.ToRecipients), strings.TrimSpace(in.CcRecipients),
 		boolInt(in.IncludeRequester), boolInt(in.IncludeManager), boolInt(in.IncludeAccounts),
-		in.SubjectTemplate, in.BodyTemplate, in.Event)
-	if err != nil {
+		in.SubjectTemplate, in.BodyTemplate, in.Event); err != nil {
 		return classify(err)
 	}
-	if n, err := res.RowsAffected(); err != nil {
+	now, err := notificationRuleTx(ctx, tx, in.Event)
+	if err != nil {
 		return err
-	} else if n == 0 {
-		return ErrNotFound
 	}
-	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
-		Action: "update", EntityType: "notification_setting",
-		Summary: "Updated notification rule " + in.Event}); err != nil {
+	// A save that changes nothing rolls back and is not audited.
+	before, after := notificationRuleChange(was, now)
+	if len(after) == 0 {
+		return nil
+	}
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "update", "notification_setting", nil,
+		"Updated notification rule "+in.Event).withChange(before, after)); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// notificationRuleTx reads one event's notification rule inside tx, or
+// ErrNotFound.
+func notificationRuleTx(ctx context.Context, tx *sql.Tx, event string) (NotificationSetting, error) {
+	return scanNotificationSetting(tx.QueryRowContext(ctx, notificationSettingSelect+` WHERE event=?`, event))
+}
+
+// notificationRuleChange is the audit before and after of a notification rule
+// edit: only the editable fields that differ, by column name.
+func notificationRuleChange(was, now NotificationSetting) (before, after map[string]any) {
+	before, after = map[string]any{}, map[string]any{}
+	for _, f := range []struct {
+		column   string
+		was, now any
+	}{
+		{"email_enabled", was.EmailEnabled, now.EmailEnabled},
+		{"to_recipients", was.ToRecipients, now.ToRecipients},
+		{"cc_recipients", was.CcRecipients, now.CcRecipients},
+		{"include_requester", was.IncludeRequester, now.IncludeRequester},
+		{"include_manager", was.IncludeManager, now.IncludeManager},
+		{"include_accounts", was.IncludeAccounts, now.IncludeAccounts},
+		{"subject_template", was.SubjectTemplate, now.SubjectTemplate},
+		{"body_template", was.BodyTemplate, now.BodyTemplate},
+	} {
+		if f.was != f.now {
+			before[f.column], after[f.column] = f.was, f.now
+		}
+	}
+	return before, after
 }
 
 // UsersWithPermission resolves a resource/action pair to the active users who

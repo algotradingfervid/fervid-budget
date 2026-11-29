@@ -4,8 +4,6 @@ package app
 // approver, and creating or editing one user.
 
 import (
-	"context"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -25,6 +23,10 @@ type newUserForm struct {
 	RoleIDs map[int64]bool
 }
 
+// userCeilingRefusal is the sentence for a user create or edit the role
+// ceiling refuses.
+const userCeilingRefusal = "You can only manage users whose roles are all within your own permissions. The Admin role is given and changed by an administrator."
+
 // users shows the users screen.
 func (a *App) users(w http.ResponseWriter, r *http.Request) {
 	data, err := a.usersPageData(r)
@@ -35,22 +37,60 @@ func (a *App) users(w http.ResponseWriter, r *http.Request) {
 	a.render(w, r, "users", data)
 }
 
+// editUserForm is one user's edit sheet when a save is refused: shown open
+// with the error and what was posted. As on the Add user sheet, a typed
+// password is never sent back to the page.
+type editUserForm struct {
+	ID                int64
+	Error             string
+	Name              string
+	Active            bool
+	RoleIDs           map[int64]bool
+	DefaultApproverID int64
+	PasswordTyped     bool
+}
+
 // refuseNewUser answers a refused create with the users screen and the Add
-// user drawer still open (status 400), so the admin can correct the form
-// instead of losing it on an error page.
-func (a *App) refuseNewUser(w http.ResponseWriter, r *http.Request, message string, roleIDs []int64) {
+// user drawer still open, so the admin can correct the form instead of losing
+// it on an error page.
+func (a *App) refuseNewUser(w http.ResponseWriter, r *http.Request, status int, message string, roleIDs []int64) {
 	data, err := a.usersPageData(r)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	ticked := make(map[int64]bool, len(roleIDs))
-	for _, id := range roleIDs {
-		ticked[id] = true
-	}
 	data.NewUser = newUserForm{Open: true, Error: message, Email: r.FormValue("email"), Name: r.FormValue("name"),
-		Active: r.FormValue("active") == "on", RoleIDs: ticked}
-	a.renderStatus(w, r, http.StatusBadRequest, "users", data)
+		Active: r.FormValue("active") == "on", RoleIDs: idSet(roleIDs)}
+	a.renderStatus(w, r, status, "users", data)
+}
+
+// refuseUserEdit answers a refused edit with the users screen and that user's
+// edit sheet open again with the reason and what was posted.
+func (a *App) refuseUserEdit(w http.ResponseWriter, r *http.Request, status int, message string, id int64, roleIDs []int64) {
+	data, err := a.usersPageData(r)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	data.EditUser = editUserForm{ID: id, Error: message, Name: r.FormValue("name"), Active: r.FormValue("active") == "on",
+		RoleIDs: idSet(roleIDs), DefaultApproverID: parseID(r.FormValue("default_approver_id")), PasswordTyped: r.FormValue("password") != ""}
+	a.renderStatus(w, r, status, "users", data)
+}
+
+// userRefusal is the status and sentence for a user create or edit the store
+// refused for a reason the admin can act on, and false for any other failure
+// (a user that does not exist, a database error).
+func userRefusal(err error) (int, string, bool) {
+	return adminRefusal(err, "A user with this email address already exists. Use a different email or edit the existing user.", userCeilingRefusal)
+}
+
+// idSet is ids as a set, for ticking the posted checkboxes again.
+func idSet(ids []int64) map[int64]bool {
+	set := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
+	}
+	return set
 }
 
 // usersPageData is the users screen's data: every user, every role, the
@@ -68,7 +108,7 @@ func (a *App) usersPageData(r *http.Request) (PageData, error) {
 	if err != nil {
 		return PageData{}, err
 	}
-	assigned, err := a.userRoleSets(r.Context(), users)
+	assigned, err := a.st.UserRoleSets(r.Context())
 	if err != nil {
 		return PageData{}, err
 	}
@@ -86,29 +126,11 @@ func (a *App) usersPageData(r *http.Request) (PageData, error) {
 	}, nil
 }
 
-// userRoleSets maps each user's id to the set of role ids they hold. It reads
-// the roles one user at a time.
-func (a *App) userRoleSets(ctx context.Context, users []store.User) (map[int64]map[int64]bool, error) {
-	sets := make(map[int64]map[int64]bool, len(users))
-	for _, u := range users {
-		roles, err := a.st.UserRoles(ctx, u.ID)
-		if err != nil {
-			return nil, err
-		}
-		set := map[int64]bool{}
-		for _, role := range roles {
-			set[role.ID] = true
-		}
-		sets[u.ID] = set
-	}
-	return sets, nil
-}
-
 // userSave creates a user (no id) or updates one: name, email, active flag,
 // password (optional on update), roles and, for an existing user, the default
 // approver. Creating needs user:create and editing needs user:edit; the route
-// only checks that the caller has one of the two. A refused create keeps the
-// Add user drawer open with the reason. The save is audited.
+// only checks that the caller has one of the two. A refused create or edit
+// keeps its sheet open with the reason. The save is audited.
 func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 	id := parseID(r.FormValue("id"))
 	if !a.canSave(r, "user", id) {
@@ -121,16 +143,32 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 			roleIDs = append(roleIDs, v)
 		}
 	}
+	// A refusal the admin can act on shows the Users screen again with the
+	// sheet they submitted open, the reason and what they typed. That screen
+	// lists every user, so a caller who may not view it gets the reason on the
+	// error page instead.
+	refuse := func(status int, message string) {
+		if !a.auth.Can(auth.CurrentUser(r), "user", "view") {
+			a.respondError(w, r, status, message, nil)
+		} else if id == 0 {
+			a.refuseNewUser(w, r, status, message, roleIDs)
+		} else {
+			a.refuseUserEdit(w, r, status, message, id, roleIDs)
+		}
+	}
+	refuseStoreError := func(err error) {
+		if status, message, ok := userRefusal(err); ok {
+			refuse(status, message)
+			return
+		}
+		a.respondStoreError(w, r, err)
+	}
 	// The password rules (12 to 72 characters, a letter and a digit) are
 	// shared with the password-reset form; a refusal is a sentence for the form.
 	hash := ""
 	if pw := r.FormValue("password"); pw != "" {
 		if err := auth.ValidatePassword(pw); err != nil {
-			if id == 0 {
-				a.refuseNewUser(w, r, err.Error(), roleIDs)
-				return
-			}
-			a.respondError(w, r, http.StatusBadRequest, err.Error(), nil)
+			refuse(http.StatusBadRequest, err.Error())
 			return
 		}
 		var err error
@@ -145,11 +183,11 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 	var savedID int64
 	if id == 0 {
 		if hash == "" {
-			a.refuseNewUser(w, r, "A password is required.", roleIDs)
+			refuse(http.StatusBadRequest, "A password is required.")
 			return
 		}
 		if len(roleIDs) == 0 {
-			a.refuseNewUser(w, r, "Choose at least one role for the new user.", roleIDs)
+			refuse(http.StatusBadRequest, "Choose at least one role for the new user.")
 			return
 		}
 		savedID, err = a.st.CreateManagedUser(r.Context(), auth.CurrentUser(r), r.FormValue("email"), r.FormValue("name"), hash, active, roleIDs)
@@ -158,7 +196,7 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 		// The role ceiling and last-administrator checks come first, so the
 		// confirmation below is never shown for a change that would be refused.
 		if err := a.st.CheckUserChange(r.Context(), current, id, roleIDs, active); err != nil {
-			a.respondStoreError(w, r, err)
+			refuseStoreError(err)
 			return
 		}
 		// Deactivating someone that open requests still wait on first shows a
@@ -183,11 +221,7 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 		savedID = id
 	}
 	if err != nil {
-		if id == 0 && errors.Is(err, store.ErrDuplicate) {
-			a.refuseNewUser(w, r, "A user with this email address already exists. Use a different email or edit the existing user.", roleIDs)
-			return
-		}
-		a.respondStoreError(w, r, err)
+		refuseStoreError(err)
 		return
 	}
 	// SaveUser audits an edit itself, in its own transaction; a new user is
