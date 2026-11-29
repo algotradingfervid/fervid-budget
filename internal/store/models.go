@@ -495,6 +495,7 @@ type Request struct {
 	VendorID                  *int64
 	Vendor                    string // COALESCE(vendors.name, vendor_payee) — the display payee
 	VendorGSTIN               string
+	VendorInactive            bool   // the vendor is deactivated; its open requests can still be paid (R2-19)
 	VendorPayee               string // snapshot; the only payee for reimbursement / employee advance
 	ShortTitle                string
 	Amount                    int64

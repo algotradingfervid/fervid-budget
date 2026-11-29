@@ -495,7 +495,8 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
 
   matrixTest('TC-A-M29', 'vendor:view', () => [
     { id: 'RT-45', method: 'GET', path: () => '/vendors', gate: 'vendor:view' },
-    { id: 'RT-47', method: 'GET', path: () => '/vendors/search?q=a', gate: 'vendor:view' },
+    // R2-4: holders of request:create may search vendor names too.
+    { id: 'RT-47', method: 'GET', path: () => '/vendors/search?q=a', gate: 'vendor:view', over: { 'C-req': 200 } },
     { id: 'RT-48', method: 'GET', path: () => `/vendors/${W.vendorId}`, gate: 'vendor:view' }
   ]);
   matrixTest('TC-A-M30', 'vendor:create', () => [

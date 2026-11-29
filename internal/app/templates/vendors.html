@@ -68,29 +68,43 @@
       <tr><td colspan="7" class="empty">No vendors match these filters.</td></tr>
       {{end}}
     </tbody>
+    {{/* The totals are over every vendor the filter matches, from SQL, not
+         the rows on this page; a reader who may not see a column sees
+         Restricted here too. */}}
     <tfoot>
       <tr>
-        <td data-label="">{{len .Vendors}} shown of {{.VendorStats.Total}}</td>
+        <td data-label="">{{len .Vendors}} shown of {{.VendorTotals.Count}}</td>
         <td class="d-only" data-label=""></td><td class="d-only" data-label=""></td><td class="d-only" data-label=""></td>
-        <td class="num" data-label="Paid this year">{{money .VendorPaidTotal}}</td>
-        <td class="c" data-label="Open">{{.VendorOpenTotal}}</td>
+        <td class="num" data-label="Paid this year">{{if .VendorTotals.PaidVisible}}{{money .VendorTotals.PaidThisYear}}{{else}}Restricted{{end}}</td>
+        <td class="c" data-label="Open">{{if .VendorTotals.RequestsVisible}}{{.VendorTotals.OpenRequests}}{{else}}Restricted{{end}}</td>
         <td class="d-only" data-label=""></td>
       </tr>
     </tfoot>
   </table>
 </div>
+{{/* Paging repeats every filter, so a page boundary never widens the set. */}}
+{{if or .Page.Truncated .Page.Offset}}
+<div class="cluster" style="margin-top:14px">
+  <span class="muted small">Showing {{if .Vendors}}{{add .Page.Offset 1}}–{{add .Page.Offset (len .Vendors)}}{{else}}0{{end}} of {{.Page.Total}}</span>
+  <span class="row-end"></span>
+  {{if .Page.Offset}}<a class="btn outline" href="/vendors?q={{urlquery .Query}}&amp;type={{urlquery .VendorType}}&amp;category={{urlquery .VendorCategory}}&amp;status={{urlquery .Status}}&amp;gap={{urlquery .VendorGap}}&amp;offset={{sub0 .Page.Offset .Page.Limit}}">← Previous</a>{{end}}
+  {{if .Page.Truncated}}<a class="btn outline" href="/vendors?q={{urlquery .Query}}&amp;type={{urlquery .VendorType}}&amp;category={{urlquery .VendorCategory}}&amp;status={{urlquery .Status}}&amp;gap={{urlquery .VendorGap}}&amp;offset={{add .Page.Offset (len .Vendors)}}">Next →</a>{{end}}
+</div>
+{{end}}
 {{template "bottom" .}}
 {{end}}
 
 {{/* Vendor combobox options: an htmx fragment, not a page. It starts at
      .combo-list and never at "top", so it can be swapped straight into the
      request form's picker. SearchVendors returns no bank details to anyone, so
-     the picker cannot become a side door onto the restricted block. The
-     add-a-vendor row is offered only to a caller who may create vendors,
-     because a link that ends in a 403 is worse than no link. */}}
+     the picker cannot become a side door onto the restricted block. A caller
+     without vendor:view (a requester, R2-4) gets names only and no link into
+     the vendor master. The add-a-vendor row is offered only to a caller who
+     may create vendors, because a link that ends in a 403 is worse than no
+     link. */}}
 {{define "vendor_combo_options"}}<div class="combo-list" role="listbox" aria-label="Vendor results">
-{{range .Vendors}}<a class="co" role="option" href="/vendors/{{.ID}}" data-id="{{.ID}}" data-name="{{if .DisplayName}}{{.DisplayName}}{{else}}{{.Name}}{{end}}"><span class="co-main"><b>{{if .DisplayName}}{{.DisplayName}}{{else}}{{.Name}}{{end}}</b><small>{{if and .DisplayName (ne .DisplayName .Name)}}{{.Name}} · {{end}}{{if .GSTIN}}{{.GSTIN}}{{else}}No GSTIN{{end}}{{if .City}} · {{.City}}{{end}}</small></span></a>
-{{else}}<span class="co"><span class="co-main"><b>{{if .Query}}No vendor matches “{{.Query}}”{{else}}Type a name, GSTIN or city{{end}}</b><small>Only active vendors can be picked.</small></span></span>
+{{$full := .Perms.Can "vendor" "view"}}{{range .Vendors}}<a class="co" role="option" href="{{if $full}}/vendors/{{.ID}}{{else}}#vendor{{end}}" data-id="{{.ID}}" data-name="{{if .DisplayName}}{{.DisplayName}}{{else}}{{.Name}}{{end}}"><span class="co-main"><b>{{if .DisplayName}}{{.DisplayName}}{{else}}{{.Name}}{{end}}</b>{{if $full}}<small>{{if and .DisplayName (ne .DisplayName .Name)}}{{.Name}} · {{end}}{{if .GSTIN}}{{.GSTIN}}{{else}}No GSTIN{{end}}{{if .City}} · {{.City}}{{end}}</small>{{else if and .DisplayName (ne .DisplayName .Name)}}<small>{{.Name}}</small>{{end}}</span></a>
+{{else}}<span class="co"><span class="co-main"><b>{{if .Query}}No vendor matches “{{.Query}}”{{else if $full}}Type a name, GSTIN or city{{else}}Type a vendor name{{end}}</b><small>Only active vendors can be picked.</small></span></span>
 {{end}}{{if .Perms.Can "vendor" "create"}}<a class="co co-add" href="/vendors/new">＋ Add a new vendor</a>{{end}}
 </div>{{end}}
 
@@ -124,6 +138,7 @@
   {{with index $e "gstin"}}<li><a href="#v-gst">{{.}}</a></li>{{end}}
   {{with index $e "pan"}}<li><a href="#v-pan">{{.}}</a></li>{{end}}
   {{with index $e "tds_rate"}}<li><a href="#v-rate">{{.}}</a></li>{{end}}
+  {{with index $e "email"}}<li><a href="#v-email">{{.}}</a></li>{{end}}
   {{with index $e "bank_account_number"}}<li><a href="#b-acc">{{.}}</a></li>{{end}}
   {{with index $e "bank_ifsc"}}<li><a href="#b-ifsc">{{.}}</a></li>{{end}}
   {{with index $e "default_payment_mode"}}<li><a href="#b-mode">{{.}}</a></li>{{end}}
@@ -150,7 +165,7 @@
       <div class="field span-6 m-half"><label for="v-status">Status</label><select id="v-status" name="status">
         <option value="active" {{select .Vendor.Status "active"}}>Active</option>
         <option value="inactive" {{select .Vendor.Status "inactive"}}>Inactive</option>
-      </select><span class="hint">Inactive vendors disappear from new requests but stay on old ones.</span></div>
+      </select><span class="hint">Inactive vendors disappear from new requests but stay on old ones, which can still be paid.</span></div>
     </div>
   </fieldset>
 
@@ -178,7 +193,7 @@
     <div class="form-grid">
       <div class="field span-4 m-half"><label for="v-person">Contact person</label><input id="v-person" name="contact_person" value="{{.Vendor.ContactPerson}}"></div>
       <div class="field span-4 m-half"><label for="v-phone">Phone</label><input id="v-phone" class="num" name="phone" value="{{.Vendor.Phone}}"></div>
-      <div class="field span-4"><label for="v-email">Email</label><input id="v-email" type="email" name="email" value="{{.Vendor.Email}}"></div>
+      <div class="field span-4"><label for="v-email">Email</label><input id="v-email" type="email" name="email" value="{{.Vendor.Email}}" {{with index .VendorFieldErrors "email"}}aria-invalid="true" aria-describedby="v-email-error"{{end}}>{{with index .VendorFieldErrors "email"}}<span id="v-email-error" class="field-error">{{.}}</span>{{end}}</div>
       <div class="field span-12"><label for="v-addr">Billing address</label><textarea id="v-addr" name="address">{{.Vendor.Address}}</textarea></div>
       <div class="field span-4 m-half"><label for="v-city">City</label><input id="v-city" name="city" value="{{.Vendor.City}}"></div>
       <div class="field span-4 m-half"><label for="v-state">State</label><input id="v-state" name="state" value="{{.Vendor.State}}"></div>

@@ -233,10 +233,11 @@ func TestR1UXVendorIsRequiredOnTheClientAndRefusedInASentence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The requester has no vendor:view, so every vendor form gives a plain select.
+	// The requester has no vendor:view but may search vendor names (R2-4), so
+	// every vendor form gives the combobox, and its no-script select is required.
 	s.login(requester.Email, "RequesterPass123")
 	for _, path := range []string{"/requests/new?type=vendor_invoice", "/requests/new?type=vendor_advance", fmt.Sprintf("/requests/%d/edit", id)} {
-		mustContain(t, path, s.get(path), `<select id="vendor" name="vendor_id" required`)
+		mustContain(t, path, s.get(path), `class="combo-input"`, `<select id="vendor-plain" name="vendor_id" required>`)
 	}
 	// Positive control: a type without a vendor has no vendor control at all.
 	mustNotContain(t, "reimbursement form", s.get("/requests/new?type=reimbursement"), `name="vendor_id"`)

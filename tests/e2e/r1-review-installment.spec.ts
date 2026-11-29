@@ -1,5 +1,5 @@
 import type { Browser, Page } from '@playwright/test';
-import { test, expect, admin, approveOnSheet, capturePageErrors, createUser, login, today } from './fixtures';
+import { test, expect, admin, approveOnSheet, capturePageErrors, createUser, login, today, pickVendor } from './fixtures';
 
 /**
  * Bug-hunt round 1, review side, driven from the frontend:
@@ -49,7 +49,7 @@ async function raiseInvoice(page: Page, o: { title: string; project: string; hea
   await page.locator('#project').selectOption({ label: o.project });
   await expect(page.locator('#head option').filter({ hasNotText: `${o.project} /` })).toHaveCount(1);
   await page.locator('#head').selectOption({ label: `${o.project} / ${o.head}` });
-  await page.locator('select#vendor').selectOption({ label: o.vendor });
+  await pickVendor(page, o.vendor);
   await page.getByLabel('Amount').fill(o.amount);
   await page.getByLabel('Invoice number').fill(`INV-${o.title}`);
   await page.getByLabel('Invoice date').fill(today());

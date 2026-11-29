@@ -34,7 +34,7 @@
   <dl class="dl">
     <div><dt>Approved amount</dt><dd class="big">{{money (approvedOf .Request2)}}</dd></div>
     <div><dt>Approved by</dt><dd>{{.Request2.ApprovedByName}}{{if .Request2.ApprovedAt}} · {{datep .Request2.ApprovedAt}}{{end}}</dd></div>
-    <div><dt>Payee</dt><dd>{{.Request2.Vendor}}</dd></div>
+    <div><dt>Payee</dt><dd>{{.Request2.Vendor}}{{if .Request2.VendorInactive}} <span class="pill warn no-dot">Vendor inactive</span>{{end}}</dd></div>
     <div>
       <dt>Charge to</dt>
       <dd>{{if eq .Request2.Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span> Not charged to a budget{{if .Request2.Project}} · {{.Request2.Project}}{{end}}{{else}}{{.Request2.Project}} / {{.Request2.Head}}{{end}}</dd>

@@ -152,8 +152,8 @@ type PageData struct {
 	Vendor           store.Vendor
 	VendorStats      store.VendorStats
 	VendorCategories []string
-	VendorPaidTotal  int64
-	VendorOpenTotal  int
+	VendorTotals     store.VendorListTotals
+	VendorQuery      string // the request form's no-JavaScript vendor search (vendor_q)
 	VendorType       string
 	VendorCategory   string
 	VendorGap        string

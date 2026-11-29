@@ -10,7 +10,7 @@
  * socket) are listed as NOT RUN in the test-case document, not faked here.
  */
 import { expect, test as base, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { admin, approveOnSheet, ensureVendor, login, settlePayment, today } from './fixtures';
+import { admin, approveOnSheet, ensureVendor, login, settlePayment, today, pickVendor } from './fixtures';
 import {
   asRole,
   signIn,
@@ -63,7 +63,7 @@ async function raiseRequest(
   await requesterPage.locator('#project').selectOption({ label: 'Operations' });
   await expect(requesterPage.locator('#head option').filter({ hasNotText: 'Operations /' })).toHaveCount(1);
   await requesterPage.locator('#head').selectOption({ label: 'Operations / Office Rent' });
-  await requesterPage.locator('#vendor').selectOption({ label: opts.vendorName });
+  await pickVendor(requesterPage, opts.vendorName);
   await requesterPage.getByLabel('Amount').fill(opts.amount);
   await requesterPage.getByLabel('Invoice number').fill(opts.invoiceNo);
   await requesterPage.getByLabel('Invoice date').fill('2026-07-18');

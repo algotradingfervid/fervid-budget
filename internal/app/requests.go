@@ -112,7 +112,7 @@ func (a *App) requestNew(w http.ResponseWriter, r *http.Request) {
 		data.Request2.RecoverableCategory = normalizeRecoverableCategory("", kind, data.Categories)
 	}
 	data.RecCategory = resolveRecoverableCategory(data.Request2.RecoverableCategory, data.Categories)
-	if data.Vendors, err = a.vendorChoices(r, kind); err != nil {
+	if err = a.setVendorChoices(r, &data, kind); err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
@@ -300,9 +300,7 @@ func (a *App) setFormType(r *http.Request, data *PageData, kind, category string
 	data.FormType = kind
 	data.Categories = categoriesForType(kind, data.Categories)
 	data.RecCategory = resolveRecoverableCategory(category, data.Categories)
-	var err error
-	data.Vendors, err = a.vendorChoices(r, kind)
-	return err
+	return a.setVendorChoices(r, data, kind)
 }
 
 // requestFromInput copies the posted fields into a store.Request, the shape
@@ -418,17 +416,6 @@ func (a *App) requestDuplicateCheck(w http.ResponseWriter, r *http.Request) {
 // requester (the store applies the same rule when saving).
 func payeeIsRequester(t string) bool {
 	return t == "reimbursement" || t == "employee_advance"
-}
-
-// vendorChoices lists the active vendors for the form's plain vendor <select>,
-// used when the search box cannot run (no JavaScript, or no vendor:view
-// permission for /vendors/search). Types without a vendor get nil.
-func (a *App) vendorChoices(r *http.Request, formType string) ([]store.Vendor, error) {
-	if formType != "vendor_invoice" && formType != "vendor_advance" {
-		return nil, nil
-	}
-	return a.st.ListVendors(r.Context(), store.VendorListOptions{Status: "active", Limit: 500},
-		a.auth.Permissions(auth.CurrentUser(r)))
 }
 
 // requestInput reads every field the request form can show, whether or not
