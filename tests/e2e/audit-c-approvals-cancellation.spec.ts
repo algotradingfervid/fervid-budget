@@ -251,7 +251,7 @@ function refused(probe: Probe, what: string) {
   expect([400, 403], `${what}: expected a refusal, got ${probe.outcome} ${probe.body.slice(0, 200)}`).toContain(
     probe.status
   );
-  expect(probe.body, `${what}: refused for the request's state, not for an out-of-date revision`).not.toContain(
+  expect(probe.body.toLowerCase(), `${what}: refused for the request's state, not for an out-of-date revision`).not.toContain(
     'this request changed; reload'
   );
 }
@@ -1397,7 +1397,10 @@ test.describe('the cancellation flow', () => {
       row.getByRole('button', { name: 'Take for processing' }),
       'so it is not offered as work: the question is still unanswered'
     ).toHaveCount(0);
-    await expect(row.getByRole('link', { name: 'Read reply' }), 'the accountant is offered the question instead').toBeVisible();
+    // Nobody has answered yet (USR-06), so the row offers the request, not a
+    // reply to read.
+    await expect(row.getByRole('link', { name: 'View' }), 'the accountant is offered the question instead').toBeVisible();
+    await expect(row.getByRole('link', { name: 'Read reply' }), 'there is no reply to read yet').toHaveCount(0);
 
     // Not offered is not the same as not permitted. The route is the proof:
     // ReserveRequest answers ErrRequestOnHold, and requestRecordPayment renders

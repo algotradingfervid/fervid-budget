@@ -377,36 +377,93 @@ func verbalDecisionTx(ctx context.Context, tx *sql.Tx, actor User, req Request, 
 	return decisionPhrase(actor, d.AssigneeID, name, ds), nil
 }
 
-// AccountsReviewQueue lists what waits for the Accounts Manager: requests in
-// Accounts review, and pending urgent requests whose approver gave a verbal
-// approval (spec §7.4). Verbal ones come first, then urgent ones, then the
-// longest wait. q narrows by number, requester, payee, project, head or
-// approver.
-func (s *Store) AccountsReviewQueue(ctx context.Context, q string) ([]Request, error) {
-	query := requestSelect + ` WHERE ` + accountsReviewWaitingSQL
-	var args []any
-	if search := strings.ToLower(strings.TrimSpace(q)); search != "" {
+// AccountsReviewOptions selects a page of the Accounts review list: the
+// reader and their request data scope, an optional search (number,
+// requester, approver, payee, project, head or title), and the page. A Limit
+// of 0 reads every row.
+type AccountsReviewOptions struct {
+	ViewerID      int64
+	Scope, Query  string
+	Limit, Offset int
+}
+
+// AccountsReviewPage is one page of the Accounts review list with the
+// figures for the whole filter, all taken in SQL: how many wait (Total, which
+// AccountsReviewBadge equals without a search), what they leave to pay
+// (Unpaid; PartPaid when some are partly paid), how many wait on a verbal
+// approval, and the longest wait.
+type AccountsReviewPage struct {
+	Requests      []Request
+	Total, Verbal int
+	Unpaid        int64
+	PartPaid      bool
+	OldestNumber  string
+	OldestAt      *time.Time
+	Offset, Limit int
+	Truncated     bool
+}
+
+// accountsReviewOrder is the Accounts review list's order: verbal ones first,
+// then urgent ones, then the longest wait.
+const accountsReviewOrder = ` ORDER BY (r.status='pending') DESC, r.urgent DESC, COALESCE(r.approved_at, r.submitted_at), r.id`
+
+// AccountsReviewList lists what waits for the Accounts Manager (see
+// accountsReviewWaitingSQL) within the reader's request scope, a page at a
+// time, in accountsReviewOrder.
+func (s *Store) AccountsReviewList(ctx context.Context, opts AccountsReviewOptions) (AccountsReviewPage, error) {
+	out := AccountsReviewPage{Offset: max(opts.Offset, 0), Limit: max(opts.Limit, 0)}
+	scopeSQL, args := requestScopeSQL("r", opts.Scope, opts.ViewerID)
+	from := ` FROM payment_requests r`
+	where := ` WHERE ` + accountsReviewWaitingSQL + ` AND ` + scopeSQL
+	if search := strings.TrimSpace(opts.Query); search != "" {
+		// Plain LIKE ignores ASCII case without calling lower() on every row
+		// (R2-25).
 		needle := "%" + escapeLike(search) + "%"
-		query += ` AND (lower(r.number) LIKE ? ESCAPE '\' OR lower(ru.name) LIKE ? ESCAPE '\' OR lower(mu.name) LIKE ? ESCAPE '\'
-			OR lower(COALESCE(NULLIF(v.name,''),r.vendor_payee,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(p.name,'')) LIKE ? ESCAPE '\'
-			OR lower(COALESCE(h.name,'')) LIKE ? ESCAPE '\' OR lower(r.short_title) LIKE ? ESCAPE '\')`
+		from += ` JOIN users ru ON ru.id=r.requester_id JOIN users mu ON mu.id=r.manager_id
+ LEFT JOIN vendors v ON v.id=r.vendor_id LEFT JOIN projects p ON p.id=r.project_id LEFT JOIN heads h ON h.id=r.head_id`
+		where += ` AND (r.number LIKE ? ESCAPE '\' OR ru.name LIKE ? ESCAPE '\' OR mu.name LIKE ? ESCAPE '\'
+ OR COALESCE(NULLIF(v.name,''),r.vendor_payee,'') LIKE ? ESCAPE '\' OR COALESCE(p.name,'') LIKE ? ESCAPE '\'
+ OR COALESCE(h.name,'') LIKE ? ESCAPE '\' OR r.short_title LIKE ? ESCAPE '\')`
 		args = append(args, needle, needle, needle, needle, needle, needle, needle)
 	}
-	query += ` ORDER BY (r.status='pending') DESC, r.urgent DESC, COALESCE(r.approved_at, r.submitted_at), r.id`
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	var partPaid int
+	// The paid amount is read once per waiting request, the few rows the
+	// filter leaves, as requestSelect reads it.
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(w.status='pending'),0),
+ COALESCE(SUM(w.approved-w.paid),0), COALESCE(MAX(w.paid>0),0)
+ FROM (SELECT r.status, COALESCE(r.approved_amount,r.amount) AS approved,
+ (SELECT COALESCE(SUM(py.amount),0) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL) AS paid`+from+where+`) w`,
+		args...).Scan(&out.Total, &out.Verbal, &out.Unpaid, &partPaid); err != nil {
+		return out, err
+	}
+	out.PartPaid = partPaid == 1
+	// The wait runs from the approval, or from submission for a verbal one.
+	var approvedAt, submittedAt sql.NullTime
+	err := s.db.QueryRowContext(ctx, `SELECT r.number, r.approved_at, r.submitted_at`+from+where+
+		` ORDER BY COALESCE(r.approved_at, r.submitted_at), r.id LIMIT 1`, args...).Scan(&out.OldestNumber, &approvedAt, &submittedAt)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return out, err
+	}
+	switch {
+	case approvedAt.Valid:
+		out.OldestAt = &approvedAt.Time
+	case submittedAt.Valid:
+		out.OldestAt = &submittedAt.Time
+	}
+	limit := out.Limit
+	if limit == 0 {
+		limit = -1 // SQLite: no limit
+	}
+	rows, err := s.db.QueryContext(ctx, requestSelect+` WHERE r.id IN (SELECT r.id`+from+where+accountsReviewOrder+` LIMIT ? OFFSET ?)`+accountsReviewOrder,
+		append(args, limit, out.Offset)...)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	defer rows.Close()
-	var out []Request
-	for rows.Next() {
-		r, err := scanRequest(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
+	if out.Requests, err = collectRequests(rows); err != nil {
+		return out, err
 	}
-	return out, rows.Err()
+	out.Truncated = out.Offset+len(out.Requests) < out.Total
+	return out, nil
 }
 
 // AssigneeCandidates lists the active people who may record payments, each

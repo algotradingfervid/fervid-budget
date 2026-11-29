@@ -30,7 +30,8 @@ func TestApproveIsBoundToTheReviewedRevision(t *testing.T) {
 		return requestRevisionFromPage(t, s.get(fmt.Sprintf("/requests/%d", id)))
 	}
 	seen := screen()
-	if _, err := s.st.AddRequestComment(s.ctx, requester, id, "One more detail"); err != nil {
+	// A decision field changes (ruling R2-17: a comment would not).
+	if _, err := s.st.DB().Exec(`UPDATE payment_requests SET purpose=purpose||' (changed)' WHERE id=?`, id); err != nil {
 		t.Fatal(err)
 	}
 	for _, revision := range []string{seen, ""} {

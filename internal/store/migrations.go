@@ -79,6 +79,7 @@ type migration struct {
 //	    and the deductions (R2-16)
 //	v31 recoverables indexes: payment_requests by recoverable category, and
 //	    the recoverable requests alone, for the register and category counts
+//	v34 the "hold answered" notification rule, to the Accounts group (R2 USR-06)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -414,6 +415,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 29, Name: "request_submission_key", Up: upRequestSubmissionKey},
 	{Version: 30, Name: "mail_housekeeping", Up: upMailHousekeeping},
 	{Version: 31, Name: "recoverable_indexes", Up: upRecoverableIndexes},
+	{Version: 34, Name: "hold_answered_notification", Up: upHoldAnsweredNotification},
 }
 
 // upHeadProjectRequestIndexes is migration v28 (R2-20). Retiring a head or

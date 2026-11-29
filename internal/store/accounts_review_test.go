@@ -424,12 +424,12 @@ func TestReviewRowsStillActionableWhenSwitchOff(t *testing.T) {
 	if err := f.s.AccountsSendBack(t.Context(), f.am, b, "Wrong head, please re-check", f.revision(t, b), true); err != nil {
 		t.Fatalf("send back with the switch off: %v", err)
 	}
-	q, err := f.s.AccountsReviewQueue(t.Context(), "")
+	page, err := f.s.AccountsReviewList(t.Context(), AccountsReviewOptions{Scope: ScopeAll})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(q) != 0 {
-		t.Fatalf("queue after acting = %d rows", len(q))
+	if len(page.Requests) != 0 {
+		t.Fatalf("queue after acting = %d rows", len(page.Requests))
 	}
 }
 
@@ -475,20 +475,20 @@ func TestAccountsReviewQueueOrder(t *testing.T) {
 	// A pending urgent request with no verbal approval is the approver's, not Accounts'.
 	seedUrgentPending(t, f.s, 961, f.requester.ID, f.manager.ID, f.headID, nil)
 	f.inReview(t, requestRow{"status": "approved"})
-	q, err := f.s.AccountsReviewQueue(t.Context(), "")
+	page, err := f.s.AccountsReviewList(t.Context(), AccountsReviewOptions{Scope: ScopeAll})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got []int64
-	for _, r := range q {
+	for _, r := range page.Requests {
 		got = append(got, r.ID)
 	}
 	want := []int64{verbal, urgent, oldest, newer}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("order = %v, want %v", got, want)
 	}
-	if q, _ := f.s.AccountsReviewQueue(t.Context(), "000960"); len(q) != 1 || q[0].ID != verbal {
-		t.Fatalf("search = %+v", q)
+	if q, _ := f.s.AccountsReviewList(t.Context(), AccountsReviewOptions{Scope: ScopeAll, Query: "000960"}); len(q.Requests) != 1 || q.Requests[0].ID != verbal {
+		t.Fatalf("search = %+v", q.Requests)
 	}
 }
 

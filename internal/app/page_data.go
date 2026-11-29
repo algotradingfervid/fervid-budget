@@ -69,6 +69,15 @@ type PageData struct {
 	ApprovalRawAmount    string
 	ApprovalNote         string
 	RequestRevision      string
+	StaleRefusal         bool                // the form was refused because the request changed after it was drawn (R2-17)
+	StaleChanges         []store.ThreadEntry // what changed since the refused form's revision
+	StaleFields          map[string]bool     // the Request fields those changes touched, by their audit JSON name
+	StaleTyped           map[string]string   // a stale edit form: what was typed in a field somebody else changed, by form field
+	StaleAmount          bool                // a stale approve sheet: the amount asked for changed since it was drawn
+	DecisionSheet        string              // a refused decision's sheet (element id), drawn again
+	DecisionText         string              // what was typed in it
+	DecisionError        string              // why it was refused, said inside the reopened sheet
+	DecisionOpen         bool                // it opens on load; not after a stale refusal, so the changes are read first
 	DuplicateReason      string
 	Attachments          []store.Attachment
 	MonthPlans           []store.MonthPlan
