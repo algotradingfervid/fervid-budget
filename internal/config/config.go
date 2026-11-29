@@ -75,6 +75,10 @@ type Config struct {
 	// test suites that sign in many times from one address raise them.
 	LoginLimitPerIP  int
 	LoginLimitGlobal int
+	// RequestCreateLimit is how many requests one person may raise in any ten
+	// minutes (FERVID_REQUEST_LIMIT_PER_USER, default 30). Test suites that
+	// raise many requests as one person raise it.
+	RequestCreateLimit int
 	// DevPages also serves the design-system reference page
 	// (/static/_kitchensink.html), which the component tests drive. Production
 	// leaves it off so only the release assets are public.
@@ -103,6 +107,7 @@ func Load() Config {
 		AttachmentQuotaBytes: int64(envInt("FERVID_ATTACHMENT_QUOTA_MB", 1024)) * 1024 * 1024,
 		LoginLimitPerIP:      envPositiveInt("FERVID_LOGIN_LIMIT_PER_IP", 30),
 		LoginLimitGlobal:     envPositiveInt("FERVID_LOGIN_LIMIT_GLOBAL", 300),
+		RequestCreateLimit:   envPositiveInt("FERVID_REQUEST_LIMIT_PER_USER", 30),
 		DevPages:             envBool("FERVID_DEV_PAGES", false),
 	}
 }

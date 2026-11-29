@@ -66,6 +66,9 @@ export default defineConfig({
       // login limits (30 a minute per address, 300 overall) allow.
       'FERVID_LOGIN_LIMIT_PER_IP=100000',
       'FERVID_LOGIN_LIMIT_GLOBAL=100000',
+      // Suites raise far more requests as one person than the production
+      // throttle (30 in ten minutes) allows.
+      'FERVID_REQUEST_LIMIT_PER_USER=100000',
       'go run ./cmd/server --seed'
     ].join(' '),
     url: `http://127.0.0.1:${port}/login`,

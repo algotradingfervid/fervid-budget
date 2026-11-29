@@ -112,42 +112,64 @@ func validatedAttachmentType(file io.ReadSeeker, filename string) (string, error
 	return actual, nil
 }
 
-// copyAttachment writes the upload to out, at most limit bytes (a PDF is
-// copied with one extra byte allowed so the caller can detect an oversized
-// file). Images are decoded and re-encoded, so metadata and any data hidden
-// after the image never reach storage.
-func copyAttachment(out io.Writer, in io.ReadSeeker, mimeType string, limit int64) (int64, error) {
+// jpegQualities are the qualities a JPEG is re-encoded at, best first.
+var jpegQualities = []int{90, 75, 60, 45, 30, 15, 1}
+
+// storedContent is what is stored for an upload, and its size. A PDF is
+// stored as uploaded. An image is decoded and re-encoded, so metadata and any
+// data hidden after the image never reach storage (R2-11):
+//   - a JPEG at the first of jpegQualities whose file is no larger than the
+//     upload; when none is, the smallest result is kept;
+//   - a PNG, which is lossless, as best effort: the default encoding, or best
+//     compression when the default is larger than the upload, whichever is
+//     smaller.
+//
+// Nothing here refuses a file. The caller refuses it only when the size that
+// would be stored is over the limit.
+func storedContent(in io.ReadSeeker, mimeType string) (io.Reader, int64, error) {
+	original, err := in.Seek(0, io.SeekEnd)
+	if err != nil {
+		return nil, 0, err
+	}
+	if _, err := in.Seek(0, io.SeekStart); err != nil {
+		return nil, 0, err
+	}
 	if !strings.HasPrefix(mimeType, "image/") {
-		return io.Copy(out, io.LimitReader(in, limit+1))
+		return in, original, nil
 	}
 	img, _, err := image.Decode(in)
 	if err != nil {
-		return 0, err
+		return nil, 0, err
 	}
-	counter := &attachmentWriter{out: out, limit: limit}
+	var encoders []func(io.Writer) error
 	if mimeType == "image/png" {
-		err = png.Encode(counter, img)
+		encoders = []func(io.Writer) error{
+			func(w io.Writer) error { return png.Encode(w, img) },
+			func(w io.Writer) error {
+				return (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(w, img)
+			},
+		}
 	} else {
-		err = jpeg.Encode(counter, img, &jpeg.Options{Quality: 90})
+		for _, quality := range jpegQualities {
+			encoders = append(encoders, func(w io.Writer) error { return jpeg.Encode(w, img, &jpeg.Options{Quality: quality}) })
+		}
 	}
-	return counter.n, err
-}
-
-// attachmentWriter passes writes through to out and fails once more than
-// limit bytes would be written.
-type attachmentWriter struct {
-	out      io.Writer
-	n, limit int64
-}
-
-// Write implements io.Writer with the size limit.
-func (w *attachmentWriter) Write(p []byte) (int, error) {
-	if int64(len(p)) > w.limit-w.n {
-		return 0, fmt.Errorf("encoded image exceeds upload limit")
+	// Try each encoding in order, stop at the first no larger than the
+	// upload, and keep the smallest seen.
+	var smallest []byte
+	for _, encode := range encoders {
+		var b bytes.Buffer
+		if err := encode(&b); err != nil {
+			return nil, 0, err
+		}
+		if smallest == nil || b.Len() < len(smallest) {
+			smallest = b.Bytes()
+		}
+		if int64(b.Len()) <= original {
+			break
+		}
 	}
-	n, e := w.out.Write(p)
-	w.n += int64(n)
-	return n, e
+	return bytes.NewReader(smallest), int64(len(smallest)), nil
 }
 
 // removeStagedAttachment deletes a file saved for a request that then

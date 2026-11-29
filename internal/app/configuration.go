@@ -104,10 +104,19 @@ func (a *App) configuration(w http.ResponseWriter, r *http.Request) {
 // message. The categories are always re-read, so after a refused delete the
 // "In use" count shown is the one that refused it.
 func (a *App) renderConfiguration(w http.ResponseWriter, r *http.Request, status int, errMsg string) {
+	a.renderConfigurationTyped(w, r, status, errMsg, nil)
+}
+
+// renderConfigurationTyped is renderConfiguration showing typed, the values a
+// refused save posted, in place of the saved ones, so nothing typed is lost.
+func (a *App) renderConfigurationTyped(w http.ResponseWriter, r *http.Request, status int, errMsg string, typed map[string]string) {
 	settings, err := a.st.AppSettings(r.Context())
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
+	}
+	for key, value := range typed {
+		settings[key] = value
 	}
 	// Recoverable categories are table rows, not app_settings values, so they
 	// have their own fieldset and sub-form instead of a ConfigSection.
@@ -180,8 +189,10 @@ func (a *App) recoverableCategoryDelete(w http.ResponseWriter, r *http.Request) 
 // configurationSave writes only the keys declared in configSections, so a
 // hand-made POST cannot add other settings. Toggles are always written (an
 // unchecked box posts nothing, which means off); other fields only when
-// posted. A number outside its configNumberRules bounds, or a payment mode the
-// app cannot record (ADM-05), is refused with 400 and nothing is saved.
+// posted. A number outside its configNumberRules bounds, a payment mode the
+// app cannot record (ADM-05), or a numbering format that would repeat issued
+// request numbers (R2-6) is refused with 400 and nothing is saved; the screen
+// is shown again with what was typed.
 func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 	values := map[string]string{}
 	for _, section := range configSections {
@@ -201,22 +212,51 @@ func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if n, err := strconv.ParseInt(raw, 10, 64); err != nil || n < rule.min || n > rule.max {
-			a.renderConfiguration(w, r, http.StatusBadRequest, rule.message)
+			a.renderConfigurationTyped(w, r, http.StatusBadRequest, rule.message, values)
 			return
 		}
 	}
 	if raw, posted := values["payment_modes"]; posted {
 		if unknown := unknownPaymentModes(raw); len(unknown) > 0 {
-			a.renderConfiguration(w, r, http.StatusBadRequest,
-				"Payment modes offered: "+strings.Join(unknown, ", ")+" is not a payment mode the app can record. Use NEFT, RTGS, Bank transfer, Cheque, UPI, Cash, Card, DD (or Demand draft) or Other.")
+			a.renderConfigurationTyped(w, r, http.StatusBadRequest,
+				"Payment modes offered: "+strings.Join(unknown, ", ")+" is not a payment mode the app can record. Use NEFT, RTGS, Bank transfer, Cheque, UPI, Cash, Card, DD (or Demand draft) or Other.", values)
 			return
 		}
+	}
+	clash, err := a.numberFormatClash(r, values)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if clash != "" {
+		a.renderConfigurationTyped(w, r, http.StatusBadRequest,
+			"Request numbering: this format would make request number "+clash+" again, and that number is already issued. Change the prefix, year segment or number width so new numbers differ from the ones already issued.", values)
+		return
 	}
 	if err := a.st.SetAppSettings(r.Context(), auth.CurrentUser(r), values); err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/configuration", http.StatusSeeOther)
+}
+
+// numberFormatClash returns an issued request number that the numbering
+// format being saved would make again, or "" (R2-6). A numbering field that
+// was not posted keeps its saved value.
+func (a *App) numberFormatClash(r *http.Request, values map[string]string) (string, error) {
+	format := map[string]string{}
+	for _, key := range []string{"number_prefix", "number_year_mode", "number_width"} {
+		value, posted := values[key]
+		if !posted {
+			saved, err := a.st.AppSetting(r.Context(), key)
+			if err != nil {
+				return "", err
+			}
+			value = saved
+		}
+		format[key] = value
+	}
+	return a.st.RequestNumberClash(r.Context(), format["number_prefix"], format["number_year_mode"], format["number_width"])
 }
 
 // unknownPaymentModes lists the entries of a comma-separated "Payment modes

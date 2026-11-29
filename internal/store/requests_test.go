@@ -1674,6 +1674,11 @@ func TestListRequestsPageReportsTheTotalAndTheTruncation(t *testing.T) {
 	req, mgr, headID := seedRequestActors(t, s)
 	const total = 205
 	for i := 0; i < total; i++ {
+		// R2-1 throttles one person to 30 requests in 10 minutes. Moving every
+		// row back an hour keeps their order and lets the fixture go on.
+		if i > 0 && i%requestCreateLimit == 0 {
+			execSQL(t, s, `UPDATE payment_requests SET created_at=datetime(created_at,'-1 hour')`)
+		}
 		auditRequest(t, s, req, mgr, headID, int64(1000+i))
 	}
 

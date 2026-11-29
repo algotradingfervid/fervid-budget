@@ -574,6 +574,9 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id int64) (int64
 	if err := checkStatutoryTx(ctx, tx, &in, 0); err != nil {
 		return 0, false, err
 	}
+	if err := s.requireRequestCreateRate(ctx, tx, actor.ID); err != nil {
+		return 0, false, err
+	}
 	year, err := localRequestNumberYear(tx, time.Now())
 	if err != nil {
 		return 0, false, err
