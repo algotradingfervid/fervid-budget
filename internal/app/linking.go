@@ -269,7 +269,7 @@ func (a *App) pickerData(r *http.Request) (PageData, error) {
 // (the ledger comes back ordered by payment date), and names each row from the
 // request it paid.
 func (a *App) recentPaidByActor(r *http.Request, actorID int64, limit int) ([]PaidRequestRow, error) {
-	payments, err := a.st.ListPayments(r.Context(), store.PaymentListOptions{Status: "all", Limit: 200, Scope: "own", ViewerID: actorID})
+	payments, err := a.st.ListPayments(r.Context(), store.PaymentListOptions{Status: "all", Limit: 200, Scope: "own", RequestScope: a.auth.Scope(auth.CurrentUser(r), "request"), ViewerID: actorID})
 	if err != nil {
 		return nil, err
 	}
@@ -568,18 +568,24 @@ func (a *App) requestPartialReview(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	// The payment's documents (such as the bank advice) are shown too.
-	atts, err := a.st.Attachments(r.Context(), pay.ID)
-	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
+	// The payment's summary is shown to a party to the request or a reader
+	// who may open the payment; its documents (such as the bank advice) only
+	// to the latter (R3-6).
+	access := a.readablePayments(r, req, pay)
+	var atts []store.Attachment
+	if access.Open[pay.ID] {
+		if atts, err = a.st.Attachments(r.Context(), pay.ID); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
 	}
 	a.render(w, r, "partial_review", PageData{
-		Title:       "Partial payment " + req.Number,
-		Request2:    req,
-		Payment:     pay,
-		Attachments: atts,
-		Trail:       partialTrail(trail, comments),
+		Title:         "Partial payment " + req.Number,
+		Request2:      req,
+		Payment:       pay,
+		PaymentAccess: access,
+		Attachments:   atts,
+		Trail:         partialTrail(trail, comments),
 	})
 }
 
@@ -927,7 +933,8 @@ func (a *App) requestStale(w http.ResponseWriter, r *http.Request) {
 }
 
 // mergedTrail returns the audit history of a request and of every payment
-// recorded against it, oldest first (ties broken by id).
+// recorded against it that the reader may open (canReadPayment, ruling R3-6),
+// oldest first (ties broken by id).
 func (a *App) mergedTrail(r *http.Request, requestID int64) ([]store.AuditEntry, error) {
 	entries, err := a.st.Audit(r.Context(), "payment_request", requestID, 200)
 	if err != nil {
@@ -938,6 +945,9 @@ func (a *App) mergedTrail(r *http.Request, requestID int64) ([]store.AuditEntry,
 		return nil, err
 	}
 	for _, payment := range payments {
+		if !a.canReadPayment(r, payment) {
+			continue
+		}
 		pay, perr := a.st.Audit(r.Context(), "payment", payment.ID, 200)
 		if perr != nil {
 			return nil, perr

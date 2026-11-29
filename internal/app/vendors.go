@@ -459,7 +459,7 @@ func (a *App) vendorRelated(w http.ResponseWriter, r *http.Request) {
 		data.Requests, data.Page = page.Requests, page
 	case "payments":
 		// The same matching rule as the list's "Paid this year" (R1-11).
-		data.Payments, err = a.st.VendorPayments(r.Context(), v, perms.Scope("payment"), u.ID, 51, offset)
+		data.Payments, err = a.st.VendorPayments(r.Context(), v, perms.Scope("payment"), perms.Scope("request"), u.ID, 51, offset)
 		if len(data.Payments) > 50 {
 			data.Page.Truncated = true
 			data.Payments = data.Payments[:50]

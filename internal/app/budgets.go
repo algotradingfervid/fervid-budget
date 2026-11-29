@@ -45,7 +45,7 @@ func (a *App) grid(w http.ResponseWriter, r *http.Request) {
 		// them out, so this panel does too.
 		payments, err = a.st.ListPayments(r.Context(), store.PaymentListOptions{
 			Month: month, Status: "active", Limit: 10,
-			Scope: a.auth.Scope(u, "payment"), ViewerID: u.ID,
+			Scope: a.auth.Scope(u, "payment"), RequestScope: a.auth.Scope(u, "request"), ViewerID: u.ID,
 			ExcludeRecoverable: true,
 		})
 		if err != nil {

@@ -50,7 +50,7 @@
       <div class="field span-6 money-field">
         <label for="amount">Amount sent to the bank <span class="req" aria-hidden="true">*</span></label>
         <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="amount" name="amount" inputmode="decimal" value="{{if .PaymentAmount}}{{.PaymentAmount}}{{else}}{{amountValue .Payment.Amount}}{{end}}" required></span>
-        <span class="in-words">{{inWords .Payment.Amount}}</span>
+        <span class="in-words">{{inWords (or .PaymentAmount (amountValue .Payment.Amount))}}</span>
       </div>
       <div class="field span-12">
         <div class="banner good" id="diff-banner" style="margin:0">
@@ -96,7 +96,7 @@
     <div class="compare">
       <div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">{{money $d.Gross}}</span></div>
       {{range $d.Lines}}<div class="cmp-row ded"><span class="l">{{.Label}}{{if $d.SetBy}}<small>set by {{$d.SetBy}} in Accounts review{{if $d.SetOn}}, {{$d.SetOn}}{{end}}</small>{{end}}</span><span class="v">{{money .Amount}}</span></div>
-      {{end}}<div class="cmp-row"><span class="l">Sent to the bank{{if $d.Month}}<br><small>{{dateLong $d.Payment.PaidOn}} · {{paymentMode $d.Payment.PaymentMode}} · {{$d.Payment.ReferenceNo}}</small>{{end}}</span><span class="v">{{money $d.Bank}}</span></div>
+      {{end}}<div class="cmp-row"><span class="l">Sent to the bank{{if $d.Month}}<br><small>{{dateLong $d.Payment.PaidOn}} · {{paymentMode $d.Payment.PaymentMode}}{{if index $.PaymentAccess.Summary $d.Payment.ID}} · {{$d.Payment.ReferenceNo}}{{end}}</small>{{end}}</span><span class="v">{{money $d.Bank}}</span></div>
       {{if eq $r.Status "completed"}}
       <div class="cmp-row match"><span class="l">Settled</span><span class="v">{{money $r.PaidAmount}}</span></div>
       {{else if eq $r.Status "completed_partial"}}

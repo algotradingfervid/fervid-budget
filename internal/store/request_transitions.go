@@ -585,7 +585,11 @@ var ErrReraiseNoDefaultApprover = fmt.Errorf("%w: The approver of this request c
 // may still approve it (approverSQL), or goes to the requester's default
 // approver if that person may; with neither, it is refused with
 // ErrReraiseNeedsApprover so the requester can choose one.
-func (s *Store) ReraiseRequest(ctx context.Context, actor User, id, managerID int64) (int64, bool, error) {
+//
+// The copy keeps the original's duplicate override reason unless the
+// requester gives one (duplicateReason, blank for none): a duplicate refusal
+// asks for it, as it would on a new request (USR-06).
+func (s *Store) ReraiseRequest(ctx context.Context, actor User, id, managerID int64, duplicateReason string) (int64, bool, error) {
 	required, err := s.attachmentsRequired(ctx)
 	if err != nil {
 		return 0, false, err
@@ -621,9 +625,12 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id, managerID in
 		return 0, false, err
 	}
 	// The override reason the original was accepted with lets the copy past
-	// the same duplicate checks.
+	// the same duplicate checks, unless the requester gave a new one.
 	if err := tx.QueryRowContext(ctx, `SELECT duplicate_override_reason FROM payment_requests WHERE id=?`, id).Scan(&srcIn.DuplicateReason); err != nil {
 		return 0, false, err
+	}
+	if strings.TrimSpace(duplicateReason) != "" {
+		srcIn.DuplicateReason = duplicateReason
 	}
 	// The requester cannot correct the copy before it is raised, so a
 	// required-by date that has passed since is not held against it (R2-8);
@@ -669,8 +676,8 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id, managerID in
   vendor_id, vendor_payee, short_title, amount, purpose, needed_by, invoice_no, invoice_date, expense_date,
   advance_reason, counterparty, expected_return_date, repayment_notes, urgent, urgency_reason,
   attachment_exception_reason, requester_id, ?, CURRENT_TIMESTAMP,
-  statutory_category, statutory_period, challan_ref, penalty_amount, duplicate_override_reason, id, invoice_key
- FROM payment_requests WHERE id=? AND status='rejected' AND requester_id=?`, number, in.ManagerID, id, actor.ID)
+  statutory_category, statutory_period, challan_ref, penalty_amount, ?, id, invoice_key
+ FROM payment_requests WHERE id=? AND status='rejected' AND requester_id=?`, number, in.ManagerID, strings.TrimSpace(in.DuplicateReason), id, actor.ID)
 	// The unique index on reraised_from_id is only a backstop: _txlock=immediate
 	// serialises writers, so the lookup above always sees an earlier copy; if it
 	// ever fired, classify would report it as ErrDuplicate.

@@ -6,7 +6,7 @@ import (
 )
 
 // allPayments is the access of someone with payment:view over every payment.
-var allPayments = PaymentAccess{View: true, Scope: ScopeAll}
+var allPayments = PaymentAccess{View: true, Scope: ScopeAll, RequestScope: ScopeAll}
 
 // enteredBy moves a payment to another person, as if they had recorded it.
 func enteredBy(t *testing.T, s *Store, paymentID, userID int64) {
@@ -34,10 +34,10 @@ func TestStatutoryRegisterRowsFollowPaymentAccess(t *testing.T) {
 		listed []int64
 	}{
 		{"payment view over everything lists every row", allPayments, []int64{mine, theirs, unpaid}},
-		{"own scope lists only requests the viewer paid", PaymentAccess{View: true, Scope: ScopeOwn, ViewerID: p.manager.ID}, []int64{mine}},
-		{"assigned narrows the same way as own", PaymentAccess{View: true, Scope: ScopeAssigned, ViewerID: p.requester.ID}, []int64{theirs}},
-		{"no payment scope lists nothing", PaymentAccess{View: true, Scope: "", ViewerID: p.manager.ID}, nil},
-		{"no payment view lists nothing", PaymentAccess{View: false, Scope: ScopeAll, ViewerID: p.manager.ID}, nil},
+		{"own scope lists only requests the viewer paid", PaymentAccess{View: true, Scope: ScopeOwn, RequestScope: ScopeAll, ViewerID: p.manager.ID}, []int64{mine}},
+		{"assigned narrows the same way as own", PaymentAccess{View: true, Scope: ScopeAssigned, RequestScope: ScopeAll, ViewerID: p.requester.ID}, []int64{theirs}},
+		{"no payment scope lists nothing", PaymentAccess{View: true, Scope: "", RequestScope: ScopeAll, ViewerID: p.manager.ID}, nil},
+		{"no payment view lists nothing", PaymentAccess{View: false, Scope: ScopeAll, RequestScope: ScopeAll, ViewerID: p.manager.ID}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -87,7 +87,7 @@ func TestScopedRegisterRowShowsOnlyInScopePayments(t *testing.T) {
 	}{
 		// Positive control: full access sees the settling payment.
 		{"payment view over everything", allPayments, "2026-10-05", "REF-THEIRS"},
-		{"own scope", PaymentAccess{View: true, Scope: ScopeOwn, ViewerID: p.requester.ID}, "2026-10-01", "REF-MINE"},
+		{"own scope", PaymentAccess{View: true, Scope: ScopeOwn, RequestScope: ScopeAll, ViewerID: p.requester.ID}, "2026-10-01", "REF-MINE"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -128,8 +128,8 @@ func TestComparisonPaidByFollowsPaymentAccess(t *testing.T) {
 		paidBy string
 	}{
 		{"payment view over everything", allPayments, number(mine) + ", " + number(theirs)},
-		{"own scope", PaymentAccess{View: true, Scope: ScopeOwn, ViewerID: p.requester.ID}, number(mine)},
-		{"no payment view", PaymentAccess{Scope: ScopeAll}, ""},
+		{"own scope", PaymentAccess{View: true, Scope: ScopeOwn, RequestScope: ScopeAll, ViewerID: p.requester.ID}, number(mine)},
+		{"no payment view", PaymentAccess{Scope: ScopeAll, RequestScope: ScopeAll}, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -160,10 +160,10 @@ func TestDeductionDetailFollowsPaymentAccess(t *testing.T) {
 		want   []int64
 	}{
 		{"payment view over everything", allPayments, []int64{managers, requesters}},
-		{"own scope", PaymentAccess{View: true, Scope: ScopeOwn, ViewerID: p.requester.ID}, []int64{requesters}},
-		{"assigned scope", PaymentAccess{View: true, Scope: ScopeAssigned, ViewerID: p.manager.ID}, []int64{managers}},
-		{"no payment scope", PaymentAccess{View: true, Scope: "", ViewerID: p.manager.ID}, nil},
-		{"no payment view", PaymentAccess{View: false, Scope: ScopeAll, ViewerID: p.manager.ID}, nil},
+		{"own scope", PaymentAccess{View: true, Scope: ScopeOwn, RequestScope: ScopeAll, ViewerID: p.requester.ID}, []int64{requesters}},
+		{"assigned scope", PaymentAccess{View: true, Scope: ScopeAssigned, RequestScope: ScopeAll, ViewerID: p.manager.ID}, []int64{managers}},
+		{"no payment scope", PaymentAccess{View: true, Scope: "", RequestScope: ScopeAll, ViewerID: p.manager.ID}, nil},
+		{"no payment view", PaymentAccess{View: false, Scope: ScopeAll, RequestScope: ScopeAll, ViewerID: p.manager.ID}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -185,11 +185,11 @@ func TestDeductionDetailFollowsPaymentAccess(t *testing.T) {
 	// The scope rule is the ledger's: for every scope the drill-down keeps
 	// exactly the payments ListPayments shows the same viewer.
 	for _, scope := range []string{ScopeAll, ScopeOwn, ScopeAssigned, "", "bogus"} {
-		ledger, err := p.s.ListPayments(t.Context(), PaymentListOptions{Month: "2026-10", Scope: scope, ViewerID: p.requester.ID})
+		ledger, err := p.s.ListPayments(t.Context(), PaymentListOptions{Month: "2026-10", Scope: scope, RequestScope: ScopeAll, ViewerID: p.requester.ID})
 		if err != nil {
 			t.Fatal(err)
 		}
-		detail, err := p.s.DeductionDetail(t.Context(), "2026-10", "tds", PaymentAccess{View: true, Scope: scope, ViewerID: p.requester.ID})
+		detail, err := p.s.DeductionDetail(t.Context(), "2026-10", "tds", PaymentAccess{View: true, Scope: scope, RequestScope: ScopeAll, ViewerID: p.requester.ID})
 		if err != nil {
 			t.Fatal(err)
 		}

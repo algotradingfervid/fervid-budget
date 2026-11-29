@@ -212,7 +212,7 @@ func TestEmptyScopeReadsNoRequestsOrPayments(t *testing.T) {
 		if err != nil || len(set.Available) != 0 || set.Counts.Approved != 0 {
 			t.Fatalf("LinkablePaymentRequests(scope %q) = %d rows / %d approved, %v; want none", scope, len(set.Available), set.Counts.Approved, err)
 		}
-		payments, err := s.ListPayments(ctx, PaymentListOptions{Scope: scope, ViewerID: acc.ID, Month: "2026-05"})
+		payments, err := s.ListPayments(ctx, PaymentListOptions{Scope: scope, RequestScope: ScopeAll, ViewerID: acc.ID, Month: "2026-05"})
 		if err != nil || len(payments) != 0 {
 			t.Fatalf("ListPayments(scope %q) = %d rows, %v; want none", scope, len(payments), err)
 		}
@@ -223,7 +223,7 @@ func TestEmptyScopeReadsNoRequestsOrPayments(t *testing.T) {
 	if err != nil || len(list) != 1 {
 		t.Fatalf("ListRequests(all) = %d rows, %v; want 1", len(list), err)
 	}
-	payments, err := s.ListPayments(ctx, PaymentListOptions{Scope: ScopeAll, ViewerID: acc.ID, Month: "2026-05"})
+	payments, err := s.ListPayments(ctx, PaymentListOptions{Scope: ScopeAll, RequestScope: ScopeAll, ViewerID: acc.ID, Month: "2026-05"})
 	if err != nil || len(payments) != 1 {
 		t.Fatalf("ListPayments(all) = %d rows, %v; want 1", len(payments), err)
 	}

@@ -8,12 +8,15 @@ import (
 )
 
 // statReportViewer seeds a person holding the given grants and payment data
-// scope ("" for none) and returns a client signed in as them.
+// scope ("" for none) and returns a client signed in as them. They see every
+// request, so these tests are about the payment half of the payment rule
+// (R3-6); TestR3ScreensStatutoryRegisterFollowsTheRequestScope covers the
+// request half.
 func statReportViewer(t *testing.T, s *appTestServer, email, role, paymentScope string, grants ...store.Grant) *appTestServer {
 	t.Helper()
-	var scopes []store.ScopeGrant
+	scopes := []store.ScopeGrant{{Resource: "request", Scope: store.ScopeAll}}
 	if paymentScope != "" {
-		scopes = []store.ScopeGrant{{Resource: "payment", Scope: paymentScope}}
+		scopes = append(scopes, store.ScopeGrant{Resource: "payment", Scope: paymentScope})
 	}
 	s.seedProbeUser(email, role, "ViewerPass123", role, grants, scopes)
 	c := newAppTestClient(t, s)

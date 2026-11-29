@@ -70,10 +70,11 @@
     <div class="sh-body stack-12">
       <div class="field money-field">
         <label for="ap-amount">Amount approved</label>
-        <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="ap-amount" name="approved_amount" inputmode="decimal" value="{{if or .ApprovalError .ApprovalRawAmount}}{{.ApprovalRawAmount}}{{else}}{{amountValue .Request2.Amount}}{{end}}" required {{if .ApprovalError}}aria-invalid="true" aria-describedby="ap-error" data-dialog-initial-focus{{end}}></span>
+        {{$shown := amountValue .Request2.Amount}}{{if or .ApprovalError .ApprovalRawAmount}}{{$shown = .ApprovalRawAmount}}{{end}}
+        <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="ap-amount" name="approved_amount" inputmode="decimal" value="{{$shown}}" required {{if .ApprovalError}}aria-invalid="true" aria-describedby="ap-error" data-dialog-initial-focus{{end}}></span>
         {{if .ApprovalError}}<span id="ap-error" class="field-error-message" role="alert">{{.ApprovalError}}</span>{{end}}
         {{if .StaleAmount}}<span class="hint" role="status"><b>The amount asked for changed since you opened this.</b> It is now {{money .Request2.Amount}}.</span>{{end}}
-        <span class="in-words">{{inWords .Request2.Amount}}</span>
+        <span class="in-words">{{inWords $shown}}</span>
         <span class="hint">You may approve a smaller amount than was asked for.</span>
       </div>
       <div class="field">
@@ -307,7 +308,9 @@
     <div class="card-head"><h2>Payment history</h2><span>{{len .RequestPayments}} {{plural (len .RequestPayments) "linked payment" "linked payments"}}</span></div>
     <ul>
       {{range .RequestPayments}}
-        <li>{{if $.Perms.Can "payment" "view"}}<a href="/payments/{{.ID}}">PAY-{{.ID}}</a>{{else}}PAY-{{.ID}}{{end}} · {{dateLong .PaidOn}} · {{money .Amount}} · {{.ReferenceNo}}</li>
+        {{/* The link only for a payment the reader may open; the bank reference
+             also for the requester and approver (PaymentAccess, R3-6). */}}
+        <li>{{if index $.PaymentAccess.Open .ID}}<a href="/payments/{{.ID}}">PAY-{{.ID}}</a>{{else}}PAY-{{.ID}}{{end}} · {{dateLong .PaidOn}} · {{money .Amount}}{{if index $.PaymentAccess.Summary .ID}} · {{.ReferenceNo}}{{end}}</li>
       {{end}}
     </ul>
   </div>
@@ -325,6 +328,20 @@
   {{else}}<p class="empty">No documents attached.</p>{{end}}
 </div>
 
+{{/* A re-raise refused as a duplicate (USR-06): the matches the reader may
+     open, and the reason the refusal asks for. The field belongs to the
+     re-raise form in the action bar, which it is too big to sit in. */}}
+{{if .ReraiseDuplicate}}
+<section class="card stack-12" id="reraise-duplicate" style="margin:14px 0;padding:12px">
+  {{if .Similar}}{{template "request_duplicates" .}}{{end}}
+  <div class="field">
+    <label for="reraise-duplicate-reason">Duplicate override reason <span class="req" aria-hidden="true">*</span></label>
+    <textarea id="reraise-duplicate-reason" name="duplicate_reason" form="reraise-form" required maxlength="2000" aria-describedby="reraise-duplicate-help">{{.DuplicateReason}}</textarea>
+    <span id="reraise-duplicate-help" class="hint">Say why this is not a repeat payment, in at least 10 characters, then press Raise it again.</span>
+  </div>
+</section>
+{{end}}
+
 {{template "request_thread" .}}
 
 {{$mine := eq .Request2.RequesterID .User.ID}}{{$mineToDecide := eq .Request2.ManagerID .User.ID}}
@@ -335,7 +352,7 @@
   <span class="row-end"></span>
   {{/* One action bar only: at phone width it sticks to the bottom of the viewport,
        so a second would sit on top of it. The payment link joins this bar. */}}
-  {{if and .Payment.ID (.Perms.Can "payment" "view")}}
+  {{if index .PaymentAccess.Open .Payment.ID}}
     <a class="btn outline" href="/payments/{{.Payment.ID}}">View the payment</a>
   {{end}}
   {{if and $mine (or (eq .Request2.Status "pending") (eq .Request2.Status "returned")) (.Perms.Can "request" "edit")}}
@@ -352,10 +369,11 @@
   {{if and $mine (eq .Request2.Status "rejected") .ReraisedAs}}
     <a class="btn primary" href="/requests/{{.ReraisedAs}}">View re-raised request</a>
   {{else if and $mine (eq .Request2.Status "rejected") (.Perms.Can "request" "reraise")}}
-    <form method="post" action="/requests/{{.Request2.ID}}/reraise"><input type="hidden" name="csrf" value="{{.CSRF}}">
+    <form id="reraise-form" method="post" action="/requests/{{.Request2.ID}}/reraise"><input type="hidden" name="csrf" value="{{.CSRF}}">
       {{/* Only after a re-raise found no approver who may decide the copy. */}}
       {{if .ReraiseApprovers}}<label for="reraise-manager">Approver <span class="req" aria-hidden="true">*</span></label>
-      <select id="reraise-manager" name="manager_id" required><option value="">Choose an approver</option>{{range .ReraiseApprovers}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>{{end}}
+      <select id="reraise-manager" name="manager_id" required><option value="">Choose an approver</option>{{range .ReraiseApprovers}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
+      {{else if .ReraiseManagerID}}<input type="hidden" name="manager_id" value="{{.ReraiseManagerID}}">{{end}}
       <button class="btn primary" type="submit">Raise it again</button></form>
   {{end}}
   {{if and $mineToDecide (eq .Request2.Status "pending")}}
@@ -584,7 +602,7 @@
       <div class="field span-4 money-field">
         <label for="rt-amt">Amount <span class="req" aria-hidden="true">*</span></label>
         <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="rt-amt" name="amount" inputmode="decimal" value="{{if .RequestRawAmount}}{{.RequestRawAmount}}{{else}}{{amountValue .Request2.Amount}}{{end}}" required></span>{{template "you_typed" (dict "Page" $ "Field" "amount")}}
-        <span class="in-words">{{if .Request2.Amount}}{{inWords .Request2.Amount}}{{else}}Enter the amount you are requesting{{end}}</span>
+        <span class="in-words">{{inWords (or .RequestRawAmount (amountValue .Request2.Amount))}}</span>
       </div>
       <div class="field span-12">
         <label for="rt-purpose">Purpose <span class="req" aria-hidden="true">*</span></label><textarea id="rt-purpose" name="purpose" required maxlength="4000">{{.Request2.Purpose}}</textarea>{{template "you_typed" (dict "Page" $ "Field" "purpose")}}
@@ -676,7 +694,8 @@
         <ul class="hint" style="margin:4px 0 0; padding-left:18px">
           <li>{{.Request2.ManagerName}} is notified and the request shows <b>Cancellation requested</b>.</li>
           <li>If they accept, the request is cancelled and closed. Nothing can be paid against it.</li>
-          <li>If they decline, it returns to <b>Approved — awaiting payment</b> and Accounts can proceed.</li>
+          {{/* A decline returns it to the status it is asked from (pre_cancel_status). */}}
+          <li>If they decline, it returns to {{if eq .Request2.Status "accounts_review"}}<b>Accounts review</b> and the Accounts Manager can proceed{{else}}<b>Approved — awaiting payment</b> and Accounts can proceed{{end}}.</li>
         </ul>
       </div>
     </div>

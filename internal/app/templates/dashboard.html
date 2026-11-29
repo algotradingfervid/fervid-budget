@@ -23,7 +23,7 @@
     <span class="metric-label">Needs my action</span>
     <span class="metric-value">{{index .Counts "needs-action"}}</span>
   </a>
-  <a class="metric" href="/requests?bucket=open">
+  <a class="metric" href="/requests?bucket=open&amp;scope=own">
     <span class="metric-label">My open requests</span>
     <span class="metric-value">{{index .Counts "in-progress"}}</span>
   </a>

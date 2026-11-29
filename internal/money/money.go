@@ -149,34 +149,44 @@ var tensWords = [...]string{
 }
 
 // InWords renders an amount as Indian English words using the lakh/crore
-// system, mirroring the client-side inWords helper in the mockup so the server
-// and the browser always agree.
-//
-// Rounding: it operates on whole rupees only. Any paise remainder is truncated,
-// never rounded, so 199 paise reads "One" and 99 paise reads "Zero". Callers
-// that need the paise must render them separately.
+// system, the same words as amountInWords in fervid-app.js, so a page reads
+// the same before and after the script runs: "Two thousand one hundred
+// rupees and twenty five paise only", "One rupee only", "Zero rupees and
+// fifty paise only".
 //
 // Negative amounts are prefixed with "Minus". Only the first letter is
-// capitalised and no unit is appended, so callers add their own suffix (the
-// mockup uses "<words> rupees only").
+// capitalised.
 func InWords(paise int64) string {
-	rupees := paise / 100
-	negative := rupees < 0
-	if negative {
-		rupees = -rupees
-	}
-	if rupees == 0 {
-		return "Zero"
-	}
-
+	rupees, rest := paise/100, paise%100
 	var words []string
-	if negative {
+	if paise < 0 {
+		rupees, rest = -rupees, -rest
 		words = append(words, "minus")
 	}
-	words = append(words, groupWords(rupees)...)
-
-	s := strings.Join(words, " ")
+	words = append(words, countWords(rupees)...)
+	if rupees == 1 {
+		words = append(words, "rupee")
+	} else {
+		words = append(words, "rupees")
+	}
+	if rest > 0 {
+		words = append(append(words, "and"), countWords(rest)...)
+		if rest == 1 {
+			words = append(words, "paisa")
+		} else {
+			words = append(words, "paise")
+		}
+	}
+	s := strings.Join(append(words, "only"), " ")
 	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// countWords spells n (never negative), "zero" for 0.
+func countWords(n int64) []string {
+	if n == 0 {
+		return []string{"zero"}
+	}
+	return groupWords(n)
 }
 
 // groupWords splits n (always positive) into crore / lakh / thousand / unit

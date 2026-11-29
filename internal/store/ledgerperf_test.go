@@ -61,14 +61,14 @@ func TestLedgerperfMonthQueriesUseThePaidOnIndex(t *testing.T) {
 	add := func(name string, want int, sql string, args []any) {
 		cases = append(cases, query{name, sql, args, want})
 	}
-	month := PaymentListOptions{Month: "2026-06", Scope: ScopeAll}
+	month := PaymentListOptions{Month: "2026-06", Scope: ScopeAll, RequestScope: ScopeAll}
 	sql, args := ledger(month)
 	add("ledger month list", 1, sql, args)
 	sql, args = count(month)
 	add("ledger month count", 1, sql, args)
-	sql, args = ledger(PaymentListOptions{Month: "2026-06", Scope: ScopeAll, ExcludeRecoverable: true, Limit: 10})
+	sql, args = ledger(PaymentListOptions{Month: "2026-06", Scope: ScopeAll, RequestScope: ScopeAll, ExcludeRecoverable: true, Limit: 10})
 	add("grid latest payments panel", 1, sql, args)
-	drill := PaymentListOptions{Month: "2017-01", ToMonth: "2026-12", HeadID: 7, ProjectID: 3, Scope: ScopeAll, ExcludeRecoverable: true}
+	drill := PaymentListOptions{Month: "2017-01", ToMonth: "2026-12", HeadID: 7, ProjectID: 3, Scope: ScopeAll, RequestScope: ScopeAll, ExcludeRecoverable: true}
 	sql, args = ledger(drill)
 	add("head drill-down list", 0, sql, args)
 	sql, args = shareCount(drill)
@@ -126,7 +126,7 @@ func TestLedgerperfRangedHeadPageCountsTheWholeFilter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	opts := PaymentListOptions{Month: "2026-01", ToMonth: "2026-03", HeadID: head, ProjectID: project, Scope: ScopeAll, Limit: 2}
+	opts := PaymentListOptions{Month: "2026-01", ToMonth: "2026-03", HeadID: head, ProjectID: project, Scope: ScopeAll, RequestScope: ScopeAll, Limit: 2}
 	page, err := s.ListPaymentsPage(ctx, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +155,7 @@ func TestLedgerperfRangedHeadPageCountsTheWholeFilter(t *testing.T) {
 		t.Errorf("offset past the end = offset %d, %d rows, truncated %v, total %d; want offset 2, 2 rows", last.Offset, len(last.Payments), last.Truncated, last.Total)
 	}
 	// Positive control: without ToMonth the same filter is one month.
-	one, err := s.ListPaymentsPage(ctx, PaymentListOptions{Month: "2026-02", HeadID: head, ProjectID: project, Scope: ScopeAll})
+	one, err := s.ListPaymentsPage(ctx, PaymentListOptions{Month: "2026-02", HeadID: head, ProjectID: project, Scope: ScopeAll, RequestScope: ScopeAll})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestLedgerperfRangedHeadPageCountsTheWholeFilter(t *testing.T) {
 		t.Errorf("one month = %d payments, %d; want 2, 6000", one.Total, one.ActiveTotal)
 	}
 	// The unfiltered ledger still totals whole payments.
-	all, err := s.ListPaymentsPage(ctx, PaymentListOptions{Month: "2026-02", Scope: ScopeAll})
+	all, err := s.ListPaymentsPage(ctx, PaymentListOptions{Month: "2026-02", Scope: ScopeAll, RequestScope: ScopeAll})
 	if err != nil {
 		t.Fatal(err)
 	}

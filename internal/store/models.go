@@ -481,6 +481,11 @@ type PaymentListOptions struct {
 	// scope sees an empty ledger, never every payment.
 	Scope    string
 	ViewerID int64
+	// RequestScope is the viewer's request data scope. A payment against a
+	// request is listed only when this scope reaches that request too, the
+	// request half of the payment rule (ruling R3-6), so the ledger lists
+	// exactly the payments whose page opens. "" reaches no request.
+	RequestScope string
 	// ExcludeRecoverable leaves out payments that settle a recoverable request.
 	// The variance grid sets it: a recoverable is a deposit, not budget spend.
 	ExcludeRecoverable bool

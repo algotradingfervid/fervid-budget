@@ -262,7 +262,7 @@ func r2EligibleBlindApprover(t *testing.T, w routingWorld) int64 {
 func TestR2EligibleReraiseFallsBackToTheDefaultApprover(t *testing.T) {
 	w := newRoutingWorld(t)
 	id := r2EligibleBlindApprover(t, w)
-	copyID, created, err := w.s.ReraiseRequest(t.Context(), w.requester, id, 0)
+	copyID, created, err := w.s.ReraiseRequest(t.Context(), w.requester, id, 0, "")
 	if err != nil || !created {
 		t.Fatalf("re-raise = %v, created %v; want a copy for the default approver", err, created)
 	}
@@ -280,7 +280,7 @@ func TestR2EligibleReraiseWithChoiceOffNeedsAnAdministrator(t *testing.T) {
 	execSQL(t, w.s, `UPDATE users SET default_approver_id=NULL WHERE id=?`, w.requester.ID)
 	setSetting(t, w.s, "allow_approver_choice", "0")
 	before := requestCount(t, w.s)
-	_, _, err := w.s.ReraiseRequest(t.Context(), w.requester, id, 0)
+	_, _, err := w.s.ReraiseRequest(t.Context(), w.requester, id, 0, "")
 	if !errors.Is(err, ErrReraiseNoDefaultApprover) || errors.Is(err, ErrReraiseNeedsApprover) || !errors.Is(err, ErrValidation) {
 		t.Fatalf("re-raise with choice off = %v, want ErrReraiseNoDefaultApprover", err)
 	}
@@ -299,7 +299,7 @@ func TestR2EligibleReraiseAsksForAnApproverWhenNoneQualifies(t *testing.T) {
 	id := r2EligibleBlindApprover(t, w)
 	execSQL(t, w.s, `UPDATE users SET default_approver_id=NULL WHERE id=?`, w.requester.ID)
 	before := requestCount(t, w.s)
-	_, _, err := w.s.ReraiseRequest(ctx, w.requester, id, 0)
+	_, _, err := w.s.ReraiseRequest(ctx, w.requester, id, 0, "")
 	if !errors.Is(err, ErrReraiseNeedsApprover) || !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "Choose an approver") {
 		t.Fatalf("re-raise with no approver who qualifies = %v, want ErrReraiseNeedsApprover", err)
 	}
@@ -310,10 +310,10 @@ func TestR2EligibleReraiseAsksForAnApproverWhenNoneQualifies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, id, blind.ManagerID); !errors.Is(err, ErrValidation) {
+	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, id, blind.ManagerID, ""); !errors.Is(err, ErrValidation) {
 		t.Fatalf("re-raise to the blind approver = %v, want ErrValidation", err)
 	}
-	copyID, created, err := w.s.ReraiseRequest(ctx, w.requester, id, w.other.ID)
+	copyID, created, err := w.s.ReraiseRequest(ctx, w.requester, id, w.other.ID, "")
 	if err != nil || !created {
 		t.Fatalf("re-raise to a chosen approver = %v, created %v", err, created)
 	}

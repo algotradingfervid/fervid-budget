@@ -50,7 +50,7 @@ func TestR1VendPaidThisYearEqualsThePaymentsTab(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tab, err := s.VendorPayments(ctx, vendor, ScopeAll, actor.ID, 100, 0)
+	tab, err := s.VendorPayments(ctx, vendor, ScopeAll, ScopeAll, actor.ID, 100, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestR1VendPaymentsTabKeepsTheDataScope(t *testing.T) {
 		scope string
 		want  int
 	}{{ScopeAll, 2}, {"own", 1}, {"assigned", 1}, {"", 0}} {
-		got, err := s.VendorPayments(ctx, vendor, tc.scope, other.ID, 100, 0)
+		got, err := s.VendorPayments(ctx, vendor, tc.scope, ScopeAll, other.ID, 100, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -256,7 +256,7 @@ func TestR1VendListVendorsIsQuickOnALargeLedger(t *testing.T) {
 
 		// The Payments tab applies the same rule to one vendor.
 		start = time.Now()
-		tab, err := s.VendorPayments(ctx, rows[0], ScopeAll, 0, 51, 0)
+		tab, err := s.VendorPayments(ctx, rows[0], ScopeAll, ScopeAll, 0, 51, 0)
 		elapsed = time.Since(start)
 		if err != nil {
 			t.Fatal(err)

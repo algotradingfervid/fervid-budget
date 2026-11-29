@@ -39,7 +39,7 @@ func TestListPaymentsFiltersPaidOnVerbalAndCarriesTheVerbalFacts(t *testing.T) {
 	second := insert(verbal, "2026-09-25", 100000, false)
 	plain := insert(ordinary, "2026-09-20", 100000, false)
 
-	got, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-09", Scope: ScopeAll, PaidOnVerbal: true})
+	got, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-09", Scope: ScopeAll, RequestScope: ScopeAll, PaidOnVerbal: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestListPaymentsFiltersPaidOnVerbalAndCarriesTheVerbalFacts(t *testing.T) {
 		}
 	}
 
-	all, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-09", Scope: ScopeAll})
+	all, err := s.ListPayments(ctx, PaymentListOptions{Month: "2026-09", Scope: ScopeAll, RequestScope: ScopeAll})
 	if err != nil {
 		t.Fatal(err)
 	}

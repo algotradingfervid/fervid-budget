@@ -26,7 +26,7 @@ func TestFilteredPaymentsShowOnlyTheSplitShare(t *testing.T) {
 		{"project B only", PaymentListOptions{ProjectID: projectOfHead(t, s, f.headB)}, 13030000, "Staff costs", projectOfHead(t, s, f.headB)},
 	}
 	for _, c := range cases {
-		c.opts.Month, c.opts.Scope = "2026-06", ScopeAll
+		c.opts.Month, c.opts.Scope, c.opts.RequestScope = "2026-06", ScopeAll, ScopeAll
 		ps, err := s.ListPayments(t.Context(), c.opts)
 		if err != nil {
 			t.Fatal(err)
@@ -44,7 +44,7 @@ func TestFilteredPaymentsShowOnlyTheSplitShare(t *testing.T) {
 				c.name, p.Amount, sum, p.SplitTotal, p.Head, p.ProjectID, c.share, c.head)
 		}
 	}
-	ledger, err := s.ListPayments(t.Context(), PaymentListOptions{Month: "2026-06", Scope: ScopeAll})
+	ledger, err := s.ListPayments(t.Context(), PaymentListOptions{Month: "2026-06", Scope: ScopeAll, RequestScope: ScopeAll})
 	if err != nil {
 		t.Fatal(err)
 	}

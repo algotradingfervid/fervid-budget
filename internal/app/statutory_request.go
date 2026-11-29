@@ -448,7 +448,7 @@ func statutoryFieldErrors(in store.RequestInput) map[string]string {
 // applyStatutoryRefusal puts a store refusal where the form shows it: the
 // split banner (F2), the duplicate warning with its reason field, or the
 // page's error alert.
-func applyStatutoryRefusal(data *PageData, in store.RequestInput, refusal error) {
+func (a *App) applyStatutoryRefusal(r *http.Request, data *PageData, in store.RequestInput, refusal error) {
 	data.RequestFieldErrors = statutoryFieldErrors(in)
 	addStoreFieldError(data.RequestFieldErrors, refusal)
 	data.DuplicateReason = in.DuplicateReason
@@ -463,7 +463,7 @@ func applyStatutoryRefusal(data *PageData, in store.RequestInput, refusal error)
 			data.Statutory.MismatchBody = "They must equal the amount, " + money.FormatPaise(split.Amount) + ". Take " + money.FormatPaise(-gap) + " off the lines."
 		}
 	case errors.As(refusal, &dup):
-		data.Statutory.Duplicate = dup.Msg
+		data.Statutory.Duplicate = a.statutoryDuplicateText(r, dup)
 	default:
 		data.Error = upperFirst(friendly(refusal))
 	}
@@ -480,7 +480,7 @@ func (a *App) statutoryRejectedNew(w http.ResponseWriter, r *http.Request, statu
 		a.respondStoreError(w, r, err)
 		return
 	}
-	applyStatutoryRefusal(&data, in, refusal)
+	a.applyStatutoryRefusal(r, &data, in, refusal)
 	data.DroppedAttachment = droppedAttachmentName(r, refusal)
 	if data.SubmissionKey, err = submissionKeyFor(r); err != nil {
 		a.respondStoreError(w, r, err)
@@ -568,7 +568,7 @@ func (a *App) statutoryRejectedEdit(w http.ResponseWriter, r *http.Request, stor
 		a.respondStoreError(w, r, err)
 		return
 	}
-	applyStatutoryRefusal(&data, in, refusal)
+	a.applyStatutoryRefusal(r, &data, in, refusal)
 	if _, err := a.refusedRevision(r, &data, stored, refusal); err != nil {
 		a.respondStoreError(w, r, err)
 		return
