@@ -62,14 +62,16 @@ func requestWhere(opts RequestListOptions) (string, []any) {
 		}
 	case opts.Bucket == "needs-me":
 		// Requests where the viewer owes the next action: their own returned
-		// requests; requests they must decide as approver (including partial
+		// requests, and their own requests on hold until they answer
+		// Accounts; requests they must decide as approver (including partial
 		// reviews); and partial reviews they hold as the accountant while a
 		// concern is waiting for their answer.
 		where = append(where, `((r.requester_id=? AND r.status='returned')
+ OR (r.requester_id=? AND r.status='approved' AND r.on_hold=1 AND NOT `+holdAnsweredSQL+`)
  OR (r.manager_id=? AND r.status IN ('pending','cancellation_requested','partial_review'))
  OR (r.processing_by=? AND r.status='partial_review' AND r.concern_open=1)
  OR (r.manager_id=? AND r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'))`)
-		args = append(args, opts.ViewerID, opts.ViewerID, opts.ViewerID, opts.ViewerID)
+		args = append(args, opts.ViewerID, opts.ViewerID, opts.ViewerID, opts.ViewerID, opts.ViewerID)
 	case opts.Bucket != "" && opts.Bucket != "all":
 		statuses := requestBuckets[opts.Bucket]
 		if len(statuses) == 0 {

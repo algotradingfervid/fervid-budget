@@ -15,7 +15,7 @@
     <div class="eyebrow">Accounts Manager</div>
     <h1>Accounts review</h1>
     <p class="sub">Approved by management, waiting for your check, deductions and assignment.</p>
-    <p class="sub m-only">{{len $v.Rows}} waiting · {{money $v.Total}}{{if $v.TotalPartPaid}} unpaid{{end}}{{if $v.VerbalCount}} · {{$v.VerbalCount}} urgent{{end}}</p>
+    <p class="sub m-only">{{$v.Page.Total}} waiting · {{money $v.Total}}{{if $v.TotalPartPaid}} unpaid{{end}}{{if $v.VerbalCount}} · {{$v.VerbalCount}} urgent{{end}}</p>
   </div>
 </section>
 {{if not $v.Enabled}}<div class="banner info"><span class="b-ico" aria-hidden="true">i</span><div><b>Accounts review is switched off</b><p>New approvals go straight to Accounts. Requests already waiting here can still be reviewed.</p></div></div>{{end}}
@@ -24,7 +24,7 @@
      in one row, so the requests start above the fold. "Oldest" turns amber
      only once the wait passes a day. */}}
 <div class="metric-strip d-only">
-  <div class="metric"><span class="metric-label">Waiting review</span><span class="metric-value">{{len $v.Rows}}</span><span class="metric-foot">{{money $v.Total}}{{if $v.TotalPartPaid}} unpaid{{end}}</span></div>
+  <div class="metric"><span class="metric-label">Waiting review</span><span class="metric-value">{{$v.Page.Total}}</span><span class="metric-foot">{{money $v.Total}}{{if $v.TotalPartPaid}} unpaid{{end}}</span></div>
   <div class="metric{{if $v.VerbalCount}} bad{{end}}"><span class="metric-label">Urgent · verbal</span><span class="metric-value">{{$v.VerbalCount}}</span><span class="metric-foot">shown first</span></div>
   <div class="metric{{if $v.OldestLong}} warn{{end}}"><span class="metric-label">Oldest</span><span class="metric-value">{{if $v.OldestWait}}{{$v.OldestWait}}{{else}}—{{end}}</span><span class="metric-foot">{{if $v.OldestNumber}}{{$v.OldestNumber}}{{else}}Nothing waiting{{end}}</span></div>
   <div class="metric"><span class="metric-label">Assigned, not paid</span><span class="metric-value">{{$v.AssignedOpen}}</span><span class="metric-foot">{{if $v.AssignedStale}}{{$v.AssignedStale}} open over a day{{else}}All recent{{end}}</span></div>
@@ -74,6 +74,15 @@
     </tbody>
   </table>
 </div>
+{{/* A longer list pages; the figures above are the whole list's. */}}
+{{with $v.Page}}{{if or .Truncated .Offset}}
+<div class="cluster" style="margin-top:14px">
+  <span class="muted small">Showing {{if $v.Rows}}{{add .Offset 1}}–{{add .Offset (len $v.Rows)}}{{else}}0{{end}} of {{.Total}}</span>
+  <span class="row-end"></span>
+  {{if .Offset}}<a class="btn outline" href="/accounts-review?q={{urlquery $.Query}}&amp;offset={{sub0 .Offset .Limit}}">← Previous</a>{{end}}
+  {{if .Truncated}}<a class="btn outline" href="/accounts-review?q={{urlquery $.Query}}&amp;offset={{add .Offset (len $v.Rows)}}">Next →</a>{{end}}
+</div>
+{{end}}{{end}}
 {{template "bottom" .}}
 {{end}}
 

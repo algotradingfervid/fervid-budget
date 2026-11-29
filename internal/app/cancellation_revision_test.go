@@ -46,7 +46,8 @@ func TestCancellationDecisionsAreBoundToTheReviewedRevision(t *testing.T) {
 	// changeUnderneath is somebody else acting on the request after the
 	// approver's screen was drawn.
 	changeUnderneath := func(id int64, before string) {
-		if _, err := s.st.AddRequestComment(s.ctx, requester, id, "One more detail"); err != nil {
+		// A decision field changes (ruling R2-17: a comment would not).
+		if _, err := s.st.DB().Exec(`UPDATE payment_requests SET purpose=purpose||' (changed)' WHERE id=?`, id); err != nil {
 			t.Fatal(err)
 		}
 		req, err := s.st.Request(s.ctx, id)
@@ -54,14 +55,14 @@ func TestCancellationDecisionsAreBoundToTheReviewedRevision(t *testing.T) {
 			t.Fatal(err)
 		}
 		if now, _ := s.st.RequestEditRevision(s.ctx, req); now == before {
-			t.Fatal("the comment did not move the request revision; the test proves nothing")
+			t.Fatal("the change did not move the request revision; the test proves nothing")
 		}
 	}
 	refused := func(path string, form url.Values, id int64, wantStatus string) {
 		t.Helper()
 		resp := s.postForm(path, form)
 		requireStatus(t, resp, http.StatusBadRequest)
-		if body := responseBody(t, resp); !strings.Contains(body, staleDecision) {
+		if body := responseBody(t, resp); !strings.Contains(strings.ToLower(body), staleDecision) {
 			t.Fatalf("%s refusal did not explain the stale screen:\n%s", path, body)
 		}
 		if got, _ := s.st.Request(s.ctx, id); got.Status != wantStatus {

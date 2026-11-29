@@ -251,7 +251,7 @@ function refused(probe: Probe, what: string) {
   expect([400, 403], `${what}: expected a refusal, got ${probe.outcome} ${probe.body.slice(0, 200)}`).toContain(
     probe.status
   );
-  expect(probe.body, `${what}: refused for the request's state, not for an out-of-date revision`).not.toContain(
+  expect(probe.body.toLowerCase(), `${what}: refused for the request's state, not for an out-of-date revision`).not.toContain(
     'this request changed; reload'
   );
 }
@@ -747,7 +747,7 @@ test.describe('returning and rejecting', () => {
     const req = await pendingRequest();
     const probe = await sendBack(mgrA, req.id, '');
     expect(probe.status, 'a return with nothing in it tells the requester nothing').toBe(400);
-    expect(probe.body, 'and says so').toContain('a comment is required to return a request');
+    expect(probe.body.toLowerCase(), 'and says so').toContain('a comment is required to return a request');
     expect(await statusPill(mgrA, req.id), 'the request is untouched').toBe('Awaiting approval');
   });
 
@@ -755,7 +755,7 @@ test.describe('returning and rejecting', () => {
     const req = await pendingRequest();
     const probe = await sendBack(mgrA, req.id, '   \t  ');
     expect(probe.status, 'spaces are not a reason').toBe(400);
-    expect(probe.body, 'and the same sentence is shown').toContain('a comment is required to return a request');
+    expect(probe.body.toLowerCase(), 'and the same sentence is shown').toContain('a comment is required to return a request');
   });
 
   test('TC-C-042 — a returned request goes back to the requester and becomes editable', async () => {
@@ -806,7 +806,7 @@ test.describe('returning and rejecting', () => {
     const req = await pendingRequest();
     const probe = await reject(mgrA, req.id, '');
     expect(probe.status, 'a rejection is final, so it must be explained').toBe(400);
-    expect(probe.body, 'and says so').toContain('a reason is required to reject a request');
+    expect(probe.body.toLowerCase(), 'and says so').toContain('a reason is required to reject a request');
     expect(await statusPill(mgrA, req.id), 'the request is untouched').toBe('Awaiting approval');
   });
 
@@ -814,7 +814,7 @@ test.describe('returning and rejecting', () => {
     const req = await pendingRequest();
     const probe = await reject(mgrA, req.id, '\n \t ');
     expect(probe.status, 'spaces are not a reason').toBe(400);
-    expect(probe.body, 'and the same sentence is shown').toContain('a reason is required to reject a request');
+    expect(probe.body.toLowerCase(), 'and the same sentence is shown').toContain('a reason is required to reject a request');
   });
 
   test('TC-C-047 — a rejected request is final, and says so with the reason', async () => {
@@ -1225,7 +1225,7 @@ test.describe('the cancellation flow', () => {
     const req = await cancellationRequested();
     const empty = await decideCancel(mgrA, req.id, 'decline', '');
     expect(empty.status, 'the requester and Accounts both read this').toBe(400);
-    expect(empty.body).toContain('say why it should still be paid');
+    expect(empty.body.toLowerCase()).toContain('say why it should still be paid');
     const blank = await decideCancel(mgrA, req.id, 'decline', ' \t ');
     expect(blank.status, 'spaces are not a reason').toBe(400);
     expect(await statusPill(mgrA, req.id), 'and the request stays frozen').toBe('Cancellation requested');
@@ -1298,7 +1298,7 @@ test.describe('the cancellation flow', () => {
     const req = await approvedRequest();
     const probe = await cancelOutright(mgrA, req.id, '   ');
     expect(probe.status, 'cancelling somebody else\'s approved request must be explained').toBe(400);
-    expect(probe.body).toContain('a reason is required to cancel a request');
+    expect(probe.body.toLowerCase()).toContain('a reason is required to cancel a request');
     expect(await statusPill(mgrA, req.id), 'and nothing changed').toBe('Approved — awaiting payment');
   });
 
@@ -1397,7 +1397,10 @@ test.describe('the cancellation flow', () => {
       row.getByRole('button', { name: 'Take for processing' }),
       'so it is not offered as work: the question is still unanswered'
     ).toHaveCount(0);
-    await expect(row.getByRole('link', { name: 'Read reply' }), 'the accountant is offered the question instead').toBeVisible();
+    // Nobody has answered yet (USR-06), so the row offers the request, not a
+    // reply to read.
+    await expect(row.getByRole('link', { name: 'View' }), 'the accountant is offered the question instead').toBeVisible();
+    await expect(row.getByRole('link', { name: 'Read reply' }), 'there is no reply to read yet').toHaveCount(0);
 
     // Not offered is not the same as not permitted. The route is the proof:
     // ReserveRequest answers ErrRequestOnHold, and requestRecordPayment renders

@@ -328,7 +328,7 @@
      stand in for it cannot describe the same request differently. Dot is one
      store.Request. */}}
 {{define "picker_row"}}<span class="co-main"><b>{{.Number}} · {{.Vendor}}</b>
-    <small>{{if .Urgent}}<span class="pill urgent">Urgent</span> {{end}}{{.RequesterName}} · {{if eq .Treatment "recoverable"}}Recoverable{{if .Project}} · {{.Project}}{{end}}{{else}}{{.Project}} / {{.Head}}{{end}}{{if .NeededBy}} · needed {{dateLong .NeededBy}}{{end}}</small></span>
+    <small>{{if .Urgent}}<span class="pill urgent">Urgent</span> {{end}}{{.RequesterName}} · {{if eq .Treatment "recoverable"}}Recoverable{{if .Project}} · {{.Project}}{{end}}{{else if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}{{if .NeededBy}} · needed {{dateLong .NeededBy}}{{end}}</small></span>
   <span class="co-amt">{{money (sub (approvedOf .) .PaidAmount)}}</span>{{end}}
 
 {{define "payment_pick_request"}}

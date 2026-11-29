@@ -86,6 +86,7 @@ type migration struct {
 //	    duplicate check compares, back-filled), indexed with vendor and
 //	    invoice date; and an index on created_at for the similar-request
 //	    window (R2-10)
+//	v34 the "hold answered" notification rule, to the Accounts group (R2 USR-06)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -423,6 +424,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 31, Name: "recoverable_indexes", Up: upRecoverableIndexes},
 	{Version: 32, Name: "caps_indexes", Up: upCapsIndexes},
 	{Version: 33, Name: "request_invoice_key", Up: upInvoiceKey},
+	{Version: 34, Name: "hold_answered_notification", Up: upHoldAnsweredNotification},
 }
 
 // upCapsIndexes is migration v32, safe to re-run. The request-creation

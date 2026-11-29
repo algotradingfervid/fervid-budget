@@ -34,7 +34,7 @@
               hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields" hx-trigger="change" {{if index .RequestFieldErrors "st-category"}}aria-invalid="true" aria-describedby="error-st-category"{{end}}>
         {{if not $f.Category.Code}}<option value="" selected>Choose a category</option>{{end}}
         {{range $f.Categories}}<option value="{{.Code}}" {{select $f.Category.Code .Code}}>{{.Name}}</option>{{end}}
-      </select>
+      </select>{{template "you_typed" (dict "Page" $ "Field" "statutory_category")}}
     </div>
     <div class="field span-4 m-half">
       <label for="st-period">Period <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "st-period"}}<span class="field-error-message" id="error-st-period">{{.}}</span>{{end}}
@@ -43,24 +43,24 @@
         <option value="">Choose a year or quarter</option>
         {{range $f.PeriodOptions}}<option value="{{.Value}}" {{select $f.Period .Value}}>{{.Label}}</option>{{end}}
       </select>
-      <span class="hint">The year or quarter the tax belongs to, not when you pay.</span>
+      {{template "you_typed" (dict "Page" $ "Field" "statutory_period")}}<span class="hint">The year or quarter the tax belongs to, not when you pay.</span>
       {{else}}
       <input id="st-period" type="month" name="statutory_period" aria-required="true" value="{{$f.Period}}" placeholder="2026-10" {{if index .RequestFieldErrors "st-period"}}aria-invalid="true" aria-describedby="error-st-period"{{end}}>
-      <span class="hint">The month the tax belongs to, not the month you pay.</span>
+      {{template "you_typed" (dict "Page" $ "Field" "statutory_period")}}<span class="hint">The month the tax belongs to, not the month you pay.</span>
       {{end}}
     </div>
     <div class="field span-4 m-half">
       <label for="st-due">Due by <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "st-due"}}<span class="field-error-message" id="error-st-due">{{.}}</span>{{end}}
-      <input id="st-due" type="date" name="needed_by" aria-required="true" value="{{.Request2.NeededBy}}" {{if index .RequestFieldErrors "st-due"}}aria-invalid="true" aria-describedby="error-st-due"{{end}}>
+      <input id="st-due" type="date" name="needed_by" aria-required="true" value="{{.Request2.NeededBy}}" {{if index .RequestFieldErrors "st-due"}}aria-invalid="true" aria-describedby="error-st-due"{{end}}>{{template "you_typed" (dict "Page" $ "Field" "needed_by")}}
     </div>
     <div class="field span-6">
       <label for="st-authority">Paid to (authority) <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "st-authority"}}<span class="field-error-message" id="error-st-authority">{{.}}</span>{{end}}
       <input id="st-authority" name="vendor_payee" aria-required="true" value="{{.Request2.VendorPayee}}" {{if index .RequestFieldErrors "st-authority"}}aria-invalid="true" aria-describedby="error-st-authority"{{end}} maxlength="200">
-      <span class="hint">Filled in from the category. Change it if needed.</span>
+      {{template "you_typed" (dict "Page" $ "Field" "vendor_payee")}}<span class="hint">Filled in from the category. Change it if needed.</span>
     </div>
     <div class="field span-6">
       <label for="st-challan">Challan or reference <span class="opt">optional</span></label>
-      <input id="st-challan" name="challan_ref" value="{{$f.Challan}}" placeholder="e.g. ITNS 281 challan number" maxlength="120">
+      <input id="st-challan" name="challan_ref" value="{{$f.Challan}}" placeholder="e.g. ITNS 281 challan number" maxlength="120">{{template "you_typed" (dict "Page" $ "Field" "challan_ref")}}
       <span class="hint">Left empty, it takes the bank reference after payment.</span>
     </div>
   </div>
@@ -73,12 +73,12 @@
       <label for="amount">Amount <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "amount"}}<span class="field-error-message" id="error-amount">{{.}}</span>{{end}}
       <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="amount" name="amount" inputmode="decimal" aria-required="true" value="{{if .RequestRawAmount}}{{.RequestRawAmount}}{{else}}{{amountValue .Request2.Amount}}{{end}}"
         {{if $f.Category.CountsInBudget}}hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields" hx-trigger="change"{{end}} {{if index .RequestFieldErrors "amount"}}aria-invalid="true" aria-describedby="error-amount"{{end}}></span>
-      <span class="in-words">{{if .Request2.Amount}}{{inWords .Request2.Amount}}{{else}}Enter the amount to pay{{end}}</span>
+      <span class="in-words">{{if .Request2.Amount}}{{inWords .Request2.Amount}}{{else}}Enter the amount to pay{{end}}</span>{{template "you_typed" (dict "Page" $ "Field" "amount")}}
     </div>
     <div class="field span-6">
       <label for="st-penalty">Of which interest or penalty</label>{{with index .RequestFieldErrors "st-penalty"}}<span class="field-error-message" id="error-st-penalty">{{.}}</span>{{end}}
       <input id="st-penalty" name="penalty_amount" inputmode="decimal" value="{{$f.Penalty}}" placeholder="₹0" {{if index .RequestFieldErrors "st-penalty"}}aria-invalid="true" aria-describedby="error-st-penalty"{{end}}>
-      <span class="hint">{{$f.PenaltyHint}}</span>
+      {{template "you_typed" (dict "Page" $ "Field" "penalty_amount")}}<span class="hint">{{$f.PenaltyHint}}</span>
     </div>
   </div>
 </fieldset>
@@ -114,6 +114,7 @@
        form, which comes back with the line added or removed (R2-18). */}}
   <div class="row" style="margin-top:10px">{{if $f.CanAddSplit}}<button type="submit" class="btn small outline" name="split_op" value="add" formnovalidate
       hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields">＋ Add project</button>{{else}}<span class="hint">{{$f.SplitLimit}}</span>{{end}}</div>
+{{template "you_typed" (dict "Page" $ "Field" "splits")}}
   <div class="split-total{{if ne $f.Gap 0}} is-bad{{end}}" aria-live="polite">
     <span>Lines total {{money $f.LinesTotal}} of {{money $f.Amount}}</span>
     <span class="v">{{if gt $f.Gap 0}}{{money $f.Gap}} not split yet{{else if lt $f.Gap 0}}{{money $f.Excess}} more than the amount{{else}}Fully split{{end}}</span>
@@ -159,7 +160,7 @@
   <div class="form-grid">
     <div class="field span-12">
       <label for="purpose">Purpose <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "purpose"}}<span class="field-error-message" id="error-purpose">{{.}}</span>{{end}}
-      <input id="purpose" name="purpose" aria-required="true" value="{{.Request2.Purpose}}" {{if index .RequestFieldErrors "purpose"}}aria-invalid="true" aria-describedby="error-purpose"{{end}} maxlength="4000">
+      <input id="purpose" name="purpose" aria-required="true" value="{{.Request2.Purpose}}" {{if index .RequestFieldErrors "purpose"}}aria-invalid="true" aria-describedby="error-purpose"{{end}} maxlength="4000">{{template "you_typed" (dict "Page" $ "Field" "purpose")}}
     </div>
     <div class="field span-6">
       <label for="approver">Approver <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "approver"}}<span class="field-error-message" id="error-approver">{{.}}</span>{{end}}
@@ -168,6 +169,7 @@
         {{range .Approvers}}<option value="{{.ID}}" {{if eq $.Request2.ManagerID .ID}}selected{{end}}>{{.Name}}</option>{{end}}
       </select>
       {{if eq (index .Settings "allow_approver_choice") "0"}}<input type="hidden" name="manager_id" value="{{.Request2.ManagerID}}">{{end}}
+      {{template "you_typed" (dict "Page" $ "Field" "manager_id")}}
       <span class="hint">People who can approve any request.</span>
     </div>
     <div class="field span-6">
@@ -190,7 +192,7 @@
     {{if eq (index .Settings "require_attachments") "1"}}
     <div class="field span-12">
       <label for="att-exception">If you cannot attach a document, say why <span class="req" aria-hidden="true">*</span></label>
-      <input id="att-exception" name="attachment_exception_reason" aria-required="true" value="{{.Request2.AttachmentExceptionReason}}" maxlength="2000">
+      <input id="att-exception" name="attachment_exception_reason" aria-required="true" value="{{.Request2.AttachmentExceptionReason}}" maxlength="2000">{{template "you_typed" (dict "Page" $ "Field" "attachment_exception_reason")}}
     </div>
     {{end}}
   </div>

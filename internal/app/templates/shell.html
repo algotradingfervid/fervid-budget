@@ -24,7 +24,24 @@
 <div class="page-inner">
 {{if .ContextBackHref}}<p class="context-back"><a href="{{.ContextBackHref}}">← {{.ContextBackLabel}}</a></p>{{end}}
 {{if and .Error (not .ErrorCode)}}<div class="alert error" role="alert" aria-live="assertive"{{if .UrgencyReasonError}} data-server-error-for="urgency_reason"{{end}}>{{sentence .Error}}</div>{{end}}
+{{if .StaleRefusal}}{{template "stale_changes" .}}{{end}}
 {{if .Notice}}<div class="alert success">{{.Notice}}</div>{{end}}
+{{end}}
+
+{{/* A form refused because the request changed after it was drawn: what
+     changed since (ruling R2-17). The form below is drawn again at the
+     request's current version with what was typed, so it can be sent again. */}}
+{{define "stale_changes"}}
+<div class="banner warn" role="status">
+  <span class="b-ico" aria-hidden="true">!</span>
+  <div>
+    <b>What changed since you opened it</b>
+    {{with .StaleChanges}}<ul class="stale-changes">
+      {{range .}}<li>{{.Title}}{{if .ActorName}} · {{.ActorName}}{{end}} · {{date .CreatedAt}}{{range .Changes}}<br>{{threadField .Field}}: {{threadValue .Field .Was}} → {{threadValue .Field .Now}}{{end}}</li>{{end}}
+    </ul>{{else}}<p>The request's history does not say; look over it below.</p>{{end}}
+    <p>This screen now shows the request as it stands, and keeps what you typed. Check it, then send it again.</p>
+  </div>
+</div>
 {{end}}
 
 {{define "bottom"}}</div></main>

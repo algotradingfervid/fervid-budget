@@ -230,11 +230,11 @@ func TestR2VerbalSendBackClearsTheVerbalApproval(t *testing.T) {
 	if r.Status != "pending" || r.VerbalOn != "" || r.VerbalHow != "" || r.VerbalRecordedBy != nil {
 		t.Fatalf("after send back: status=%q verbal on=%q how=%q by=%v", r.Status, r.VerbalOn, r.VerbalHow, r.VerbalRecordedBy)
 	}
-	q, err := f.s.AccountsReviewQueue(ctx, "")
+	page, err := f.s.AccountsReviewList(ctx, AccountsReviewOptions{Scope: ScopeAll})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range q {
+	for _, row := range page.Requests {
 		if row.ID == id {
 			t.Fatal("the sent-back request is in the verbal queue again")
 		}

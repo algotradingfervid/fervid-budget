@@ -45,7 +45,7 @@ func TestReturnRejectAndCancellationDecisionRefuseAMissingRevision(t *testing.T)
 		t.Helper()
 		resp := s.postForm(path, form)
 		requireStatus(t, resp, http.StatusBadRequest)
-		if body := responseBody(t, resp); !strings.Contains(body, staleDecision) {
+		if body := responseBody(t, resp); !strings.Contains(strings.ToLower(body), staleDecision) {
 			t.Fatalf("%s refusal did not explain the stale screen:\n%s", path, body)
 		}
 		if got, _ := s.st.Request(s.ctx, id); got.Status != wantStatus {
@@ -63,7 +63,8 @@ func TestReturnRejectAndCancellationDecisionRefuseAMissingRevision(t *testing.T)
 		id := raise("Decision " + c.verb)
 		path := fmt.Sprintf("/requests/%d/%s", id, c.verb)
 		seen := screen(id)
-		if _, err := s.st.AddRequestComment(s.ctx, requester, id, "One more detail"); err != nil {
+		// A decision field changes (ruling R2-17: a comment would not).
+		if _, err := s.st.DB().Exec(`UPDATE payment_requests SET purpose=purpose||' (changed)' WHERE id=?`, id); err != nil {
 			t.Fatal(err)
 		}
 		refused(path, url.Values{c.field: {"Needs a look"}, "revision": {seen}}, id, "pending")

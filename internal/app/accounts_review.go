@@ -27,10 +27,12 @@ import (
 type AccountsReviewView struct {
 	Enabled bool // the accounts_review_enabled switch
 
-	// The review list (screen A).
+	// The review list (screen A). Rows are one page of Page; the figures are
+	// the whole list's.
+	Page                        store.AccountsReviewPage
 	Rows                        []AccountsReviewRow
-	Total                       int64 // what the rows leave to pay
-	TotalPartPaid               bool  // some row is partly paid, so Total is "unpaid"
+	Total                       int64 // what the list leaves to pay
+	TotalPartPaid               bool  // some request is partly paid, so Total is "unpaid"
 	VerbalCount                 int
 	OldestWait, OldestNumber    string
 	OldestLong                  bool // the oldest has waited over a day: amber
@@ -67,7 +69,7 @@ type AccountsReviewView struct {
 	LineError   string
 	DedError    string // CR-06 D3: "Deduct" chosen with only blank lines
 	ChoiceError string // CR-06 D4: no valid deductions choice was posted
-	SendBack    bool // reopen the send-back window
+	SendBack    bool   // reopen the send-back window
 	SendBackErr string
 	Comment     string
 
@@ -160,40 +162,32 @@ func waitedSince(req store.Request) *time.Time {
 	return req.SubmittedAt
 }
 
+// accountsReviewPageSize is how many rows one page of the review list shows.
+const accountsReviewPageSize = 100
+
 // accountsReviewList is the review list (GET /accounts-review).
 func (a *App) accountsReviewList(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
 	q := r.URL.Query().Get("q")
-	reqs, err := a.st.AccountsReviewQueue(r.Context(), q)
+	// The count, the total and the oldest wait are the whole list's, from
+	// SQL; only the rows are a page.
+	page, err := a.st.AccountsReviewList(r.Context(), store.AccountsReviewOptions{ViewerID: u.ID, Scope: a.auth.Scope(u, "request"),
+		Query: q, Limit: accountsReviewPageSize, Offset: int(parseID(r.URL.Query().Get("offset")))})
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	view := AccountsReviewView{Enabled: a.reviewEnabled(r)}
-	scope := a.auth.Scope(u, "request")
-	var oldest *time.Time
-	for _, req := range reqs {
-		if !store.RequestInScope(scope, u.ID, req) {
-			continue
-		}
+	view := AccountsReviewView{Enabled: a.reviewEnabled(r), Page: page, Total: page.Unpaid, TotalPartPaid: page.PartPaid,
+		VerbalCount: page.Verbal, OldestNumber: page.OldestNumber}
+	for _, req := range page.Requests {
 		row := AccountsReviewRow{Req: req, Verbal: verbalReviewable(req), Unpaid: approvedOf(req) - req.PaidAmount}
 		if req.Type == "statutory" {
 			row.Statutory = strings.TrimSuffix("Statutory · "+strings.ToUpper(req.StatutoryCategory), " · ")
 		}
 		row.Waited, row.LongWait = waitedText(waitedSince(req))
 		view.Rows = append(view.Rows, row)
-		view.Total += row.Unpaid
-		if req.PaidAmount > 0 {
-			view.TotalPartPaid = true
-		}
-		if row.Verbal {
-			view.VerbalCount++
-		}
-		if t := waitedSince(req); t != nil && (oldest == nil || t.Before(*oldest)) {
-			oldest, view.OldestNumber = t, req.Number
-		}
 	}
-	view.OldestWait, view.OldestLong = waitedText(oldest)
+	view.OldestWait, view.OldestLong = waitedText(page.OldestAt)
 	cands, err := a.st.AssigneeCandidates(r.Context())
 	if err != nil {
 		a.respondStoreError(w, r, err)
@@ -234,7 +228,7 @@ func (a *App) accountsReviewPage(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	a.renderReview(w, r, http.StatusOK, req, func(v *AccountsReviewView) {
+	a.renderReview(w, r, http.StatusOK, req, nil, func(v *AccountsReviewView) {
 		v.Lines, v.Deduct = lines, deduct
 		if len(lines) == 1 && v.Suggestion == "" {
 			v.Suggestion = a.vendorSuggestion(r, req)
@@ -243,8 +237,10 @@ func (a *App) accountsReviewPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // renderReview draws the review page for req with status, after edit has
-// filled in what differs from a fresh page (typed values, errors).
-func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, req store.Request, edit func(*AccountsReviewView)) {
+// filled in what differs from a fresh page (typed values, errors). refusal is
+// the store's refusal of a posted form, nil for a fresh page; req must then be
+// the request as it stands now (see refusedRevision).
+func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, req store.Request, refusal error, edit func(*AccountsReviewView)) {
 	data, err := a.requestDetailData(r, req, "Accounts review · "+req.Number)
 	if err != nil {
 		a.respondStoreError(w, r, err)
@@ -286,8 +282,13 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 		view.Summary, view.Net = deductionSummary(view.Gross, view.Lines)
 	}
 	data.AccountsReview = view
-	if r.Method == http.MethodPost {
-		data.RequestRevision = r.FormValue("revision") // a stale form stays stale
+	if refusal != nil {
+		if _, err := a.refusedRevision(r, &data, req, refusal); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+	} else if r.Method == http.MethodPost {
+		data.RequestRevision = r.FormValue("revision") // a no-JS line redraw keeps the form's revision
 	}
 	a.renderStatus(w, r, status, "accounts_review_page", data)
 }
@@ -668,8 +669,14 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 			a.renderStatus(w, r, http.StatusConflict, "request_detail", data)
 			return
 		}
-		a.renderReview(w, r, status, fresh, func(v *AccountsReviewView) {
+		a.renderReview(w, r, status, fresh, err, func(v *AccountsReviewView) {
 			v.Lines, v.AssigneeID, v.Note, v.Checked = lines, d.AssigneeID, r.FormValue("note"), r.FormValue("checked") == "on"
+			// What was checked is no longer what is shown, so the check
+			// is asked for again (ruling R2-17).
+			var stale store.StaleRevisionError
+			if errors.As(err, &stale) {
+				v.Checked = false
+			}
 			v.Deduct = choice == "deduct"
 			if len(v.Lines) == 0 {
 				v.Lines = []ReviewDeductionLine{{Kind: "tds"}}
@@ -750,7 +757,7 @@ func (a *App) redrawReview(w http.ResponseWriter, r *http.Request, req store.Req
 	if len(lines) == 0 {
 		lines = []ReviewDeductionLine{{Kind: "tds"}}
 	}
-	a.renderReview(w, r, http.StatusOK, req, func(v *AccountsReviewView) {
+	a.renderReview(w, r, http.StatusOK, req, nil, func(v *AccountsReviewView) {
 		v.Lines, v.Deduct = lines, r.FormValue("deductions") == "deduct"
 		v.AssigneeID, v.Note, v.Checked = parseID(r.FormValue("assignee_id")), r.FormValue("note"), r.FormValue("checked") == "on"
 	})
@@ -781,9 +788,27 @@ func (a *App) accountsSendBack(w http.ResponseWriter, r *http.Request) {
 			a.respondStoreError(w, r, err)
 			return
 		}
-		a.renderReview(w, r, status, req, func(v *AccountsReviewView) {
-			lines, deduct, _ := a.savedOrSuggestedLines(r, req)
-			v.Lines, v.Deduct, v.SendBack, v.Comment = lines, deduct, true, comment
+		fresh, ferr := a.st.Request(r.Context(), req.ID)
+		if ferr != nil {
+			a.respondStoreError(w, r, ferr)
+			return
+		}
+		if !reviewable(fresh) {
+			// Someone decided it meanwhile: answered as before.
+			a.respondStoreError(w, r, err)
+			return
+		}
+		a.renderReview(w, r, status, fresh, err, func(v *AccountsReviewView) {
+			lines, deduct, _ := a.savedOrSuggestedLines(r, fresh)
+			v.Lines, v.Deduct, v.Comment = lines, deduct, comment
+			// A stale send-back keeps the comment in the shut window, so the
+			// changes on the page are read first (ruling R2-17).
+			var stale store.StaleRevisionError
+			if errors.As(err, &stale) {
+				v.Error = friendly(err)
+				return
+			}
+			v.SendBack = true
 			v.SendBackErr = friendly(err)
 			if strings.HasPrefix(v.SendBackErr, "Write what needs fixing") {
 				v.SendBackErr = "Write what needs fixing. " + req.ManagerName + " and " + req.RequesterName + " will read it."

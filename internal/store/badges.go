@@ -154,12 +154,12 @@ func badgeFingerprint(specs []badgeSpec) string {
 
 // accountsReviewWaitingSQL is what waits for the Accounts Manager: requests in
 // Accounts review, and pending urgent requests whose approver gave a verbal
-// approval (spec §7.4). AccountsReviewQueue lists it and AccountsReviewBadge
+// approval (spec §7.4). AccountsReviewList lists it and AccountsReviewBadge
 // counts it; idx_requests_status answers both of its terms.
 const accountsReviewWaitingSQL = `(r.status='accounts_review' OR (r.status='pending' AND r.urgent=1 AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>''))`
 
 // AccountsReviewBadge counts the Accounts review list for viewerID: the rows
-// of AccountsReviewQueue that the viewer's request scope reaches. Like the
+// of AccountsReviewList (its Total) for the viewer's request scope. Like the
 // other work-queue badges it is counted on every page and never cached, so it
 // always equals the list (USR-11).
 func (s *Store) AccountsReviewBadge(ctx context.Context, viewerID int64, scope string) (int, error) {

@@ -24,6 +24,9 @@ const (
 	EventRequestUrgent = "request_urgent"
 	EventRequestOnHold = "request_on_hold" // the requester: Accounts put the request on hold
 	EventRequestUnheld = "request_unheld"  // the requester: Accounts lifted the hold
+	// EventHoldAnswered: the requester commented or added a document on a
+	// request on hold. Told to the Accounts group, who lift the hold.
+	EventHoldAnswered = "request_hold_answered"
 	// EventRequestWithdrawn: the requester withdrew a pending request, so the
 	// item left the approver's queue without a decision. Told to the approver.
 	EventRequestWithdrawn = "request_withdrawn"
@@ -122,6 +125,7 @@ var AllEvents = []string{
 	EventRequestVerbalApproval, EventApprovalToRecord,
 	EventAccountsReviewNeeded, EventRequestAssigned, EventRequestSentBack,
 	EventReminderAccountsReview,
+	EventHoldAnswered,
 }
 
 // reminderLabel names which reminder went out, for the history row

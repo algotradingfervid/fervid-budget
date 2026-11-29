@@ -6,7 +6,7 @@ import (
 )
 
 // The Accounts review badge counts exactly the rows the review list shows the
-// same person: AccountsReviewQueue narrowed by their request data scope.
+// same person: AccountsReviewList narrowed by their request data scope.
 func TestAccountsReviewBadgeFollowsRequestScope(t *testing.T) {
 	s := newTestStore(t)
 	viewer := seedUser(t, s, "am@example.test", "Accounts Manager", "data_entry")
@@ -34,7 +34,7 @@ func TestAccountsReviewBadgeFollowsRequestScope(t *testing.T) {
 	plant("pending", other.ID, other.ID, true)           // a verbal approval, neither
 	plant("approved", viewer.ID, other.ID, false)        // not waiting for review
 
-	queue, err := s.AccountsReviewQueue(t.Context(), "")
+	all, err := s.AccountsReviewList(t.Context(), AccountsReviewOptions{Scope: ScopeAll})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestAccountsReviewBadgeFollowsRequestScope(t *testing.T) {
 			}
 			perms := NewPermissionSet([]Grant{{Resource: "accounts_review", Action: "approve"}}, scopes)
 			listed := 0
-			for _, r := range queue {
+			for _, r := range all.Requests {
 				if RequestInScope(perms.Scope("request"), viewer.ID, r) {
 					listed++
 				}

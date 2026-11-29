@@ -11,7 +11,7 @@
   <div class="ded-transfer">
     <dl class="dl">
       <div><dt>Payee</dt><dd>{{.Request2.Vendor}}{{if .Request2.VendorInactive}} <span class="pill warn no-dot">Vendor inactive</span>{{end}}</dd></div>
-      <div><dt>Charge to</dt><dd>{{if eq .Request2.Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span> Not charged to a budget{{if .Request2.Project}} · {{.Request2.Project}}{{end}}{{else}}{{.Request2.Project}} / {{.Request2.Head}}{{end}}</dd></div>
+      <div><dt>Charge to</dt><dd>{{if eq .Request2.Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span> Not charged to a budget{{if .Request2.Project}} · {{.Request2.Project}}{{end}}{{else if .Request2.Project}}{{.Request2.Project}} / {{.Request2.Head}}{{else}}Outside the budget{{end}}</dd></div>
       <div><dt>Deductions set by</dt><dd>{{if $d.SetBy}}{{$d.SetBy}}{{if $d.SetOn}} · {{$d.SetOn}}{{end}} {{end}}<span class="muted small">· you can't change them</span></dd></div>
     </dl>
     <div class="ded-transfer-figures">{{template "deductions_net_compare" $d}}</div>
@@ -105,7 +105,7 @@
       <div class="cmp-row diff"><span class="l">Still owed to the payee{{if eq $r.Status "partial_review"}} · awaiting manager decision{{else}} · remaining approved balance{{end}}</span><span class="v">{{money (sub $d.Gross $r.PaidAmount)}}</span></div>
       {{end}}
     </div>
-    {{if and $d.Month (ne $r.Treatment "recoverable")}}<p class="hint" style="margin:0">Counts as {{money $r.PaidAmount}} on {{$r.Project}} / {{$r.Head}} in {{$d.Month}}.</p>{{end}}
+    {{if and $d.Month (ne $r.Treatment "recoverable")}}<p class="hint" style="margin:0">Counts as {{money $r.PaidAmount}} {{if $r.Project}}on {{$r.Project}} / {{$r.Head}}{{else}}outside the budget{{end}} in {{$d.Month}}.</p>{{end}}
     {{if .Payment.PartialReason}}<div class="banner warn" style="margin:0"><span class="b-ico" aria-hidden="true">i</span><div><b>{{.Payment.EnteredByName}} provided this settlement reason</b><p>{{.Payment.PartialReason}}</p></div></div>{{end}}
   </div>
   {{end}}
