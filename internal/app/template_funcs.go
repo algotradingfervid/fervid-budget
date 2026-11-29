@@ -96,6 +96,7 @@ func templateFuncs() template.FuncMap {
 			return append(append([]requestTypeOption(nil), requestTypeOptions...), requestTypeOption{Key: "statutory", Label: requestTypeLabels["statutory"]})
 		},
 		"requestTabs":  func() []requestTab { return requestTabs },
+		"searchCount":  searchCount,
 		"approvalTabs": func() []approvalTab { return approvalTabs },
 		"threadDot":    threadDot,
 		"threadGlyph":  threadGlyph,
