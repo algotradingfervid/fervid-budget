@@ -102,7 +102,7 @@ func TestPasswordResetThrottleKeysOnForwardedClient(t *testing.T) {
 	a := &App{cfg: cfg, st: s.st, auth: am, log: slog.Default(), mailer: mailer, notify: notify.NewService(s.st, mailer),
 		tpl: template.Must(template.New("test").Parse(`{{define "login_help"}}{{.Notice}}{{end}}`))}
 	actor := s.admin()
-	if err := s.st.SetMailSettings(s.ctx, actor, store.MailSettings{SMTPHost: "localhost", SMTPFromAddr: "noreply@example.test", BaseURL: "https://budget.example.test"}); err != nil {
+	if err := s.st.SetMailSettings(s.ctx, actor, store.MailSettings{SMTPHost: "smtp.example.test", SMTPFromAddr: "noreply@example.test", BaseURL: "https://budget.example.test"}); err != nil {
 		t.Fatal(err)
 	}
 	send := func(client, email string) {

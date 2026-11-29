@@ -325,6 +325,7 @@
 {{end}}
 <fieldset>
   <legend>Email delivery</legend>
+  {{range .MailWarnings}}<div class="banner warn" role="status"><span class="b-ico" aria-hidden="true">⚠</span><div><p>{{.}}</p></div></div>{{end}}
   {{/* Only the built-in Admin changes these (R3-1): anyone else sees them
        read-only, and the store refuses their save. */}}
   {{$ro := not .MailAdmin}}

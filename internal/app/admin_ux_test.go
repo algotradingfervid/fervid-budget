@@ -29,7 +29,7 @@ func TestPasswordResetEmailWorkflowAndGenericResponse(t *testing.T) {
 	mailer := &resetTestMailer{}
 	a := &App{cfg: s.cfg, st: s.st, auth: am, log: slog.Default(), mailer: mailer, notify: notify.NewService(s.st, mailer), tpl: template.Must(template.New("test").Parse(`{{define "login_help"}}{{.Notice}}{{end}}{{define "password_reset"}}{{.Error}}{{end}}{{define "login"}}{{.Notice}}{{end}}`))}
 	actor, _ := s.st.UserByEmail(s.ctx, s.cfg.AdminEmail)
-	if err := s.st.SetMailSettings(s.ctx, actor, store.MailSettings{SMTPHost: "localhost", SMTPFromAddr: "noreply@example.test", BaseURL: "https://budget.example.test"}); err != nil {
+	if err := s.st.SetMailSettings(s.ctx, actor, store.MailSettings{SMTPHost: "smtp.example.test", SMTPFromAddr: "noreply@example.test", BaseURL: "https://budget.example.test"}); err != nil {
 		t.Fatal(err)
 	}
 	send := func(email string) string {
