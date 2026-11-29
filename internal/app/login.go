@@ -1,16 +1,29 @@
 package app
 
-// Sign-in and sign-out. The sign-in rate limit is applied earlier, in
-// securityBoundary; the choice of page to land on after sign-in is in
-// login_redirect.go.
+// Sign-in and sign-out. The per-client sign-in rate limit is applied earlier,
+// in securityBoundary; the global allowance for failures is applied here. The
+// choice of page to land on after sign-in is in login_redirect.go.
 
 import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/store"
+)
+
+// Shared authLimits keys (R4-2), always tracked however full the limiter is:
+// loginFailuresKey counts failed sign-ins against the global allowance;
+// crowdedKey counts known-device sign-ins from clients the full limiter could
+// not track. Those clients cannot be told apart, so together they get one
+// client's allowance (the per-client limit): enough for the owner of a known
+// device to sign in, too little for a stolen cookie to guess with or to load
+// the server with password checks.
+const (
+	loginFailuresKey = "login-failures"
+	crowdedKey       = "crowded"
 )
 
 // signedOutNotice is shown on the sign-in page reached by a form posted after
@@ -28,8 +41,10 @@ func (a *App) loginForm(w http.ResponseWriter, r *http.Request) {
 
 // loginPost signs a user in. A wrong email, wrong password or inactive
 // account all get the same "Invalid email or password", and every failure is
-// counted and audited. On success the user lands on ?next= when they may
-// open it; otherwise on Home with a note that the page was not available.
+// counted (per account and against the global allowance) and audited. A
+// successful sign-in marks the browser as a known device for that email, and
+// the user lands on ?next= when they may open it; otherwise on Home with a
+// note that the page was not available.
 func (a *App) loginPost(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		var maxErr *http.MaxBytesError
@@ -43,6 +58,24 @@ func (a *App) loginPost(w http.ResponseWriter, r *http.Request) {
 	email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
 	if len(email) > 254 {
 		email = "invalid-address"
+	}
+	// A sign-in the per-client limiter was too full to track goes ahead only
+	// for a known device for this email, and those share one client's
+	// allowance (crowdedKey). Every other attempt reserves a slot in the global
+	// failure allowance before its password is checked, so a burst cannot
+	// overrun it; a success gives the slot back. Once the allowance is used
+	// up, only a known device still has its password checked (R4-2).
+	now := time.Now()
+	perIP, global := a.loginLimits()
+	known := a.auth.KnownDevice(r, email)
+	if limiterCrowded(r) && (!known || !a.authLimits.allow(crowdedKey, perIP, now)) {
+		tooManyAttempts(w)
+		return
+	}
+	reserved := a.authLimits.allow(loginFailuresKey, global, now)
+	if !reserved && !known {
+		tooManyAttempts(w)
+		return
 	}
 	u, err := a.st.UserByEmail(r.Context(), email)
 	// Always run a bcrypt comparison, against a dummy hash for an unknown or
@@ -67,10 +100,14 @@ func (a *App) loginPost(w http.ResponseWriter, r *http.Request) {
 		a.render(w, r, "login", PageData{Title: "Login", LoginNext: auth.SafeReturnPath(r.FormValue("next")), Error: "Invalid email or password"})
 		return
 	}
+	if reserved {
+		a.authLimits.release(loginFailuresKey, now)
+	}
 	if err := a.st.ResetLoginFailures(r.Context(), email); err != nil {
 		a.log.ErrorContext(r.Context(), "failed to reset login attempts", "request_id", requestID(r), "error", err)
 	}
 	a.auth.Login(w, r, u)
+	a.auth.RememberDevice(w, email)
 	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "login", EntityType: "user", EntityID: &u.ID, Summary: "Logged in", IP: r.RemoteAddr})
 	next := a.authorizedLoginNext(r, u, r.FormValue("next"))
 	// A page inside the app that this user may not open lands on Home with a

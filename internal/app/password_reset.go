@@ -76,13 +76,27 @@ func (a *App) loginHelp(w http.ResponseWriter, r *http.Request) {
 // reset email is configured and the address is a plausible length.
 func (a *App) passwordResetRequest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
+	// A request the full per-client limiter could not track goes ahead only
+	// for a known device for this email, within the crowded allowance it
+	// shares with sign-ins. Otherwise the per-client limit was applied in
+	// securityBoundary, and the reset pages' shared allowance applies here,
+	// except to a known device (R4-2).
+	now := time.Now()
+	perIP, global := a.loginLimits()
+	known := a.auth.KnownDevice(r, email)
+	if limiterCrowded(r) && (!known || !a.authLimits.allow(crowdedKey, perIP, now)) ||
+		!known && !a.authLimits.allow(resetKey, global, now) {
+		tooManyAttempts(w)
+		return
+	}
 	data := a.resetPageData(r)
 	data.Notice = resetNotice
-	email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
-	// The throttle keys on the real client address, resolved the same way as
-	// the login limiter. Behind a reverse proxy the connection address is the
-	// proxy's, which would put every visitor in one shared bucket.
-	host := a.clientIP(r)
+	// The throttle keys on the real client address, resolved and bucketed
+	// (an IPv6 /64 as one client) the same way as the login limiter. Behind a
+	// reverse proxy the connection address is the proxy's, which would put
+	// every visitor in one shared bucket.
+	host := limitBucket(a.clientIP(r))
 	allowed, err := a.st.AllowPasswordReset(r.Context(), []string{resetHash("email:" + email), resetHash("ip:" + host)}, time.Now())
 	if err != nil {
 		a.log.ErrorContext(r.Context(), "password reset throttle unavailable", "error", err)
