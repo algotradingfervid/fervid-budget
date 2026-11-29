@@ -72,6 +72,8 @@ type migration struct {
 //	    from the audit trail
 //	v28 index payment_requests(head_id, status), (project_id, status) and
 //	    request_splits(head_id), (project_id) for the deactivation listing
+//	v29 payment_requests.submission_key, unique per requester, so one press
+//	    of the new-request form raises one request (R2 DAT-01)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -404,6 +406,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 26, Name: "mail_outbox", Up: upMailOutbox},
 	{Version: 27, Name: "reraise_link", Up: upReraiseLink},
 	{Version: 28, Name: "head_project_request_indexes", Up: upHeadProjectRequestIndexes},
+	{Version: 29, Name: "request_submission_key", Up: upRequestSubmissionKey},
 }
 
 // upHeadProjectRequestIndexes is migration v28 (R2-20). Retiring a head or
@@ -437,6 +440,17 @@ CREATE INDEX IF NOT EXISTS idx_request_splits_project ON request_splits(project_
 // after_json) is not used.
 //
 // Audit JSON is read only where json_valid says it parses.
+// upRequestSubmissionKey adds payment_requests.submission_key: the one-time
+// key the new-request form carries. It is unique per requester when set, so a
+// double click or a retried post cannot raise the same request twice.
+func upRequestSubmissionKey(tx *sql.Tx) error {
+	if err := addColumnIfMissing(tx, "payment_requests", "submission_key", "TEXT"); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_request_submission ON payment_requests(requester_id, submission_key) WHERE submission_key IS NOT NULL`)
+	return err
+}
+
 func upReraiseLink(tx *sql.Tx) error {
 	for _, c := range []struct{ col, def string }{
 		{"reraised_from_id", "INTEGER REFERENCES payment_requests(id)"},

@@ -64,6 +64,8 @@ type PageData struct {
 	RequestVendorID      int64
 	RequestRawAmount     string
 	ApprovalError        string
+	DroppedAttachment    string // the file a refused request form had chosen, which the browser will not post again (USR-04)
+	CommentBody          string // a refused comment, shown again in the comment box
 	ApprovalRawAmount    string
 	ApprovalNote         string
 	RequestRevision      string

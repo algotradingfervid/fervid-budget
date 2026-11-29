@@ -954,14 +954,17 @@ it.describe('B · the required, forced and optional matrix', () => {
     await expect(page.locator('.dl')).not.toContainText(world.vendor.name);
   });
 
-  it('TC-B-042 — a needed-by date in the past is accepted', async ({ world }) => {
-    // validateRequestInput checks the format of needed_by and nothing else.
-    const id = await raiseOk(
-      world.requester.page,
-      validBody(world, 'vendor_invoice', { needed_by: '2019-01-01' })
-    );
+  it('TC-B-042 — a needed-by date in the past is refused (R2-8)', async ({ world }) => {
+    // The required-by date runs from today to five years ahead.
+    const past = await raise(world.requester.page, validBody(world, 'vendor_invoice', { needed_by: '2019-01-01' }));
+    expectRefused(past, 'required-by date must be between today and five years from today', 'a past needed-by');
+    // Positive control: a date ahead is accepted and shown.
+    const ahead = new Date();
+    ahead.setFullYear(ahead.getFullYear() + 1, 0, 15);
+    const iso = `${ahead.getFullYear()}-01-15`;
+    const id = await raiseOk(world.requester.page, validBody(world, 'vendor_invoice', { needed_by: iso }));
     await world.requester.page.goto(`/requests/${id}`);
-    await expect(world.requester.page.locator('.dl')).toContainText('1 January 2019');
+    await expect(world.requester.page.locator('.dl')).toContainText(`15 January ${ahead.getFullYear()}`);
   });
 
   it('TC-B-043 — an expected return date before today is accepted', async ({ world }) => {
@@ -973,9 +976,17 @@ it.describe('B · the required, forced and optional matrix', () => {
     await expect(world.requester.page.locator('.dl')).toContainText('30 June 2019');
   });
 
-  it('TC-B-044 — a purpose at length round-trips', async ({ world }) => {
-    const long = `Head. ${'The audit needs a long purpose. '.repeat(600)}Tail.`;
-    expect(long.length, 'long enough to matter').toBeGreaterThan(18000);
+  it('TC-B-044 — a purpose at length round-trips, and one over the cap is refused (R2-7)', async ({ world }) => {
+    const over = `Head. ${'The audit needs a long purpose. '.repeat(600)}Tail.`;
+    expect(over.length, 'past the 4,000-character cap').toBeGreaterThan(4000);
+    expectRefused(
+      await raise(world.requester.page, validBody(world, 'vendor_invoice', { purpose: over })),
+      'keep the purpose within 4000 characters',
+      'an over-long purpose'
+    );
+    const long = `Head. ${'The audit needs a long purpose. '.repeat(124)}Tail.`;
+    expect(long.length, 'long enough to matter, inside the cap').toBeGreaterThan(3900);
+    expect(long.length).toBeLessThanOrEqual(4000);
     const id = await raiseOk(world.requester.page, validBody(world, 'vendor_invoice', { purpose: long }));
     await world.requester.page.goto(`/requests/${id}`);
     const shown = await world.requester.page.locator('dd').filter({ hasText: 'Tail.' }).innerText();
@@ -2006,7 +2017,8 @@ it.describe('H · the conversation', () => {
     const id = await raiseOk(world.requester.page, validBody(world, 'reimbursement'));
     const probe = await probePost(world.requester.page, `/requests/${id}/comment`, { body: '   ' });
     expect(probe.status, `got ${probe.outcome}`).toBe(400);
-    expect(message(probe)).toContain('comment cannot be empty');
+    // The refusal is shown as a sentence (capital first letter), so match the words, not their case.
+    expect(message(probe).toLowerCase()).toContain('comment cannot be empty');
   });
 });
 

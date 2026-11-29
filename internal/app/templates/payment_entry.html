@@ -102,7 +102,7 @@
         </select>
       </div>
       <div class="field span-4">
-        <label for="reference_no">Transaction / UTR reference <span class="req" aria-hidden="true">*</span></label><input id="reference_no" name="reference_no" data-payment-reference class="num" value="{{.Payment.ReferenceNo}}" required>
+        <label for="reference_no">Transaction / UTR reference <span class="req" aria-hidden="true">*</span></label><input id="reference_no" name="reference_no" data-payment-reference class="num" value="{{.Payment.ReferenceNo}}" required maxlength="120">
       </div>
     </div>
   </fieldset>
@@ -119,7 +119,7 @@
       </div>
       <div class="field span-12">
         <label for="remarks">Processing note <span class="opt" aria-hidden="true">optional</span></label>
-        <textarea id="remarks" name="remarks">{{.Payment.Remarks}}</textarea>
+        <textarea id="remarks" name="remarks" maxlength="2000">{{.Payment.Remarks}}</textarea>
         <span class="hint">{{if .PayDeductions}}The deductions above are already recorded. Note anything else about this transfer.{{else}}This system does no tax arithmetic. Record what you did so the trail explains the difference.{{end}}</span>
       </div>
     </div>

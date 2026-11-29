@@ -631,6 +631,9 @@ type RequestInput struct {
 	UrgencyReason             string
 	AttachmentExceptionReason string
 	ManagerID                 int64
+	// SubmissionKey is the one-time key the new-request form carries, so a
+	// double click, a retry or two tabs posting one form raise one request.
+	SubmissionKey string
 	// DuplicateReason explains why the requester went ahead although a similar
 	// request exists.
 	DuplicateReason string
