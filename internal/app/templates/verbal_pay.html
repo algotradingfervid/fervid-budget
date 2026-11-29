@@ -11,7 +11,11 @@
 
 {{/* The "Urgent · verbal approval" tab of the payment queue: pending urgent
      requests, oldest submission first. Paying opens the confirm window (a
-     GET); nothing changes until it is confirmed. */}}
+     GET); nothing changes until it is confirmed. The button is offered only
+     where paying can work (ruling R3-16): where store.MayPayVerbalOn allows
+     the reader (AccountsReview.VerbalPayable), so never on a request they
+     raised or approve, and while Accounts review is on only once a verbal
+     approval is recorded, since the review page needs one. */}}
 {{define "verbal_pay_queue"}}
 <div class="stack-12">
   {{range .Linkable.Unavailable}}
@@ -21,7 +25,8 @@
     <div class="rc-meta">{{.RequesterName}} · {{.Vendor}} · {{if .VerbalOn}}Verbal approval from {{.ManagerName}} {{template "verbal_pay_said" .}}{{else}}No verbal approval recorded yet{{end}}</div>
     <div class="rc-foot">
       <span class="pill urgent">Urgent</span><span class="pill awaiting">Awaiting approval</span><span class="row-end"></span>
-      {{if eq .RequesterID $.User.ID}}<span class="hint">You raised this request</span>
+      {{if not (index $.AccountsReview.VerbalPayable .ID)}}<span class="hint">{{if eq .RequesterID $.User.ID}}You raised this request{{else}}You approve this request{{end}}</span>
+      {{else if and $.AccountsReview.Enabled (not .VerbalOn)}}<span class="hint">{{.RequesterName}} must record the verbal approval before it can be paid</span>
       {{else}}<a class="btn small primary" href="/requests/{{.ID}}/pay-verbal">Pay on verbal approval</a>{{end}}
     </div>
   </div>

@@ -91,6 +91,10 @@ const (
 	// answer, which is why the store files it under "mention" rather than
 	// "activity".
 	EventPaymentPartialConcern = "payment_partial_concern"
+	// EventBalanceClosed: the approver or Accounts closed a partly paid
+	// request whose balance will not be paid (store.CloseBalance). Told to
+	// the requester and the approver, never to the person who closed it.
+	EventBalanceClosed = "payment_balance_closed"
 
 	// Reservations (an accountant claiming an approved request to pay it).
 
@@ -126,6 +130,7 @@ var AllEvents = []string{
 	EventAccountsReviewNeeded, EventRequestAssigned, EventRequestSentBack,
 	EventReminderAccountsReview,
 	EventHoldAnswered,
+	EventBalanceClosed,
 }
 
 // reminderLabel names which reminder went out, for the history row

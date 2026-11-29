@@ -31,6 +31,8 @@ func TestAllEventsIsTheFullCatalogueInSeededOrder(t *testing.T) {
 		"reminder_accounts_review",
 		// v34 — R2 USR-06, the requester answered a hold.
 		"request_hold_answered",
+		// v37 — R3 ACCOUNTS-Q3, a partly paid balance closed unpaid.
+		"payment_balance_closed",
 	}
 	if len(AllEvents) != len(want) {
 		t.Fatalf("AllEvents = %d events, want %d", len(AllEvents), len(want))
@@ -65,6 +67,7 @@ func TestAllEventsIsTheFullCatalogueInSeededOrder(t *testing.T) {
 		{EventRequestSentBack, "request_sent_back"},
 		{EventReminderAccountsReview, "reminder_accounts_review"},
 		{EventHoldAnswered, "request_hold_answered"},
+		{EventBalanceClosed, "payment_balance_closed"},
 	} {
 		if pair[0] != pair[1] {
 			t.Fatalf("event constant = %q, want %q", pair[0], pair[1])

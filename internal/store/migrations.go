@@ -89,6 +89,8 @@ type migration struct {
 //	v34 the "hold answered" notification rule, to the Accounts group (R2 USR-06)
 //	v35 index payments(head_id, paid_on) for a head's payments over a report
 //	    period (R3 PERF-04)
+//	v37 the "balance closed unpaid" notification rule, to the requester and
+//	    the approver (R3 ACCOUNTS-Q3)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -428,6 +430,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 33, Name: "request_invoice_key", Up: upInvoiceKey},
 	{Version: 34, Name: "hold_answered_notification", Up: upHoldAnsweredNotification},
 	{Version: 35, Name: "payments_head_paid_on_index", Up: upPaymentsHeadPaidOnIndex},
+	{Version: 37, Name: "balance_closed_notification", Up: upBalanceClosedNotification},
 }
 
 // upPaymentsHeadPaidOnIndex is migration v35, safe to re-run. A one-head

@@ -163,7 +163,7 @@ func TestMigrationV21SeedsTheTwoVerbalApprovalRules(t *testing.T) {
 	var maxEarlier int
 	if err := s.DB().QueryRow(`SELECT MAX(sort_order) FROM notification_settings
 		WHERE event NOT IN ('request_verbal_approval','approval_to_record',
-		  'accounts_review_needed','request_assigned','request_sent_back','reminder_accounts_review','request_hold_answered')`).Scan(&maxEarlier); err != nil {
+		  'accounts_review_needed','request_assigned','request_sent_back','reminder_accounts_review','request_hold_answered','payment_balance_closed')`).Scan(&maxEarlier); err != nil {
 		t.Fatal(err)
 	}
 	if maxEarlier != 23 {

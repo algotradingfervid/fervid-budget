@@ -60,16 +60,58 @@ func (a *App) payVerbal(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, fmt.Sprintf("/payments/new?request=%d", req.ID), http.StatusSeeOther)
 }
 
-// verbalIsReviewed sends the reader to the request's Accounts review page
-// while Accounts review is on, and reports whether it did: there the
-// Accounts Manager takes the verbal pay-out together with its deductions and
-// assignee (spec §7.4), so this window would skip both.
+// verbalIsReviewed sends the reader on while Accounts review is on, and
+// reports whether it did. An Accounts Manager goes to the request's Accounts
+// review page: there they take the verbal pay-out together with its
+// deductions and assignee (spec §7.4), so this window would skip both. That
+// page needs a recorded verbal approval, so without one they go back to the
+// verbal tab with the reason; anyone else, who may not pay on a verbal
+// approval while review is on, goes to a queue tab they can use (R3-16).
 func (a *App) verbalIsReviewed(w http.ResponseWriter, r *http.Request, req store.Request) bool {
 	if !a.reviewEnabled(r) {
 		return false
 	}
-	http.Redirect(w, r, fmt.Sprintf("/requests/%d/accounts-review", req.ID), http.StatusSeeOther)
+	to := fmt.Sprintf("/requests/%d/accounts-review", req.ID)
+	switch {
+	case !a.mayPayVerbal(r):
+		to = "/accounts-queue?verbal=unavailable"
+	case req.Status == "pending" && req.Urgent && req.VerbalOn == "":
+		to = fmt.Sprintf("/accounts-queue?tab=verbal&verbal=unrecorded&request=%d", req.ID)
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
 	return true
+}
+
+// mayPayVerbal reports whether the reader may pay on a verbal approval now
+// (store.MayPayVerbal, the one rule). The store checks it again when they
+// pay.
+func (a *App) mayPayVerbal(r *http.Request) bool {
+	return store.MayPayVerbal(a.auth.Permissions(auth.CurrentUser(r)), a.reviewEnabled(r))
+}
+
+// verbalRefusal is the sentence the payment queue shows a reader sent there
+// from the verbal tab or the pay-verbal window (see verbalIsReviewed), or ""
+// when the reason no longer holds: a stale or hand-typed address shows no
+// banner.
+func (a *App) verbalRefusal(r *http.Request) string {
+	switch r.URL.Query().Get("verbal") {
+	case "unavailable":
+		if a.mayPayVerbal(r) {
+			return ""
+		}
+		if !a.auth.Can(auth.CurrentUser(r), "payment", "pay_verbal") {
+			return "You do not have permission to pay on a verbal approval, so the queue opened on another tab."
+		}
+		return "While Accounts review is on, only an Accounts Manager pays on a verbal approval, so the queue opened on another tab."
+	case "unrecorded":
+		req, err := a.st.Request(r.Context(), parseID(r.URL.Query().Get("request")))
+		if err != nil || !a.canSeeRequest(r, req) || !a.reviewEnabled(r) ||
+			req.Status != "pending" || !req.Urgent || req.VerbalOn != "" {
+			return ""
+		}
+		return req.Number + " has no verbal approval recorded yet. " + req.RequesterName + " must record it before it can be paid while Accounts review is on."
+	}
+	return ""
 }
 
 // renderPayVerbal draws the confirm window for req with the revision it

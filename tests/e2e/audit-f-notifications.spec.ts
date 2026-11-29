@@ -344,7 +344,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     expect(reqCountAfter, 'the requester who asked to cancel gets no row of their own from this event').toBe(reqCountBefore);
   });
 
-  // The rules screen lists the 30 seeded events in notify.AllEvents order.
+  // The rules screen lists the 31 seeded events in notify.AllEvents order.
   // This catches an event that is declared but never seeded, or seeded in the
   // wrong place.
   test('TC-F-010 — the admin rules screen renders exactly the seeded events, in notify.AllEvents order', async () => {
@@ -370,7 +370,9 @@ test.describe.serial('TC-F — notifications & reminders', () => {
       // bug-hunt ruling R1-1: requests waiting in Accounts review are reminded
       'reminder_accounts_review',
       // bug-hunt R2 USR-06: the requester answered a hold
-      'request_hold_answered'
+      'request_hold_answered',
+      // bug-hunt R3 ACCOUNTS-Q3: a partly paid balance closed unpaid
+      'payment_balance_closed'
     ]);
   });
 
@@ -382,7 +384,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     const pills = await adminPage.locator('.t-cards tbody tr td[data-label="Email"] .pill').allTextContents();
     // Asserted as a count, because a row that failed to seed would otherwise
     // pass this test silently.
-    expect(pills.length, 'every seeded event has an Email cell').toBe(30);
+    expect(pills.length, 'every seeded event has an Email cell').toBe(31);
     for (const text of pills) {
       expect(text.trim(), 'every seeded event ships with email Off').toBe('Off');
     }
@@ -732,7 +734,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     await adminPage.goto('/admin/notifications');
     const rows = adminPage.locator('.t-cards tbody tr');
     const count = await rows.count();
-    expect(count, 'one row per seeded event').toBe(30);
+    expect(count, 'one row per seeded event').toBe(31);
     for (let i = 0; i < count; i++) {
       await expect(rows.nth(i).locator('td[data-label="In-app"] .pill')).toHaveText('On');
     }
