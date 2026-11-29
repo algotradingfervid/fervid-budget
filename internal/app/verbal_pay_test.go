@@ -41,6 +41,12 @@ func newVerbalPayFixture(t *testing.T) verbalPayFixture {
 	return verbalPayFixture{s: s, requester: requester, approverID: approverID, accountant: accountant, id: id, headID: headID}
 }
 
+// sheetRevision is the revision the confirm window shows now.
+func (f verbalPayFixture) sheetRevision(t *testing.T) string {
+	t.Helper()
+	return requestRevisionFromPage(t, f.s.get(fmt.Sprintf("/requests/%d/pay-verbal", f.id)))
+}
+
 func TestPayVerbalNeedsTheGrant(t *testing.T) {
 	f := newVerbalPayFixture(t)
 	s := f.s
@@ -88,7 +94,7 @@ func TestAccountsPaysOnVerbalApproval(t *testing.T) {
 	}
 	mustContain(t, "unticked sheet", body, "checked this verbal approval")
 
-	resp = s.postForm(path, url.Values{"checked": {"on"}})
+	resp = s.postForm(path, url.Values{"checked": {"on"}, "revision": {requestRevisionFromPage(t, sheet)}})
 	requireStatus(t, resp, http.StatusSeeOther)
 	resp.Body.Close()
 	if loc := resp.Header.Get("Location"); loc != fmt.Sprintf("/payments/new?request=%d", f.id) {
@@ -115,7 +121,7 @@ func TestReleasingAVerbalReservationSendsNoReleaseNotice(t *testing.T) {
 	f := newVerbalPayFixture(t)
 	s := f.s
 	s.login(f.accountant.Email, verbalAccountantPassword)
-	resp := s.postForm(fmt.Sprintf("/requests/%d/pay-verbal", f.id), url.Values{"checked": {"on"}})
+	resp := s.postForm(fmt.Sprintf("/requests/%d/pay-verbal", f.id), url.Values{"checked": {"on"}, "revision": {f.sheetRevision(t)}})
 	requireStatus(t, resp, http.StatusSeeOther)
 	resp.Body.Close()
 	resp = s.postForm(fmt.Sprintf("/requests/%d/release", f.id), url.Values{"reason": {"wrong vendor bank"}, "confirm": {"on"}})
@@ -137,7 +143,7 @@ func TestReleaseFormOfAVerbalReservationSaysAwaitingApproval(t *testing.T) {
 	f := newVerbalPayFixture(t)
 	s := f.s
 	s.login(f.accountant.Email, verbalAccountantPassword)
-	resp := s.postForm(fmt.Sprintf("/requests/%d/pay-verbal", f.id), url.Values{"checked": {"on"}})
+	resp := s.postForm(fmt.Sprintf("/requests/%d/pay-verbal", f.id), url.Values{"checked": {"on"}, "revision": {f.sheetRevision(t)}})
 	requireStatus(t, resp, http.StatusSeeOther)
 	resp.Body.Close()
 	form := s.get(fmt.Sprintf("/requests/%d/reservation", f.id))
@@ -154,10 +160,11 @@ func TestPayVerbalSheetAsksForTheVerbalApprovalWhenNoneWasRecorded(t *testing.T)
 	s.login(f.accountant.Email, verbalAccountantPassword)
 	mustContain(t, "verbal tab", s.get("/accounts-queue?tab=verbal"), "No verbal approval recorded yet")
 	path := fmt.Sprintf("/requests/%d/pay-verbal", f.id)
-	mustContain(t, "sheet", s.get(path), `name="verbal_how"`, `name="verbal_on"`, `name="verbal_note"`)
+	sheet := s.get(path)
+	mustContain(t, "sheet", sheet, `name="verbal_how"`, `name="verbal_on"`, `name="verbal_note"`)
 
 	day := time.Now().AddDate(0, 0, -1).Format("2006-01-02")
-	resp := s.postForm(path, url.Values{"checked": {"on"}, "verbal_how": {"in_person"}, "verbal_on": {day}})
+	resp := s.postForm(path, url.Values{"checked": {"on"}, "verbal_how": {"in_person"}, "verbal_on": {day}, "revision": {requestRevisionFromPage(t, sheet)}})
 	requireStatus(t, resp, http.StatusSeeOther)
 	resp.Body.Close()
 	req, err := s.st.Request(s.ctx, f.id)

@@ -66,7 +66,7 @@ func (a *App) plannerRender(w http.ResponseWriter, r *http.Request, status int, 
 		a.respondStoreError(w, r, store.ErrForbidden)
 		return
 	}
-	plans, err := a.st.ListMonthPlans(r.Context())
+	sources, err := a.st.PlannedMonths(r.Context())
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -103,11 +103,10 @@ func (a *App) plannerRender(w http.ResponseWriter, r *http.Request, status int, 
 			}
 		}
 	}
-	// A month listed only by its lock has no budget to copy.
-	for _, p := range plans {
-		if !p.LockOnly {
-			cfg.Sources = append(cfg.Sources, plannerSource{p.Month, p.Budget})
-		}
+	// Only a month with a plan or a budget can be copied: not one listed by
+	// its lock or its payments alone.
+	for _, p := range sources {
+		cfg.Sources = append(cfg.Sources, plannerSource{p.Month, p.Budget})
 	}
 	if cfg.Draft.Projects == nil {
 		cfg.Draft.Projects = []store.PlanProject{}
@@ -181,12 +180,12 @@ func activeCatalog(projects []store.Project, heads []store.Head) []plannerCatalo
 // or else the current month, or the month after the latest budget when that
 // budget is already for this month or later.
 func (a *App) budgetPlannerNew(w http.ResponseWriter, r *http.Request) {
-	plans, err := a.st.ListMonthPlans(r.Context())
+	latest, err := a.st.LatestPlannedMonth(r.Context())
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	month := validMonthOrFallback(r.URL.Query().Get("month"), defaultTargetMonth(plans))
+	month := validMonthOrFallback(r.URL.Query().Get("month"), defaultTargetMonth(latest))
 	a.plannerRender(w, r, http.StatusOK, store.BudgetPlan{Month: month, Projects: []store.PlanProject{}}, false, "")
 }
 

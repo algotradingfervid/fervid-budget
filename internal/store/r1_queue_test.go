@@ -151,7 +151,9 @@ func TestR1QueueBadgeInvalidationIsPerUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreatePayment(ctx, actor, PaymentInput{HeadID: headID, PaidOn: "2026-04-10", Amount: 101, VendorPayee: "Per user", PaymentMode: "cash"}); err != nil {
+	// open_months counts the whole company, so it shows whether another
+	// user's memo was kept (receipts_missing did this before ruling R2-13).
+	if err := s.SetBudget(ctx, actor, headID, "2026-04", 50000); err != nil {
 		t.Fatal(err)
 	}
 	s.InvalidateBadgeCountsFor(actor.ID)
@@ -160,68 +162,27 @@ func TestR1QueueBadgeInvalidationIsPerUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mine["my_payments"] != before["my_payments"]+1 || mine["receipts_missing"] != before["receipts_missing"]+1 {
+	if mine["open_months"] != before["open_months"]+1 {
 		t.Fatalf("the writer's own badges are stale: before=%v after=%v", before, mine)
 	}
 	theirs, err := s.BadgeCounts(ctx, otherID, perms)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if theirs["receipts_missing"] != otherBefore["receipts_missing"] {
-		t.Fatalf("another user's memo was dropped: receipts_missing %d, want the memoised %d", theirs["receipts_missing"], otherBefore["receipts_missing"])
+	if theirs["open_months"] != otherBefore["open_months"] {
+		t.Fatalf("another user's memo was dropped: open_months %d, want the memoised %d", theirs["open_months"], otherBefore["open_months"])
 	}
 }
 
-// PERF-03: my_payments and the Accounts queue badge are answered from an
-// index, not by reading every payment or request row.
+// PERF-03: the Accounts queue badge is answered from an index, not by reading
+// every request row. (The my_payments and receipts_missing cases went with
+// those badges: R2-13 and the round-2 review removed them.)
 func TestR1QueueBadgeQueriesUseIndexes(t *testing.T) {
 	s := newTestStore(t)
-	for _, c := range []struct {
-		name, query, want string
-	}{
-		{"my_payments", `SELECT COUNT(*) FROM payments WHERE voided_at IS NULL AND entered_by = 1`, "USING COVERING INDEX idx_payments_entered_by"},
-		{"receipts_missing", badgeExpr(t, "receipts_missing"), "USING COVERING INDEX"},
-	} {
-		plan := queueQueryPlan(t, s, c.query)
-		if !strings.Contains(plan, c.want) || strings.Contains(plan, "SCAN payments") || strings.Contains(plan, "SCAN p ") {
-			t.Fatalf("%s plan does not use %q:\n%s", c.name, c.want, plan)
-		}
+	plan := queryPlan(t, s, `SELECT COUNT(*) FROM payment_requests r WHERE `+accountsQueueWorkSQL+` AND 1`, []any{1})
+	if !strings.Contains(plan, "idx_requests_status") || strings.Contains(plan, "SCAN r") {
+		t.Fatalf("accounts queue badge plan does not use idx_requests_status:\n%s", plan)
 	}
-	for _, spec := range badgeSpecs {
-		if spec.Key == "my_payments" && !strings.Contains(spec.Expr, "entered_by") {
-			t.Fatalf("my_payments no longer filters on entered_by: %s", spec.Expr)
-		}
-	}
-}
-
-func badgeExpr(t *testing.T, key string) string {
-	t.Helper()
-	for _, spec := range badgeSpecs {
-		if spec.Key == key {
-			return spec.Expr
-		}
-	}
-	t.Fatalf("no badge %q", key)
-	return ""
-}
-
-func queueQueryPlan(t *testing.T, s *Store, query string) string {
-	t.Helper()
-	rows, err := s.DB().QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var b strings.Builder
-	for rows.Next() {
-		var id, parent, notUsed int
-		var detail string
-		if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
-			t.Fatal(err)
-		}
-		b.WriteString(detail + "\n")
-	}
-	return b.String()
 }
 
 // QUA-05: every payment mode in the vocabulary except "other" needs a

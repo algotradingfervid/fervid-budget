@@ -37,7 +37,7 @@
     <div><dt>Payee</dt><dd>{{.Request2.Vendor}}</dd></div>
     <div>
       <dt>Charge to</dt>
-      <dd>{{if eq .Request2.Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span> Not charged to a budget{{if .Request2.Project}} · {{.Request2.Project}}{{end}}{{else}}{{.Request2.Project}} / {{.Request2.Head}}{{end}}</dd>
+      <dd>{{if eq .Request2.Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span> Not charged to a budget{{if .Request2.Project}} · {{.Request2.Project}}{{end}}{{else if .Request2.Project}}{{.Request2.Project}} / {{.Request2.Head}}{{else}}Outside the budget{{end}}</dd>
     </div>
     <div style="grid-column:1/-1"><dt>Purpose</dt><dd>{{.Request2.Purpose}}</dd></div>
   </dl>

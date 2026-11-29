@@ -44,14 +44,13 @@ func TestBackupRestoreCommandKeepsAttachmentDownloadWorking(t *testing.T) {
 	cfg := source.cfg
 	cfg.DBPath = filepath.Join(destination, "fervid.db")
 	cfg.AttachmentDir = filepath.Join(destination, "attachments")
+	// The command runs the server's own binary (ruling R2-24), so build one
+	// to stand in for the deployed release.
+	r2JobsBuildServer(t)
 	a := &App{cfg: cfg}
 	row := a.backupRows([]string{filepath.Base(info.Path)})[0]
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
 	cmd := exec.CommandContext(t.Context(), "sh", "-c", row.RestoreCommand)
-	cmd.Dir = filepath.Clean(filepath.Join(cwd, "../.."))
+	cmd.Dir = t.TempDir() // an installed release has no source tree
 	cmd.Env = append(os.Environ(), "FERVID_SMTP_PASSWORD=")
 	output, err := cmd.CombinedOutput()
 	t.Logf("Executed generated CLI restore into isolated staging paths: %s", output)

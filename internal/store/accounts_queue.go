@@ -442,6 +442,12 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if in.Amount == remaining && settlement == "partial" {
 		return 0, fmt.Errorf("%w: this payment clears the remaining balance; choose fully settled instead of shortfall review", ErrValidation)
 	}
+	// An installment leaves a balance by definition. One that pays it all
+	// would complete the request while its history said "₹0.00 remains" and
+	// no paid notification went out (DAT-06, ruling R2-21).
+	if in.Amount == remaining && settlement == "installment" {
+		return 0, fmt.Errorf("%w: Pay the balance as a full settlement.", ErrValidation)
+	}
 	// A zero head is stored as NULL, never 0: heads(id) has no row 0 and the
 	// foreign key would refuse it.
 	var headArg any
@@ -485,7 +491,7 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	// (never to an open pool any accountant could take), else to 'approved'.
 	// Either way nobody holds it, so the assignment goes with the holder.
 	releaseHolder := false
-	if settlement == "installment" && in.Amount < remaining {
+	if settlement == "installment" {
 		releaseHolder = true
 		newStatus = "approved"
 		if on, err := appSetting(ctx, tx, SettingAccountsReview); err != nil {
@@ -684,6 +690,32 @@ func (s *Store) UnholdRequest(ctx context.Context, actor User, id int64) error {
 	return tx.Commit()
 }
 
+// accountsQueueCountsSQL counts the queue's tabs over the caller's whole
+// scope (PERF-06). The work tabs are read through idx_requests_status, which
+// narrows them to the few open statuses; the Paid count, most of the table, is
+// answered from that index alone. Neither part reads every request row. The
+// columns are Approved, ApprovedAmount, Processing, Hold, PartialReview,
+// ReservedByMe, ReservedByOthers, StaleReservations, Verbal and Paid.
+func accountsQueueCountsSQL(scope string, viewerID int64, staleCutoff string) (string, []any) {
+	scopeSQL, scopeArgs := requestScopeSQL("r", scope, viewerID)
+	q := `SELECT
+		COALESCE(SUM(CASE WHEN r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0 THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0 THEN MAX(0,COALESCE(r.approved_amount, r.amount)-(SELECT COALESCE(SUM(ip.amount),0) FROM payments ip WHERE ip.request_id=r.id AND ip.voided_at IS NULL)) ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN r.status='processing' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN r.on_hold=1 AND r.status='approved' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN r.status='partial_review' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by IS NOT NULL AND r.processing_by<>? THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? AND r.processing_at IS NOT NULL AND r.processing_at<=? THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN r.status='pending' AND r.urgent=1 THEN 1 ELSE 0 END),0),
+		(SELECT COUNT(*) FROM payment_requests r WHERE r.status IN ('completed','completed_partial') AND ` + scopeSQL + `)
+		FROM payment_requests r WHERE r.status IN ('approved','processing','partial_review','pending') AND ` + scopeSQL
+	args := []any{viewerID, viewerID, viewerID, staleCutoff}
+	args = append(args, scopeArgs...)
+	args = append(args, scopeArgs...)
+	return q, args
+}
+
 // LinkablePaymentRequests powers the Accounts queue and the request picker.
 // Available holds the approved, unclaimed, not-on-hold requests — the only rows
 // that may be reserved. Unavailable is everything else the tab asked for that
@@ -706,27 +738,19 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 	scopePredicate, scopeArgs := requestScopeSQL("r", opts.Scope, opts.ViewerID)
 	scopeSQL := ` AND ` + scopePredicate
 
-	// Counts first: one aggregate pass over the scope, independent of the tab,
-	// the search and the limit. Stale reservations are counted here too, because
-	// the banner is rendered on tabs whose rows do not include them.
-	countQ := `SELECT
-		COALESCE(SUM(CASE WHEN r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0 THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0 THEN MAX(0,COALESCE(r.approved_amount, r.amount)-(SELECT COALESCE(SUM(ip.amount),0) FROM payments ip WHERE ip.request_id=r.id AND ip.voided_at IS NULL)) ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.status='processing' THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.on_hold=1 AND r.status='approved' THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.status='partial_review' THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.status IN ('completed','completed_partial') THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by IS NOT NULL AND r.processing_by<>? THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? AND r.processing_at IS NOT NULL AND r.processing_at<=? THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.status='pending' AND r.urgent=1 THEN 1 ELSE 0 END),0)
-		FROM payment_requests r WHERE 1=1` + scopeSQL
-	countArgs := append([]any{opts.ViewerID, opts.ViewerID, opts.ViewerID, staleCutoff}, scopeArgs...)
-	if err := s.db.QueryRowContext(ctx, countQ, countArgs...).Scan(
-		&out.Counts.Approved, &out.Counts.ApprovedAmount, &out.Counts.Processing,
-		&out.Counts.Hold, &out.Counts.PartialReview, &out.Counts.Paid,
-		&out.Counts.ReservedByMe, &out.Counts.ReservedByOthers, &out.Counts.StaleReservations, &out.Counts.Verbal); err != nil {
-		return out, err
+	// Counts first, independent of the tab, the search and the limit. Stale
+	// reservations are counted here too, because the banner is rendered on
+	// tabs whose rows do not include them. A caller that does not draw the
+	// counts skips them.
+	if !opts.NoCounts {
+		countQ, countArgs := accountsQueueCountsSQL(opts.Scope, opts.ViewerID, staleCutoff)
+		if err := s.db.QueryRowContext(ctx, countQ, countArgs...).Scan(
+			&out.Counts.Approved, &out.Counts.ApprovedAmount, &out.Counts.Processing,
+			&out.Counts.Hold, &out.Counts.PartialReview,
+			&out.Counts.ReservedByMe, &out.Counts.ReservedByOthers, &out.Counts.StaleReservations, &out.Counts.Verbal,
+			&out.Counts.Paid); err != nil {
+			return out, err
+		}
 	}
 
 	// The tab, scope and search filter, shared by the total and the page. The
@@ -770,9 +794,14 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 	}
 	q += scopeSQL
 	args = append(args, scopeArgs...)
-	if search := strings.ToLower(strings.TrimSpace(opts.Query)); search != "" {
+	if search := strings.TrimSpace(opts.Query); search != "" {
 		// The payee is searched as it is displayed: typing a vendor's name must
 		// find the row that shows that name.
+		//
+		// LIKE alone ignores ASCII case, as lowering the column did. No SQL
+		// string function is called on the columns: lower and substr allocate
+		// for every row, and the SQLite allocator's lock is shared by the
+		// whole process (R2-25).
 		//
 		// The amount is searched as it is displayed too: "7,431.00" or "₹7,431"
 		// matches the exact amount (money.ParsePaise normalises it), and a
@@ -788,7 +817,7 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 			LEFT JOIN heads h ON h.id=r.head_id
 			LEFT JOIN vendors v ON v.id=r.vendor_id
 			JOIN users ru ON ru.id=r.requester_id`
-		q += ` AND (lower(r.number) LIKE ? ESCAPE '\' OR lower(ru.name) LIKE ? ESCAPE '\' OR lower(COALESCE(NULLIF(v.name,''),r.vendor_payee,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(p.name,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(h.name,'')) LIKE ? ESCAPE '\'` + amountClause + `)`
+		q += ` AND (r.number LIKE ? ESCAPE '\' OR ru.name LIKE ? ESCAPE '\' OR COALESCE(NULLIF(v.name,''),r.vendor_payee,'') LIKE ? ESCAPE '\' OR COALESCE(p.name,'') LIKE ? ESCAPE '\' OR COALESCE(h.name,'') LIKE ? ESCAPE '\'` + amountClause + `)`
 		args = append(args, extra...)
 	}
 	q = from + q

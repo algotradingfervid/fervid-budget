@@ -1474,8 +1474,7 @@ func (a *App) approvals(w http.ResponseWriter, r *http.Request) {
 	counts := map[string]int{}
 	var page store.RequestPage
 	for _, tab := range approvalTabs {
-		opts := store.RequestListOptions{Scope: a.auth.Scope(u, "request"), ViewerID: u.ID,
-			RoutedToViewer: true, Statuses: tab.Statuses, OrApprovalToRecord: tab.Key == "to-approve", Query: query}
+		opts := approvalTabOptions(tab, a.auth.Scope(u, "request"), u.ID, query)
 		if tab.Key != bucket {
 			n, err := a.st.CountRequests(r.Context(), opts)
 			if err != nil {
