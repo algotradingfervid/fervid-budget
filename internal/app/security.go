@@ -6,6 +6,7 @@ package app
 
 import (
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -130,34 +131,61 @@ type authLimiter struct {
 	windows map[string]authWindow
 }
 
+// authLimiterMaxKeys is how many client keys ("ip:…") an authLimiter tracks
+// at once, so a flood of distinct clients cannot grow memory without bound.
+// The shared keys (loginFailuresKey, crowdedKey, resetKey) are a fixed few and are always
+// tracked, so a full limiter still counts failures.
+const authLimiterMaxKeys = 10000
+
 // allow records one attempt for key and reports whether it is within limit
-// for the current minute. Windows older than a minute are dropped on every
-// call, and at most 10,000 keys are tracked (new keys are refused beyond
-// that), so a flood of distinct keys cannot grow memory without bound.
+// for the current minute (see take).
 func (l *authLimiter) allow(key string, limit int, now time.Time) bool {
+	ok, _ := l.take(key, limit, now)
+	return ok
+}
+
+// take records one attempt for key and reports whether it is within limit
+// for the current minute. Windows older than a minute are dropped on every
+// call. A new client key is refused, and not recorded, once
+// authLimiterMaxKeys client keys are tracked; crowded reports that refusal.
+func (l *authLimiter) take(key string, limit int, now time.Time) (ok, crowded bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.windows == nil {
 		l.windows = make(map[string]authWindow)
 	}
+	clients := 0
 	for k, v := range l.windows {
 		if now.Sub(v.started) >= time.Minute {
 			delete(l.windows, k)
+		} else if strings.HasPrefix(k, "ip:") {
+			clients++
 		}
 	}
 	v, exists := l.windows[key]
 	if !exists {
-		if len(l.windows) >= 10000 {
-			return false
+		if strings.HasPrefix(key, "ip:") && clients >= authLimiterMaxKeys {
+			return false, true
 		}
 		v.started = now
 	}
 	if v.attempts >= limit {
-		return false
+		return false, false
 	}
 	v.attempts++
 	l.windows[key] = v
-	return true
+	return true, false
+}
+
+// release gives back one attempt recorded for key at reservedAt, unless the
+// window it was recorded in has since ended.
+func (l *authLimiter) release(key string, reservedAt time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if v, exists := l.windows[key]; exists && !v.started.After(reservedAt) && v.attempts > 0 {
+		v.attempts--
+		l.windows[key] = v
+	}
 }
 
 // requestBodyLimit is how many bytes a request body may have: 8 KiB for the
@@ -178,7 +206,9 @@ func requestBodyLimit(r *http.Request) int64 {
 	return maxFormTextBytes
 }
 
-// Default per-minute caps on POSTs to /login and its sub-pages.
+// Default per-minute caps on POSTs to /login and its sub-pages: per client,
+// and global. The global cap is applied separately to failed sign-ins
+// (loginPost) and to the password-reset pages (R4-2).
 const (
 	defaultLoginLimitPerIP  = 30
 	defaultLoginLimitGlobal = 300
@@ -196,6 +226,22 @@ func (a *App) loginLimits() (perIP, global int) {
 		global = defaultLoginLimitGlobal
 	}
 	return perIP, global
+}
+
+// limitBucket is the rate-limit key for a client address: the address itself
+// for IPv4 (an IPv4-mapped IPv6 address counts as its IPv4 address), and the
+// /64 it belongs to for IPv6, since one IPv6 host may hold a whole /64 (R4-2).
+// Anything that is not an address is returned unchanged.
+func limitBucket(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap().WithZone("")
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
 }
 
 // clientIP is the address rate limits are keyed on. It is the connection's
@@ -240,8 +286,10 @@ func (a *App) clientIP(r *http.Request) string {
 // securityBoundary sets the browser security headers on every response. For
 // anything but GET, HEAD and OPTIONS it also refuses cross-site submissions
 // (by Sec-Fetch-Site and Origin; a forwarded Host is never trusted) with 403,
-// and rate-limits posts to /login and its sub-pages with 429: first per client
-// address, then against a shared global allowance.
+// and rate-limits posts to /login and its sub-pages with 429 per client
+// (limitBucket). Posts to the password-reset pages also share a global
+// allowance of their own (resetKey; passwordResetRequest applies it to reset
+// requests); failed sign-ins are held to theirs by loginPost.
 func (a *App) securityBoundary(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -277,15 +325,43 @@ func (a *App) securityBoundary(next http.Handler) http.Handler {
 				// Per-client first: a client over its own limit is refused before its
 				// attempts count against the shared allowance, so one noisy client
 				// cannot lock everyone else out.
-				if !a.authLimits.allow("ip:"+a.clientIP(r), perIP, now) || !a.authLimits.allow("global", global, now) {
-					h.Set("Retry-After", "60")
-					http.Error(w, "Too many attempts. Try again later.", http.StatusTooManyRequests)
+				ok, crowded := a.authLimits.take("ip:"+limitBucket(a.clientIP(r)), perIP, now)
+				// A sign-in or reset request turned away only because the limiter
+				// is full goes on to its handler, which lets it through only for a
+				// known device (R4-2).
+				if crowded && (r.URL.Path == "/login" || r.URL.Path == "/login/help") {
+					ok = true
+					r = r.WithContext(context.WithValue(r.Context(), crowdedLimiterKey{}, true))
+				}
+				if !ok || r.URL.Path != "/login" && r.URL.Path != "/login/help" && !a.authLimits.allow(resetKey, global, now) {
+					tooManyAttempts(w)
 					return
 				}
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// resetKey is the shared authLimits key for the password-reset pages' global
+// allowance (R4-2).
+const resetKey = "reset"
+
+// crowdedLimiterKey marks, on the request context, a sign-in or reset request
+// the per-client limiter could not track because it was full.
+type crowdedLimiterKey struct{}
+
+// limiterCrowded reports whether securityBoundary marked r with
+// crowdedLimiterKey.
+func limiterCrowded(r *http.Request) bool {
+	crowded, _ := r.Context().Value(crowdedLimiterKey{}).(bool)
+	return crowded
+}
+
+// tooManyAttempts answers a sign-in page post refused by a rate limit.
+func tooManyAttempts(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "60")
+	http.Error(w, "Too many attempts. Try again later.", http.StatusTooManyRequests)
 }
 
 // staticAssets are the release assets publicStatic serves from web/static.
