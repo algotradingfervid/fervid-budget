@@ -18,7 +18,7 @@
   <tr>
     <td class="t-lead" data-label="Request"><a href="/requests/{{.ID}}">{{.Number}}</a></td>
     <td data-label="Title">{{.Title}}{{with .SplitLineNote}}<br><small class="muted">{{.}}</small>{{end}}</td>
-    <td data-label="Status">{{reqStatus .Status}}</td>
+    <td data-label="Status">{{heldStatus .Status .OnHold}}</td>
     <td class="r" data-label="Amount">{{money .Amount}}</td>
   </tr>
 {{end}}

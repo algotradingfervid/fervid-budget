@@ -678,7 +678,7 @@
 {{template "top" .}}
 <section class="page-banner">
   <div>
-    <div class="eyebrow">{{.Request2.Number}} · {{reqStatus .Request2.Status}}</div>
+    <div class="eyebrow">{{.Request2.Number}} · {{heldStatus .Request2.Status .Request2.OnHold}}</div>
     <h1>Ask for this to be cancelled</h1>
     <p class="sub">Approved requests cannot be withdrawn on your own. Your approver decides.</p>
   </div>

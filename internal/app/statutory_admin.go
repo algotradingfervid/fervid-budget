@@ -87,7 +87,7 @@ func heldForConfirm(reqs []store.Request) (held []store.OpenRequest, selfReserve
 		if req.AssignedBy == nil {
 			selfReserved++
 		}
-		held = append(held, store.OpenRequest{ID: req.ID, Number: req.Number, Title: openRequestTitle(req), Status: req.Status, Amount: amount,
+		held = append(held, store.OpenRequest{ID: req.ID, Number: req.Number, Title: openRequestTitle(req), Status: req.Status, OnHold: req.OnHold, Amount: amount,
 			RequesterID: req.RequesterID, ManagerID: req.ManagerID})
 	}
 	return held, selfReserved

@@ -1904,7 +1904,7 @@ func (a *App) requestsExport(w http.ResponseWriter, r *http.Request) {
 					if req.ApprovedAmount != nil {
 						approved = csvAmount(*req.ApprovedAmount)
 					}
-					if err := write(append([]string{csvText(req.Number), requestStatusText(csvText(req.Status)), typeLabel(req.Type), csvText(req.ShortTitle),
+					if err := write(append([]string{csvText(req.Number), heldStatusText(csvText(req.Status), req.OnHold), typeLabel(req.Type), csvText(req.ShortTitle),
 						csvAmount(req.Amount), approved, csvText(req.Vendor), csvText(req.RequesterName), csvText(req.ManagerName),
 						req.CreatedAt.Local().Format(time.DateOnly)}, verbalCSVCells(req, firstPaid[req.ID])...)); err != nil {
 						return err

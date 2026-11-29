@@ -213,7 +213,9 @@ func requestStatusText(status string) string {
 // Pill is a status pill: its CSS class and its text.
 type Pill struct{ Class, Text string }
 
-// statusPill is the pill for a request. Three cases need more than the status:
+// statusPill is the pill for a request. A request on hold reads "On hold"
+// whatever its status (ruling R4-12): the hold is what blocks payment, so no
+// list may say payment is pending. Three more cases need more than the status:
 // money paid on a verbal approval the approver has not yet recorded reads
 // "Paid · approval to be recorded" (CR-01) while it is approved (or in Accounts
 // review), processing or completed; any other status keeps its own pill,
@@ -222,6 +224,8 @@ type Pill struct{ Class, Text string }
 // Every screen showing a request's pill uses this.
 func statusPill(req store.Request, viewerID int64) Pill {
 	switch {
+	case activeHold(req):
+		return Pill{Class: "hold", Text: "On hold"}
 	case req.ApprovalToRecord() && req.PaidAmount > 0 &&
 		(req.AwaitingPayment() || req.Status == "processing" || req.Status == "completed"):
 		return Pill{Class: "paidwait", Text: "Paid · approval to be recorded"}
@@ -257,7 +261,17 @@ func rowStatusPill(row store.RecoverableRow, viewerID int64) Pill {
 		ProcessingBy:     row.ProcessingBy,
 		ProcessingByName: row.ProcessingByName,
 		ConcernOpen:      row.ConcernOpen,
+		OnHold:           row.OnHold,
 	}, viewerID)
+}
+
+// heldStatusText is requestStatusText for a list or export row, which reads
+// "On hold" while a hold is in effect, as its pill does (ruling R4-12).
+func heldStatusText(status string, onHold bool) string {
+	if activeHold(store.Request{Status: status, OnHold: onHold}) {
+		return "On hold"
+	}
+	return requestStatusText(status)
 }
 
 // typeLabel is the label of a request type, or the type itself if unknown.

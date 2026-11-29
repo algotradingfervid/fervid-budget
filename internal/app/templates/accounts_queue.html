@@ -33,7 +33,8 @@
   <div class="metric">
     <span class="metric-label">Reserved by others</span><span class="metric-value">{{.Linkable.Counts.ReservedByOthers}}</span><span class="metric-foot">Visible, not yours</span>
   </div>
-  <div class="metric"><span class="metric-label">On hold</span><span class="metric-value">{{.Linkable.Counts.Hold}}</span><span class="metric-foot">Waiting on the requester</span></div>
+  {{/* A hold the requester has answered waits on Accounts, not on them (USR-11). */}}
+  {{with .Linkable.Counts}}<div class="metric"><span class="metric-label">On hold</span><span class="metric-value">{{.Hold}}</span><span class="metric-foot">{{if .HoldReplied}}{{.HoldReplied}} replied · waiting on you{{else}}Waiting on the requester{{end}}</span></div>{{end}}
 </div>
 {{end}}
 
@@ -52,14 +53,14 @@
      the phone .m-filters, which is hidden above 860 px. #queue-q is on the
      desktop form. */}}
 <form class="toolbar" method="get" action="/accounts-queue">
-  <input type="hidden" name="tab" value="{{.Tab}}">
+  <input type="hidden" name="tab" value="{{.Tab}}">{{if .Linkable.ConcernsMine}}<input type="hidden" name="concerns" value="mine">{{end}}
   <div class="field search"><label for="queue-q">Search</label><input id="queue-q" name="q" value="{{.Query}}" placeholder="Number, payee, requester, project, head or amount…"></div>
   <span class="row-end"></span>
   <button class="btn">Search</button>
 </form>
 
 <form class="m-filters" method="get" action="/accounts-queue">
-  <input type="hidden" name="tab" value="{{.Tab}}">
+  <input type="hidden" name="tab" value="{{.Tab}}">{{if .Linkable.ConcernsMine}}<input type="hidden" name="concerns" value="mine">{{end}}
   <span class="m-search"><input name="q" value="{{.Query}}" placeholder="Number, payee, requester…" aria-label="Search the payment queue"></span>
   <button class="btn filter-btn" type="submit">Search</button>
 </form>
@@ -72,6 +73,18 @@
     <p>{{.Linkable.Counts.StaleReservations}} of them {{plural .Linkable.Counts.StaleReservations "has" "have"}} been open for more than {{staleAge .Linkable.Reminders}}. Finish {{plural .Linkable.Counts.StaleReservations "it" "them"}} or release {{plural .Linkable.Counts.StaleReservations "it" "them"}} so someone else can.</p>
   </div>
   <span class="b-actions"><a class="btn small outline" href="/accounts-queue?tab=processing">Review</a></span>
+</div>
+{{end}}
+
+{{/* The dashboard's "Concerns to answer" links here (QUA-08): the tab
+     narrowed to the concerns the reader holds, so its rows match that count. */}}
+{{if .Linkable.ConcernsMine}}
+<div class="banner info">
+  <span class="b-ico" aria-hidden="true">?</span>
+  <div>
+    <b>Showing the {{.Linkable.Total}} partial {{plural .Linkable.Total "review" "reviews"}} where a concern waits on your answer</b>
+    <p><a href="/accounts-queue?tab=partial_review">Show every partial review</a></p>
+  </div>
 </div>
 {{end}}
 
@@ -141,8 +154,8 @@
 <div class="cluster" style="margin-top:14px">
   <span class="muted small">Showing {{if $shown}}{{add .Offset 1}}–{{add .Offset $shown}}{{else}}0{{end}} of {{.Total}}</span>
   <span class="row-end"></span>
-  {{if .Offset}}<a class="btn outline" href="/accounts-queue?tab={{$.Tab}}&amp;q={{urlquery $.Query}}&amp;offset={{sub0 .Offset .Limit}}">{{if eq $.Tab "paid"}}← Newer{{else}}← Previous{{end}}</a>{{end}}
-  {{if .Truncated}}<a class="btn outline" href="/accounts-queue?tab={{$.Tab}}&amp;q={{urlquery $.Query}}&amp;offset={{add .Offset $shown}}">{{if eq $.Tab "paid"}}Older →{{else}}Next →{{end}}</a>{{end}}
+  {{if .Offset}}<a class="btn outline" href="/accounts-queue?tab={{$.Tab}}&amp;q={{urlquery $.Query}}{{if .ConcernsMine}}&amp;concerns=mine{{end}}&amp;offset={{sub0 .Offset .Limit}}">{{if eq $.Tab "paid"}}← Newer{{else}}← Previous{{end}}</a>{{end}}
+  {{if .Truncated}}<a class="btn outline" href="/accounts-queue?tab={{$.Tab}}&amp;q={{urlquery $.Query}}{{if .ConcernsMine}}&amp;concerns=mine{{end}}&amp;offset={{add .Offset $shown}}">{{if eq $.Tab "paid"}}Older →{{else}}Next →{{end}}</a>{{end}}
 </div>
 {{end}}{{end}}
 {{template "bottom" .}}
