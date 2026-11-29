@@ -93,7 +93,7 @@ func TestAccountsReviewPanelPrefillsVendorTDS(t *testing.T) {
 	page := s.get(f.path("accounts-review"))
 	mustContain(t, "review panel", page,
 		"Check before you approve", "<legend>Deductions", "Suggested from the vendor master: 194C at 2% of ₹1,00,000.00. Change it if this invoice is different.",
-		`value="194C"`, `value="2,000"`, "Net to transfer", "₹98,000.00", "Only active people who can record payments are listed.",
+		`value="194C"`, `value="2,000"`, "Net to transfer", "₹98,000.00", "Only active people who can record payments and see this request are listed.",
 		"Lakshmi Iyer", "Approve &amp; assign", "Send back", "Waiting on you · approved by Kavita Rao")
 	// The request page offers the review to the Accounts Manager.
 	mustContain(t, "request page", s.get(fmt.Sprintf("/requests/%d", f.id)), f.path("accounts-review"))

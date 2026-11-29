@@ -191,30 +191,34 @@ func TestReraiseHonoursApproverChoice(t *testing.T) {
 	toDefault := w.rejected(t, w.reimbursement(w.def.ID))
 	setSetting(t, w.s, "allow_approver_choice", "0")
 	before := requestCount(t, w.s)
-	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, toOther); !errors.Is(err, ErrApproverNotDefault) {
+	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, toOther, 0); !errors.Is(err, ErrApproverNotDefault) {
 		t.Fatalf("re-raise to a non-default approver = %v, want ErrApproverNotDefault", err)
 	}
 	if n := requestCount(t, w.s); n != before {
 		t.Fatalf("refused re-raise wrote a request (%d -> %d)", before, n)
 	}
-	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, toDefault); err != nil {
+	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, toDefault, 0); err != nil {
 		t.Fatalf("re-raise to the default approver: %v", err)
 	}
 	setSetting(t, w.s, "allow_approver_choice", "1")
-	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, toOther); err != nil {
+	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, toOther, 0); err != nil {
 		t.Fatalf("re-raise to another eligible approver with choice on: %v", err)
 	}
 }
 
 // A re-raise is validated exactly as a new request with the same fields: for
 // each thing that went stale after the rejection, the re-raise is refused with
-// the very message CreateRequest gives, and no request is written.
+// the very message CreateRequest gives, and no request is written. An approver
+// who went stale is the exception (ELIGIBLE review): with no default approver
+// who can decide it either, the re-raise asks the requester to choose one
+// (ErrReraiseNeedsApprover) rather than dead-ending on the new-request message.
 func TestReraiseRefusesWhatANewRequestWouldRefuse(t *testing.T) {
 	cases := []struct {
-		name  string
-		input func(w routingWorld, vendorID int64) RequestInput
-		stale func(t *testing.T, w routingWorld, vendorID int64)
-		want  string
+		name     string
+		input    func(w routingWorld, vendorID int64) RequestInput
+		stale    func(t *testing.T, w routingWorld, vendorID int64)
+		want     string
+		approver bool
 	}{
 		{
 			name:  "approver lost approval:approve",
@@ -222,7 +226,8 @@ func TestReraiseRefusesWhatANewRequestWouldRefuse(t *testing.T) {
 			stale: func(t *testing.T, w routingWorld, _ int64) {
 				execSQL(t, w.s, `DELETE FROM user_roles WHERE user_id=?`, w.def.ID)
 			},
-			want: "that person cannot approve requests",
+			want:     "that person cannot approve requests",
+			approver: true,
 		},
 		{
 			name:  "approver inactive",
@@ -230,7 +235,8 @@ func TestReraiseRefusesWhatANewRequestWouldRefuse(t *testing.T) {
 			stale: func(t *testing.T, w routingWorld, _ int64) {
 				execSQL(t, w.s, `UPDATE users SET active=0 WHERE id=?`, w.def.ID)
 			},
-			want: "that person cannot approve requests",
+			want:     "that person cannot approve requests",
+			approver: true,
 		},
 		{
 			name:  "head's project retired",
@@ -296,13 +302,22 @@ func TestReraiseRefusesWhatANewRequestWouldRefuse(t *testing.T) {
 			tc.stale(t, w, vendorID)
 			before := requestCount(t, w.s)
 
-			_, _, err := w.s.ReraiseRequest(ctx, w.requester, id)
-			if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("re-raise = %v, want ErrValidation containing %q", err, tc.want)
-			}
+			_, _, err := w.s.ReraiseRequest(ctx, w.requester, id, 0)
 			_, createErr := w.s.CreateRequest(ctx, w.requester, in)
-			if createErr == nil || createErr.Error() != err.Error() {
-				t.Fatalf("re-raise refusal %q differs from a new request's %v", err, createErr)
+			if tc.approver {
+				if !errors.Is(err, ErrReraiseNeedsApprover) {
+					t.Fatalf("re-raise = %v, want ErrReraiseNeedsApprover", err)
+				}
+				if !errors.Is(createErr, ErrValidation) || !strings.Contains(createErr.Error(), tc.want) {
+					t.Fatalf("new request = %v, want ErrValidation containing %q", createErr, tc.want)
+				}
+			} else {
+				if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("re-raise = %v, want ErrValidation containing %q", err, tc.want)
+				}
+				if createErr == nil || createErr.Error() != err.Error() {
+					t.Fatalf("re-raise refusal %q differs from a new request's %v", err, createErr)
+				}
 			}
 			if n := requestCount(t, w.s); n != before {
 				t.Fatalf("refused re-raise wrote a request (%d -> %d)", before, n)
@@ -323,7 +338,7 @@ func TestReraiseOfAValidRequestStillWorks(t *testing.T) {
 	in := w.reimbursement(w.def.ID)
 	in.Urgent, in.UrgencyReason = true, "travel tomorrow"
 	id := w.rejected(t, in)
-	newID, _, err := w.s.ReraiseRequest(ctx, w.requester, id)
+	newID, _, err := w.s.ReraiseRequest(ctx, w.requester, id, 0)
 	if err != nil {
 		t.Fatalf("ReraiseRequest: %v", err)
 	}

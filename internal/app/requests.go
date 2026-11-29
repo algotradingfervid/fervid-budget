@@ -388,6 +388,23 @@ func (a *App) requestSubmitted(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("again") == "1" {
 		data.Notice = "This form was already submitted; this is the request it raised."
 	}
+	// A re-raised copy whose original approver could no longer decide it went
+	// to someone else (ReraiseRequest); say so.
+	sourceID, err := a.st.ReraisedSourceID(r.Context(), req.ID)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if sourceID > 0 {
+		src, err := a.st.Request(r.Context(), sourceID)
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		if src.ManagerID != req.ManagerID {
+			data.Notice = "Raised again. It goes to " + req.ManagerName + ", because " + src.ManagerName + " can no longer approve it."
+		}
+	}
 	a.render(w, r, "request_submitted", data)
 }
 
@@ -1296,13 +1313,34 @@ func (a *App) requestWithdraw(w http.ResponseWriter, r *http.Request) {
 
 // requestReraise raises a rejected request again as a new pending request
 // with its own number, notifies the approver about the new one, and shows its
-// confirmation page.
+// confirmation page. When the request's approver can no longer decide the
+// copy and the requester has no default approver who can, the request page is
+// shown again with the reason and an approver choice on its re-raise form
+// (manager_id); a refused choice is shown the same way. While approver choice
+// is off a choice would be refused, so the page gives the reason alone. The
+// confirmation page says when the copy went to a different approver
+// (requestSubmitted).
 func (a *App) requestReraise(w http.ResponseWriter, r *http.Request) {
 	req, ok := a.loadViewableRequest(w, r)
 	if !ok {
 		return
 	}
-	id, created, err := a.st.ReraiseRequest(r.Context(), auth.CurrentUser(r), pathID(r))
+	chosen := parseID(r.FormValue("manager_id"))
+	id, created, err := a.st.ReraiseRequest(r.Context(), auth.CurrentUser(r), req.ID, chosen)
+	needsApprover := errors.Is(err, store.ErrReraiseNeedsApprover) || (chosen > 0 && errors.Is(err, store.ErrValidation))
+	if needsApprover || errors.Is(err, store.ErrReraiseNoDefaultApprover) {
+		data, derr := a.requestDetailData(r, req, req.Number)
+		if derr == nil && needsApprover {
+			data.ReraiseApprovers, derr = a.st.ListApprovers(r.Context(), req.RequesterID)
+		}
+		if derr != nil {
+			a.respondStoreError(w, r, derr)
+			return
+		}
+		data.Error = friendly(err)
+		a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
+		return
+	}
 	if err != nil {
 		// A validation refusal (such as the throttle) is a banner on the
 		// request's own page, where the Re-raise button is.

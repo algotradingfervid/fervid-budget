@@ -142,7 +142,10 @@ type PageData struct {
 	// CanReassignApprover is mayReassignApprover's answer for this request,
 	// worked out once so the button and the sheet agree with the route.
 	CanReassignApprover bool
-	NewUser             newUserForm
+	// ReraiseApprovers, when set, puts an approver choice on the re-raise
+	// form: the request's approver can no longer decide a copy of it.
+	ReraiseApprovers []store.User
+	NewUser          newUserForm
 	// EditUser is the user whose edit sheet the users screen serves open: a
 	// refused save (with Error and what was posted), or ?edit= (only ID), the
 	// Edit button's way in without JavaScript.

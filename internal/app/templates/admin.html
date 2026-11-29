@@ -71,8 +71,12 @@
      Rows edit in place: the name input and the requires select join the row's
      form through the form= attribute, Save submits it, and the Active checkbox
      saves on change, sending the row's current name and rule with it. */}}
+{{/* Ruling R2-3: recoverable_category:view shows the list and :create the
+     add form, as for projects and heads. */}}
+{{if or (.Perms.Can "recoverable_category" "view") (.Perms.Can "recoverable_category" "create")}}
 <fieldset>
   <legend>Recoverable categories</legend>
+  {{if .Perms.Can "recoverable_category" "view"}}
   <div class="table-wrap" style="margin-bottom:10px"><table class="t-cards">
     <thead>
       <tr>
@@ -133,7 +137,8 @@
     {{end}}
     </tbody>
   </table></div>
-  {{if .Perms.Can "recoverable_category" "edit"}}
+  {{end}}
+  {{if .Perms.Can "recoverable_category" "create"}}
   <form method="post" action="/configuration/recoverable-categories">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="active" value="on">
@@ -155,6 +160,7 @@
        Counterparty field as the form left it. */}}
   <p class="hint" style="margin:10px 0 0">All recoverables always capture the reason, an expected return date and the refund terms. These rules only add what the category needs on top. An employee advance fills the <b>payee</b> in from the requester automatically — that is a request-type rule, not a category setting, and it does not fill in the counterparty.</p>
 </fieldset>
+{{end}}
 {{template "statutory_admin_config" .}}
 {{template "bottom" .}}
 {{end}}

@@ -152,9 +152,9 @@ func requireReviewerTx(ctx context.Context, tx *sql.Tx, actor User, id int64, ac
 // reservation:assign, the grant for handing out payment work.
 var errNoAssignGrant = fmt.Errorf("%w: assigning a request for payment needs the Reservations: assign permission", ErrForbidden)
 
-// assigneeTx checks, inside tx, that the person a request is assigned to is
-// active and may record payments, and returns their name.
-func assigneeTx(ctx context.Context, tx *sql.Tx, assigneeID int64) (string, error) {
+// assigneeTx checks, inside tx, that the person request req is assigned to is
+// active and may be given its payment (payerTx), and returns their name.
+func assigneeTx(ctx context.Context, tx *sql.Tx, assigneeID int64, req Request) (string, error) {
 	if assigneeID <= 0 {
 		return "", fmt.Errorf("%w: Choose who will pay it.", ErrValidation)
 	}
@@ -169,14 +169,26 @@ func assigneeTx(ctx context.Context, tx *sql.Tx, assigneeID int64) (string, erro
 	if active == 0 {
 		return "", fmt.Errorf("%w: %s is deactivated. Choose someone else to pay it.", ErrValidation, name)
 	}
-	ps, err := effectivePermissionsQ(ctx, tx, assigneeID)
-	if err != nil {
+	if err := payerTx(ctx, tx, assigneeID, name, req); err != nil {
 		return "", err
 	}
-	if !ps.Can("payment", "process") {
-		return "", fmt.Errorf("%w: %s cannot record payments. Choose someone else to pay it.", ErrValidation, name)
-	}
 	return name, nil
+}
+
+// payerTx refuses, inside tx, to give the payment of req to the user
+// payerID (named name) unless CanPayRequest allows it (ruling R2-2).
+func payerTx(ctx context.Context, tx *sql.Tx, payerID int64, name string, req Request) error {
+	ps, err := effectivePermissionsQ(ctx, tx, payerID)
+	if err != nil {
+		return err
+	}
+	if !ps.Can("payment", "process") {
+		return fmt.Errorf("%w: %s cannot record payments. Choose someone else to pay it.", ErrValidation, name)
+	}
+	if !CanPayRequest(ps, payerID, req) {
+		return fmt.Errorf("%w: %s cannot see this request. Choose someone else to pay it.", ErrValidation, name)
+	}
+	return nil
 }
 
 // saveDeductionsTx makes ds the deduction lines the request's next payment
@@ -232,7 +244,7 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 	if err := requireRevision(ctx, tx, before, d.Revision, "this request changed while you were reviewing it. Nothing was saved. Look at it again before approving"); err != nil {
 		return err
 	}
-	assigneeName, err := assigneeTx(ctx, tx, d.AssigneeID)
+	assigneeName, err := assigneeTx(ctx, tx, d.AssigneeID, before)
 	if err != nil {
 		return err
 	}
@@ -351,7 +363,7 @@ func verbalDecisionTx(ctx context.Context, tx *sql.Tx, actor User, req Request, 
 	if !ps.Can("reservation", "assign") {
 		return "", errNoAssignGrant
 	}
-	name, err := assigneeTx(ctx, tx, d.AssigneeID)
+	name, err := assigneeTx(ctx, tx, d.AssigneeID, req)
 	if err != nil {
 		return "", err
 	}

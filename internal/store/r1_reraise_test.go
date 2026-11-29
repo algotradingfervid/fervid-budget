@@ -16,11 +16,11 @@ func TestReraiseTwiceReturnsTheSameRequest(t *testing.T) {
 	id := w.rejected(t, w.reimbursement(w.def.ID))
 	before := requestCount(t, w.s)
 
-	first, created, err := w.s.ReraiseRequest(ctx, w.requester, id)
+	first, created, err := w.s.ReraiseRequest(ctx, w.requester, id, 0)
 	if err != nil || !created {
 		t.Fatalf("first re-raise: created=%v, %v; want created", created, err)
 	}
-	second, created, err := w.s.ReraiseRequest(ctx, w.requester, id)
+	second, created, err := w.s.ReraiseRequest(ctx, w.requester, id, 0)
 	if err != nil {
 		t.Fatalf("second re-raise: %v", err)
 	}
@@ -30,7 +30,7 @@ func TestReraiseTwiceReturnsTheSameRequest(t *testing.T) {
 	// The approver can no longer approve: a fresh re-raise would be refused,
 	// but this one was already made, so it is simply returned.
 	execSQL(t, w.s, `UPDATE users SET active=0 WHERE id=?`, w.def.ID)
-	third, _, err := w.s.ReraiseRequest(ctx, w.requester, id)
+	third, _, err := w.s.ReraiseRequest(ctx, w.requester, id, 0)
 	if err != nil || third != first {
 		t.Fatalf("re-raise after the approver went inactive = %d, %v; want %d, nil", third, err, first)
 	}
@@ -52,14 +52,14 @@ func TestReraiseOfAReraisedRequestStillWorks(t *testing.T) {
 	w := newRoutingWorld(t)
 	ctx := t.Context()
 	id := w.rejected(t, w.reimbursement(w.def.ID))
-	copyID, _, err := w.s.ReraiseRequest(ctx, w.requester, id)
+	copyID, _, err := w.s.ReraiseRequest(ctx, w.requester, id, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := w.s.RejectRequest(ctx, w.def, copyID, "still not this month"); err != nil {
 		t.Fatal(err)
 	}
-	again, _, err := w.s.ReraiseRequest(ctx, w.requester, copyID)
+	again, _, err := w.s.ReraiseRequest(ctx, w.requester, copyID, 0)
 	if err != nil {
 		t.Fatalf("re-raise of the rejected copy: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestConcurrentReraiseCreatesOneRequest(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			ids[i], created[i], errs[i] = w.s.ReraiseRequest(ctx, w.requester, id)
+			ids[i], created[i], errs[i] = w.s.ReraiseRequest(ctx, w.requester, id, 0)
 		}(i)
 	}
 	close(start)
@@ -137,7 +137,7 @@ func TestReraiseCopiesAttachments(t *testing.T) {
 		{OriginalName: "ticket.png", StoredPath: "/data/attachments/a2.png", MimeType: "image/png", SizeBytes: 80},
 	}
 	id := w.rejected(t, in)
-	newID, _, err := w.s.ReraiseRequest(ctx, w.requester, id)
+	newID, _, err := w.s.ReraiseRequest(ctx, w.requester, id, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestReraiseChecksTheAttachmentRule(t *testing.T) {
 	setSetting(t, w.s, "require_attachments", "1")
 	before := requestCount(t, w.s)
 
-	_, _, err := w.s.ReraiseRequest(ctx, w.requester, bare)
+	_, _, err := w.s.ReraiseRequest(ctx, w.requester, bare, 0)
 	_, createErr := w.s.CreateRequest(ctx, w.requester, w.reimbursement(w.def.ID))
 	if !errors.Is(err, ErrValidation) || createErr == nil || err.Error() != createErr.Error() {
 		t.Fatalf("re-raise without a document = %v, want the new-request refusal %v", err, createErr)
@@ -167,7 +167,7 @@ func TestReraiseChecksTheAttachmentRule(t *testing.T) {
 	if n := requestCount(t, w.s); n != before {
 		t.Fatalf("refused re-raise wrote a request (%d -> %d)", before, n)
 	}
-	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, excused); err != nil {
+	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, excused, 0); err != nil {
 		t.Fatalf("re-raise with an attachment exception reason: %v", err)
 	}
 }
@@ -186,7 +186,7 @@ func TestReraiseChecksForADuplicateInvoice(t *testing.T) {
 	other := w.create(t, in) // the original is rejected, so this needs no reason
 	before := requestCount(t, w.s)
 
-	_, _, err := w.s.ReraiseRequest(ctx, w.requester, id)
+	_, _, err := w.s.ReraiseRequest(ctx, w.requester, id, 0)
 	_, createErr := w.s.CreateRequest(ctx, w.requester, in)
 	if !errors.Is(err, ErrValidation) || createErr == nil || err.Error() != createErr.Error() {
 		t.Fatalf("re-raise of a duplicate invoice = %v, want the new-request refusal %v", err, createErr)
@@ -197,7 +197,7 @@ func TestReraiseChecksForADuplicateInvoice(t *testing.T) {
 	if err := w.s.WithdrawRequest(ctx, w.requester, other); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, id); err != nil {
+	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, id, 0); err != nil {
 		t.Fatalf("re-raise once the other invoice was withdrawn: %v", err)
 	}
 }
@@ -224,18 +224,18 @@ func TestReraiseStatutoryChecksDuplicatesAndIsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = s.ReraiseRequest(ctx, p.am, id)
+	_, _, err = s.ReraiseRequest(ctx, p.am, id, 0)
 	_, createErr := s.CreateRequest(ctx, p.am, p.epfInput())
 	if err == nil || createErr == nil || err.Error() != createErr.Error() {
 		t.Fatalf("statutory re-raise over a live duplicate = %v, want the new-request refusal %v", err, createErr)
 	}
 
 	reject(live)
-	first, _, err := s.ReraiseRequest(ctx, p.am, id)
+	first, _, err := s.ReraiseRequest(ctx, p.am, id, 0)
 	if err != nil {
 		t.Fatalf("statutory re-raise with no live duplicate: %v", err)
 	}
-	second, _, err := s.ReraiseRequest(ctx, p.am, id)
+	second, _, err := s.ReraiseRequest(ctx, p.am, id, 0)
 	if err != nil || second != first {
 		t.Fatalf("second statutory re-raise = %d, %v; want %d, nil", second, err, first)
 	}
@@ -259,7 +259,7 @@ func TestReraiseLinkMigrationBackfillsFromAudit(t *testing.T) {
 	w := newRoutingWorld(t)
 	ctx := t.Context()
 	id := w.rejected(t, w.reimbursement(w.def.ID))
-	first, _, err := w.s.ReraiseRequest(ctx, w.requester, id)
+	first, _, err := w.s.ReraiseRequest(ctx, w.requester, id, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestReraiseLinkMigrationBackfillsFromAudit(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	again, _, err := w.s.ReraiseRequest(ctx, w.requester, id)
+	again, _, err := w.s.ReraiseRequest(ctx, w.requester, id, 0)
 	if err != nil || again != first {
 		t.Fatalf("re-raise after backfill = %d, %v; want the first copy %d", again, err, first)
 	}
@@ -319,7 +319,7 @@ func TestReraiseCarriesTheInvoiceOverrideReason(t *testing.T) {
 	if got := duplicateReasonOf(t, w.s, id); got != in.DuplicateReason {
 		t.Fatalf("stored override reason = %q, want %q", got, in.DuplicateReason)
 	}
-	newID, created, err := w.s.ReraiseRequest(ctx, w.requester, id)
+	newID, created, err := w.s.ReraiseRequest(ctx, w.requester, id, 0)
 	if err != nil || !created {
 		t.Fatalf("re-raise of an overridden duplicate = created %v, %v; want created", created, err)
 	}
@@ -357,7 +357,7 @@ func TestReraiseCarriesAnOverrideReasonGivenOnEdit(t *testing.T) {
 	if err := w.s.RejectRequest(ctx, w.def, id, "not this month"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, id); err != nil {
+	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, id, 0); err != nil {
 		t.Fatalf("re-raise of a request overridden on edit: %v", err)
 	}
 }
@@ -387,7 +387,7 @@ func TestReraiseRefusedWhenAnEditMovedTheRequestOffItsOverriddenInvoice(t *testi
 	}
 	w.create(t, in) // INV-2's live match
 	before := requestCount(t, w.s)
-	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, id); !errors.Is(err, ErrValidation) {
+	if _, _, err := w.s.ReraiseRequest(ctx, w.requester, id, 0); !errors.Is(err, ErrValidation) {
 		t.Fatalf("re-raise of INV-2 with a live match = %v, want the duplicate refusal", err)
 	}
 	if n := requestCount(t, w.s); n != before {
@@ -412,7 +412,7 @@ func TestReraiseCarriesTheStatutoryOverrideReason(t *testing.T) {
 	if _, err := s.DB().ExecContext(ctx, `UPDATE payment_requests SET status='rejected' WHERE id=?`, id); err != nil {
 		t.Fatal(err)
 	}
-	if _, created, err := s.ReraiseRequest(ctx, p.am, id); err != nil || !created {
+	if _, created, err := s.ReraiseRequest(ctx, p.am, id, 0); err != nil || !created {
 		t.Fatalf("re-raise of an overridden statutory duplicate = created %v, %v; want created", created, err)
 	}
 }

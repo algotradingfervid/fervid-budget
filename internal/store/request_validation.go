@@ -318,22 +318,24 @@ func scrubFieldsNotOwned(in RequestInput) RequestInput {
 }
 
 // requireApprover refuses an approver who could not decide the request: the
-// person must be active and hold approval:approve. The form only offers such
-// people (ListApprovers), but a hand-made POST could name anybody, and a
-// request routed to someone who cannot approve it would be stuck for good. It
-// reads through q (the database or the caller's transaction).
+// person must pass approverSQL (active, approval:approve, and a request scope
+// that reaches the requests routed to them). The form only offers such people
+// (ListApprovers), but a hand-made POST could name anybody, and a request
+// routed to someone who cannot approve or see it would be stuck for good. It
+// reads through q (the database or the caller's transaction). The refusal
+// says when the person approves but cannot see the requests sent to them.
 func requireApprover(ctx context.Context, q rowQuerier, managerID int64) error {
-	var n int
-	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM users u
- JOIN user_roles ur ON ur.user_id=u.id
- JOIN role_permissions rp ON rp.role_id=ur.role_id
- WHERE u.id=? AND u.active=1 AND rp.resource='approval' AND rp.action='approve'`, managerID).Scan(&n); err != nil {
+	approves, eligible, err := approverStanding(ctx, q, managerID)
+	switch {
+	case err != nil:
 		return err
-	}
-	if n == 0 {
+	case eligible:
+		return nil
+	case approves:
+		return fmt.Errorf("%w: %s — choose one of the approvers offered", ErrValidation, msgApproverCannotSee)
+	default:
 		return fmt.Errorf("%w: that person cannot approve requests — choose one of the approvers offered", ErrValidation)
 	}
-	return nil
 }
 
 // validateRequestRefs re-checks against the database the ids that the form

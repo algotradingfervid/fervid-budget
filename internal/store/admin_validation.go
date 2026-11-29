@@ -11,10 +11,10 @@ import (
 	"strings"
 )
 
-// requireDefaultApproverTx checks that approverID (0 means none) is an active
-// user other than userID who holds approval:approve, the same rule
-// ListApprovers uses. It runs inside the caller's transaction so the whole user
-// save succeeds or fails together.
+// requireDefaultApproverTx checks that approverID (0 means none) is a user
+// other than userID who may approve requests, by the same rule ListApprovers
+// uses (approverSQL). It runs inside the caller's transaction so the whole
+// user save succeeds or fails together.
 func requireDefaultApproverTx(ctx context.Context, tx *sql.Tx, userID, approverID int64) error {
 	if approverID == 0 {
 		return nil
@@ -22,16 +22,17 @@ func requireDefaultApproverTx(ctx context.Context, tx *sql.Tx, userID, approverI
 	if userID == approverID {
 		return fmt.Errorf("%w: a user cannot be their own default approver", ErrValidation)
 	}
-	var eligible int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users u WHERE u.id=? AND u.active=1 AND EXISTS (
- SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id
- WHERE ur.user_id=u.id AND rp.resource='approval' AND rp.action='approve')`, approverID).Scan(&eligible); err != nil {
+	approves, eligible, err := approverStanding(ctx, tx, approverID)
+	switch {
+	case err != nil:
 		return err
-	}
-	if eligible == 0 {
+	case eligible:
+		return nil
+	case approves:
+		return fmt.Errorf("%w: %s — choose a default approver who can see the requests sent to them", ErrValidation, msgApproverCannotSee)
+	default:
 		return fmt.Errorf("%w: choose an active default approver with permission to approve requests", ErrValidation)
 	}
-	return nil
 }
 
 // validateRecipientList accepts an empty value or comma-separated bare email

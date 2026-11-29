@@ -74,7 +74,7 @@
         <td class="t-lead" data-label="Name">{{.Name}}</td>
         <td data-label="Email">{{.Email}}</td>
         <td data-label="Roles">{{$uid := .ID}}{{range $.AllRoles}}{{if index (index $.UserRoleIDs $uid) .ID}}<span class="pill neutral no-dot">{{.Name}}</span> {{end}}{{end}}</td>
-        <td data-label="Default approver">{{if .DefaultApproverID}}{{index $.ApproverNames .DefaultApproverID}}{{else}}—{{end}}</td>
+        <td data-label="Default approver">{{if .DefaultApproverID}}{{index $.ApproverNames .DefaultApproverID}}{{if not (approverAvailable .DefaultApproverID $.Approvers)}} <span class="pill warn">Can't approve now</span>{{end}}{{else}}—{{end}}</td>
         <td class="c" data-label="Status"><span class="pill {{if .Active}}good{{else}}neutral{{end}}">{{boolText .Active}}</span></td>
         <td class="c" data-label="">{{if $.Perms.Can "user" "edit"}}{{/* With JavaScript the button opens the sheet in place; without it, the
              form asks the server for this page with the sheet open and its
@@ -125,7 +125,7 @@
             {{- if $edit}}{{range $.Approvers}}{{if ne .ID $uid}}<option value="{{.ID}}"{{if eq .ID $apr}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
             {{- if $stale}}<option value="{{$apr}}" selected>{{index $.ApproverNames $apr}} (can't approve now)</option>{{end}}{{end}}
           </select>
-          <span class="hint">Only active users with permission to approve requests are offered. Self-approval is not allowed.</span>{{if and .DefaultApproverID (not (approverAvailable .DefaultApproverID $.Approvers))}}<span class="field-error-message">The saved default approver can no longer approve requests. Choose an eligible approver before saving.</span>{{end}}
+          <span class="hint">Only active users who can approve requests and see the requests sent to them are offered. Self-approval is not allowed.</span>{{if and .DefaultApproverID (not (approverAvailable .DefaultApproverID $.Approvers))}}<span class="field-error-message">The saved default approver can no longer approve requests, or cannot see the requests sent to them. Choose an eligible approver before saving.</span>{{end}}
         </div>
         <div class="field">
           <label for="u-pw-{{.ID}}">Reset password</label><input id="u-pw-{{.ID}}" name="password" type="password" minlength="12" placeholder="Leave blank to keep the current one">
