@@ -19,17 +19,23 @@ import (
 //
 // authorized is the handler-resolved payment:pay_verbal grant; the store fails
 // closed without it. checked is the "I've checked this verbal approval" tick.
+// revision is the request's revision as the confirm window showed it
+// (RequestEditRevision); a blank or out-of-date one is refused.
 // v is the verbal approval Accounts was given; it is required, and recorded
 // with actor as its recorder, only when the requester recorded none, and
 // ignored otherwise.
-func (s *Store) PayOnVerbalApproval(ctx context.Context, actor User, id int64, checked bool, v *VerbalApproval, authorized bool) error {
-	return s.payOnVerbal(ctx, actor, id, checked, v, nil, authorized)
+func (s *Store) PayOnVerbalApproval(ctx context.Context, actor User, id int64, checked bool, v *VerbalApproval, revision string, authorized bool) error {
+	return s.payOnVerbal(ctx, actor, id, checked, v, revision, nil, authorized)
 }
+
+// MsgVerbalChanged refuses a verbal pay-out whose screen showed an older
+// version of the request.
+const MsgVerbalChanged = "This request changed after you opened it. Nothing was paid. Look at the amount, payee and verbal approval again before paying."
 
 // payOnVerbal is PayOnVerbalApproval, and with d set PayOnVerbalAndAssign.
 // While Accounts review is switched on (CR-03/05, C11) only an Accounts
 // Manager (accounts_review:approve) may pay on a verbal approval.
-func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked bool, v *VerbalApproval, d *AccountsDecision, authorized bool) error {
+func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked bool, v *VerbalApproval, revision string, d *AccountsDecision, authorized bool) error {
 	if !authorized {
 		return fmt.Errorf("%w: paying on a verbal approval needs the pay-on-verbal-approval permission", ErrForbidden)
 	}
@@ -68,6 +74,11 @@ func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked b
 	if !req.Urgent {
 		return fmt.Errorf("%w: only an urgent request can be paid on a verbal approval", ErrForbidden)
 	}
+	// The amount, payee and verbal approval paid on are the ones the screen
+	// showed (ruling R2-5): an edit since then refuses the payment.
+	if err := requireRevision(ctx, tx, req, revision, MsgVerbalChanged); err != nil {
+		return err
+	}
 	// The stand-in is an approval, so it obeys ApproveRequest's month lock.
 	if len(req.NeededBy) >= 7 {
 		locked, err := isLocked(ctx, tx, req.NeededBy[:7])
@@ -100,7 +111,7 @@ func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked b
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET
 		status='processing', processing_by=?, processing_at=CURRENT_TIMESTAMP,
 		approved_amount=amount, approved_by=manager_id, approved_at=CURRENT_TIMESTAMP,
-		paid_on_verbal=1, verbal_checked_by=?,
+		paid_on_verbal=1, verbal_checked_by=?, approval_recorded_at=NULL,
 		verbal_how=?, verbal_on=?, verbal_note=?, verbal_recorded_by=?,
 		updated_at=CURRENT_TIMESTAMP
 		WHERE id=? AND status='pending' AND urgent=1 AND processing_by IS NULL`,
@@ -158,7 +169,7 @@ func payVerbalLabel(v VerbalApproval) string {
 // nothing, for any other request.
 func releaseVerbalReservationTx(ctx context.Context, tx *sql.Tx, id int64) (bool, error) {
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='pending', processing_by=NULL, processing_at=NULL,
-		approved_amount=NULL, approved_by=NULL, approved_at=NULL, paid_on_verbal=0, verbal_checked_by=NULL,
+		approved_amount=NULL, approved_by=NULL, approved_at=NULL, `+verbalPayoutResetSQL+`
 		verbal_how=CASE WHEN verbal_recorded_by=requester_id THEN verbal_how ELSE '' END,
 		verbal_on=CASE WHEN verbal_recorded_by=requester_id THEN verbal_on ELSE NULL END,
 		verbal_note=CASE WHEN verbal_recorded_by=requester_id THEN verbal_note ELSE '' END,

@@ -110,7 +110,7 @@ func (f *reviewFixture) verbalPayout(t *testing.T, seq int) int64 {
 	t.Helper()
 	id := seedUrgentPending(t, f.s, seq, f.requester.ID, f.manager.ID, f.headID, requesterVerbal(f.requester.ID))
 	if err := f.s.PayOnVerbalAndAssign(t.Context(), f.am, id, true, nil,
-		AccountsDecision{AssigneeID: f.acc1.ID, Deductions: []Deduction{{Kind: "tds", Section: "194C", Rate: "2", Amount: 370000}}}, true); err != nil {
+		AccountsDecision{AssigneeID: f.acc1.ID, Revision: f.revision(t, id), Deductions: []Deduction{{Kind: "tds", Section: "194C", Rate: "2", Amount: 370000}}}, true); err != nil {
 		t.Fatal(err)
 	}
 	return id

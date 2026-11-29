@@ -135,7 +135,7 @@ func TestFxaReleaseClearsAssignNote(t *testing.T) {
 	}
 	// A verbal pay-out the Accounts Manager assigned goes back to pending.
 	verbal := seedUrgentPending(t, f.s, 960, f.requester.ID, f.manager.ID, f.headID, requesterVerbal(f.requester.ID))
-	if err := f.s.PayOnVerbalAndAssign(t.Context(), f.am, verbal, true, nil, AccountsDecision{AssigneeID: f.acc1.ID, Note: "Urgent: site stops otherwise"}, true); err != nil {
+	if err := f.s.PayOnVerbalAndAssign(t.Context(), f.am, verbal, true, nil, AccountsDecision{AssigneeID: f.acc1.ID, Revision: f.revision(t, verbal), Note: "Urgent: site stops otherwise"}, true); err != nil {
 		t.Fatal(err)
 	}
 	back, err := f.s.ReleaseRequest(t.Context(), f.acc1, verbal, "approver wants to see it first", true, false)
@@ -247,7 +247,7 @@ func TestFxaApproveNeedsAssignGrant(t *testing.T) {
 		t.Fatalf("approve without reservation:assign = %v, want ErrForbidden", err)
 	}
 	verbal := seedUrgentPending(t, f.s, 961, f.requester.ID, f.manager.ID, f.headID, requesterVerbal(f.requester.ID))
-	if err := f.s.PayOnVerbalAndAssign(t.Context(), reviewer, verbal, true, nil, AccountsDecision{AssigneeID: f.acc1.ID}, true); !errors.Is(err, ErrForbidden) {
+	if err := f.s.PayOnVerbalAndAssign(t.Context(), reviewer, verbal, true, nil, AccountsDecision{AssigneeID: f.acc1.ID, Revision: f.revision(t, verbal)}, true); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("verbal assign without reservation:assign = %v, want ErrForbidden", err)
 	}
 	if got := requestStatus(t, f.s, verbal); got != "pending" {

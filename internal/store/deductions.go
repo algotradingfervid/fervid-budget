@@ -103,17 +103,25 @@ func installmentRemains(left int64, status string) string {
 // deductionsSettleSummary is the request's history line for a payment that
 // carried deductions, in the mock-up's words, for example "Lakshmi Iyer
 // recorded ₹98,000.00 paid to the bank and completed it at ₹1,00,000.00
-// (₹98,000.00 bank + ₹2,000.00 TDS)". settled is the request's total paid
+// (₹98,000.00 bank + ₹2,000.00 TDS)". After an earlier installment the
+// bracket also gives what this payment settled, "(₹29,000.00 settled:
+// ₹28,500.00 bank + ₹500.00 TDS)", and an installment's always does (ruling
+// R2-16). settled is the request's total paid
 // after this payment, left what stays to pay after an installment and status
 // the request's status after it.
 func deductionsSettleSummary(actor User, settlement string, bank, settled, left int64, status string, ds []Deduction, partialReason string) string {
 	head := actor.Name + " recorded " + money.FormatPaise(bank) + " paid to the bank"
-	parts := " (" + BankPlusDeductions(bank, ds) + ")"
+	gross := bank + DeductionsTotal(ds)
+	parts := " (" + money.FormatPaise(gross) + " settled: " + BankPlusDeductions(bank, ds) + ")"
 	switch settlement {
 	case "installment":
 		return head + parts + "; " + installmentRemains(left, status)
 	case "partial":
 		return head + parts + " and recorded a partial settlement: " + partialReason
+	}
+	if gross == settled {
+		// One payment settled it all: "completed it at" already gives the gross.
+		parts = " (" + BankPlusDeductions(bank, ds) + ")"
 	}
 	return head + " and completed it at " + money.FormatPaise(settled) + parts
 }

@@ -478,11 +478,13 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 	if err := checkStatutoryTx(ctx, tx, &in, id); err != nil {
 		return err
 	}
-	// A verbal approval was given by this approver, for this amount, for an
-	// urgent request; changing any of those makes it stale (CR-01).
+	// A verbal approval was given by this approver, for this amount, to this
+	// payee, for an urgent request; changing any of those makes it stale
+	// (CR-01, ruling R2-5).
 	clear := ``
-	if in.ManagerID != before.ManagerID || in.Amount != before.Amount || (before.Urgent && !in.Urgent) {
-		clear = clearVerbalSQL
+	if in.ManagerID != before.ManagerID || in.Amount != before.Amount || (before.Urgent && !in.Urgent) ||
+		!sameVendor(before.VendorID, in.VendorID) || in.VendorPayee != before.VendorPayee {
+		clear = clearVerbalApprovalSQL
 	}
 	// A duplicate override reason covers one invoice or statutory period. An
 	// edit that keeps it and gives no reason keeps the stored one; an edit that
@@ -526,6 +528,15 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 		Action: "update", EntityType: "payment_request", EntityID: &id,
 		Summary: actor.Name + " edited request " + before.Number + duplicateNote(in),
 		Before:  before, After: after})
+}
+
+// sameVendor reports whether a stored vendor (nil for none) is the vendor id
+// an edit gives (0 for none).
+func sameVendor(stored *int64, id int64) bool {
+	if stored == nil {
+		return id == 0
+	}
+	return *stored == id
 }
 
 // duplicateKeyChanged reports whether an edit changes anything the duplicate
