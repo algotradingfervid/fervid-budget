@@ -163,14 +163,14 @@
 <tr><td><strong>Type</strong></td><td><span class="req">Required</span></td><td><code>Company</code>, <code>Proprietor</code> or <code>Individual</code>. A new vendor starts as <code>Company</code>.</td></tr>
 <tr><td><strong>Categories</strong></td><td><span class="opt">Optional</span></td><td>Comma separated. Used for vendor reporting, and it is what fills the Category filter on the list.</td></tr>
 <tr><td><strong>Status</strong></td><td><span class="opt">Optional</span></td><td><code>Active</code> or <code>Inactive</code>. Inactive vendors disappear from new requests but stay on old ones.</td></tr>
-<tr><td><strong>GSTIN</strong></td><td><span class="opt">Optional</span></td><td>Exactly 15 characters, or blank. Anything else is refused with <code>a GSTIN is 15 characters; leave it blank if the vendor has none</code>. It is stored upper-case.</td></tr>
-<tr><td><strong>PAN</strong></td><td><span class="opt">Optional</span></td><td>Stored upper-case. It is not otherwise checked.</td></tr>
+<tr><td><strong>GSTIN</strong></td><td><span class="opt">Optional</span></td><td>15 characters in the GSTIN shape (two state digits, a PAN, an entity code, Z and a check character), or blank. Anything else is refused with <code>a GSTIN is 15 characters in the form 29AABCS1429B1ZQ; leave it blank if the vendor has none</code>. It is stored upper-case. Special registrations that do not follow the PAN shape (a TAN-based GSTIN for a TDS deductor, a 9917… OIDAR number, a UN body's number) are not accepted; leave the GSTIN blank and record the number in the notes.</td></tr>
+<tr><td><strong>PAN</strong></td><td><span class="opt">Optional</span></td><td>Five letters, four digits and a letter, such as <code>AABCS1429B</code>, or blank. Stored upper-case.</td></tr>
 <tr><td><strong>MSME / Udyam number</strong></td><td><span class="opt">Optional</span></td><td>Recorded as given.</td></tr>
 <tr><td><strong>TDS section</strong></td><td><span class="opt">Optional</span></td><td><code>Not applicable</code>, <code>194C — contractors</code>, <code>194J — professional</code> or <code>194Q — purchase of goods</code>.</td></tr>
-<tr><td><strong>Default TDS rate</strong></td><td><span class="opt">Optional</span></td><td>A rate for reference. The product never computes tax from it.</td></tr>
+<tr><td><strong>Default TDS rate</strong></td><td><span class="opt">Optional</span></td><td>A percentage from 0 to 100, such as <code>2</code> or <code>1.5</code> (a trailing <code>%</code> is accepted), or blank. A rate for reference. The product never computes tax from it.</td></tr>
 <tr><td><strong>Contact person</strong></td><td><span class="opt">Optional</span></td><td>Who to speak to.</td></tr>
 <tr><td><strong>Phone</strong></td><td><span class="opt">Optional</span></td><td>Recorded as given.</td></tr>
-<tr><td><strong>Email</strong></td><td><span class="opt">Optional</span></td><td>The browser checks that it looks like an email address.</td></tr>
+<tr><td><strong>Email</strong></td><td><span class="opt">Optional</span></td><td>One email address, or blank. Anything else is refused with <code>enter one email address, such as accounts@example.com</code>.</td></tr>
 <tr><td><strong>Billing address</strong></td><td><span class="opt">Optional</span></td><td>Free text.</td></tr>
 <tr><td><strong>City</strong></td><td><span class="opt">Optional</span></td><td>Shown on the vendor list and searchable.</td></tr>
 <tr><td><strong>State</strong></td><td><span class="opt">Optional</span></td><td>Free text.</td></tr>
@@ -187,8 +187,8 @@
 </figure>
 <p>The record is the form. There is no read-only view and no separate edit screen — if your role carries the vendor edit permission you can change what you are looking at and select <strong>Save vendor</strong>; if it does not, every box is disabled and the only control is <strong>Back to vendors</strong>. The foot of the form carries the record’s dates: when it was created, and when it was last edited.</p>
 <aside class="callout callout-warning"><p class="callout-title">The Requests, Payments and History tabs</p><p><strong>Requests</strong>, <strong>Payments</strong> and <strong>History</strong> are working links to this vendor’s supporting records. Each needs its corresponding request, payment or audit permission, and record lists obey your data scope. Open a linked record and use the contextual back link to return to the vendor.</p>
-<p>Vendor Payments contains payments linked to requests naming this vendor; historical unlinked payments cannot be attributed to a vendor ID with certainty. Use the broader ledger for those historical records.</p></aside>
-<p>Invalid GSTIN errors appear beside the field and in a linked summary while preserving the rest of the form. The bank default-payment-mode options follow the configured enabled modes and retain an existing legacy value.</p>
+<p>Vendor Payments contains the payments made to this vendor: those settling its requests, and direct payments whose payee is exactly the vendor’s name (ignoring case and surrounding spaces). They are the same payments that make up its <strong>Paid this year</strong> on the list.</p></aside>
+<p>A GSTIN, PAN, TDS rate or bank value in the wrong format is refused. Each error appears beside its field and in a linked summary while preserving the rest of the form. A value stored before these checks existed is shown as it is, and must be corrected before the record can be saved again. The bank default-payment-mode options follow the configured enabled modes and retain an existing legacy value, but never offer a configured mode the product does not know.</p>
 <h2 id="retiring-a-vendor">Retiring a vendor</h2>
 <ol class="steps">
 <li>Open the vendor.</li>

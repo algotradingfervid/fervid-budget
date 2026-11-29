@@ -128,7 +128,7 @@
 <li>Select <strong>Add Project</strong>.<p class="step-note">The project appears in the table below and is written to the audit trail. It has no expense heads yet, so nothing can be booked against it.</p></li>
 </ol>
 <div class="table-wrap"><table class="fields"><thead><tr><th scope="col">Field</th><th scope="col"></th><th scope="col">What it is for</th></tr></thead><tbody>
-<tr><td><strong>Project name</strong></td><td><span class="req">Required</span></td><td>Required. A name of only spaces is refused with <code>project name is required</code>. Names must be unique: a name another project already uses is refused with <code>A record with this name already exists.</code></td></tr>
+<tr><td><strong>Project name</strong></td><td><span class="req">Required</span></td><td>Required. A name of only spaces is refused with <code>Project name is required.</code> Names must be unique: a name another project already uses is refused under the name with <code>A project with this name already exists. Choose a different name.</code></td></tr>
 <tr><td><strong>Order</strong></td><td><span class="opt">Optional</span></td><td>Where the project sits in every list that shows projects. Lower first.</td></tr>
 <tr><td><strong>Active</strong></td><td><span class="opt">Optional</span></td><td>Ticked means the project can be used. See below for what unticking does.</td></tr>
 </tbody></table></div>
@@ -150,7 +150,7 @@
 <div class="table-wrap"><table class="fields"><thead><tr><th scope="col">Field</th><th scope="col"></th><th scope="col">What it is for</th></tr></thead><tbody>
 <tr><td><strong>New heads</strong></td><td><span class="opt">Optional</span></td><td>The <strong>Add Head</strong> form on the heads screen lists active projects only, so no new head can be filed under a retired project.</td></tr>
 <tr><td><strong>Existing heads</strong></td><td><span class="opt">Optional</span></td><td>They stay, and they still appear on the heads screen. Their project select shows the retired project marked <code>(retired)</code> so the row can be saved without silently moving.</td></tr>
-<tr><td><strong>New requests</strong></td><td><span class="opt">Optional</span></td><td>The request form offers only heads that are active in an active project. A request that still names one of the retired project's heads is refused with <code>that budget head has been retired — choose a head that is still open</code>.</td></tr>
+<tr><td><strong>New requests</strong></td><td><span class="opt">Optional</span></td><td>The request form offers only heads that are active in an active project. A request that still names one of the retired project's heads is refused with <code>That budget head has been retired — choose a head that is still open.</code></td></tr>
 <tr><td><strong>New payments</strong></td><td><span class="opt">Optional</span></td><td>A payment against a head whose project is retired is refused with <code>This project/head is inactive.</code> The check is on both the head and its project.</td></tr>
 <tr><td><strong>History</strong></td><td><span class="opt">Optional</span></td><td>Untouched. Every payment already recorded keeps counting towards the actuals it always did, and the reports still show it.</td></tr>
 </tbody></table></div>

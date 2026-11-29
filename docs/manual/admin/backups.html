@@ -130,7 +130,7 @@
 <li>Restore to a staging location and verify the selected copy before replacing production. Use the command and paths shown on the backup screen for the deployed environment.</li>
 <li>Restart and verify representative requests, budgets, payments and attachment downloads before resuming work.</li>
 </ol>
-<p>The operator command uses the supported server <code>--restore</code> path with explicit database and attachment destinations, and is run from the Fervid Budget project directory with the application stopped. For an installed binary, the operator replaces <code>go run ./cmd/server</code> with that binary. Do not substitute guessed production paths.</p>
+<p>The operator command runs the installed server binary's <code>--restore</code> with explicit database and attachment destinations. It is run on the server, as the account the application runs as, with the application stopped; the restore refuses to start while the database is in use. Do not substitute guessed production paths.</p>
 <h2 id="copies-and-retention">Copies and retention</h2>
 <p>The copy contains sensitive records regardless of the in-app viewer's permissions. Control access to the backup folder. The normal backup destination is on the same server, so an off-machine copy remains an operator responsibility.</p>
 <p>The server also makes one automatic backup a day; the hour and how long copies are kept are configured on the server, not on this screen. Old copies are removed when they fall outside that retention window — including straight after somebody selects <strong>Create Backup</strong>. An entry disappearing this way does not mean somebody changed the underlying financial record.</p>

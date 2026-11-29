@@ -7,7 +7,7 @@
       "shows": "The refusal that stops the same request being paid twice.",
       "url": "/payments/new?request=58",
       "file": "accounts/conflict-already-paid.png",
-      "bytes": 7300,
+      "bytes": 7305,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -23,7 +23,7 @@
       "shows": "The refusal shown when you try to pay a request somebody has parked.",
       "url": "/payments/new?request=59",
       "file": "accounts/conflict-on-hold.png",
-      "bytes": 7579,
+      "bytes": 7584,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -39,7 +39,7 @@
       "shows": "The screen shown when you open a request another person has claimed.",
       "url": "/payments/new?request=61",
       "file": "accounts/conflict-taken.png",
-      "bytes": 7250,
+      "bytes": 7255,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -55,7 +55,7 @@
       "shows": "The hold panel, which needs a note saying what you want from the requester.",
       "url": "/requests/24",
       "file": "accounts/hold-sheet.png",
-      "bytes": 10808,
+      "bytes": 10987,
       "clipped": false,
       "pageHeight": 1207,
       "headings": [
@@ -79,7 +79,7 @@
       "shows": "A recorded payment: the figures, the reference and the request behind it.",
       "url": "/payments/124",
       "file": "accounts/payment-detail.png",
-      "bytes": 9122,
+      "bytes": 9117,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -96,7 +96,7 @@
       "shows": "The edit form, available only for payments not tied to a request.",
       "url": "/payments/1/edit",
       "file": "accounts/payment-edit.png",
-      "bytes": 27085,
+      "bytes": 27144,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -111,7 +111,7 @@
       "shows": "The payment entry form for a request this user has claimed.",
       "url": "/payments/new?request=85",
       "file": "accounts/payment-form.png",
-      "bytes": 11504,
+      "bytes": 11566,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -127,7 +127,7 @@
       "shows": "The picker shown when you open the payment form without naming a request.",
       "url": "/payments/new",
       "file": "accounts/payment-picker.png",
-      "bytes": 18606,
+      "bytes": 18589,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -143,9 +143,9 @@
       "shows": "Every payment recorded, filtered by month.",
       "url": "/payments?month=2026-06",
       "file": "accounts/payments-ledger.png",
-      "bytes": 41362,
+      "bytes": 42815,
       "clipped": true,
-      "pageHeight": 2859,
+      "pageHeight": 3772,
       "headings": [
         "H1:Payments"
       ],
@@ -158,7 +158,7 @@
       "shows": "What the ledger shows for a month in which nothing was paid.",
       "url": "/payments?month=2026-04",
       "file": "accounts/payments-ledger-empty.png",
-      "bytes": 7204,
+      "bytes": 7384,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -173,9 +173,9 @@
       "shows": "Approved requests nobody has claimed yet — the accounts team’s starting point.",
       "url": "/accounts-queue?tab=approved",
       "file": "accounts/queue-approved.png",
-      "bytes": 134458,
+      "bytes": 134417,
       "clipped": true,
-      "pageHeight": 11745,
+      "pageHeight": 9895,
       "headings": [
         "H1:Payment queue"
       ],
@@ -188,9 +188,9 @@
       "shows": "Approved requests parked with a reason, waiting on the requester.",
       "url": "/accounts-queue?tab=hold",
       "file": "accounts/queue-hold.png",
-      "bytes": 28120,
+      "bytes": 28345,
       "clipped": true,
-      "pageHeight": 2336,
+      "pageHeight": 2280,
       "headings": [
         "H1:Payment queue"
       ],
@@ -203,7 +203,7 @@
       "shows": "The finished work, kept for reference.",
       "url": "/accounts-queue?tab=paid",
       "file": "accounts/queue-paid.png",
-      "bytes": 102609,
+      "bytes": 102834,
       "clipped": true,
       "pageHeight": 9965,
       "headings": [
@@ -218,7 +218,7 @@
       "shows": "Requests paid short, now waiting on the approver to accept or object.",
       "url": "/accounts-queue?tab=partial_review",
       "file": "accounts/queue-partial-review.png",
-      "bytes": 33811,
+      "bytes": 34036,
       "clipped": true,
       "pageHeight": 2831,
       "headings": [
@@ -233,9 +233,9 @@
       "shows": "Requests somebody has claimed, and who is holding each one.",
       "url": "/accounts-queue?tab=processing",
       "file": "accounts/queue-processing.png",
-      "bytes": 23737,
+      "bytes": 23922,
       "clipped": false,
-      "pageHeight": 2112,
+      "pageHeight": 1912,
       "headings": [
         "H1:Payment queue"
       ],
@@ -248,9 +248,9 @@
       "shows": "A single item of money expected back, and what has been recovered so far.",
       "url": "/recoverables/4",
       "file": "accounts/recoverable-detail.png",
-      "bytes": 9802,
+      "bytes": 10074,
       "clipped": false,
-      "pageHeight": 1356,
+      "pageHeight": 1393,
       "headings": [
         "H1:Covers site safety audit.",
         "H2:Recoverable details",
@@ -267,7 +267,7 @@
       "shows": "Money expected back, summarised by category and by counterparty.",
       "url": "/recoverables",
       "file": "accounts/recoverables.png",
-      "bytes": 12258,
+      "bytes": 12294,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -284,7 +284,7 @@
       "shows": "Every recoverable item, with its counterparty and due date.",
       "url": "/recoverables/list",
       "file": "accounts/recoverables-list.png",
-      "bytes": 45895,
+      "bytes": 45911,
       "clipped": true,
       "pageHeight": 3532,
       "headings": [
@@ -299,7 +299,7 @@
       "shows": "A held request, showing the reason and the controls for releasing it.",
       "url": "/requests/59",
       "file": "accounts/request-on-hold.png",
-      "bytes": 9906,
+      "bytes": 9938,
       "clipped": false,
       "pageHeight": 1283,
       "headings": [
@@ -317,7 +317,7 @@
       "shows": "The screen for handing back a request you claimed but will not be paying.",
       "url": "/requests/85/reservation",
       "file": "accounts/reservation-release.png",
-      "bytes": 8399,
+      "bytes": 8427,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -333,7 +333,7 @@
       "shows": "The nudge shown for a request that has been claimed and untouched for a day.",
       "url": "/requests/85/reservation/stale",
       "file": "accounts/reservation-stale.png",
-      "bytes": 9084,
+      "bytes": 9323,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -350,7 +350,7 @@
       "shows": "The confirmation panel comparing what was approved against what is being paid.",
       "url": "/payments/new?request=85",
       "file": "accounts/settlement-sheet.png",
-      "bytes": 14639,
+      "bytes": 14783,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -367,9 +367,9 @@
       "shows": "Who did what and when, in a record that cannot be edited.",
       "url": "/audit",
       "file": "admin/audit.png",
-      "bytes": 46618,
+      "bytes": 47282,
       "clipped": true,
-      "pageHeight": 4424,
+      "pageHeight": 4466,
       "headings": [
         "H1:Audit Log"
       ],
@@ -382,7 +382,7 @@
       "shows": "The list of database copies taken, and the control for taking another.",
       "url": "/backups",
       "file": "admin/backups.png",
-      "bytes": 9959,
+      "bytes": 11516,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -398,7 +398,7 @@
       "shows": "The figures each head is allowed, month by month.",
       "url": "/budgets?month=2026-07",
       "file": "admin/budgets.png",
-      "bytes": 134827,
+      "bytes": 134986,
       "clipped": true,
       "pageHeight": 12650,
       "headings": [
@@ -413,13 +413,18 @@
       "shows": "The settings that change how the product behaves for everybody.",
       "url": "/configuration",
       "file": "admin/configuration.png",
-      "bytes": 26484,
+      "bytes": 36733,
       "clipped": false,
-      "pageHeight": 1900,
+      "pageHeight": 3019,
       "headings": [
         "H1:Configuration"
       ],
-      "findings": []
+      "findings": [
+        {
+          "kind": "a11y:empty-table-header",
+          "detail": "minor — Table header text should not be empty (1 element)"
+        }
+      ]
     },
     {
       "id": "admin/grid-earlier-month",
@@ -428,7 +433,7 @@
       "shows": "The same grid pointed at a month with budgets but little spending.",
       "url": "/grid?month=2026-03",
       "file": "admin/grid-earlier-month.png",
-      "bytes": 405623,
+      "bytes": 405782,
       "clipped": true,
       "pageHeight": 14790,
       "headings": [
@@ -445,7 +450,7 @@
       "shows": "The individual budget lines that spending is booked against.",
       "url": "/heads",
       "file": "admin/heads.png",
-      "bytes": 320658,
+      "bytes": 324515,
       "clipped": true,
       "pageHeight": 12524,
       "headings": [
@@ -460,7 +465,7 @@
       "shows": "Every budget month and whether it is open or locked.",
       "url": "/months",
       "file": "admin/months.png",
-      "bytes": 18410,
+      "bytes": 18569,
       "clipped": false,
       "pageHeight": 1340,
       "headings": [
@@ -476,7 +481,7 @@
       "shows": "A month that has been closed, which no longer accepts new payments.",
       "url": "/months",
       "file": "admin/months-locked.png",
-      "bytes": 18449,
+      "bytes": 18608,
       "clipped": false,
       "pageHeight": 1340,
       "headings": [
@@ -492,9 +497,9 @@
       "shows": "The panel for one event: who is told, and the wording of the email.",
       "url": "/admin/notifications",
       "file": "admin/notification-rule-sheet.png",
-      "bytes": 88650,
-      "clipped": false,
-      "pageHeight": 1830,
+      "bytes": 119722,
+      "clipped": true,
+      "pageHeight": 2208,
       "headings": [
         "H1:Notification rules"
       ],
@@ -512,9 +517,9 @@
       "shows": "Every event the product can announce, and who is told about it.",
       "url": "/admin/notifications",
       "file": "admin/notification-rules.png",
-      "bytes": 88279,
-      "clipped": false,
-      "pageHeight": 1830,
+      "bytes": 119288,
+      "clipped": true,
+      "pageHeight": 2208,
       "headings": [
         "H1:Notification rules"
       ],
@@ -527,7 +532,7 @@
       "shows": "The top level of the budget structure.",
       "url": "/projects",
       "file": "admin/projects.png",
-      "bytes": 30700,
+      "bytes": 31277,
       "clipped": false,
       "pageHeight": 1598,
       "headings": [
@@ -542,7 +547,7 @@
       "shows": "Starting a new role from an existing one rather than from nothing.",
       "url": "/roles",
       "file": "admin/role-copy-sheet.png",
-      "bytes": 53396,
+      "bytes": 62436,
       "clipped": false,
       "pageHeight": 1312,
       "headings": [
@@ -559,7 +564,7 @@
       "shows": "The panel for adding a role of your own, alongside the four built-in ones.",
       "url": "/roles",
       "file": "admin/role-new-sheet.png",
-      "bytes": 53396,
+      "bytes": 62436,
       "clipped": false,
       "pageHeight": 1312,
       "headings": [
@@ -576,7 +581,7 @@
       "shows": "The permission matrix: what each role may do, and how much data it may see.",
       "url": "/roles",
       "file": "admin/roles.png",
-      "bytes": 53195,
+      "bytes": 62254,
       "clipped": false,
       "pageHeight": 1312,
       "headings": [
@@ -592,9 +597,9 @@
       "shows": "The panel for changing somebody’s roles, approver or password.",
       "url": "/users",
       "file": "admin/user-edit-sheet.png",
-      "bytes": 188038,
+      "bytes": 232924,
       "clipped": false,
-      "pageHeight": 2717,
+      "pageHeight": 2760,
       "headings": [
         "H1:Users",
         "H2:Rahul Gupta"
@@ -608,9 +613,9 @@
       "shows": "The panel for creating an account: email, name, roles and a starting password.",
       "url": "/users",
       "file": "admin/user-new-sheet.png",
-      "bytes": 187345,
+      "bytes": 232231,
       "clipped": false,
-      "pageHeight": 2717,
+      "pageHeight": 2760,
       "headings": [
         "H1:Users",
         "H2:Add user"
@@ -624,9 +629,9 @@
       "shows": "Everybody with an account, the roles they hold, and who approves their requests.",
       "url": "/users",
       "file": "admin/users.png",
-      "bytes": 186622,
+      "bytes": 231518,
       "clipped": true,
-      "pageHeight": 2717,
+      "pageHeight": 2760,
       "headings": [
         "H1:Users"
       ],
@@ -639,7 +644,7 @@
       "shows": "A vendor’s details, bank information and payment history.",
       "url": "/vendors/1",
       "file": "admin/vendor-detail.png",
-      "bytes": 14664,
+      "bytes": 14941,
       "clipped": false,
       "pageHeight": 1514,
       "headings": [
@@ -654,7 +659,7 @@
       "shows": "The blank vendor form, including the bank details block.",
       "url": "/vendors/new",
       "file": "admin/vendor-new.png",
-      "bytes": 14377,
+      "bytes": 14654,
       "clipped": false,
       "pageHeight": 1476,
       "headings": [
@@ -669,7 +674,7 @@
       "shows": "Every vendor, with how much has been paid to each.",
       "url": "/vendors",
       "file": "admin/vendors.png",
-      "bytes": 16852,
+      "bytes": 17018,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -684,7 +689,7 @@
       "shows": "The tab holding requests whose raisers have asked to cancel them.",
       "url": "/approvals?bucket=cancellations",
       "file": "manager/approvals-cancellations.png",
-      "bytes": 7887,
+      "bytes": 8303,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -699,9 +704,9 @@
       "shows": "The record of what this approver has already approved, rejected or cancelled.",
       "url": "/approvals?bucket=decided",
       "file": "manager/approvals-decided.png",
-      "bytes": 19489,
+      "bytes": 23951,
       "clipped": true,
-      "pageHeight": 3940,
+      "pageHeight": 3975,
       "headings": [
         "H1:Waiting on you"
       ],
@@ -714,9 +719,9 @@
       "shows": "Everything waiting on this approver’s decision.",
       "url": "/approvals?bucket=to-approve",
       "file": "manager/approvals-to-approve.png",
-      "bytes": 13652,
+      "bytes": 16180,
       "clipped": true,
-      "pageHeight": 2345,
+      "pageHeight": 2364,
       "headings": [
         "H1:Waiting on you"
       ],
@@ -729,9 +734,9 @@
       "shows": "The approve panel, where the amount can be reduced before approving.",
       "url": "/requests/2",
       "file": "manager/approve-sheet.png",
-      "bytes": 15883,
+      "bytes": 16923,
       "clipped": false,
-      "pageHeight": 1200,
+      "pageHeight": 1202,
       "headings": [
         "H1:Site safety audit",
         "H2:Details",
@@ -753,7 +758,7 @@
       "shows": "The confirmation panel for cancelling the request permanently.",
       "url": "/requests/96/cancellation",
       "file": "manager/cancellation-accept-sheet.png",
-      "bytes": 11790,
+      "bytes": 12188,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -777,7 +782,7 @@
       "shows": "The screen for accepting or declining a raiser’s request to cancel.",
       "url": "/requests/96/cancellation",
       "file": "manager/cancellation-decision.png",
-      "bytes": 11563,
+      "bytes": 11961,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -795,7 +800,7 @@
       "shows": "The panel for refusing a cancellation, which needs a reason it should still be paid.",
       "url": "/requests/96/cancellation",
       "file": "manager/cancellation-decline-sheet.png",
-      "bytes": 11790,
+      "bytes": 12188,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -819,7 +824,7 @@
       "shows": "The end state: approved, paid, and closed.",
       "url": "/requests/106",
       "file": "manager/detail-completed.png",
-      "bytes": 10069,
+      "bytes": 10150,
       "clipped": false,
       "pageHeight": 1572,
       "headings": [
@@ -839,7 +844,7 @@
       "shows": "A rejected request from the approver’s side, with the reason recorded.",
       "url": "/requests/45",
       "file": "manager/detail-rejected.png",
-      "bytes": 8404,
+      "bytes": 8503,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -857,7 +862,7 @@
       "shows": "Budget against actual for every head in a month, with over- and under-spend called out.",
       "url": "/grid?month=2026-07",
       "file": "manager/grid.png",
-      "bytes": 386908,
+      "bytes": 386971,
       "clipped": true,
       "pageHeight": 15588,
       "headings": [
@@ -872,7 +877,7 @@
       "shows": "The approver cancelling an approved request on their own initiative.",
       "url": "/requests/71/cancellation",
       "file": "manager/outright-cancel-sheet.png",
-      "bytes": 9287,
+      "bytes": 9521,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -895,7 +900,7 @@
       "shows": "The panel comparing approved, paid and written-off amounts before closing the request.",
       "url": "/requests/151/partial-review",
       "file": "manager/partial-close-sheet.png",
-      "bytes": 13332,
+      "bytes": 13725,
       "clipped": false,
       "pageHeight": 1465,
       "headings": [
@@ -919,7 +924,7 @@
       "shows": "The panel for pushing back on a short payment. Nothing is reversed by it.",
       "url": "/requests/151/partial-review",
       "file": "manager/partial-concern-sheet.png",
-      "bytes": 13332,
+      "bytes": 13725,
       "clipped": false,
       "pageHeight": 1465,
       "headings": [
@@ -943,7 +948,7 @@
       "shows": "What the approver sees when Accounts paid less than was approved.",
       "url": "/requests/151/partial-review",
       "file": "manager/partial-review.png",
-      "bytes": 13096,
+      "bytes": 13489,
       "clipped": false,
       "pageHeight": 1465,
       "headings": [
@@ -961,7 +966,7 @@
       "shows": "An approver opening the payments ledger. The approver role does not carry that permission.",
       "url": "/payments",
       "file": "manager/payments-refused.png",
-      "bytes": 1254,
+      "bytes": 1315,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -976,9 +981,9 @@
       "shows": "The panel for handing a decision to a different approver, with a required reason.",
       "url": "/requests/2",
       "file": "manager/reassign-sheet.png",
-      "bytes": 15883,
+      "bytes": 16923,
       "clipped": false,
-      "pageHeight": 1200,
+      "pageHeight": 1202,
       "headings": [
         "H1:Site safety audit",
         "H2:Details",
@@ -1000,9 +1005,9 @@
       "shows": "The reject panel. A reason is required, and rejection cannot be undone.",
       "url": "/requests/2",
       "file": "manager/reject-sheet.png",
-      "bytes": 15883,
+      "bytes": 16923,
       "clipped": false,
-      "pageHeight": 1200,
+      "pageHeight": 1202,
       "headings": [
         "H1:Site safety audit",
         "H2:Details",
@@ -1024,9 +1029,9 @@
       "shows": "Spending broken down to the individual budget line.",
       "url": "/reports/heads?from=2026-05&to=2026-07",
       "file": "manager/reports-heads.png",
-      "bytes": 486556,
+      "bytes": 149984,
       "clipped": true,
-      "pageHeight": 25461,
+      "pageHeight": 7904,
       "headings": [
         "H1:Reports"
       ],
@@ -1039,7 +1044,7 @@
       "shows": "Spending by month across the whole organisation.",
       "url": "/reports/monthly?from=2026-05&to=2026-07",
       "file": "manager/reports-monthly.png",
-      "bytes": 8540,
+      "bytes": 8659,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1054,7 +1059,7 @@
       "shows": "The same figures grouped by project instead of by month.",
       "url": "/reports/projects?from=2026-05&to=2026-07",
       "file": "manager/reports-projects.png",
-      "bytes": 48331,
+      "bytes": 48450,
       "clipped": true,
       "pageHeight": 2859,
       "headings": [
@@ -1069,9 +1074,9 @@
       "shows": "The request as its approver sees it, with the full action bar along the bottom.",
       "url": "/requests/2",
       "file": "manager/request-pending.png",
-      "bytes": 15638,
+      "bytes": 16678,
       "clipped": false,
-      "pageHeight": 1200,
+      "pageHeight": 1202,
       "headings": [
         "H1:Site safety audit",
         "H2:Details",
@@ -1087,9 +1092,9 @@
       "shows": "The return panel, where a correction message is required.",
       "url": "/requests/2",
       "file": "manager/return-sheet.png",
-      "bytes": 15883,
+      "bytes": 16923,
       "clipped": false,
-      "pageHeight": 1200,
+      "pageHeight": 1202,
       "headings": [
         "H1:Site safety audit",
         "H2:Details",
@@ -1111,7 +1116,7 @@
       "shows": "The form for asking an approver to cancel a request they already approved.",
       "url": "/requests/467/cancel",
       "file": "requester/cancel-form.png",
-      "bytes": 6666,
+      "bytes": 6744,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1123,10 +1128,10 @@
       "id": "requester/choose-type",
       "role": "requester",
       "title": "Choosing what kind of request to raise",
-      "shows": "Step one of raising a request: the four type cards and what each is for.",
+      "shows": "Step one of raising a request: the five type cards and what each is for.",
       "url": "/requests/new",
       "file": "requester/choose-type.png",
-      "bytes": 6928,
+      "bytes": 6992,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1141,7 +1146,7 @@
       "shows": "A request that has cleared approval and is waiting for the accounts team.",
       "url": "/requests/467",
       "file": "requester/detail-approved.png",
-      "bytes": 7951,
+      "bytes": 8033,
       "clipped": false,
       "pageHeight": 1225,
       "headings": [
@@ -1159,7 +1164,7 @@
       "shows": "What the raiser sees after asking to cancel an approved request.",
       "url": "/requests/526",
       "file": "requester/detail-cancellation-asked.png",
-      "bytes": 8272,
+      "bytes": 8349,
       "clipped": false,
       "pageHeight": 1228,
       "headings": [
@@ -1177,7 +1182,7 @@
       "shows": "A finished request, showing the payment recorded against it.",
       "url": "/requests/537",
       "file": "requester/detail-completed.png",
-      "bytes": 8770,
+      "bytes": 8849,
       "clipped": false,
       "pageHeight": 1497,
       "headings": [
@@ -1197,9 +1202,9 @@
       "shows": "A freshly submitted request as its raiser sees it, waiting on the approver.",
       "url": "/requests/426",
       "file": "requester/detail-pending.png",
-      "bytes": 8214,
+      "bytes": 11238,
       "clipped": false,
-      "pageHeight": 1200,
+      "pageHeight": 1202,
       "headings": [
         "H1:Staff training programme",
         "H2:Details",
@@ -1215,9 +1220,9 @@
       "shows": "A request the accounts team has claimed and is working on.",
       "url": "/requests/533",
       "file": "requester/detail-processing.png",
-      "bytes": 8594,
+      "bytes": 8915,
       "clipped": false,
-      "pageHeight": 1263,
+      "pageHeight": 1301,
       "headings": [
         "H1:Transport reimbursement",
         "H2:Details",
@@ -1233,7 +1238,7 @@
       "shows": "A rejected request, with the reason, and the option to raise a corrected one.",
       "url": "/requests/442",
       "file": "requester/detail-rejected.png",
-      "bytes": 7900,
+      "bytes": 8018,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1251,7 +1256,7 @@
       "shows": "The approver’s reason for returning a request, and the form to correct and resubmit it.",
       "url": "/requests/432",
       "file": "requester/detail-returned.png",
-      "bytes": 10212,
+      "bytes": 10370,
       "clipped": false,
       "pageHeight": 1287,
       "headings": [
@@ -1267,7 +1272,7 @@
       "shows": "A request the raiser took back before anybody decided it.",
       "url": "/requests/461",
       "file": "requester/detail-withdrawn.png",
-      "bytes": 7393,
+      "bytes": 7490,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1285,9 +1290,9 @@
       "shows": "The edit form, reached from a request that has not yet been decided.",
       "url": "/requests/432/edit",
       "file": "requester/edit-form.png",
-      "bytes": 14659,
+      "bytes": 15966,
       "clipped": false,
-      "pageHeight": 1464,
+      "pageHeight": 1471,
       "headings": [
         "H1:Edit request"
       ],
@@ -1300,7 +1305,7 @@
       "shows": "The form for money paid to a colleague before it is spent.",
       "url": "/requests/new?type=employee_advance",
       "file": "requester/form-employee-advance.png",
-      "bytes": 14229,
+      "bytes": 14492,
       "clipped": false,
       "pageHeight": 1887,
       "headings": [
@@ -1315,7 +1320,7 @@
       "shows": "The extra fields that appear when you say the money is expected back.",
       "url": "/requests/new?type=employee_advance",
       "file": "requester/form-recoverable.png",
-      "bytes": 14229,
+      "bytes": 14492,
       "clipped": false,
       "pageHeight": 1887,
       "headings": [
@@ -1330,7 +1335,7 @@
       "shows": "The form for claiming back money you spent yourself.",
       "url": "/requests/new?type=reimbursement",
       "file": "requester/form-reimbursement.png",
-      "bytes": 33246,
+      "bytes": 33482,
       "clipped": false,
       "pageHeight": 1443,
       "headings": [
@@ -1345,7 +1350,7 @@
       "shows": "The refusal shown when a request is submitted without the details it requires.",
       "url": "/requests/new?type=reimbursement",
       "file": "requester/form-validation.png",
-      "bytes": 34798,
+      "bytes": 35025,
       "clipped": false,
       "pageHeight": 1903,
       "headings": [
@@ -1361,9 +1366,9 @@
       "shows": "The form for paying a vendor before the invoice exists.",
       "url": "/requests/new?type=vendor_advance",
       "file": "requester/form-vendor-advance.png",
-      "bytes": 34365,
+      "bytes": 35567,
       "clipped": false,
-      "pageHeight": 1441,
+      "pageHeight": 1448,
       "headings": [
         "H1:Vendor advance"
       ],
@@ -1376,9 +1381,9 @@
       "shows": "The form for paying a vendor against an invoice.",
       "url": "/requests/new?type=vendor_invoice",
       "file": "requester/form-vendor-invoice.png",
-      "bytes": 35156,
+      "bytes": 36373,
       "clipped": false,
-      "pageHeight": 1575,
+      "pageHeight": 1581,
       "headings": [
         "H1:Vendor invoice payment"
       ],
@@ -1391,7 +1396,7 @@
       "shows": "A recoverable request, showing the counterparty and the date the money is due back.",
       "url": "/requests/4",
       "file": "requester/recoverable-request.png",
-      "bytes": 8641,
+      "bytes": 8984,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1409,9 +1414,9 @@
       "shows": "Every request this person has ever raised, in one list.",
       "url": "/requests?bucket=all",
       "file": "requester/requests-all.png",
-      "bytes": 23506,
+      "bytes": 28269,
       "clipped": true,
-      "pageHeight": 4135,
+      "pageHeight": 4168,
       "headings": [
         "H1:My requests"
       ],
@@ -1424,9 +1429,9 @@
       "shows": "Finished requests: paid, rejected, withdrawn and cancelled.",
       "url": "/requests?bucket=closed",
       "file": "requester/requests-closed.png",
-      "bytes": 15003,
+      "bytes": 16825,
       "clipped": false,
-      "pageHeight": 1659,
+      "pageHeight": 1671,
       "headings": [
         "H1:My requests"
       ],
@@ -1439,7 +1444,7 @@
       "shows": "The tab that collects only the requests waiting on something from the requester.",
       "url": "/requests?bucket=needs-me",
       "file": "requester/requests-needs-me.png",
-      "bytes": 11539,
+      "bytes": 12150,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1454,9 +1459,9 @@
       "shows": "The requester’s own list on the Open tab, with the four tabs and their counts.",
       "url": "/requests?bucket=open",
       "file": "requester/requests-open.png",
-      "bytes": 19002,
+      "bytes": 22208,
       "clipped": true,
-      "pageHeight": 2824,
+      "pageHeight": 2846,
       "headings": [
         "H1:My requests"
       ],
@@ -1469,7 +1474,7 @@
       "shows": "What the list shows when a search matches none of your requests.",
       "url": "/requests?bucket=all&q=zzzznothingmatchesthis",
       "file": "requester/requests-search-empty.png",
-      "bytes": 10774,
+      "bytes": 11039,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1484,7 +1489,7 @@
       "shows": "How a request marked urgent is flagged, and where the reason appears.",
       "url": "/requests/12",
       "file": "requester/urgent-request.png",
-      "bytes": 8696,
+      "bytes": 9040,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1502,11 +1507,12 @@
       "shows": "The home screen for the accounts team, led by what is approved and waiting to be paid.",
       "url": "/",
       "file": "shared/dashboard-accounts.png",
-      "bytes": 8275,
+      "bytes": 10667,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
         "H1:Good day, Harsh Agarwal",
+        "H2:Assigned to you",
         "H2:Approved and unclaimed"
       ],
       "findings": []
@@ -1518,7 +1524,7 @@
       "shows": "The home screen for an administrator, who sees every queue in the product.",
       "url": "/",
       "file": "shared/dashboard-admin.png",
-      "bytes": 11925,
+      "bytes": 13179,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1535,7 +1541,7 @@
       "shows": "The home screen for an approver, led by what is waiting on their decision.",
       "url": "/",
       "file": "shared/dashboard-manager.png",
-      "bytes": 10818,
+      "bytes": 12820,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1553,7 +1559,7 @@
       "shows": "The home screen for somebody who only raises requests: their own work and nothing else.",
       "url": "/",
       "file": "shared/dashboard-requester.png",
-      "bytes": 7910,
+      "bytes": 9123,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1570,7 +1576,7 @@
       "shows": "The refusal shown when you follow a link to something your permissions do not cover.",
       "url": "/grid",
       "file": "shared/forbidden.png",
-      "bytes": 1254,
+      "bytes": 1315,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1585,7 +1591,7 @@
       "shows": "The sign-in form: an email field, a password field, and nothing else.",
       "url": "/login",
       "file": "shared/login.png",
-      "bytes": 789,
+      "bytes": 819,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1600,7 +1606,7 @@
       "shows": "The message shown when the email and password do not match an account.",
       "url": "/login",
       "file": "shared/login-rejected.png",
-      "bytes": 884,
+      "bytes": 914,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1615,7 +1621,7 @@
       "shows": "What the product shows for an address that matches nothing.",
       "url": "/requests/99999999",
       "file": "shared/not-found.png",
-      "bytes": 1239,
+      "bytes": 1300,
       "clipped": false,
       "pageHeight": 1200,
       "headings": [
@@ -1630,9 +1636,9 @@
       "shows": "Everything the product has told this person, newest first, unread ones marked.",
       "url": "/notifications",
       "file": "shared/notifications.png",
-      "bytes": 49584,
+      "bytes": 48132,
       "clipped": true,
-      "pageHeight": 12345,
+      "pageHeight": 11584,
       "headings": [
         "H1:Notifications"
       ],
@@ -1645,13 +1651,18 @@
       "shows": "The sidebar as an administrator sees it, with every section the product has.",
       "url": "/configuration",
       "file": "shared/sidebar-admin.png",
-      "bytes": 26484,
-      "clipped": false,
-      "pageHeight": 1900,
+      "bytes": 36733,
+      "clipped": true,
+      "pageHeight": 3019,
       "headings": [
         "H1:Configuration"
       ],
-      "findings": []
+      "findings": [
+        {
+          "kind": "a11y:empty-table-header",
+          "detail": "minor — Table header text should not be empty (1 element)"
+        }
+      ]
     }
   ]
 }
