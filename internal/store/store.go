@@ -33,6 +33,28 @@ type Store struct {
 	// requestCreateWindow (see requireRequestCreateRate). It is atomic
 	// because a test may change it while handlers read it.
 	createLimit atomic.Int64
+	// heavyReads holds a token for each large read running (see heavyRead).
+	heavyReads chan struct{}
+}
+
+// heavyReadSlots is how many large reads may run at once (R4-8, PERF-02).
+// modernc's SQLite keeps one page cache for the whole process behind one
+// mutex, so past a few concurrent large reads each one only waits on that
+// lock: ten searches at once finished fewer per second than four did.
+// Queueing the rest keeps throughput up and leaves the lock free for writes
+// and small reads. On the 150,000-request seed two slots kept the most
+// searches a second from 4 to 20 at once; four slots or none fell away.
+const heavyReadSlots = 2
+
+// heavyRead waits for a large-read slot, or for ctx to end, and returns the
+// function that frees it.
+func (s *Store) heavyRead(ctx context.Context) (func(), error) {
+	select {
+	case s.heavyReads <- struct{}{}:
+		return func() { <-s.heavyReads }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // Open opens (or creates) the SQLite database at path with owner-only file
@@ -95,7 +117,7 @@ func Open(path string) (*Store, error) {
 			return nil, err
 		}
 	}
-	s := &Store{db: db}
+	s := &Store{db: db, heavyReads: make(chan struct{}, heavyReadSlots)}
 	s.createLimit.Store(requestCreateLimit)
 	return s, nil
 }
