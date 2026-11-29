@@ -578,7 +578,7 @@ func (a *App) requestPartialReview(w http.ResponseWriter, r *http.Request) {
 }
 
 // partialReviewData is the partial-review screen for req: the payment, its
-// documents and the merged history. A request with no payment is
+// documents, the merged history and who raised an open concern (decidedBy). A request with no payment is
 // store.ErrNotFound.
 func (a *App) partialReviewData(r *http.Request, req store.Request) (PageData, error) {
 	pay, err := a.st.PaymentForRequest(r.Context(), req.ID)
@@ -603,7 +603,12 @@ func (a *App) partialReviewData(r *http.Request, req store.Request) (PageData, e
 			return PageData{}, err
 		}
 	}
+	decided, err := a.decidedBy(r.Context(), req)
+	if err != nil {
+		return PageData{}, err
+	}
 	return PageData{
+		DecidedBy:     decided,
 		Title:         "Partial payment " + req.Number,
 		Request2:      req,
 		Payment:       pay,

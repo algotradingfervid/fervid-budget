@@ -173,7 +173,7 @@
           <td data-label="Order">{{template "master_order_row" (dict "Form" $f "Row" . "Kind" "project" "Disabled" (not ($.Perms.Can "project" "edit")))}}</td>
           <td data-label="Update">{{if $.Perms.Can "project" "edit"}}<span>
               <form id="project-{{.ID}}" method="post" action="/projects">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="revision" value="{{.Revision}}">
               </form>
               <button form="project-{{.ID}}">Save</button></span>{{else}}<span class="muted">Read only</span>{{end}}</td>
         </tr>
@@ -227,7 +227,7 @@
           <td data-label="Order">{{template "master_order_row" (dict "Form" $f "Row" . "Kind" "head" "Disabled" (not ($.Perms.Can "head" "edit")))}}</td>
           <td data-label="Update">{{if $.Perms.Can "head" "edit"}}<span>
               <form id="head-{{.ID}}" method="post" action="/heads">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="revision" value="{{.Revision}}">
               </form>
               <button form="head-{{.ID}}">Save</button></span>{{else}}<span class="muted">Read only</span>{{end}}</td>
         </tr>

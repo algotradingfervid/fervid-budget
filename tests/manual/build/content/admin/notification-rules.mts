@@ -169,14 +169,27 @@ export default page({
 
     section(`Password recovery delivery`),
 
-    prose(`Email reset needs an SMTP host, from address, and trusted Base URL (HTTPS, or loopback HTTP
-       for local development). The **Sign-in help** page offers email recovery when all three are set;
-       otherwise it points users to their administrator. Reset links are single-use,
-       expire after 30 minutes, and replacing the password revokes existing sessions. Keep the Base
-       URL correct so recovery links reach the intended deployment.
+    prose(`Email reset needs an SMTP host that the server's \`FERVID_SMTP_ALLOWED_HOSTS\` list allows,
+       a from address, and a trusted Base URL (HTTPS, or loopback HTTP for local development). The
+       **Sign-in help** page offers email recovery only when all three hold; otherwise it points users
+       to their administrator. Reset links are single-use, expire after 30 minutes, and replacing the
+       password revokes existing sessions. Keep the Base URL correct so recovery links reach the
+       intended deployment.
 
-       When whoever runs the server sets the \`FERVID_BASE_URL\` environment variable, reset links are
-       built from it and the **Base URL for links** on this screen is not used for them. If that
-       variable is not a usable address, emailed reset is off and the server logs a warning naming it.`),
+       When whoever runs the server sets the \`FERVID_BASE_URL\` environment variable, reset links and
+       the links in notification emails are built from it, and the **Base URL for links** on this
+       screen is not used for them. If that variable is not a usable address, emailed reset is off,
+       the server logs a warning naming it, and notification links fall back to the Base URL saved here.
+
+       Two warnings can appear at the top of **Email delivery**. The first says the saved SMTP host is
+       not in \`FERVID_SMTP_ALLOWED_HOSTS\`: the operator no longer allows it, so no email is sent and
+       Sign-in help does not offer reset links. Ask the operator to allow the host, or save one they
+       allow.
+
+       The second appears when an SMTP host is saved but no site address is known: it says no base URL
+       is set, or, when the operator set \`FERVID_BASE_URL\` to an address that cannot be used, that it
+       is not usable and no base URL is saved here. Links in emails are then bare paths a mail client
+       cannot open. Enter the site address under **Base URL for links**, or ask the operator to fix
+       \`FERVID_BASE_URL\`.`),
   ],
 });

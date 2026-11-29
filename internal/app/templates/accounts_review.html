@@ -96,7 +96,7 @@
 <div class="req-head">
   <div class="rh-top"><span class="rh-no">{{$r.Number}}</span><span class="rh-amt">{{money $v.Approved}}</span></div>
   <h1>{{$r.ShortTitle}}</h1>
-  <p class="rh-meta">{{typeLabel $r.Type}}{{if $r.Project}} · {{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{end}} · raised by {{$r.RequesterName}} on {{dayLong $r.CreatedAt}}</p>
+  <p class="rh-meta">{{typeLabel $r.Type}}{{template "charged_to_meta" .}} · raised by {{$r.RequesterName}} on {{dayLong $r.CreatedAt}}</p>
   <div class="rh-status">
     {{if $r.Urgent}}<span class="pill urgent">Urgent</span>{{end}}
     {{if $v.Verbal}}<span class="pill verbal no-dot">Verbal approval</span>{{else}}<span class="pill review no-dot">Accounts review</span>{{end}}
@@ -122,7 +122,7 @@
           <div><dt>Approved</dt><dd>{{money $v.Approved}}{{if $r.ApprovedAt}} by {{$r.ManagerName}} · {{dayLong $r.ApprovedAt}}{{end}}<br><span class="muted small">Requested {{money $r.Amount}}</span>{{if $v.PaidEarlier}}<br><span class="muted small">{{money $v.PaidEarlier}} paid earlier · {{money $v.Gross}} unpaid</span>{{end}}</dd></div>
           <div><dt>Payee</dt><dd>{{$r.Vendor}}{{if $r.VendorInactive}} <span class="pill warn no-dot">Vendor inactive</span>{{end}}{{with $v.PayeeNote}}<br><span class="muted small">{{.}}</span>{{end}}</dd></div>
           {{if $r.InvoiceNo}}<div><dt>Invoice</dt><dd>{{$r.InvoiceNo}}{{if $r.InvoiceDate}} · {{dateLong $r.InvoiceDate}}{{end}}<br><span class="muted small">{{len .RequestAtts}} {{plural (len .RequestAtts) "file" "files"}} attached</span></dd></div>{{end}}
-          <div><dt>Charge to</dt><dd>{{if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else}}Outside the budget{{end}}{{with $v.BudgetLeft}}<br><span class="muted small">{{.}}</span>{{end}}</dd></div>
+          <div><dt>Charge to</dt><dd>{{if .SplitLines}}{{template "split_lines" .SplitLines}}{{else if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else}}Outside the budget{{end}}{{with $v.BudgetLeft}}<br><span class="muted small">{{.}}</span>{{end}}</dd></div>
           {{if $v.Verbal}}<div><dt>Verbal approval</dt><dd>{{verbalApproval $r}}</dd></div>{{end}}
         </dl>
         {{if $v.DupChecked}}{{if $v.Duplicates}}

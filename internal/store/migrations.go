@@ -109,6 +109,8 @@ type migration struct {
 //	v42 the stored payee and counterparty of every request cleaned as
 //	    CleanLine cleans new ones, so old twins that differ only in spacing
 //	    or invisible characters group together (R3-15)
+//	v44 mail_outbox.priority, set for password resets and urgent-request
+//	    mail, and the due index rebuilt to claim them first (R4-6, JOB-01)
 //	v48 the "balance kept payable" notification rule, to the requester and
 //	    the Accounts group (R4 USR-10)
 var migrations = []migration{
@@ -457,6 +459,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 40, Name: "reminder_wait_from", Up: upReminderWait},
 	{Version: 41, Name: "mail_outbox_dropped", Up: upMailOutboxDropped},
 	{Version: 42, Name: "clean_request_payees", Up: upCleanRequestPayees},
+	{Version: 44, Name: "mail_outbox_priority", Up: upMailOutboxPriority},
 	{Version: 48, Name: "balance_payable_notification", Up: upBalancePayableNotification},
 }
 

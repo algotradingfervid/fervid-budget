@@ -301,6 +301,11 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 	if err := validateAttachmentPolicy(required, len(in.Attachments), in.AttachmentExceptionReason); err != nil {
 		return 0, err
 	}
+	// A reason for having no document was given for a request without one
+	// (DAT-02), so it is not stored beside a document.
+	if len(in.Attachments) > 0 {
+		in.AttachmentExceptionReason = ""
+	}
 	for _, att := range in.Attachments {
 		if err := validateAttachment(att); err != nil {
 			return 0, err
@@ -725,7 +730,7 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
  treatment=?, type=?, recoverable_category=?, recoverable_category_id=?, project_id=?, head_id=?, vendor_id=?, vendor_payee=?,
  short_title=?, amount=?, purpose=?, needed_by=?, invoice_no=?, invoice_key=?, invoice_date=?, expense_date=?,
  advance_reason=?, counterparty=?, expected_return_date=?, repayment_notes=?, urgent=?,
- urgency_reason=?, attachment_exception_reason=?, manager_id=?, `+restartReminderSQL+clear+`
+ urgency_reason=?, attachment_exception_reason=`+noDocumentReasonSQL+`, manager_id=?, `+restartReminderSQL+clear+`
  statutory_category=?, statutory_period=?, challan_ref=?, penalty_amount=?,
  updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status=? AND requester_id=?`,
@@ -735,7 +740,7 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 		in.Amount, in.Purpose, nullableText(in.NeededBy), in.InvoiceNo, InvoiceKey(in.InvoiceNo),
 		nullableText(in.InvoiceDate), nullableText(in.ExpenseDate), in.AdvanceReason,
 		in.Counterparty, nullableText(in.ExpectedReturnDate), in.RepaymentNotes,
-		boolInt(in.Urgent), in.UrgencyReason, in.AttachmentExceptionReason, in.ManagerID,
+		boolInt(in.Urgent), in.UrgencyReason, id, in.AttachmentExceptionReason, in.ManagerID,
 		in.StatutoryCategory, in.StatutoryPeriod, strings.TrimSpace(in.ChallanRef), in.PenaltyAmount,
 		id, before.Status, actor.ID)
 	if err != nil {
@@ -756,6 +761,11 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 		Summary: actor.Name + " edited request " + before.Number + duplicateNote(in),
 		Before:  before, After: after})
 }
+
+// noDocumentReasonSQL sets attachment_exception_reason in an UPDATE from two
+// arguments, the request id and the reason given: a reason for having no
+// document is kept only while the request has none (DAT-02).
+const noDocumentReasonSQL = `CASE WHEN EXISTS(SELECT 1 FROM request_attachments WHERE request_id=?) THEN '' ELSE ? END`
 
 // The edit forms keep a stored value for a field they do not draw (ruling
 // R3-12), so a stored value the request text rules refuse would block every
@@ -941,6 +951,10 @@ func addRequestAttachmentTx(ctx context.Context, tx *sql.Tx, actor User, request
 	res, err := tx.ExecContext(ctx, `INSERT INTO request_attachments(request_id,original_name,stored_path,mime_type,size_bytes,uploaded_by) VALUES(?,?,?,?,?,?)`, requestID, in.OriginalName, in.StoredPath, in.MimeType, in.SizeBytes, actor.ID)
 	if err != nil {
 		return 0, classify(err)
+	}
+	// The request has a document now, so its reason for having none goes (DAT-02).
+	if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET attachment_exception_reason='' WHERE id=? AND attachment_exception_reason<>''`, requestID); err != nil {
+		return 0, err
 	}
 	id, err := res.LastInsertId()
 	if err != nil {

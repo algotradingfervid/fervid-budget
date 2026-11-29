@@ -7,6 +7,7 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -30,12 +31,23 @@ type Service struct {
 	// wake tells the mail worker an email was queued, so it is sent now
 	// rather than on the worker's next tick.
 	wake chan struct{}
+	// linkBase is the operator's site address (FERVID_BASE_URL), which
+	// request links use ahead of the saved base URL (SetLinkBase).
+	linkBase string
 }
 
 // NewService builds a Service that reads rules and people from st, queues
 // email in st's outbox, and sends it through mailer (see MailWorker).
 func NewService(st *store.Store, mailer Mailer) *Service {
 	return &Service{st: st, mailer: mailer, wake: make(chan struct{}, 1)}
+}
+
+// SetLinkBase makes request links in emails start with base, the operator's
+// FERVID_BASE_URL, whatever base URL is saved on the rules screen, as reset
+// links do (ruling R4-7). With base "" they use the saved one. The application
+// calls it once, before the mail worker starts.
+func (s *Service) SetLinkBase(base string) {
+	s.linkBase = base
 }
 
 // RequestView is the flattened request an email template renders from. It
@@ -175,7 +187,7 @@ func (s *Service) notifyExcept(ctx context.Context, event string, req store.Requ
 	if err != nil {
 		return told, false, fmt.Errorf("notification %q body: %w", event, err)
 	}
-	if err := s.enqueue(ctx, event, req, Message{From: formatFrom(app), To: to, Cc: cc, Subject: subject, Body: body}); err != nil {
+	if err := s.enqueue(ctx, event, req, Message{From: FromHeader(app), To: to, Cc: cc, Subject: subject, Body: body}); err != nil {
 		return told, false, err
 	}
 	return told, true, nil
@@ -527,7 +539,7 @@ func (s *Service) newRequestView(ctx context.Context, req store.Request, app sto
 		Purpose: req.Purpose, Status: req.Status, Amount: req.Amount, NeededBy: req.NeededBy,
 		RequesterName: requester.Name, RequesterEmail: requester.Email,
 		ManagerName: manager.Name, ManagerEmail: manager.Email,
-		Link: app.BaseURL + requestHref(req),
+		Link: cmp.Or(s.linkBase, app.BaseURL) + requestHref(req),
 	}
 	if req.ApprovedAmount != nil {
 		v.ApprovedAmount = *req.ApprovedAmount
@@ -739,12 +751,14 @@ func emails(users []store.User) []string {
 	return out
 }
 
-// formatFrom builds the From header, "Name <address>" when both are set in
-// the mail settings, otherwise just the address. Control characters (a line
-// break would start a new header) and the characters that delimit an address
-// are dropped: the settings screen refuses them, but a value saved before it
-// did must not reach the header.
-func formatFrom(app store.MailSettings) string {
+// FromHeader builds the From header from the mail settings: the address
+// with the sender name, quoted or encoded by net/mail so any name (a comma, a
+// colon, another script) stays one mailbox (ruling R4-7), or just the address
+// when no name is set. Control characters (a line break would start a new
+// header) and the characters that delimit an address are dropped: the
+// settings screen refuses them, but a value saved before it did must not
+// reach the header. Workflow emails and the test email both use it.
+func FromHeader(app store.MailSettings) string {
 	unsafe := func(r rune) bool { return unicode.IsControl(r) || strings.ContainsRune(`<>"`, r) }
 	clean := func(v string) string {
 		return strings.TrimSpace(strings.Map(func(r rune) rune {
@@ -757,7 +771,7 @@ func formatFrom(app store.MailSettings) string {
 	name := clean(app.SMTPFromName)
 	addr := clean(app.SMTPFromAddr)
 	if name != "" && addr != "" {
-		return fmt.Sprintf("%s <%s>", name, addr)
+		return (&mail.Address{Name: name, Address: addr}).String()
 	}
 	return addr
 }

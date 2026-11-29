@@ -394,6 +394,7 @@ func vendorInputFromForm(r *http.Request, perms store.PermissionSet) (in store.V
 		State:         r.FormValue("state"),
 		StateCode:     r.FormValue("state_code"),
 		Notes:         r.FormValue("notes"),
+		Revision:      r.FormValue("revision"),
 	}
 	// Bank fields are read only from someone who can see and edit them; the form
 	// shows no bank fields to anyone else, so theirs would arrive blank.
@@ -430,7 +431,7 @@ func vendorFromInput(id int64, in store.VendorInput) store.Vendor {
 		TDSSection: in.TDSSection, TDSRate: in.TDSRate,
 		ContactPerson: in.ContactPerson, Phone: in.Phone, Email: in.Email,
 		Address: in.Address, City: in.City, State: in.State, StateCode: in.StateCode,
-		Notes: in.Notes, Bank: in.Bank,
+		Notes: in.Notes, Bank: in.Bank, Revision: in.Revision,
 	}
 }
 

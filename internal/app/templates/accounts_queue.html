@@ -283,7 +283,9 @@
 <div class="banner warn">
   <span class="b-ico" aria-hidden="true">?</span>
   <div>
-    <b>{{.Request2.ManagerName}} raised a concern about this shortfall</b>
+    {{/* Who raised it, from the audit trail (DecidedBy): the approval may
+         have been reassigned since, so ManagerName could name someone else. */}}
+    <b>{{with .DecidedBy}}{{.}} raised a concern{{else}}A concern was raised{{end}} about this shortfall</b>
     <p>{{if and .Request2.ProcessingBy (eq (deref .Request2.ProcessingBy) .User.ID)}}Answer it in the conversation below; the review returns to {{.Request2.ManagerName}} once you do.{{else}}{{.Payment.EnteredByName}} is expected to answer it in the conversation; {{.Request2.ManagerName}} then decides.{{end}} The recorded payment cannot be changed either way.</p>
   </div>
 </div>

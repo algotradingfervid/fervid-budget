@@ -83,6 +83,7 @@ func build(cfg config.Config, st *store.Store) (*App, *http.Server, error) {
 	}
 	a.mailer = notify.NewSMTPMailer(st, cfg.SMTPPassword, cfg.SMTPAllowedHosts)
 	a.notify = notify.NewService(st, a.mailer)
+	a.notify.SetLinkBase(trustedResetBase(cfg.BaseURL))
 	am.SetErrorHandler(func(w http.ResponseWriter, r *http.Request, status int, message string) {
 		a.respondError(w, r, status, message, nil)
 	})

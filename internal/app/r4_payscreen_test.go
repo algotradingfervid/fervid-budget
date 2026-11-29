@@ -255,3 +255,22 @@ func TestPayscreenPickerShowsTakeableFirstAndHowManyMore(t *testing.T) {
 	mustContain(t, "narrow search", narrow, fmt.Sprintf(`action="/requests/%d/record-payment"`, free))
 	mustNotContain(t, "narrow search", narrow, "Search to narrow the list.")
 }
+
+// DAT-03 on the partial-review screen: after the approval is reassigned, the
+// concern banner still names who raised the concern, not the new approver.
+func TestPayscreenConcernBannerNamesWhoRaisedIt(t *testing.T) {
+	s := newAppTestServer(t)
+	id := payscreenPartial(t, s, 1)
+	admin := s.admin()
+	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/raise-concern", id), url.Values{"comment": {"Why was the balance withheld?"}}), http.StatusSeeOther)
+	path := fmt.Sprintf("/requests/%d/partial-review", id)
+	// Positive control: before the reassignment.
+	mustContain(t, "before reassignment", s.get(path), admin.Name+" raised a concern about this shortfall")
+	kavita := seedSecondApprover(t, s)
+	if err := s.st.ReassignRequest(s.ctx, admin, id, kavita, "On leave", false); err != nil {
+		t.Fatal(err)
+	}
+	body := s.get(path)
+	mustContain(t, "after reassignment", body, admin.Name+" raised a concern about this shortfall", "Kavita Rao then decides")
+	mustNotContain(t, "after reassignment", body, "Kavita Rao raised a concern")
+}

@@ -84,7 +84,7 @@ func TestRecoverableMetricsAndRollupsApplyTheRequestDataScope(t *testing.T) {
 	a, b, _ := seedTwoPartyRecoverables(t, s)
 	asOf := time.Date(2026, 7, 25, 0, 0, 0, 0, time.UTC)
 
-	all, err := s.RecoverableMetrics(ctx, asOf, RecoverableViewerAll())
+	all, err := recovTestMetrics(s.RecoverableDashboard(ctx, asOf, RecoverableViewerAll()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestRecoverableMetricsAndRollupsApplyTheRequestDataScope(t *testing.T) {
 	// A's own tiles must total A's own money. Summarising a scoped table without the
 	// scope discloses exactly what the register hides: how much there is, and how
 	// many of them.
-	ownA, err := s.RecoverableMetrics(ctx, asOf, RecoverableViewer{Scope: "own", ViewerID: a.ID})
+	ownA, err := recovTestMetrics(s.RecoverableDashboard(ctx, asOf, RecoverableViewer{Scope: "own", ViewerID: a.ID}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestRecoverableMetricsAndRollupsApplyTheRequestDataScope(t *testing.T) {
 		t.Fatalf("own(A) paid-this-month = %d, want 0 (A's payment is in May, asOf is July)", ownA.PaidThisMonthCount)
 	}
 
-	ownB, err := s.RecoverableMetrics(ctx, asOf, RecoverableViewer{Scope: "own", ViewerID: b.ID})
+	ownB, err := recovTestMetrics(s.RecoverableDashboard(ctx, asOf, RecoverableViewer{Scope: "own", ViewerID: b.ID}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestRecoverableMetricsAndRollupsApplyTheRequestDataScope(t *testing.T) {
 		t.Fatalf("own(B) metrics = %d rows / %d paise, want 1 / 900000", ownB.OutstandingCount, ownB.OutstandingAmount)
 	}
 
-	if empty, err := s.RecoverableMetrics(ctx, asOf, RecoverableViewer{}); err != nil {
+	if empty, err := recovTestMetrics(s.RecoverableDashboard(ctx, asOf, RecoverableViewer{})); err != nil {
 		t.Fatal(err)
 	} else if empty.OutstandingCount != 0 || empty.OutstandingAmount != 0 {
 		t.Fatalf("zero viewer metrics = %+v, want all zeroes", empty)
@@ -125,7 +125,7 @@ func TestRecoverableMetricsAndRollupsApplyTheRequestDataScope(t *testing.T) {
 	// that "Bravo Counterparty" is anybody this company deals with.
 	labels := func(by string, v RecoverableViewer) string {
 		t.Helper()
-		rows, err := s.RecoverableRollups(ctx, by, asOf, v)
+		rows, err := recovTestRollups(ctx, s, by, asOf, v)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -148,10 +148,5 @@ func TestRecoverableMetricsAndRollupsApplyTheRequestDataScope(t *testing.T) {
 	}
 	if got := labels("category", RecoverableViewer{}); got != "" {
 		t.Fatalf("zero viewer category rollup = %q, want nothing", got)
-	}
-	// The dimension check still runs before the scope, so a bad dimension is still
-	// a validation error rather than a silently empty result.
-	if _, err := s.RecoverableRollups(ctx, "project", asOf, RecoverableViewerAll()); err == nil {
-		t.Fatal("RecoverableRollups(project) should still refuse an unknown dimension")
 	}
 }

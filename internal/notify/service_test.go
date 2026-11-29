@@ -131,7 +131,7 @@ func TestNotifyWritesInAppRowsAndSendsEmailWhenEnabled(t *testing.T) {
 	contains(t, msgs[0].Subject, "PR-2026-000001 needs approval")
 	contains(t, msgs[0].Body, "₹5,000.00")
 	contains(t, msgs[0].Body, "https://budget.test/requests/")
-	contains(t, msgs[0].From, "Fervid <no@reply.test>")
+	contains(t, msgs[0].From, `"Fervid" <no@reply.test>`) // quoted by net/mail (ruling R4-7)
 	if len(msgs[0].To) != 1 || msgs[0].To[0] != "mgr@test" {
 		t.Fatalf("To = %v, want the approver", msgs[0].To)
 	}
