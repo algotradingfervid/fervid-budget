@@ -407,10 +407,29 @@ const (
 		              AND n.status='failed' AND n.id>mail_outbox.id)
 		    OR EXISTS(SELECT 1 FROM mail_outbox n WHERE n.request_id=mail_outbox.request_id AND n.event=mail_outbox.event
 		              AND n.status IN ('queued','sending')))`
+	// dropDigestCopiesSQL drops the failed reminder digests Retry all would
+	// queue a second copy of (R3-17 for digests, R4-6). A digest lists several
+	// requests, in request_state (a JSON array of {"id",...} lines), and goes
+	// to one address, its To line. An older failed digest is a copy only when
+	// every request it lists is also on a newer failed digest, or one queued
+	// or sending, to the same address; otherwise it still carries a request
+	// nothing else will remind about, and both are kept. Both lookups read
+	// idx_mail_outbox_request_event (a digest's request_id is 0).
+	dropDigestCopiesSQL = `UPDATE mail_outbox SET status='dropped', dropped_at=?, last_error=?
+		WHERE status='failed' AND request_id=0 AND event=?
+		  AND NOT EXISTS(SELECT 1 FROM json_each(mail_outbox.request_state) o
+		    WHERE NOT EXISTS(SELECT 1 FROM mail_outbox n, json_each(n.request_state) ni
+		      WHERE n.request_id=0 AND n.event=mail_outbox.event AND n.to_list=mail_outbox.to_list
+		        AND (n.status IN ('queued','sending') OR (n.status='failed' AND n.id>mail_outbox.id))
+		        AND json_extract(ni.value,'$.id')=json_extract(o.value,'$.id')))`
 )
 
 // MsgMailCopyDropped is the last error of a failed email Retry all dropped.
 const MsgMailCopyDropped = "Not sent: Retry all sends one copy of an email per request, and another copy of this one was queued."
+
+// MsgDigestCopyDropped is the last error of a failed reminder digest Retry
+// all dropped.
+const MsgDigestCopyDropped = "Not sent: Retry all sends one reminder digest per address, and every request on this one is on a newer one to this address."
 
 // failedMailAudit is what the audit row keeps about one retried or dismissed
 // email.
@@ -466,6 +485,15 @@ func (s *Store) resolveFailedMail(ctx context.Context, actor User, id int64, ret
 		if copies, err = res.RowsAffected(); err != nil {
 			return err
 		}
+		res, err = tx.ExecContext(ctx, dropDigestCopiesSQL, now.UTC(), MsgDigestCopyDropped, MailEventReminderDigest)
+		if err != nil {
+			return err
+		}
+		digests, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		copies += digests
 	}
 	res, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {

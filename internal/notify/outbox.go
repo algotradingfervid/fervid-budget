@@ -165,13 +165,17 @@ func stamp(t *time.Time) string {
 // may be: its request has left the state it was queued for (or is gone), or
 // it is a reset email whose link has expired or been replaced (ruling R3-17).
 // A reset email without a token hash cannot be checked, so it is dropped too.
-func (s *Service) staleReason(ctx context.Context, m store.OutboxMail, now time.Time) (string, error) {
+// A reminder digest is rewritten in m to list only its live requests.
+func (s *Service) staleReason(ctx context.Context, m *store.OutboxMail, now time.Time) (string, error) {
 	if m.Event == store.MailEventPasswordReset {
 		live, err := s.st.ValidPasswordReset(ctx, m.TokenHash, now)
 		if err != nil || live {
 			return "", err
 		}
 		return "Not sent: its reset link had expired or been replaced by a newer one.", nil
+	}
+	if m.Event == mailEventReminderDigest {
+		return s.digestStaleReason(ctx, m)
 	}
 	if m.RequestState == "" {
 		return "", nil
@@ -248,7 +252,7 @@ func (s *Service) DeliverQueuedMail(ctx context.Context, now time.Time) error {
 		if !ok {
 			return errors.Join(failures...)
 		}
-		reason, err := s.staleReason(ctx, m, now)
+		reason, err := s.staleReason(ctx, &m, now)
 		if err != nil { // not checked, so not sent: it waits for the next pass
 			return errors.Join(append(failures, err, s.st.ReleaseMail(record, m))...)
 		}

@@ -358,3 +358,8 @@ func (s *Store) ResetReminder(ctx context.Context, requestID int64) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE payment_requests SET reminder_last_sent=NULL WHERE id=?`, requestID)
 	return classify(err)
 }
+
+// MailEventReminderDigest is the outbox event of a reminder digest: one email
+// listing several reminders to one address (R4-6). Retry all re-queues at
+// most one failed digest per address.
+const MailEventReminderDigest = "reminder_digest"

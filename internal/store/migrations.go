@@ -111,6 +111,11 @@ type migration struct {
 //	    or invisible characters group together (R3-15)
 //	v44 mail_outbox.priority, set for password resets and urgent-request
 //	    mail, and the due index rebuilt to claim them first (R4-6, JOB-01)
+//	v45 notification_replaced (tombstones of replaced reminders), partial
+//	    indexes for the batched daily cleanup, and one unread reminder per
+//	    person, request and event, the newest (R4-6);
+//	    and the cancellation-requested notice names the approver as the one
+//	    who decides, on a row still holding the v7 text (USR-09)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -458,6 +463,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 41, Name: "mail_outbox_dropped", Up: upMailOutboxDropped},
 	{Version: 42, Name: "clean_request_payees", Up: upCleanRequestPayees},
 	{Version: 44, Name: "mail_outbox_priority", Up: upMailOutboxPriority},
+	{Version: 45, Name: "notification_tidy", Up: upNotificationTidy},
 }
 
 // upCleanRequestPayees is migration v42 (R3-15), safe to re-run. New requests

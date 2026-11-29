@@ -42,7 +42,7 @@ var defaultNotificationSettings = []NotificationSetting{
 	{Event: "request_cancellation_requested", Label: "Cancellation requested", Audience: "Approver + assigned accountant",
 		IncludeManager: true, IncludeAccounts: true,
 		SubjectTemplate: "{{requester}} asked to cancel {{number}}",
-		BodyTemplate:    "{{requester}} asked to cancel {{number}} ({{approved_amount}} to {{payee}}). The payment is frozen until you accept or decline.\n\nOpen it: {{link}}"},
+		BodyTemplate:    "{{requester}} asked to cancel {{number}} ({{approved_amount}} to {{payee}}). Its approver, {{approver}}, accepts or declines the cancellation, and the payment is frozen until then.\n\nOpen it: {{link}}"},
 	{Event: "payment_settled", Label: "Payment recorded and settled", Audience: "Requester + approver",
 		IncludeRequester: true, IncludeManager: true,
 		SubjectTemplate: "{{number}} has been paid — {{paid_amount}} to {{payee}}",
@@ -281,6 +281,51 @@ CREATE INDEX IF NOT EXISTS idx_mail_outbox_failed ON mail_outbox(failed_at) WHER
 		return err
 	}
 	return replaceDefaultTemplates(tx, "migration v30", v14PaymentSettledTemplate)
+}
+
+// v7CancellationRequestedTemplate is the request_cancellation_requested
+// wording v7 seeded. Its "until you accept or decline" was wrong for the
+// accountant copied on it, who cannot decide (USR-09); v45 rewrites a row
+// still holding it.
+var v7CancellationRequestedTemplate = map[string]templateText{
+	"request_cancellation_requested": {
+		Subject: "{{requester}} asked to cancel {{number}}",
+		Body:    "{{requester}} asked to cancel {{number}} ({{approved_amount}} to {{payee}}). The payment is frozen until you accept or decline.\n\nOpen it: {{link}}"},
+}
+
+// upNotificationTidy is migration v45 (R4-6, USR-09), safe to re-run.
+//   - notification_replaced keeps a tombstone of each reminder a newer one
+//     replaced, so its old link can say so (AddNotification).
+//   - Two partial indexes let the daily cleanup delete in small batches
+//     (PruneReadNotifications).
+//   - Each person is left one unread reminder per request and event, the
+//     newest, as new reminders now do, so the bell is not still carrying a
+//     reminder a day from before.
+//   - The cancellation-requested notice names the approver as the one who
+//     decides, on a row still holding the v7 text.
+func upNotificationTidy(tx *sql.Tx) error {
+	if _, err := tx.Exec(`
+CREATE TABLE IF NOT EXISTS notification_replaced (
+  id          INTEGER PRIMARY KEY,
+  user_id     INTEGER NOT NULL,
+  replaced_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_notification_replaced_at ON notification_replaced(replaced_at);
+CREATE INDEX IF NOT EXISTS idx_notifications_read_created ON notifications(created_at) WHERE read_at IS NOT NULL;`); err != nil {
+		return err
+	}
+	const twins = ` FROM notifications
+		WHERE kind='reminder' AND read_at IS NULL AND request_id IS NOT NULL
+		  AND EXISTS(SELECT 1 FROM notifications n
+		             WHERE n.user_id=notifications.user_id AND n.request_id=notifications.request_id
+		               AND n.event=notifications.event AND n.read_at IS NULL AND n.id>notifications.id)`
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO notification_replaced(id,user_id) SELECT id,user_id` + twins); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE` + twins); err != nil {
+		return err
+	}
+	return replaceDefaultTemplates(tx, "migration v45", v7CancellationRequestedTemplate)
 }
 
 // balanceClosedNotificationSettings is the rule added by v37 (round 3,
