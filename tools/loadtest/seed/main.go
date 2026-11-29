@@ -540,8 +540,8 @@ func (g *gen) masters(ctx context.Context, tx *sql.Tx) error {
 		g.heads = append(g.heads, head{id: id, project: g.projectIDs[pi], weight: w})
 		g.headTotal += w
 	}
-	vStmt, err := tx.PrepareContext(ctx, `INSERT INTO vendors(name,display_name,vendor_type,status,categories,gstin,pan,contact_person,phone,email,city,state,bank_account_name,bank_account_number,bank_ifsc,bank_name,default_payment_mode,payment_terms_days,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+	vStmt, err := tx.PrepareContext(ctx, `INSERT INTO vendors(name,name_key,display_name,vendor_type,status,categories,gstin,pan,contact_person,phone,email,city,state,bank_account_name,bank_account_number,bank_ifsc,bank_name,default_payment_mode,payment_terms_days,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -553,7 +553,7 @@ func (g *gen) masters(ctx context.Context, tx *sql.Tx) error {
 			status = "inactive"
 		}
 		pan := fmt.Sprintf("ABCDE%04dF", i%10000)
-		res, err := vStmt.ExecContext(ctx, name, name, []string{"company", "proprietor", "individual"}[g.rng.IntN(3)], status, "general",
+		res, err := vStmt.ExecContext(ctx, name, store.NameKey(name), name, []string{"company", "proprietor", "individual"}[g.rng.IntN(3)], status, "general",
 			"36"+pan+"1Z5", pan, firstNames[g.rng.IntN(len(firstNames))], fmt.Sprintf("98%08d", g.rng.IntN(1e8)), fmt.Sprintf("accounts%04d@vendor.example", i+1),
 			cities[g.rng.IntN(len(cities))], "Telangana", name, fmt.Sprintf("%012d", g.rng.Int64N(1e12)), "HDFC0001234", "HDFC Bank", "NEFT", 30, created, created)
 		if err != nil {

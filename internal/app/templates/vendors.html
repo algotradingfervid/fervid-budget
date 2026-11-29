@@ -150,7 +150,7 @@
   <fieldset {{if not .VendorEditable}}disabled{{end}}>
     <legend>Identity</legend>
     <div class="form-grid">
-      <div class="field span-6"><label for="v-name">Vendor name <span class="req" aria-hidden="true">*</span></label><input id="v-name" name="name" value="{{.Vendor.Name}}" required></div>
+      <div class="field span-6"><label for="v-name">Vendor name <span class="req" aria-hidden="true">*</span></label><input id="v-name" name="name" value="{{.Vendor.Name}}" maxlength="120" required></div>
       <div class="field span-3 m-half">
         <label for="v-short">Short name</label><input id="v-short" name="display_name" value="{{.Vendor.DisplayName}}"><span class="hint">Used in lists and dropdowns.</span>
       </div>

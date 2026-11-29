@@ -562,22 +562,28 @@ var ErrDuplicateInvoice = fmt.Errorf("%w: this vendor invoice already exists; re
 // old and new rows stop matching. The load-test seed writes it too.
 func InvoiceKey(invoiceNo string) string {
 	s := strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r):
+		if unicode.IsSpace(r) {
 			return -1
-		case r >= '‐' && r <= '―', r == '−':
-			return '-'
 		}
-		return r
+		return foldDash(r)
 	}, norm.NFKC.String(CleanToken(invoiceNo)))
 	// Folding can leave a string that is not NFKC, so normalise again.
 	return norm.NFKC.String(cases.Fold().String(s))
 }
 
+// foldDash makes every Unicode dash (U+2010 to U+2015, U+2212) "-" and
+// leaves any other rune as it is. InvoiceKey and NameKey both use it.
+func foldDash(r rune) rune {
+	if r >= '‐' && r <= '―' || r == '−' {
+		return '-'
+	}
+	return r
+}
+
 // duplicateInvoiceSQL is the predicate on payment_requests r for "another
 // live request for the same vendor invoice": a vendor invoice with the same
-// vendor and invoice key, an invoice date in the same year, and not withdrawn,
-// rejected or cancelled. The save check and the warning panel both use it.
+// vendor (or a stored twin with the same name key) and invoice key, an
+// invoice date in the same year, and not withdrawn, rejected or cancelled. The save check and the warning panel both use it.
 // It reads through idx_requests_invoice_key. ok is false when in has no vendor,
 // invoice number or invoice year to match on.
 func duplicateInvoiceSQL(in RequestInput, excludeID int64) (clause string, args []any, ok bool) {
@@ -590,9 +596,14 @@ func duplicateInvoiceSQL(in RequestInput, excludeID int64) (clause string, args 
 		return "", nil, false
 	}
 	// A year range rather than substr(invoice_date,1,4), so the index is used.
-	return `r.id<>? AND r.type='vendor_invoice' AND r.vendor_id=? AND r.invoice_key=? AND r.invoice_date>=? AND r.invoice_date<?
+	// The vendor is the picked one or a stored twin with the same name key
+	// (R3-15), so the look-alike vendor is no way round the check. The unary +
+	// keeps the planner off the type index, which the IN list would otherwise
+	// make it prefer to idx_requests_invoice_key.
+	return `r.id<>? AND +r.type='vendor_invoice' AND r.vendor_id IN (SELECT ? UNION SELECT t.id FROM vendors v JOIN vendors t ON t.name_key=v.name_key WHERE v.id=? AND v.name_key<>'')
+ AND r.invoice_key=? AND r.invoice_date>=? AND r.invoice_date<?
  AND r.status NOT IN ('withdrawn','rejected','cancelled')`,
-		[]any{excludeID, in.VendorID, key, fmt.Sprintf("%04d", year), fmt.Sprintf("%04d", year+1)}, true
+		[]any{excludeID, in.VendorID, in.VendorID, key, fmt.Sprintf("%04d", year), fmt.Sprintf("%04d", year+1)}, true
 }
 
 // requireDuplicateReasonTx refuses a vendor invoice that matches another live

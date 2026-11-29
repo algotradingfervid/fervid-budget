@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 // MaxNameLength is the longest name, in characters, a project, head or
@@ -42,6 +45,57 @@ func checkName(kind, name string) error {
 	return nil
 }
 
+// NameKey is the one form of a master's name that every "this name is
+// already taken" check compares (R3-15): the CleanToken'd name (invisible
+// characters stripped, ZWNJ and ZWJ too, whitespace and NBSP folded) in NFKC,
+// with every Unicode dash made "-" (foldDash, as InvoiceKey does) and Unicode
+// case folded. So "Acme ₹ Traders", "ACME ₹ TRADERS", "Acme<NBSP>₹ Traders"
+// and "Ａｃｍｅ ₹ Traders" are one name, and so are "Ärzte" and "ärzte", which
+// SQLite's lower() keeps apart, and "क्<ZWJ>ष" and "क्ष".
+//
+// vendors.name_key stores it, so any change to this function needs a new
+// migration that back-fills it, as v36 did.
+func NameKey(name string) string {
+	s := strings.Map(foldDash, CleanToken(norm.NFKC.String(name)))
+	// Folding can leave a string that is not NFKC, so normalise again.
+	return norm.NFKC.String(cases.Fold().String(s))
+}
+
+// nameTakenTx reports whether a name listed by query (which selects one name
+// column) has the same NameKey as name.
+func nameTakenTx(ctx context.Context, tx *sql.Tx, name, query string, args ...any) (bool, error) {
+	key := NameKey(name)
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var other string
+		if err := rows.Scan(&other); err != nil {
+			return false, err
+		}
+		if NameKey(other) == key {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+// requireNameFreeTx refuses name when nameTakenTx finds it among the names
+// query lists. The refusal is an ErrDuplicate, as the unique index's is, so a
+// form shows it under the name field.
+func requireNameFreeTx(ctx context.Context, tx *sql.Tx, kind, name, query string, args ...any) error {
+	taken, err := nameTakenTx(ctx, tx, name, query, args...)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return fmt.Errorf("%w: another %s already has this name", ErrDuplicate, kind)
+	}
+	return nil
+}
+
 // UpsertProject creates a project (id 0) or updates one, with an audit row.
 // actors is optional: seeding passes none and the audit row then has no actor.
 // It returns the project id.
@@ -65,6 +119,9 @@ func (s *Store) UpsertProject(ctx context.Context, id int64, name string, active
 		if err = json.Unmarshal([]byte(raw), &before); err != nil {
 			return 0, err
 		}
+	}
+	if err := requireNameFreeTx(ctx, tx, "project", name, `SELECT name FROM projects WHERE id<>?`, id); err != nil {
+		return 0, err
 	}
 	action := "update"
 	if id == 0 {
@@ -184,6 +241,9 @@ func (s *Store) UpsertHead(ctx context.Context, id, projectID int64, name, dueDa
 		if used {
 			return 0, fmt.Errorf("%w: a head with financial history cannot move between projects; create a new head", ErrValidation)
 		}
+	}
+	if err := requireNameFreeTx(ctx, tx, "head", name, `SELECT name FROM heads WHERE project_id=? AND id<>?`, projectID, id); err != nil {
+		return 0, err
 	}
 	action := "update"
 	if id == 0 {

@@ -136,11 +136,18 @@ func validateStatutoryTx(ctx context.Context, tx *sql.Tx, in *RequestInput) erro
 		}
 		return statutoryRefusal("choose the financial year or quarter the period belongs to")
 	}
+	if PeriodBeyondNextFY(in.StatutoryPeriod, time.Now()) {
+		return statutoryRefusal("the period can't be later than the next financial year")
+	}
 	if strings.TrimSpace(in.VendorPayee) == "" {
 		return statutoryRefusal("say which authority is paid")
 	}
 	if !validDate(in.NeededBy) {
 		return statutoryRefusal("enter the date it is due by")
+	}
+	// The due date may be in the past (R2-8a), but not before 2000 (R3-15).
+	if in.NeededBy < "2000-01-01" {
+		return statutoryRefusal("the due date can't be before 1 January 2000")
 	}
 	if in.PenaltyAmount < 0 {
 		return statutoryRefusal("interest or penalty can't be negative")
