@@ -34,10 +34,13 @@ type PageData struct {
 	// Perms is how a template asks whether the signed-in user may do
 	// something: a gated control names the resource and action its route
 	// needs. It is never nil, so a signed-out page simply hides every control.
-	Perms    store.PermissionSet
-	CSRF     string
-	Error    string
-	Notice   string
+	Perms  store.PermissionSet
+	CSRF   string
+	Error  string
+	Notice string
+	// Warning is a notice about something that went wrong but is no error of
+	// the form, such as a change lost to a sign-out; it is drawn as a warning.
+	Warning  string
 	Month    string
 	Status   string
 	Query    string

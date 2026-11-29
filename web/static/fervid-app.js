@@ -1110,9 +1110,10 @@
   /* Without JavaScript a closed sheet is a native popover, opened and closed
      by its buttons' popovertarget (R2-18). With it, the sheet becomes an
      ordinary hidden overlay that openDialog and closeDialog drive, so the
-     focus trap, the inert page and the dialog stack work as before. */
+     focus trap, the inert page and the dialog stack work as before. The
+     phone More sheet is adopted the same way. */
   function adoptPopoverSheets(root) {
-    for (const el of root.querySelectorAll(".overlay[popover]")) {
+    for (const el of root.querySelectorAll(".overlay[popover], .more-sheet[popover]")) {
       // A sheet opened natively before this script ran stays open.
       let open = false;
       try { open = el.matches(":popover-open"); } catch (e) { open = false; }
