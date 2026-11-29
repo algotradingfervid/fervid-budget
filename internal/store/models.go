@@ -727,6 +727,9 @@ type LinkableOptions struct {
 	// NoCounts leaves Counts zero, for a caller that draws only the rows (the
 	// payment picker) or already has the counts (the dashboard's second area).
 	NoCounts bool
+	// ConcernsMine narrows the partial_review tab to the partial reviews the
+	// viewer holds with a concern open: the dashboard's "Concerns to answer".
+	ConcernsMine bool
 }
 
 // LinkableCounts feeds the queue's .segmented tabs and .metric-strip. It is
@@ -736,6 +739,7 @@ type LinkableCounts struct {
 	Approved          int
 	Processing        int
 	Hold              int
+	HoldReplied       int // of Hold, those the requester has answered (Request.HoldAnswered)
 	PartialReview     int
 	Paid              int
 	ReservedByMe      int
@@ -752,6 +756,8 @@ type LinkableSet struct {
 	Available   []Request
 	Unavailable []Request
 	Counts      LinkableCounts
+	// ConcernsMine is LinkableOptions.ConcernsMine as applied.
+	ConcernsMine bool
 	// Reminders are the thresholds the counts were drawn with, so the queue's
 	// stale banner and Resume links follow the same rule (StaleBefore). Zero
 	// with NoCounts.

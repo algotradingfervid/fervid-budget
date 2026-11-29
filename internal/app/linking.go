@@ -232,7 +232,7 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query().Get("q")
 	set, err := a.st.LinkablePaymentRequests(r.Context(), store.LinkableOptions{
-		Scope: a.auth.Scope(u, "request"), ViewerID: u.ID, Status: tab, Query: query,
+		Scope: a.auth.Scope(u, "request"), ViewerID: u.ID, Status: tab, Query: query, ConcernsMine: r.URL.Query().Get("concerns") == "mine",
 		Limit: queuePageSize, Offset: int(parseID(r.URL.Query().Get("offset"))),
 	})
 	if err != nil {

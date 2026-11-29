@@ -36,7 +36,8 @@ type NavLink struct{ Label, Sub, Href string }
 const dashboardRows = 4
 
 // dashboardArea describes one request-list work area and the permission that
-// shows it. An empty opts.Scope means the caller's own request data scope.
+// shows it. opts.Scope narrows the caller's request data scope as the linked
+// list's ?scope= does (effectiveScope); empty means the caller's own scope.
 type dashboardArea struct {
 	resource, action                     string
 	key, icon, title, footText, footHref string
@@ -61,10 +62,6 @@ var dashboardAreas = []dashboardArea{
 		store.RequestListOptions{RoutedToViewer: true, Statuses: []string{"cancellation_requested"}}},
 	{"approval", "accept_partial", "partials", "₹", "Partial payments to review", "Open the partial reviews →", "/approvals?bucket=partial-review",
 		store.RequestListOptions{RoutedToViewer: true, Statuses: []string{"partial_review"}}},
-	// A concern the approver raised on a partial payment goes back to the
-	// accountant who recorded it and still holds the reservation.
-	{"payment", "process", "concerns", "?", "Concerns to answer", "Open the partial review tab →", "/accounts-queue?tab=partial_review",
-		store.RequestListOptions{HeldByViewer: true, Statuses: []string{"partial_review"}, ConcernOpen: true}},
 }
 
 // dashboard renders Home: the count strip, the work areas the user may see,
@@ -81,9 +78,10 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		opts := d.opts
-		if opts.Scope == "" {
-			opts.Scope = scope
-		}
+		// The list each area links to applies its ?scope= this way, and an
+		// empty or unrecognised scope reads nothing there, so it reads nothing
+		// here either (QUA-10).
+		opts.Scope = a.effectiveScope(u, d.opts.Scope)
 		opts.ViewerID = u.ID
 		// The count is the whole queue's size; only its first rows are listed.
 		n, err := a.st.CountRequests(r.Context(), opts)
@@ -103,6 +101,26 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		}
 		areas = append(areas, WorkArea{Key: d.key, Icon: d.icon, Title: d.title, Count: n,
 			Requests: list, FootText: d.footText, FootHref: d.footHref})
+	}
+
+	if perms.Can("payment", "process") {
+		// A concern the approver raised on a partial payment goes back to the
+		// accountant who recorded it and still holds the reservation. The
+		// count and rows come from the query of the list the link opens, the
+		// partial review tab narrowed to exactly these (QUA-08).
+		concerns, err := a.st.LinkablePaymentRequests(r.Context(), store.LinkableOptions{
+			Scope: scope, ViewerID: u.ID, Status: "partial_review", ConcernsMine: true, NoCounts: true, Limit: dashboardRows,
+		})
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		counts["concerns"] = concerns.Total
+		if concerns.Total > 0 {
+			areas = append(areas, WorkArea{Key: "concerns", Icon: "?", Title: "Concerns to answer", Count: concerns.Total,
+				Requests: append(concerns.Available, concerns.Unavailable...),
+				FootText: "Open the concerns waiting on you →", FootHref: "/accounts-queue?tab=partial_review&concerns=mine"})
+		}
 	}
 
 	if perms.Can("accounts_review", "approve") {

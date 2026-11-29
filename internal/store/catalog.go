@@ -319,6 +319,7 @@ type OpenRequest struct {
 	Number      string
 	Title       string
 	Status      string
+	OnHold      bool // with Status, whether it reads "On hold" (ruling R4-12)
 	Amount      int64
 	RequesterID int64
 	ManagerID   int64
@@ -498,7 +499,7 @@ func (s *Store) openRequests(ctx context.Context, where string, args ...any) (Op
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests WHERE `+where, args...).Scan(&out.Total); err != nil {
 		return OpenRequestList{}, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, number, COALESCE(NULLIF(short_title,''), purpose), status, COALESCE(approved_amount, amount),
+	rows, err := s.db.QueryContext(ctx, `SELECT id, number, COALESCE(NULLIF(short_title,''), purpose), status, on_hold, COALESCE(approved_amount, amount),
 		requester_id, manager_id
 		FROM payment_requests WHERE `+where+` ORDER BY id LIMIT ?`, append(args, ConfirmListLimit)...)
 	if err != nil {
@@ -507,7 +508,7 @@ func (s *Store) openRequests(ctx context.Context, where string, args ...any) (Op
 	defer rows.Close()
 	for rows.Next() {
 		var o OpenRequest
-		if err := rows.Scan(&o.ID, &o.Number, &o.Title, &o.Status, &o.Amount, &o.RequesterID, &o.ManagerID); err != nil {
+		if err := rows.Scan(&o.ID, &o.Number, &o.Title, &o.Status, &o.OnHold, &o.Amount, &o.RequesterID, &o.ManagerID); err != nil {
 			return OpenRequestList{}, err
 		}
 		out.Rows = append(out.Rows, o)

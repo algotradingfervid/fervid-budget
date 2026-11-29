@@ -141,7 +141,7 @@ func (a *App) exportRecoverable(w http.ResponseWriter, r *http.Request) {
 	cells := make([][]string, 0, len(rows))
 	for _, row := range rows {
 		cells = append(cells, []string{csvText(row.Number), csvText(row.Category), csvText(row.Counterparty), csvText(row.Project), csvAmount(row.Amount), csvAmount(row.PaidAmount), csvAmount(row.RecoveredAmount),
-			row.PaidOn, row.ExpectedReturnDate, row.AgeingLabel, csvText(requestStatusText(row.Status)), csvText(row.Requester), csvText(row.RepaymentNotes)})
+			row.PaidOn, row.ExpectedReturnDate, row.AgeingLabel, csvText(heldStatusText(row.Status, row.OnHold)), csvText(row.Requester), csvText(row.RepaymentNotes)})
 	}
 	a.sendCSV(w, r, "recoverables.csv",
 		[]string{"Number", "Category", "Counterparty", "Project", "Outstanding", "Paid out", "Recovered or reconciled", "Paid On", "Expected Return", "Ageing", "Status", "Requester", "Repayment Notes"}, cells)

@@ -81,6 +81,7 @@ func templateFuncs() template.FuncMap {
 		"notifGlyph":   notifGlyph,
 		"notifBody":    notifBody,
 		"reqStatus":    requestStatusText,
+		"heldStatus":   heldStatusText,
 		"statusPill":   statusPill,
 		"rowPill":      rowStatusPill,
 		"typeLabel":    typeLabel,

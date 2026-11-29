@@ -809,7 +809,7 @@ func (s *Store) UnholdRequest(ctx context.Context, actor User, id int64) error {
 // scope (PERF-06). The work tabs are read through idx_requests_status, which
 // narrows them to the few open statuses; the Paid count, most of the table, is
 // answered from that index alone. Neither part reads every request row. The
-// columns are Approved, ApprovedAmount, Processing, Hold, PartialReview,
+// columns are Approved, ApprovedAmount, Processing, Hold, HoldReplied, PartialReview,
 // ReservedByMe, ReservedByOthers, StaleReservations, Verbal and Paid.
 func accountsQueueCountsSQL(scope string, viewerID int64, staleCutoff string) (string, []any) {
 	scopeSQL, scopeArgs := requestScopeSQL("r", scope, viewerID)
@@ -818,6 +818,7 @@ func accountsQueueCountsSQL(scope string, viewerID int64, staleCutoff string) (s
 		COALESCE(SUM(CASE WHEN r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0 THEN MAX(0,COALESCE(r.approved_amount, r.amount)-(SELECT COALESCE(SUM(ip.amount),0) FROM payments ip WHERE ip.request_id=r.id AND ip.voided_at IS NULL)) ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN ` + heldSQL + ` THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN ` + heldSQL + ` AND ` + holdAnsweredSQL + ` THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='partial_review' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by IS NOT NULL AND r.processing_by<>? THEN 1 ELSE 0 END),0),
@@ -867,7 +868,7 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		countQ, countArgs := accountsQueueCountsSQL(opts.Scope, opts.ViewerID, staleCutoff)
 		if err := s.db.QueryRowContext(ctx, countQ, countArgs...).Scan(
 			&out.Counts.Approved, &out.Counts.ApprovedAmount, &out.Counts.Processing,
-			&out.Counts.Hold, &out.Counts.PartialReview,
+			&out.Counts.Hold, &out.Counts.HoldReplied, &out.Counts.PartialReview,
 			&out.Counts.ReservedByMe, &out.Counts.ReservedByOthers, &out.Counts.StaleReservations, &out.Counts.Verbal,
 			&out.Counts.Paid); err != nil {
 			return out, err
@@ -905,6 +906,11 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		q += heldSQL
 	case "partial_review":
 		q += `r.status='partial_review'`
+		if opts.ConcernsMine {
+			q += ` AND r.processing_by=? AND r.concern_open=1`
+			args = append(args, opts.ViewerID)
+			out.ConcernsMine = true
+		}
 	case "paid":
 		q += `r.status IN ('completed','completed_partial')`
 	case "verbal":
