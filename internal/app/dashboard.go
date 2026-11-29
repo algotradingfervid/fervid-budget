@@ -116,11 +116,12 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		counts["accounts"] = set.Counts.Approved
 		// What the accountant holds and must pay, whether the Accounts Manager
 		// assigned it (CR-03/05) or they took it: the queue's own "Assigned to
-		// me" tab, so the rows come in the tab's order.
+		// me" tab, so the rows come in the tab's order. The counts are already
+		// in hand, so they are not taken a second time.
 		counts["assigned"] = set.Counts.ReservedByMe
 		if set.Counts.ReservedByMe > 0 {
 			mine, err := a.st.LinkablePaymentRequests(r.Context(), store.LinkableOptions{
-				Scope: scope, ViewerID: u.ID, Status: "mine", Limit: dashboardRows,
+				Scope: scope, ViewerID: u.ID, Status: "mine", Limit: dashboardRows, NoCounts: true,
 			})
 			if err != nil {
 				a.respondStoreError(w, r, err)
