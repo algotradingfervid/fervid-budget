@@ -167,7 +167,6 @@ export default page({
     table(
       [`Where`, `What the product says`, `What to do`],
       [
-        [`Approving a request whose Needed by date falls in a locked month`, `The month, then "is locked, so this request cannot be approved for payment in it. Reopen the month, or ask for the required-by date to be changed."`, `The check happens before the approval, not after — so the obligation is never created. Ask for the month to be reopened, or for the date to be changed.`],
         [`Choosing a Paid on date in a locked month on the payment form`, `A warning under the date: the month, then "is locked, so a payment dated in it will be refused. Pick a date in an open month, or ask for" the month "to be unlocked."`, `A warning before you save, not a refusal. Change the date.`],
         [`Saving a budget in the budget editor`, `"Your changes were not saved because this month is locked. The saved budget is shown below. Unlock the month with a reason before editing."`, `The screen shows the saved budget, read-only. Unlocking is an administrator act and demands a written reason.`],
         [`Any other write into a locked month, such as recording a payment dated in it`, `"This month is locked. Unlock it with a reason before changing budgets or payments."`, `Ask for the month to be unlocked, or use a date inside an open one.`],

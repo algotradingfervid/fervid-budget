@@ -61,7 +61,6 @@ export default page({
       [
         [`*Enter the amount you are approving.*`, `The amount box was empty, held something that is not a number, or held zero.`, `Type the figure in digits.`],
         [`*you cannot approve more than the ₹… that was requested …*`, `The figure is higher than the amount asked for.`, `Approve the requested amount or less.`],
-        [`*2026-09 is locked, so this request cannot be approved for payment in it. Reopen the month, or ask for the required-by date to be changed.*`, `The month the request is needed by has been closed. The month is named as year and month.`, `Ask an administrator to reopen the month, or ask the requester to change the required-by date.`],
         [`*The requested record was not found.*`, `You are not the approver this request was routed to.`, `Check the **Approver** field. If that person cannot act, they or an administrator can [reassign it](page:manager/reassigning).`],
         [`*You do not have permission to perform this action.*`, `It is your own request.`, `Ask an administrator to reassign it to another approver.`],
         [`*this request changed; reload and review it before deciding*`, `The request was edited, or somebody acted on it, after you opened it. Your decision is tied to the version you read.`, `Reload the request, read what changed, and decide again.`],

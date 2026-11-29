@@ -89,7 +89,7 @@ export default page({
         ['The vendor master and vendor bank details', 'Needs the vendor permission, which the approver role does not hold. The payee name on the request is all you get.', 'An administrator — see [Vendors](page:admin/vendors)'],
         ['The recoverables register', 'Needs the recoverable-report permission. You can see that a request is marked recoverable, but not the register of what is outstanding.', 'The accounts team, or an administrator'],
         ['Budgets, projects and expense heads', 'These are administration screens. You see their effect in the grid, not the settings behind them.', 'An administrator'],
-        ['Monthly plans and locking', 'Only an administrator opens and closes a month, which is why a locked month refuses your approval rather than letting you unlock it.', 'An administrator — see [Monthly plans and locking](page:admin/monthly-plans-and-locking)'],
+        ['Monthly plans and locking', 'Only an administrator opens and closes a month. A locked month does not stop your approval; it refuses a payment dated inside it.', 'An administrator — see [Monthly plans and locking](page:admin/monthly-plans-and-locking)'],
         ['The audit trail', 'A separate permission again. The history on each request is your view of the record.', 'An administrator'],
       ],
     ),

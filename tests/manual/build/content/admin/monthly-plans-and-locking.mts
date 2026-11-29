@@ -98,15 +98,13 @@ export default page({
         ['Adding an attachment to a payment dated in that month', 'Refused.'],
         ['Voiding a payment dated in that month', 'Refused.'],
         ['Opening a month plan for that month', 'Refused.'],
-        ['Approving a request whose required-by date falls in that month', 'Refused, because an approval is a promise the request can be paid and it could not be.'],
+        ['Approving a request whose required-by date falls in that month', 'Allowed. An approval writes nothing into that month; the payment is dated the day it is paid, and that date must be in an open month.'],
         ['Recording a recovery dated in that month', 'Refused.'],
       ],
     ),
     prose(
       'The general refusal reads "This month is locked. Unlock it with a reason before changing ' +
-      'budgets or payments." The approval refusal is more specific, for example "2026-03 is locked, so ' +
-      'this request cannot be approved for payment in it. Reopen the month, or ask for the required-by ' +
-      'date to be changed."',
+      'budgets or payments."',
     ),
     note(
       'A lock stops writes, not reads. Every screen still shows the month, the grid still totals it, ' +

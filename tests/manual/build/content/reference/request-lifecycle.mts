@@ -25,7 +25,7 @@ export default page({
       [`From`, `To`, `The move`, `Who may make it`, `What it requires`],
       [
         [`— (no request yet)`, `\`pending\``, `**Submit request** on the new-request form`, `Anybody holding \`request:create\``, `Every field the chosen type requires, and an approver who holds \`approval:approve\` and is not you. The request number and the submission time are written at this moment.`],
-        [`\`pending\``, `\`approved\``, `**Approve**`, `The approver the request was sent to, holding \`approval:approve\``, `An approved amount above zero and no higher than the amount asked for. If the request carries a Needed by date, that month must not be locked.`],
+        [`\`pending\``, `\`approved\``, `**Approve**`, `The approver the request was sent to, holding \`approval:approve\``, `An approved amount above zero and no higher than the amount asked for.`],
         [`\`pending\``, `\`returned\``, `**Return for correction**`, `The approver the request was sent to, holding \`approval:return\``, `A comment. It is shown to the requester as the reason.`],
         [`\`pending\``, `\`rejected\``, `**Reject**`, `The approver the request was sent to, holding \`approval:reject\``, `A reason.`],
         [`\`pending\``, `\`withdrawn\``, `**Withdraw**`, `The person who raised it, holding \`request:withdraw\``, `Nothing else. This is the only status a request can be withdrawn from.`],

@@ -9,7 +9,7 @@ import (
 // A month lock that cannot be read is not an unlocked month.
 //
 // Every write path that asks IsLocked — budgets, month plans, payment edit,
-// void, attachment, and the approval gate in the app layer — must see a failed
+// void, attachment, and the payment entry's lock check in the app layer — must see a failed
 // read as an error, never as "open", or it would let the write through.
 //
 // The closed database below is the cheapest way to make the read fail for

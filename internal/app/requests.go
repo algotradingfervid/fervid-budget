@@ -1222,8 +1222,7 @@ func editedRequest(stored store.Request, in store.RequestInput) store.Request {
 }
 
 // requestApprove approves a pending request, possibly for less than was
-// asked. Only the request's approver may; anyone else gets 404. Approval is
-// refused (409) when the needed-by month is locked. An amount the store
+// asked. Only the request's approver may; anyone else gets 404. An amount the store
 // refuses shows the approve sheet again with the message. The store also
 // refuses a requester approving their own request.
 func (a *App) requestApprove(w http.ResponseWriter, r *http.Request) {
@@ -1239,16 +1238,6 @@ func (a *App) requestApprove(w http.ResponseWriter, r *http.Request) {
 	amount, err := money.ParsePaise(r.FormValue("approved_amount"))
 	if err != nil {
 		a.refuseRequestApproval(w, r, amountRefusal("enter the amount you are approving", err), false)
-		return
-	}
-	locked, err := a.lockedApprovalMonth(r.Context(), req.NeededBy)
-	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
-	}
-	if locked != "" {
-		a.respondError(w, r, http.StatusConflict,
-			locked+" is locked, so this request cannot be approved for payment in it. Reopen the month, or ask for the required-by date to be changed.", nil)
 		return
 	}
 	if err := a.st.ApproveRequestAtRevision(r.Context(), u, req.ID, amount, r.FormValue("note"), r.FormValue("revision")); err != nil {
@@ -1434,27 +1423,6 @@ func movedOnMessage(req store.Request, viewerID int64) string {
 	default:
 		return "This request has moved on and is now " + strings.ToLower(requestStatusText(req.Status))
 	}
-}
-
-// lockedApprovalMonth returns the YYYY-MM month of neededBy when that month is
-// locked, or "" when it is open or neededBy is empty.
-//
-// Approving is a promise that the request can be paid, and no payment can be
-// recorded in a locked month, so an approval into a locked month is refused up
-// front instead of surprising the accountant later. The month checked is the
-// request's needed-by date, the only date a request carries. A failed lock read
-// is returned as an error (MonthIsLocked, not IsLocked), so the approval is
-// refused rather than let through.
-func (a *App) lockedApprovalMonth(ctx context.Context, neededBy string) (string, error) {
-	if len(neededBy) < 7 {
-		return "", nil
-	}
-	month := neededBy[:7]
-	locked, err := a.st.MonthIsLocked(ctx, month)
-	if err != nil || !locked {
-		return "", err
-	}
-	return month, nil
 }
 
 // requestChange is one store call that moves a request to a new state.

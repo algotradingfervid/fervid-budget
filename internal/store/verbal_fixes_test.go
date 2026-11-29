@@ -105,7 +105,10 @@ func TestPayOnVerbalApprovalRefusesTheApprover(t *testing.T) {
 	}
 }
 
-func TestPayOnVerbalApprovalRefusesALockedMonth(t *testing.T) {
+// R3-4: paying on a verbal approval stands in for the approval, and approval
+// no longer checks the lock of the needed-by month. The payment that follows is
+// judged by its own paid_on (TestLOCKOverdueStatutoryApprovedAndPaidWhileItsDueMonthIsLocked).
+func TestPayOnVerbalApprovalIgnoresTheNeededByMonthLock(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	acc, requester, mgrID, headID := seedRequestParty(t, s)
@@ -115,11 +118,11 @@ func TestPayOnVerbalApprovalRefusesALockedMonth(t *testing.T) {
 	if err := s.LockMonth(ctx, acc, "2026-10", "closed"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PayOnVerbalApproval(ctx, acc, id, true, nil, r2VerbalRevision(t, s, id), true); !errors.Is(err, ErrLockedMonth) {
-		t.Fatalf("pay on verbal in a locked month: err = %v, want ErrLockedMonth", err)
+	if err := s.PayOnVerbalApproval(ctx, acc, id, true, nil, r2VerbalRevision(t, s, id), true); err != nil {
+		t.Fatalf("pay on verbal with the needed-by month locked: %v", err)
 	}
-	if got := requestStatus(t, s, id); got != "pending" {
-		t.Fatalf("status = %q after the refusal", got)
+	if got := requestStatus(t, s, id); got != "processing" {
+		t.Fatalf("status = %q after pay on verbal, want processing", got)
 	}
 }
 
