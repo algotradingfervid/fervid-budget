@@ -116,6 +116,8 @@ type migration struct {
 //	    person, request and event, the newest (R4-6);
 //	    and the cancellation-requested notice names the approver as the one
 //	    who decides, on a row still holding the v7 text (USR-09)
+//	v48 the "balance kept payable" notification rule, to the requester and
+//	    the Accounts group (R4 USR-10)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -464,6 +466,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 42, Name: "clean_request_payees", Up: upCleanRequestPayees},
 	{Version: 44, Name: "mail_outbox_priority", Up: upMailOutboxPriority},
 	{Version: 45, Name: "notification_tidy", Up: upNotificationTidy},
+	{Version: 48, Name: "balance_payable_notification", Up: upBalancePayableNotification},
 }
 
 // upCleanRequestPayees is migration v42 (R3-15), safe to re-run. New requests

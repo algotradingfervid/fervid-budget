@@ -349,6 +349,28 @@ func upBalanceClosedNotification(tx *sql.Tx) error {
 			len(holdAnsweredNotificationSettings))
 }
 
+// balancePayableNotificationSettings is the rule added by v48 (round 4,
+// USR-10): the approver kept a partly paid request's balance payable
+// (ContinuePartial), so it is back to be paid. The requester learns of the
+// short payment and that the rest is still coming; Accounts that it is theirs
+// to pay again. internal/app leaves out the approver who decided. Email is off
+// by default, as for v9's rules.
+var balancePayableNotificationSettings = []NotificationSetting{
+	{Event: "payment_balance_payable", Label: "Balance kept payable", Audience: "Requester + Accounts group",
+		IncludeRequester: true, IncludeAccounts: true,
+		SubjectTemplate: "{{number}} is payable again — the rest of the balance is still to be paid",
+		BodyTemplate:    "{{number}} was paid {{paid_amount}} against {{approved_amount}} approved. {{approver}} kept the rest still payable on the same approval, so it is back with Accounts to pay. The reason is in the request's history.\n\nOpen it: {{link}}"},
+}
+
+// upBalancePayableNotification is migration v48. It only adds the rule, after
+// v40's. Safe to re-run.
+func upBalancePayableNotification(tx *sql.Tx) error {
+	return seedNotificationSettings(tx, balancePayableNotificationSettings,
+		len(defaultNotificationSettings)+len(auditNotificationSettings)+len(reassignmentNotificationSettings)+
+			len(verbalApprovalNotificationSettings)+len(accountsManagerNotificationSettings)+len(mailOutboxNotificationSettings)+
+			len(holdAnsweredNotificationSettings)+len(balanceClosedNotificationSettings)+len(approvalToRecordReminderSettings))
+}
+
 // seedNotificationSettings inserts event rules without ever overwriting one.
 //
 // ON CONFLICT DO NOTHING, never DO UPDATE: an installed database has an
