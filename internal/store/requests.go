@@ -35,29 +35,73 @@ func settingInTx(tx *sql.Tx, key, def string) (string, error) {
 }
 
 // requestNumberYear resolves the year segment of a request number from the
-// number_year_mode setting: "calendar" (2026), "financial" (2025-26, April
-// start) or "none" (empty segment).
+// number_year_mode setting (see yearSegment).
 func requestNumberYear(tx *sql.Tx, now time.Time) (string, error) {
 	mode, err := settingInTx(tx, "number_year_mode", "calendar")
 	if err != nil {
 		return "", err
 	}
+	return yearSegment(mode, now), nil
+}
+
+// yearSegment is the year segment for a number_year_mode at now: "calendar"
+// (2026), "financial" (2025-26, April start) or "none" (empty segment). An
+// unknown mode means calendar.
+func yearSegment(mode string, now time.Time) string {
 	switch mode {
 	case "none":
-		return "", nil
+		return ""
 	case "financial":
 		start := now.Year()
 		if now.Month() < time.April {
 			start--
 		}
-		return fmt.Sprintf("%d-%02d", start, (start+1)%100), nil
+		return fmt.Sprintf("%d-%02d", start, (start+1)%100)
 	default:
-		return now.Format("2006"), nil
+		return now.Format("2006")
 	}
+}
+
+// requestNumberFormat is the configured shape of a request number: the
+// prefix, then the year segment if there is one, then the running number
+// zero-padded to width digits, joined by hyphens.
+type requestNumberFormat struct {
+	prefix string
+	width  int
+}
+
+// numberFormat reads the number_prefix and number_width settings the way
+// numbering uses them: a blank prefix means "PR", and a width that is not a
+// whole number from 1 to 12 means 6.
+func numberFormat(prefix, widthText string) requestNumberFormat {
+	if strings.TrimSpace(prefix) == "" {
+		prefix = "PR"
+	}
+	width, err := strconv.Atoi(strings.TrimSpace(widthText))
+	if err != nil || width < 1 || width > 12 {
+		width = 6
+	}
+	return requestNumberFormat{prefix: prefix, width: width}
+}
+
+// stem is everything before the running number: "PR-2026-", or "PR-" with no
+// year segment.
+func (f requestNumberFormat) stem(year string) string {
+	if year == "" {
+		return f.prefix + "-"
+	}
+	return f.prefix + "-" + year + "-"
+}
+
+// number is the request number with running number n.
+func (f requestNumberFormat) number(year string, n int64) string {
+	return fmt.Sprintf("%s%0*d", f.stem(year), f.width, n)
 }
 
 // NextRequestNumber reserves the next monotonic request number for a year
 // inside the caller's transaction and returns it as <prefix>-<year>-NNNNNN.
+// A number that is already taken (a format change can make an earlier
+// format's numbers again) is skipped, so it is never handed out twice (R2-6).
 func NextRequestNumber(tx *sql.Tx, year string) (string, error) {
 	prefix, err := settingInTx(tx, "number_prefix", "PR")
 	if err != nil {
@@ -67,21 +111,28 @@ func NextRequestNumber(tx *sql.Tx, year string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	width, err := strconv.Atoi(strings.TrimSpace(widthText))
-	if err != nil || width < 1 || width > 12 {
-		width = 6
-	}
+	f := numberFormat(prefix, widthText)
 	if _, err := tx.Exec(`INSERT INTO request_number_seq(year,last) VALUES(?,0) ON CONFLICT(year) DO NOTHING`, year); err != nil {
 		return "", err
 	}
-	var last int64
-	if err := tx.QueryRow(`UPDATE request_number_seq SET last=last+1 WHERE year=? RETURNING last`, year).Scan(&last); err != nil {
-		return "", err
+	// The loop ends: each pass moves the sequence up by one, and only a
+	// finite number of issued numbers can be taken, so it passes them all
+	// and stops at the first free one. The sequence keeps every skipped
+	// number, so the skip happens once, not on every request.
+	for {
+		var last int64
+		if err := tx.QueryRow(`UPDATE request_number_seq SET last=last+1 WHERE year=? RETURNING last`, year).Scan(&last); err != nil {
+			return "", err
+		}
+		number := f.number(year, last)
+		var taken bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM payment_requests WHERE number=?)`, number).Scan(&taken); err != nil {
+			return "", err
+		}
+		if !taken {
+			return number, nil
+		}
 	}
-	if year == "" {
-		return fmt.Sprintf("%s-%0*d", prefix, width, last), nil
-	}
-	return fmt.Sprintf("%s-%s-%0*d", prefix, year, width, last), nil
 }
 
 // requestSelect reads one full Request, with the names of its project, head,
@@ -265,6 +316,9 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 		return 0, err
 	}
 	if err := checkStatutoryTx(ctx, tx, &in, 0); err != nil {
+		return 0, err
+	}
+	if err := s.requireRequestCreateRate(ctx, tx, actor.ID); err != nil {
 		return 0, err
 	}
 	year, err := localRequestNumberYear(tx, time.Now())

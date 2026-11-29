@@ -229,8 +229,10 @@ func (a *App) recoverableCategoryDelete(w http.ResponseWriter, r *http.Request) 
 // configurationSave writes only the keys declared in configSections, so a
 // hand-made POST cannot add other settings. Toggles are always written (an
 // unchecked box posts nothing, which means off); other fields only when
-// posted. A number outside its configNumberRules bounds, or a payment mode the
-// app cannot record (ADM-05), is refused with 400 and nothing is saved.
+// posted. A number outside its configNumberRules bounds, a payment mode the
+// app cannot record (ADM-05), or a numbering format that would repeat issued
+// request numbers (R2-6) is refused with 400 and nothing is saved; the screen
+// is shown again with what was typed.
 func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 	values := map[string]string{}
 	for _, section := range configSections {
@@ -256,16 +258,45 @@ func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if raw, posted := values["payment_modes"]; posted {
 		if unknown := unknownPaymentModes(raw); len(unknown) > 0 {
-			a.renderConfiguration(w, r, http.StatusBadRequest,
-				"Payment modes offered: "+strings.Join(unknown, ", ")+" is not a payment mode the app can record. Use NEFT, RTGS, Bank transfer, Cheque, UPI, Cash, Card, DD (or Demand draft) or Other.")
+			a.renderConfigurationTyped(w, r, http.StatusBadRequest,
+				"Payment modes offered: "+strings.Join(unknown, ", ")+" is not a payment mode the app can record. Use NEFT, RTGS, Bank transfer, Cheque, UPI, Cash, Card, DD (or Demand draft) or Other.", values)
 			return
 		}
+	}
+	clash, err := a.numberFormatClash(r, values)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if clash != "" {
+		a.renderConfigurationTyped(w, r, http.StatusBadRequest,
+			"Request numbering: this format would make request number "+clash+" again, and that number is already issued. Change the prefix, year segment or number width so new numbers differ from the ones already issued.", values)
+		return
 	}
 	if err := a.st.SetAppSettings(r.Context(), auth.CurrentUser(r), values); err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/configuration", http.StatusSeeOther)
+}
+
+// numberFormatClash returns an issued request number that the numbering
+// format being saved would make again, or "" (R2-6). A numbering field that
+// was not posted keeps its saved value.
+func (a *App) numberFormatClash(r *http.Request, values map[string]string) (string, error) {
+	format := map[string]string{}
+	for _, key := range []string{"number_prefix", "number_year_mode", "number_width"} {
+		value, posted := values[key]
+		if !posted {
+			saved, err := a.st.AppSetting(r.Context(), key)
+			if err != nil {
+				return "", err
+			}
+			value = saved
+		}
+		format[key] = value
+	}
+	return a.st.RequestNumberClash(r.Context(), format["number_prefix"], format["number_year_mode"], format["number_width"])
 }
 
 // unknownPaymentModes lists the entries of a comma-separated "Payment modes

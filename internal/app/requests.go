@@ -1261,12 +1261,25 @@ func (a *App) requestWithdraw(w http.ResponseWriter, r *http.Request) {
 // with its own number, notifies the approver about the new one, and shows its
 // confirmation page.
 func (a *App) requestReraise(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.loadViewableRequest(w, r); !ok {
+	req, ok := a.loadViewableRequest(w, r)
+	if !ok {
 		return
 	}
 	id, created, err := a.st.ReraiseRequest(r.Context(), auth.CurrentUser(r), pathID(r))
 	if err != nil {
-		a.respondStoreError(w, r, err)
+		// A validation refusal (such as the throttle) is a banner on the
+		// request's own page, where the Re-raise button is.
+		if !errors.Is(err, store.ErrValidation) {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		data, derr := a.requestDetailData(r, req, req.Number)
+		if derr != nil {
+			a.respondStoreError(w, r, derr)
+			return
+		}
+		data.Error = friendly(err)
+		a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
 		return
 	}
 	if created {

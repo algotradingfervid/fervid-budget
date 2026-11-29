@@ -79,6 +79,9 @@ type migration struct {
 //	    and the deductions (R2-16)
 //	v31 recoverables indexes: payment_requests by recoverable category, and
 //	    the recoverable requests alone, for the register and category counts
+//	v32 indexes for the per-user caps (R2-1, R2-12): requests by requester and
+//	    time, attachments by uploader and time, and request attachments by
+//	    stored file
 var migrations = []migration{
 	{
 		Version: 1,
@@ -414,6 +417,21 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 29, Name: "request_submission_key", Up: upRequestSubmissionKey},
 	{Version: 30, Name: "mail_housekeeping", Up: upMailHousekeeping},
 	{Version: 31, Name: "recoverable_indexes", Up: upRecoverableIndexes},
+	{Version: 32, Name: "caps_indexes", Up: upCapsIndexes},
+}
+
+// upCapsIndexes is migration v32, safe to re-run. The request-creation
+// throttle counts a requester's requests in the last ten minutes, and the
+// upload cap adds up a user's attachments in the last 24 hours, leaving out a
+// re-raise's copies of an earlier row for the same stored file. Each of these
+// reads one of these indexes instead of the user's whole history.
+func upCapsIndexes(tx *sql.Tx) error {
+	_, err := tx.Exec(`
+CREATE INDEX IF NOT EXISTS idx_requests_requester_created ON payment_requests(requester_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_request_attachments_uploaded ON request_attachments(uploaded_by, created_at);
+CREATE INDEX IF NOT EXISTS idx_payment_attachments_uploaded ON payment_attachments(uploaded_by, created_at);
+CREATE INDEX IF NOT EXISTS idx_request_attachments_stored ON request_attachments(stored_path);`)
+	return err
 }
 
 // upHeadProjectRequestIndexes is migration v28 (R2-20). Retiring a head or

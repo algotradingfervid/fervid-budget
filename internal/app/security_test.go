@@ -346,11 +346,15 @@ func TestSecurityCSVAndAttachmentValidationQuotaAndContainment(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload := append(append([]byte{}, encoded.Bytes()...), []byte("APPENDED-PAYLOAD")...)
-	var clean bytes.Buffer
-	if _, err := copyAttachment(&clean, bytes.NewReader(payload), "image/png", 1<<20); err != nil {
+	content, _, err := storedContent(bytes.NewReader(payload), "image/png")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(clean.Bytes(), []byte("APPENDED-PAYLOAD")) {
+	clean, err := io.ReadAll(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(clean, []byte("APPENDED-PAYLOAD")) {
 		t.Fatal("image payload survived re-encoding")
 	}
 	s := newAppTestServer(t)
