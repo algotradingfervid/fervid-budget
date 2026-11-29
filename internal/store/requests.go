@@ -89,7 +89,7 @@ func NextRequestNumber(tx *sql.Tx, year string) (string, error) {
 // excluded). Callers append a WHERE clause; scanRequest reads each row.
 const requestSelect = `SELECT r.id,r.number,r.status,r.treatment,r.type,r.recoverable_category,r.recoverable_category_id,
  r.project_id,COALESCE(p.name,''),r.head_id,COALESCE(h.name,''),
- r.vendor_id,COALESCE(NULLIF(v.name,''),r.vendor_payee),COALESCE(v.gstin,''),r.vendor_payee,r.short_title,
+ r.vendor_id,COALESCE(NULLIF(v.name,''),r.vendor_payee),COALESCE(v.gstin,''),COALESCE(v.status='inactive',0),r.vendor_payee,r.short_title,
  r.amount,r.purpose,COALESCE(r.needed_by,''),
  r.invoice_no,COALESCE(r.invoice_date,''),COALESCE(r.expense_date,''),r.advance_reason,
  r.counterparty,COALESCE(r.expected_return_date,''),r.repayment_notes,
@@ -122,10 +122,10 @@ func scanRequest(sc rowScanner) (Request, error) {
 	var r Request
 	var catID, projID, headID, vendorID, approvedAmt, approvedBy, processingBy, verbalRecordedBy, verbalCheckedBy, reviewedBy, assignedBy sql.NullInt64
 	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt sql.NullTime
-	var urgent, onHold, concernOpen, paidOnVerbal, requesterInactive int
+	var urgent, onHold, concernOpen, paidOnVerbal, requesterInactive, vendorInactive int
 	err := sc.Scan(&r.ID, &r.Number, &r.Status, &r.Treatment, &r.Type, &r.RecoverableCategory, &catID,
 		&projID, &r.Project, &headID, &r.Head,
-		&vendorID, &r.Vendor, &r.VendorGSTIN, &r.VendorPayee, &r.ShortTitle,
+		&vendorID, &r.Vendor, &r.VendorGSTIN, &vendorInactive, &r.VendorPayee, &r.ShortTitle,
 		&r.Amount, &r.Purpose, &r.NeededBy,
 		&r.InvoiceNo, &r.InvoiceDate, &r.ExpenseDate, &r.AdvanceReason,
 		&r.Counterparty, &r.ExpectedReturnDate, &r.RepaymentNotes,
@@ -146,6 +146,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 	}
 	r.Urgent = urgent == 1
 	r.RequesterInactive = requesterInactive == 1
+	r.VendorInactive = vendorInactive == 1
 	r.OnHold = onHold == 1
 	r.ConcernOpen = concernOpen == 1
 	r.PaidOnVerbal = paidOnVerbal == 1

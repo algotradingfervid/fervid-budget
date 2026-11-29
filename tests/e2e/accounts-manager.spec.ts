@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Browser, Locator, Page } from '@playwright/test';
-import { test, expect, admin, approveOnSheet, capturePageErrors, createUser, login, thisMonth, today } from './fixtures';
+import { test, expect, admin, approveOnSheet, capturePageErrors, createUser, login, thisMonth, today, pickVendor } from './fixtures';
 
 /**
  * CR-03 + CR-05 · Accounts review, deductions and statutory payments, driven
@@ -92,9 +92,8 @@ async function raiseInvoice(
   await page.locator('#project').selectOption({ label: opts.project });
   await expect(page.locator('#head option').filter({ hasNotText: `${opts.project} /` })).toHaveCount(1);
   await page.locator('#head').selectOption({ label: `${opts.project} / ${opts.head}` });
-  // A Requester holds no vendor:view, so the form offers a plain select rather
-  // than the searching combobox.
-  await page.locator('select#vendor').selectOption({ label: opts.vendor });
+  // A Requester may search vendor names (R2-4), so the form offers the combobox.
+  await pickVendor(page, opts.vendor);
   await page.getByLabel('Amount').fill(opts.amount);
   await page.getByLabel('Invoice number').fill(`INV-${opts.title}`);
   await page.getByLabel('Invoice date').fill(today());

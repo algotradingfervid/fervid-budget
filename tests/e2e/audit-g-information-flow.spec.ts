@@ -4346,7 +4346,12 @@ test.describe('G · referential integrity', () => {
     await adminPage.goto(href!);
     await adminPage.locator('#v-status').selectOption('inactive');
     await adminPage.getByRole('button', { name: 'Save vendor' }).click();
-    await adminPage.waitForURL(url => !url.pathname.endsWith('/new'));
+    // R2-19: deactivating a vendor asks first and counts its open requests.
+    await expect(adminPage.locator('.banner.warn')).toContainText('1 open request names this vendor.');
+    await adminPage.getByLabel('Deactivate this vendor').check();
+    await adminPage.getByRole('button', { name: 'Deactivate anyway' }).click();
+    await adminPage.waitForURL(/\/vendors\/\d+$/);
+    await expect(adminPage.locator('.page-banner .sub')).toContainText('Inactive');
 
     // The request keeps the name: the COALESCE has no status test.
     await adminPage.goto(`/requests/${raised.id}`);

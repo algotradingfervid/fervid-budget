@@ -1,5 +1,5 @@
 import type { Browser, Page } from '@playwright/test';
-import { test, expect, admin, approveOnSheet, capturePageErrors, createUser, login, today } from './fixtures';
+import { test, expect, admin, approveOnSheet, capturePageErrors, createUser, login, today, pickVendor } from './fixtures';
 
 /**
  * CR-06 · the "deductions applicable" switch on Accounts review, driven in the
@@ -55,7 +55,7 @@ async function raiseInvoice(page: Page, o: { title: string; project: string; hea
   await page.getByLabel('Short title').fill(o.title);
   await page.locator('#project').selectOption({ label: o.project });
   await page.locator('#head').selectOption({ label: `${o.project} / ${o.head}` });
-  await page.locator('select#vendor').selectOption({ label: o.vendor });
+  await pickVendor(page, o.vendor);
   await page.getByLabel('Amount').fill('100000');
   await page.getByLabel('Invoice number').fill(o.invoice);
   await page.getByLabel('Invoice date').fill(today());

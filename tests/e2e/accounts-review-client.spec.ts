@@ -1,5 +1,5 @@
 import type { Browser, Page } from '@playwright/test';
-import { test, expect, admin, approveOnSheet, capturePageErrors, createUser, login, today } from './fixtures';
+import { test, expect, admin, approveOnSheet, capturePageErrors, createUser, login, today, pickVendor } from './fixtures';
 
 /**
  * CR-03/05 · the live wording fervid-app.js gives the Accounts screens while
@@ -102,7 +102,7 @@ test.describe.serial('CR-03/05 · Accounts review client-side wording', () => {
     await req.getByLabel('Short title').fill(`Wiring ${runId}`);
     await req.locator('#project').selectOption({ label: project });
     await req.locator('#head').selectOption({ label: `${project} / ${head}` });
-    await req.locator('select#vendor').selectOption({ label: vendor });
+    await pickVendor(req, vendor);
     await req.getByLabel('Amount').fill('100000');
     await req.getByLabel('Invoice number').fill(`INV-CLI-${runId}`);
     await req.getByLabel('Invoice date').fill(today());

@@ -131,7 +131,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	// Vendors.
 	read("GET /vendors", "vendor", "view", a.vendorsList)
 	read("GET /vendors/new", "vendor", "create", a.vendorNew)
-	read("GET /vendors/search", "vendor", "view", a.vendorSearch)
+	signedIn("GET /vendors/search", a.vendorSearch) // vendor:view or request:create, checked by the handler (R2-4)
 	read("GET /vendors/{id}/{tab}", "vendor", "view", a.vendorRelated)
 	read("GET /vendors/{id}", "vendor", "view", a.vendorDetail)
 	write("POST /vendors", "vendor", "create", a.vendorCreate)
