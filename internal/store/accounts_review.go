@@ -383,8 +383,7 @@ func verbalDecisionTx(ctx context.Context, tx *sql.Tx, actor User, req Request, 
 // longest wait. q narrows by number, requester, payee, project, head or
 // approver.
 func (s *Store) AccountsReviewQueue(ctx context.Context, q string) ([]Request, error) {
-	query := requestSelect + `
-		WHERE (r.status='accounts_review' OR (r.status='pending' AND r.urgent=1 AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>''))`
+	query := requestSelect + ` WHERE ` + accountsReviewWaitingSQL
 	var args []any
 	if search := strings.ToLower(strings.TrimSpace(q)); search != "" {
 		needle := "%" + escapeLike(search) + "%"

@@ -9,12 +9,12 @@ func TestBadgeInvalidationRefreshesCountsWithoutWaitingForTTL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreatePayment(ctx, actor, PaymentInput{HeadID: headID, PaidOn: "2026-04-10", Amount: 101, VendorPayee: "Fresh badge", PaymentMode: "cash"}); err != nil {
+	if err := s.SetBudget(ctx, actor, headID, "2026-04", 50000); err != nil {
 		t.Fatal(err)
 	}
 	s.InvalidateBadgeCountsFor(actor.ID)
 	fresh, err := s.BadgeCounts(ctx, actor.ID, perms)
-	if err != nil || fresh["my_payments"] != first["my_payments"]+1 {
+	if err != nil || fresh["open_months"] != first["open_months"]+1 {
 		t.Fatalf("stale badge: before=%v after=%v err=%v", first, fresh, err)
 	}
 }

@@ -7,6 +7,7 @@ package app
 // signed-in user, and items marked Soon are announcements, not links.
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -74,7 +75,7 @@ var navSpec = []NavGroup{
 		{Key: "recoverables", Label: "Recoverables", Href: "/recoverables", Icon: "↩", Resource: "recoverable_report", Action: "view"},
 	}},
 	{Title: "Payments", Items: []NavItem{
-		{Key: "payments", Label: "Payments ledger", Href: "/payments", Icon: "▦", Resource: "payment", Action: "view", Badge: "receipts_missing"},
+		{Key: "payments", Label: "Payments ledger", Href: "/payments", Icon: "▦", Resource: "payment", Action: "view"},
 	}},
 	{Title: "Budget", Items: []NavItem{
 		{Key: "variance-grid", Label: "Variance grid", Href: "/grid", Icon: "▥", Resource: "grid", Action: "view"},
@@ -172,29 +173,38 @@ func (a *App) buildPageShell(r *http.Request, user store.User, perms store.Permi
 	return shell
 }
 
-// workQueueBadges adds the Approvals and Accounts queue counts. They are
-// counted fresh on every render, never from store.BadgeCounts' cache, because
-// another person's approval or assignment must show on the very next page.
-// Approvals reuses its queue's own query (requests routed to this approver);
-// the Accounts queue is store.AccountsQueueBadge, one indexed count equal to
-// the Approved tab plus the Assigned-to-me tab. Both use the caller's request
-// scope, each is computed only for a holder of its nav item's permission, and
-// a failure only hides that badge.
+// workQueueBadges adds the Approvals, Accounts review and Accounts queue
+// counts. They are counted fresh on every render, never from
+// store.BadgeCounts' cache, because another person's approval or assignment
+// must show on the very next page. Approvals reuses its queue's own query
+// (requests routed to this approver); Accounts review is
+// store.AccountsReviewBadge, the review list's own filter; the Accounts queue
+// is store.AccountsQueueBadge, one indexed count equal to the Approved tab
+// plus the Assigned-to-me tab. All use the caller's request scope, each is
+// computed only for a holder of its nav item's permission, and a failure only
+// hides that badge.
 func (a *App) workQueueBadges(r *http.Request, user store.User, perms store.PermissionSet, badges map[string]int) {
 	if can(perms, "approval", "approve") {
-		// Everything the approvals queue lists as waiting on this approver,
-		// including partial-payment reviews for those who may decide them.
-		statuses := []string{"pending"}
-		if can(perms, "approval", "accept_partial") {
-			statuses = append(statuses, "partial_review")
-		}
-		n, err := a.st.CountRequests(r.Context(), store.RequestListOptions{
-			Scope: perms.Scope("request"), ViewerID: user.ID, RoutedToViewer: true, Statuses: statuses, OrApprovalToRecord: true})
+		// The sum of the three numbers the /approvals banner shows (R2-14).
+		counts, err := a.approvalWaitingCounts(r.Context(), user.ID, perms.Scope("request"))
 		if err != nil {
 			a.log.WarnContext(r.Context(), "approvals badge unavailable",
 				"request_id", requestID(r), "error", err)
 		} else {
+			n := 0
+			for _, c := range counts {
+				n += c
+			}
 			badges["approvals"] = n
+		}
+	}
+	if can(perms, "accounts_review", "approve") {
+		n, err := a.st.AccountsReviewBadge(r.Context(), user.ID, perms.Scope("request"))
+		if err != nil {
+			a.log.WarnContext(r.Context(), "accounts review badge unavailable",
+				"request_id", requestID(r), "error", err)
+		} else {
+			badges["accounts_review"] = n
 		}
 	}
 	if can(perms, "payment", "process") {
@@ -206,6 +216,35 @@ func (a *App) workQueueBadges(r *http.Request, user store.User, perms store.Perm
 			badges["accounts_queue"] = n
 		}
 	}
+}
+
+// approvalTabOptions is the filter of one /approvals tab: requests routed to
+// the viewer within their request scope, in the tab's statuses. Only the "To
+// approve" tab also lists verbal approvals still to be recorded. The approvals
+// page and the nav badge both build their filters here.
+func approvalTabOptions(tab approvalTab, scope string, viewerID int64, query string) store.RequestListOptions {
+	return store.RequestListOptions{Scope: scope, ViewerID: viewerID, RoutedToViewer: true,
+		Statuses: tab.Statuses, OrApprovalToRecord: tab.Key == "to-approve", Query: query}
+}
+
+// approvalWaitingCounts counts each tab the /approvals banner reports as
+// waiting (every tab but Decided), unsearched, keyed by tab. The Approvals
+// badge is their sum, so it equals the banner even when a request sits in two
+// tabs. The partial-review tab is counted for every approver, as the page
+// shows it to every approver.
+func (a *App) approvalWaitingCounts(ctx context.Context, viewerID int64, scope string) (map[string]int, error) {
+	counts := map[string]int{}
+	for _, tab := range approvalTabs {
+		if tab.Key == "decided" {
+			continue
+		}
+		n, err := a.st.CountRequests(ctx, approvalTabOptions(tab, scope, viewerID, ""))
+		if err != nil {
+			return nil, err
+		}
+		counts[tab.Key] = n
+	}
+	return counts, nil
 }
 
 // chromeApp and chromeNone are the two Shell.Chrome values: the full app
