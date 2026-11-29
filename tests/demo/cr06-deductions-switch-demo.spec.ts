@@ -1,5 +1,5 @@
 import type { Browser, Page } from '@playwright/test';
-import { test, expect, admin, approveOnSheet, fixturePassword, lastMonth, login, openNewUserSheet, thisMonth, today } from '../e2e/fixtures';
+import { test, expect, admin, approveOnSheet, fixturePassword, lastMonth, login, openNewUserSheet, thisMonth, today, pickVendor } from '../e2e/fixtures';
 import { probePost } from '../e2e/audit-support';
 import { Narrator, pause, scrollTo, signOut } from './narration';
 
@@ -124,7 +124,7 @@ test('CR-06 · the deductions switch on Accounts review', async ({ page, browser
     await p.getByLabel('Short title').fill('Foundation works, Block B');
     await p.locator('#project').selectOption({ label: site });
     await p.locator('#head').selectOption({ label: `${site} / ${civil}` });
-    await p.locator('select#vendor').selectOption({ label: vendor });
+    await pickVendor(p, vendor);
     await p.getByLabel('Amount').fill('100000');
     await p.getByLabel('Invoice number').fill(`WS/${runId.toUpperCase()}/06`);
     await p.getByLabel('Invoice date').fill(today());

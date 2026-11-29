@@ -11,6 +11,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"os"
@@ -173,12 +174,18 @@ func (a *App) serveAttachmentFile(w http.ResponseWriter, r *http.Request, id int
 // written. It checks the size limit (the admin setting), the real file type
 // (from its content, not its name) and the storage quota.
 //
+// It also checks the uploader's own allowance, userUploadQuota per rolling 24
+// hours, so one person cannot fill the shared quota for everyone (R2-12).
+//
 // It returns the attachment's details and the path of the saved file. When
 // no file was sent it returns (nil, "", nil). If the caller's database write
 // then fails, it must delete the file with removeStagedAttachment.
 //
-// Uploads take turns (uploadMu) from the type check onwards, so two uploads
-// cannot both fit into the last of the quota.
+// The type check and the image re-encode run first, outside uploadMu, so
+// one large image does not hold up anyone else's upload; decodeSlots lets at
+// most two run at once. From the quota checks to the written file, uploads
+// take turns (uploadMu), so two uploads cannot both fit into the last of a
+// quota.
 func (a *App) stageUploadedAttachment(r *http.Request) (*store.AttachmentInput, string, error) {
 	file, header, err := r.FormFile("attachment")
 	if err != nil {
@@ -198,13 +205,26 @@ func (a *App) stageUploadedAttachment(r *http.Request) (*store.AttachmentInput, 
 		return nil, "", err
 	}
 	limit := limitMB << 20
+	tooLarge := fmt.Errorf("%w: files must be %d MiB or smaller. Choose the attachment again after correcting it", store.ErrValidation, limitMB)
 	if header.Size > limit {
-		return nil, "", fmt.Errorf("%w: files must be %d MiB or smaller. Choose the attachment again after correcting it", store.ErrValidation, limitMB)
+		return nil, "", tooLarge
+	}
+	mimeType, content, size, err := checkAndEncodeAttachment(r, file, header.Filename)
+	if err != nil {
+		return nil, "", err
+	}
+	// A re-encoded image can differ in size from the upload, so the limit is
+	// checked on the size that would be stored.
+	if size > limit {
+		return nil, "", tooLarge
 	}
 	a.uploadMu.Lock()
 	defer a.uploadMu.Unlock()
-	mimeType, err := validatedAttachmentType(file, header.Filename)
+	uploaded, err := a.st.RecentUploadBytes(r.Context(), auth.CurrentUser(r).ID)
 	if err != nil {
+		return nil, "", fmt.Errorf("read recent uploads: %w", err)
+	}
+	if err := checkUserUploadQuota(uploaded, size); err != nil {
 		return nil, "", err
 	}
 	quota := a.cfg.AttachmentQuotaBytes
@@ -212,10 +232,10 @@ func (a *App) stageUploadedAttachment(r *http.Request) (*store.AttachmentInput, 
 		quota = 1 << 30
 	}
 	used, err := attachmentDirUsage(a.cfg.AttachmentDir, quota)
-	if err != nil || header.Size > quota-used {
-		return nil, "", fmt.Errorf("%w: attachment storage quota reached; contact an administrator", store.ErrValidation)
+	if err != nil || size > quota-used {
+		return nil, "", fmt.Errorf("%w: attachment storage is full (the limit for everyone together is %d MiB). Contact an administrator", store.ErrValidation, quota>>20)
 	}
-	if used+header.Size >= quota*8/10 && !a.uploadQuotaWarned {
+	if used+size >= quota*8/10 && !a.uploadQuotaWarned {
 		a.uploadQuotaWarned = true
 		a.log.WarnContext(r.Context(), "attachment storage above 80 percent", "used_bytes", used, "quota_bytes", quota)
 	}
@@ -227,24 +247,19 @@ func (a *App) stageUploadedAttachment(r *http.Request) (*store.AttachmentInput, 
 		return nil, "", fmt.Errorf("create attachment: %w", err)
 	}
 	stored := out.Name()
-	cleanup := func() {
+	written, copyErr := io.Copy(out, io.LimitReader(content, size))
+	cerr := out.Close()
+	if copyErr == nil && written != size {
+		copyErr = fmt.Errorf("wrote %d of %d bytes", written, size)
+	}
+	if copyErr == nil {
+		copyErr = cerr
+	}
+	if copyErr != nil {
 		if removeErr := os.Remove(stored); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
 			a.log.ErrorContext(r.Context(), "attachment cleanup failed", "request_id", requestID(r), "path", stored, "error", removeErr)
 		}
-	}
-	size, copyErr := copyAttachment(out, file, mimeType, min(limit, quota-used))
-	cerr := out.Close()
-	if copyErr != nil {
-		cleanup()
 		return nil, "", fmt.Errorf("store attachment: %w", copyErr)
-	}
-	if cerr != nil {
-		cleanup()
-		return nil, "", fmt.Errorf("close attachment: %w", cerr)
-	}
-	if size > limit {
-		cleanup()
-		return nil, "", fmt.Errorf("%w: files must be %d MiB or smaller", store.ErrValidation, limitMB)
 	}
 	return &store.AttachmentInput{
 		OriginalName: filepath.Base(header.Filename),
@@ -252,6 +267,47 @@ func (a *App) stageUploadedAttachment(r *http.Request) (*store.AttachmentInput, 
 		MimeType:     mimeType,
 		SizeBytes:    size,
 	}, stored, nil
+}
+
+// decodeSlots bounds how many uploads are type-checked and re-encoded at
+// once. Both decode the whole image, up to 16 megapixels, so at most two such
+// images are held in memory at a time across the process. An upload that
+// finds both slots taken waits for one, until its request is cancelled.
+var decodeSlots = make(chan struct{}, 2)
+
+// checkAndEncodeAttachment checks an upload's real type
+// (validatedAttachmentType) and prepares what will be stored
+// (storedContent), holding one of the decodeSlots while it does.
+func checkAndEncodeAttachment(r *http.Request, file io.ReadSeeker, filename string) (string, io.Reader, int64, error) {
+	select {
+	case decodeSlots <- struct{}{}:
+	case <-r.Context().Done():
+		return "", nil, 0, r.Context().Err()
+	}
+	defer func() { <-decodeSlots }()
+	mimeType, err := validatedAttachmentType(file, filename)
+	if err != nil {
+		return "", nil, 0, err
+	}
+	content, size, err := storedContent(file, mimeType)
+	if err != nil {
+		return "", nil, 0, fmt.Errorf("prepare attachment: %w", err)
+	}
+	return mimeType, content, size, nil
+}
+
+// userUploadQuota is how many bytes of attachments one person may upload in
+// any 24 hours (R2-12).
+const userUploadQuota int64 = 200 << 20
+
+// checkUserUploadQuota refuses, with a sentence giving the limit, a file of
+// size bytes from someone who has already uploaded uploaded bytes in the last
+// 24 hours, when together they pass userUploadQuota.
+func checkUserUploadQuota(uploaded, size int64) error {
+	if size > userUploadQuota-uploaded {
+		return fmt.Errorf("%w: you can upload up to %d MiB of attachments in any 24 hours, and this file would take you past that. Try again later, or ask an administrator", store.ErrValidation, userUploadQuota>>20)
+	}
+	return nil
 }
 
 // attachmentDirUsage adds up the size of every file under dir. It stops with

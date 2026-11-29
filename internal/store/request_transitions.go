@@ -652,6 +652,9 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id, managerID in
 	if err := checkStatutoryTx(ctx, tx, &in, 0); err != nil {
 		return 0, false, err
 	}
+	if err := s.requireRequestCreateRate(ctx, tx, actor.ID); err != nil {
+		return 0, false, err
+	}
 	year, err := localRequestNumberYear(tx, time.Now())
 	if err != nil {
 		return 0, false, err
@@ -665,12 +668,12 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id, managerID in
   vendor_id,vendor_payee,short_title,amount,purpose,needed_by,invoice_no,invoice_date,expense_date,
   advance_reason,counterparty,expected_return_date,repayment_notes,urgent,urgency_reason,
   attachment_exception_reason,requester_id,manager_id,submitted_at,
-  statutory_category,statutory_period,challan_ref,penalty_amount,duplicate_override_reason,reraised_from_id)
+  statutory_category,statutory_period,challan_ref,penalty_amount,duplicate_override_reason,reraised_from_id,invoice_key)
  SELECT ?, 'pending', treatment, type, recoverable_category, recoverable_category_id, project_id, head_id,
   vendor_id, vendor_payee, short_title, amount, purpose, needed_by, invoice_no, invoice_date, expense_date,
   advance_reason, counterparty, expected_return_date, repayment_notes, urgent, urgency_reason,
   attachment_exception_reason, requester_id, ?, CURRENT_TIMESTAMP,
-  statutory_category, statutory_period, challan_ref, penalty_amount, duplicate_override_reason, id
+  statutory_category, statutory_period, challan_ref, penalty_amount, duplicate_override_reason, id, invoice_key
  FROM payment_requests WHERE id=? AND status='rejected' AND requester_id=?`, number, in.ManagerID, id, actor.ID)
 	// The unique index on reraised_from_id is only a backstop: _txlock=immediate
 	// serialises writers, so the lookup above always sees an earlier copy; if it

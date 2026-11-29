@@ -14,9 +14,14 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 
 	"fervidbudget/internal/money"
 )
@@ -531,23 +536,85 @@ func (s *Store) attachmentsRequired(ctx context.Context) (bool, error) {
 	return v == "1", err
 }
 
+// minDuplicateReasonRunes is how many characters an override reason for a
+// duplicate vendor invoice or statutory period needs. R2-10 counts
+// characters, not bytes.
+const minDuplicateReasonRunes = 10
+
+// shortDuplicateReason reports whether reason, trimmed, is too short to
+// override a duplicate warning.
+func shortDuplicateReason(reason string) bool {
+	return utf8.RuneCountInString(strings.TrimSpace(reason)) < minDuplicateReasonRunes
+}
+
+// ErrDuplicateInvoice refuses a vendor invoice that is already on another live
+// request when no long enough override reason was given.
+var ErrDuplicateInvoice = fmt.Errorf("%w: this vendor invoice already exists; review the matching request and give an override reason of at least 10 characters", ErrValidation)
+
+// InvoiceKey is the one form of an invoice number that every duplicate check
+// compares (R2-10), stored as payment_requests.invoice_key: the CleanToken'd
+// number in NFKC, with every space removed, every Unicode dash (U+2010 to
+// U+2015, U+2212) made "-", and Unicode case folded. So "ＤＵＰ－７７",
+// "dup 77", "DUP–77" and "DUP-77" are one invoice; "DUP-78" is not.
+//
+// The key is stored, so any change to this function needs a new migration
+// that back-fills invoice_key for every existing row (as v33 did); otherwise
+// old and new rows stop matching. The load-test seed writes it too.
+func InvoiceKey(invoiceNo string) string {
+	s := strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return -1
+		case r >= '‐' && r <= '―', r == '−':
+			return '-'
+		}
+		return r
+	}, norm.NFKC.String(CleanToken(invoiceNo)))
+	// Folding can leave a string that is not NFKC, so normalise again.
+	return norm.NFKC.String(cases.Fold().String(s))
+}
+
+// duplicateInvoiceSQL is the predicate on payment_requests r for "another
+// live request for the same vendor invoice": a vendor invoice with the same
+// vendor and invoice key, an invoice date in the same year, and not withdrawn,
+// rejected or cancelled. The save check and the warning panel both use it.
+// It reads through idx_requests_invoice_key. ok is false when in has no vendor,
+// invoice number or invoice year to match on.
+func duplicateInvoiceSQL(in RequestInput, excludeID int64) (clause string, args []any, ok bool) {
+	key := InvoiceKey(in.InvoiceNo)
+	if in.VendorID <= 0 || key == "" || len(in.InvoiceDate) < 4 {
+		return "", nil, false
+	}
+	year, err := strconv.Atoi(in.InvoiceDate[:4])
+	if err != nil {
+		return "", nil, false
+	}
+	// A year range rather than substr(invoice_date,1,4), so the index is used.
+	return `r.id<>? AND r.type='vendor_invoice' AND r.vendor_id=? AND r.invoice_key=? AND r.invoice_date>=? AND r.invoice_date<?
+ AND r.status NOT IN ('withdrawn','rejected','cancelled')`,
+		[]any{excludeID, in.VendorID, key, fmt.Sprintf("%04d", year), fmt.Sprintf("%04d", year+1)}, true
+}
+
 // requireDuplicateReasonTx refuses a vendor invoice that matches another live
-// request (same vendor, same invoice number ignoring case and surrounding spaces, same
-// invoice year) unless the requester gives an override reason of at least 10
-// characters. A duplicate is a warning with a recorded reason, never a ban.
-// excludeID is the request being edited (0 for a new one). The check counts
-// every request, not only those the requester may see, but reveals none of them.
+// request (duplicateInvoiceSQL) unless the requester gives an override reason
+// of at least 10 characters. A duplicate is a warning with a recorded reason,
+// never a ban. excludeID is the request being edited (0 for a new one). The
+// check counts every request, not only those the requester may see, but
+// reveals none of them.
 func requireDuplicateReasonTx(ctx context.Context, tx *sql.Tx, in RequestInput, excludeID int64) error {
-	if in.Type != "vendor_invoice" || in.VendorID <= 0 || strings.TrimSpace(in.InvoiceNo) == "" {
+	if in.Type != "vendor_invoice" || !shortDuplicateReason(in.DuplicateReason) {
 		return nil
 	}
-	var n int
-	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests WHERE id<>? AND vendor_id=? AND lower(trim(invoice_no))=lower(trim(?)) AND substr(invoice_date,1,4)=substr(?,1,4) AND status NOT IN ('withdrawn','rejected','cancelled')`, excludeID, in.VendorID, in.InvoiceNo, in.InvoiceDate).Scan(&n)
-	if err != nil {
+	clause, args, ok := duplicateInvoiceSQL(in, excludeID)
+	if !ok {
+		return nil
+	}
+	var found bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM payment_requests r WHERE `+clause+`)`, args...).Scan(&found); err != nil {
 		return err
 	}
-	if n > 0 && len(strings.TrimSpace(in.DuplicateReason)) < 10 {
-		return fmt.Errorf("%w: this vendor invoice already exists; review the matching request and give an override reason of at least 10 characters", ErrValidation)
+	if found {
+		return ErrDuplicateInvoice
 	}
 	return nil
 }

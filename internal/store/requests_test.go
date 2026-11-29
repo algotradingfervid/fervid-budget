@@ -1283,7 +1283,7 @@ func TestSimilarRequestsFindsRecentNearDuplicatesOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := s.SimilarRequests(ctx, SimilarRequestOptions{
+	got, err := s.SimilarRequests(ctx, SimilarRequestOptions{Scope: ScopeAll,
 		VendorID: sundaram, Amount: 10000000, InvoiceNo: "SE/26-27/1184",
 	})
 	if err != nil {
@@ -1306,19 +1306,19 @@ func TestSimilarRequestsFindsRecentNearDuplicatesOnly(t *testing.T) {
 		t.Fatalf("similar = %d, want exactly the two recent Sundaram requests", len(got))
 	}
 	// ExcludeID keeps an edit from flagging itself.
-	got, _ = s.SimilarRequests(ctx, SimilarRequestOptions{VendorID: sundaram, Amount: 10000000, ExcludeID: recentB})
+	got, _ = s.SimilarRequests(ctx, SimilarRequestOptions{Scope: ScopeAll, VendorID: sundaram, Amount: 10000000, ExcludeID: recentB})
 	for _, r := range got {
 		if r.ID == recentB {
 			t.Fatal("a request was reported as its own duplicate")
 		}
 	}
 	// A free-text payee (reimbursement, employee advance) matches too.
-	byPayee, _ := s.SimilarRequests(ctx, SimilarRequestOptions{Payee: "sundaram electricals pvt ltd", Amount: 10000000})
+	byPayee, _ := s.SimilarRequests(ctx, SimilarRequestOptions{Scope: ScopeAll, Payee: "sundaram electricals pvt ltd", Amount: 10000000})
 	if len(byPayee) != 2 {
 		t.Fatalf("payee-name match = %d, want 2", len(byPayee))
 	}
 	// Nothing similar returns an empty slice, never an error.
-	none, err := s.SimilarRequests(ctx, SimilarRequestOptions{VendorID: anand, Amount: 1})
+	none, err := s.SimilarRequests(ctx, SimilarRequestOptions{Scope: ScopeAll, VendorID: anand, Amount: 1})
 	if err != nil || len(none) != 0 {
 		t.Fatalf("no matches = %#v, %v; want empty, nil", none, err)
 	}
@@ -1674,6 +1674,11 @@ func TestListRequestsPageReportsTheTotalAndTheTruncation(t *testing.T) {
 	req, mgr, headID := seedRequestActors(t, s)
 	const total = 205
 	for i := 0; i < total; i++ {
+		// R2-1 throttles one person to 30 requests in 10 minutes. Moving every
+		// row back an hour keeps their order and lets the fixture go on.
+		if i > 0 && i%requestCreateLimit == 0 {
+			execSQL(t, s, `UPDATE payment_requests SET created_at=datetime(created_at,'-1 hour')`)
+		}
 		auditRequest(t, s, req, mgr, headID, int64(1000+i))
 	}
 
@@ -1943,7 +1948,7 @@ func TestColumnsAShapeDoesNotOwnAreCleared(t *testing.T) {
 	// the duplicate check either. Amount is left at 0 so only the invoice branch
 	// of SimilarRequests can match — otherwise the row comes back on its amount
 	// and proves nothing.
-	dupes, err := s.SimilarRequests(ctx, SimilarRequestOptions{Payee: req.Name, InvoiceNo: "FORGED-1"})
+	dupes, err := s.SimilarRequests(ctx, SimilarRequestOptions{Scope: ScopeAll, Payee: req.Name, InvoiceNo: "FORGED-1"})
 	if err != nil {
 		t.Fatal(err)
 	}

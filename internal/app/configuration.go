@@ -113,12 +113,34 @@ func (a *App) configuration(w http.ResponseWriter, r *http.Request) {
 // message. The categories are always re-read, so after a refused delete the
 // "In use" count shown is the one that refused it.
 func (a *App) renderConfiguration(w http.ResponseWriter, r *http.Request, status int, errMsg string) {
-	a.renderConfigurationTyped(w, r, status, errMsg, nil)
+	a.renderConfigurationWith(w, r, status, errMsg, nil, nil)
+}
+
+// CategoryDraft is a recoverable category save the store refused, drawn back
+// into the row it came from (ID) or the new-category form (ID 0) so the admin
+// keeps what they typed. SortOrder is the posted text, so a value the save
+// refused is shown as it was sent.
+type CategoryDraft struct {
+	ID                        int64
+	Name, Requires, SortOrder string
+	Active                    bool
+}
+
+// renderConfigurationDraft is renderConfiguration with a refused category
+// save's draft, when there is one.
+func (a *App) renderConfigurationDraft(w http.ResponseWriter, r *http.Request, status int, errMsg string, draft *CategoryDraft) {
+	a.renderConfigurationWith(w, r, status, errMsg, nil, draft)
 }
 
 // renderConfigurationTyped is renderConfiguration with typed laid over the
 // saved settings, so a refused save shows what the admin entered.
 func (a *App) renderConfigurationTyped(w http.ResponseWriter, r *http.Request, status int, errMsg string, typed map[string]string) {
+	a.renderConfigurationWith(w, r, status, errMsg, typed, nil)
+}
+
+// renderConfigurationWith draws the screen with any typed settings laid over
+// the saved ones and any refused category draft.
+func (a *App) renderConfigurationWith(w http.ResponseWriter, r *http.Request, status int, errMsg string, typed map[string]string, draft *CategoryDraft) {
 	settings, err := a.st.AppSettings(r.Context())
 	if err != nil {
 		a.respondStoreError(w, r, err)
@@ -142,7 +164,7 @@ func (a *App) renderConfigurationTyped(w http.ResponseWriter, r *http.Request, s
 	}
 	a.renderStatus(w, r, status, "configuration", PageData{
 		Title: "Configuration", Config: settings, CategoryUsage: catUsage, Error: errMsg,
-		StatutoryCategories: statutory,
+		StatutoryCategories: statutory, CategoryDraft: draft,
 	})
 }
 
@@ -151,15 +173,18 @@ func (a *App) renderConfigurationTyped(w http.ResponseWriter, r *http.Request, s
 // the screen. The form's single "requires" select (none, project,
 // counterparty or both) is turned into the two stored flags here. Adding a
 // category needs recoverable_category:create and changing one needs :edit
-// (canSave, ruling R2-3); the page offers each form only to its holders.
+// (canSave, ruling R2-3); the page offers each form only to its holders. A
+// refusal is a sentence on the Configuration screen, with the typed values
+// kept.
 func (a *App) recoverableCategorySave(w http.ResponseWriter, r *http.Request) {
-	id := parseID(r.FormValue("id"))
-	if !a.canSave(r, "recoverable_category", id) {
+	draft := &CategoryDraft{ID: parseID(r.FormValue("id")), Name: r.FormValue("name"), Requires: r.FormValue("requires"),
+		SortOrder: r.FormValue("sort_order"), Active: r.FormValue("active") == "on"}
+	if !a.canSave(r, "recoverable_category", draft.ID) {
 		a.respondStoreError(w, r, store.ErrForbidden)
 		return
 	}
 	var requiresProject, requiresCounterparty bool
-	switch r.FormValue("requires") {
+	switch draft.Requires {
 	case "project":
 		requiresProject = true
 	case "counterparty":
@@ -169,18 +194,26 @@ func (a *App) recoverableCategorySave(w http.ResponseWriter, r *http.Request) {
 	case "none", "":
 		// nothing extra
 	default:
-		a.respondError(w, r, http.StatusBadRequest, "That category requirement is not recognised.", nil)
+		a.renderConfigurationDraft(w, r, http.StatusBadRequest, "That category requirement is not recognised.", draft)
 		return
 	}
 	// The order travels in a hidden field, so a refusal is the page alert.
-	sortOrder, err := parseSortOrder(r.FormValue("sort_order"))
+	sortOrder, err := parseSortOrder(draft.SortOrder)
 	if err != nil {
-		a.renderConfiguration(w, r, http.StatusBadRequest, sortOrderMessage)
+		a.renderConfigurationDraft(w, r, http.StatusBadRequest, sortOrderMessage, draft)
 		return
 	}
-	_, err = a.st.UpsertRecoverableCategory(r.Context(), auth.CurrentUser(r), id,
-		r.FormValue("name"), requiresProject, requiresCounterparty, r.FormValue("active") == "on", sortOrder)
-	if err != nil {
+	_, err = a.st.UpsertRecoverableCategory(r.Context(), auth.CurrentUser(r), draft.ID,
+		draft.Name, requiresProject, requiresCounterparty, draft.Active, sortOrder)
+	switch {
+	case errors.Is(err, store.ErrDuplicate):
+		a.renderConfigurationDraft(w, r, http.StatusBadRequest,
+			"A recoverable category named "+strings.TrimSpace(draft.Name)+" already exists. Choose another name.", draft)
+		return
+	case errors.Is(err, store.ErrValidation):
+		a.renderConfigurationDraft(w, r, http.StatusBadRequest, friendly(err), draft)
+		return
+	case err != nil:
 		a.respondStoreError(w, r, err)
 		return
 	}
@@ -206,8 +239,10 @@ func (a *App) recoverableCategoryDelete(w http.ResponseWriter, r *http.Request) 
 // configurationSave writes only the keys declared in configSections, so a
 // hand-made POST cannot add other settings. Toggles are always written (an
 // unchecked box posts nothing, which means off); other fields only when
-// posted. A number outside its configNumberRules bounds, or a payment mode the
-// app cannot record (ADM-05), is refused with 400 and nothing is saved.
+// posted. A number outside its configNumberRules bounds, a payment mode the
+// app cannot record (ADM-05), or a numbering format that would repeat issued
+// request numbers (R2-6) is refused with 400 and nothing is saved; the screen
+// is shown again with what was typed.
 func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 	values := map[string]string{}
 	for _, section := range configSections {
@@ -233,16 +268,45 @@ func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if raw, posted := values["payment_modes"]; posted {
 		if unknown := unknownPaymentModes(raw); len(unknown) > 0 {
-			a.renderConfiguration(w, r, http.StatusBadRequest,
-				"Payment modes offered: "+strings.Join(unknown, ", ")+" is not a payment mode the app can record. Use NEFT, RTGS, Bank transfer, Cheque, UPI, Cash, Card, DD (or Demand draft) or Other.")
+			a.renderConfigurationTyped(w, r, http.StatusBadRequest,
+				"Payment modes offered: "+strings.Join(unknown, ", ")+" is not a payment mode the app can record. Use NEFT, RTGS, Bank transfer, Cheque, UPI, Cash, Card, DD (or Demand draft) or Other.", values)
 			return
 		}
+	}
+	clash, err := a.numberFormatClash(r, values)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if clash != "" {
+		a.renderConfigurationTyped(w, r, http.StatusBadRequest,
+			"Request numbering: this format would make request number "+clash+" again, and that number is already issued. Change the prefix, year segment or number width so new numbers differ from the ones already issued.", values)
+		return
 	}
 	if err := a.st.SetAppSettings(r.Context(), auth.CurrentUser(r), values); err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/configuration", http.StatusSeeOther)
+}
+
+// numberFormatClash returns an issued request number that the numbering
+// format being saved would make again, or "" (R2-6). A numbering field that
+// was not posted keeps its saved value.
+func (a *App) numberFormatClash(r *http.Request, values map[string]string) (string, error) {
+	format := map[string]string{}
+	for _, key := range []string{"number_prefix", "number_year_mode", "number_width"} {
+		value, posted := values[key]
+		if !posted {
+			saved, err := a.st.AppSetting(r.Context(), key)
+			if err != nil {
+				return "", err
+			}
+			value = saved
+		}
+		format[key] = value
+	}
+	return a.st.RequestNumberClash(r.Context(), format["number_prefix"], format["number_year_mode"], format["number_width"])
 }
 
 // unknownPaymentModes lists the entries of a comma-separated "Payment modes
