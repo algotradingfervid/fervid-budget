@@ -89,6 +89,10 @@ type migration struct {
 //	v34 the "hold answered" notification rule, to the Accounts group (R2 USR-06)
 //	v35 index payments(head_id, paid_on) for a head's payments over a report
 //	    period (R3 PERF-04)
+//	v40 mail_outbox rebuilt with a 'dropped' status, request_state,
+//	    token_hash and dropped_at, and an index on (request_id, event): stale
+//	    email is dropped unsent and Retry all queues one copy per request and
+//	    event (R3-17, MAILQ)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -428,6 +432,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 33, Name: "request_invoice_key", Up: upInvoiceKey},
 	{Version: 34, Name: "hold_answered_notification", Up: upHoldAnsweredNotification},
 	{Version: 35, Name: "payments_head_paid_on_index", Up: upPaymentsHeadPaidOnIndex},
+	{Version: 40, Name: "mail_outbox_dropped", Up: upMailOutboxDropped},
 }
 
 // upPaymentsHeadPaidOnIndex is migration v35, safe to re-run. A one-head
