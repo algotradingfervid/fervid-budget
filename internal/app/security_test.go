@@ -337,7 +337,7 @@ func TestSecurityCSVAndAttachmentValidationQuotaAndContainment(t *testing.T) {
 		t.Fatal("ordinary CSV changed")
 	}
 	for _, data := range [][]byte{[]byte("%PDF-1.4\nnot a document\n%%EOF"), append([]byte(validTestPDF), []byte("<script>bad()</script>")...)} {
-		if _, err := validatedAttachmentType(bytes.NewReader(data), "file.pdf"); err == nil {
+		if _, err := validatedAttachmentType(context.Background(), bytes.NewReader(data), "file.pdf"); err == nil {
 			t.Fatal("invalid PDF accepted")
 		}
 	}

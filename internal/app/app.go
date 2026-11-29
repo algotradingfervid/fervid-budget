@@ -45,6 +45,8 @@ type App struct {
 	// authLimits counts posts to /login and its sub-pages, per client and
 	// overall, for the rate limit in securityBoundary.
 	authLimits authLimiter
+	// refusedUploads counts each user's refused uploads (refusedUploadLimit).
+	refusedUploads refusedUploadLog
 }
 
 // New builds the HTTP server.

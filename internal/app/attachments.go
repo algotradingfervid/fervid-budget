@@ -17,6 +17,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/store"
@@ -206,6 +208,13 @@ func (a *App) stageUploadedAttachment(r *http.Request) (*store.AttachmentInput, 
 	}
 	limit := limitMB << 20
 	tooLarge := fmt.Errorf("%w: files must be %d MiB or smaller. Choose the attachment again after correcting it", store.ErrValidation, limitMB)
+	// Every upload is counted as refused until its file passes the checks,
+	// so parallel uploads cannot all start before any of them is counted,
+	// and one cut short (the client gone) still counts.
+	release, ok := a.refusedUploads.reserve(auth.CurrentUser(r).ID, time.Now())
+	if !ok {
+		return nil, "", fmt.Errorf("%w: %d of your attachments were refused in the last hour, so no more can be checked for now. Try again later, or ask an administrator", store.ErrValidation, refusedUploadLimit)
+	}
 	if header.Size > limit {
 		return nil, "", tooLarge
 	}
@@ -218,6 +227,7 @@ func (a *App) stageUploadedAttachment(r *http.Request) (*store.AttachmentInput, 
 	if size > limit {
 		return nil, "", tooLarge
 	}
+	release()
 	a.uploadMu.Lock()
 	defer a.uploadMu.Unlock()
 	uploaded, err := a.st.RecentUploadBytes(r.Context(), auth.CurrentUser(r).ID)
@@ -285,7 +295,7 @@ func checkAndEncodeAttachment(r *http.Request, file io.ReadSeeker, filename stri
 		return "", nil, 0, r.Context().Err()
 	}
 	defer func() { <-decodeSlots }()
-	mimeType, err := validatedAttachmentType(file, filename)
+	mimeType, err := validatedAttachmentType(r.Context(), file, filename)
 	if err != nil {
 		return "", nil, 0, err
 	}
@@ -294,6 +304,64 @@ func checkAndEncodeAttachment(r *http.Request, file io.ReadSeeker, filename stri
 		return "", nil, 0, fmt.Errorf("prepare attachment: %w", err)
 	}
 	return mimeType, content, size, nil
+}
+
+// refusedUploadLimit is how many of one person's uploads may be refused in
+// any hour (R3-11). After that their uploads are refused before any checking,
+// so repeating a file that is costly to check and then refused cannot tie up
+// the server.
+const refusedUploadLimit = 20
+
+// refusedUploadLog holds, per user, the times of their refused uploads in
+// the last hour. It is kept in memory: a restart forgets it, which only gives
+// back an hour's allowance. It is safe for concurrent use.
+type refusedUploadLog struct {
+	mu    sync.Mutex
+	times map[int64][]time.Time
+}
+
+// recent drops userID's refusals older than an hour and returns the rest.
+// The caller holds l.mu.
+func (l *refusedUploadLog) recent(userID int64, now time.Time) []time.Time {
+	kept := l.times[userID][:0]
+	for _, t := range l.times[userID] {
+		if now.Sub(t) < time.Hour {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) == 0 {
+		delete(l.times, userID)
+		return nil
+	}
+	l.times[userID] = kept
+	return kept
+}
+
+// reserve checks and records together, under one lock, an upload by userID
+// at now as refused. ok is false, and nothing is recorded, when userID already
+// has refusedUploadLimit refusals in the hour before now. Calling release
+// takes the record back, for an upload whose file passed the checks.
+func (l *refusedUploadLog) reserve(userID int64, now time.Time) (release func(), ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.recent(userID, now)) >= refusedUploadLimit {
+		return nil, false
+	}
+	if l.times == nil {
+		l.times = make(map[int64][]time.Time)
+	}
+	l.times[userID] = append(l.times[userID], now)
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		times := l.times[userID]
+		for i, t := range times {
+			if t.Equal(now) {
+				l.times[userID] = append(times[:i], times[i+1:]...)
+				return
+			}
+		}
+	}, true
 }
 
 // userUploadQuota is how many bytes of attachments one person may upload in
