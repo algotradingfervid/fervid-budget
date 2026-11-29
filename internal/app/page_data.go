@@ -271,7 +271,10 @@ type PageData struct {
 	NotifOffset   int
 	NotifSettings []store.NotificationSetting
 	MailCfg       store.MailSettings
-	NotifFields   []string
+	// MailPortText is a refused SMTP port exactly as typed, shown in place of
+	// MailCfg.SMTPPort when it was not a number.
+	MailPortText string
+	NotifFields  []string
 	// FailedMailCount is how many emails the mail worker gave up on, and
 	// FailedMail the newest of them, for the rules screen.
 	FailedMailCount int

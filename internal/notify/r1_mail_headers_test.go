@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"fervidbudget/internal/store"
 )
@@ -30,7 +31,7 @@ func TestR1MailSenderNameCannotInjectAHeader(t *testing.T) {
 		t.Fatalf("formatFrom = %q, want Fervid Budget <no@reply.test>", got)
 	}
 
-	wire := buildRFC822(Message{From: "Fervid\r\nBcc: spy@evil.test <no@reply.test>", To: []string{"a@test\r\nBcc: spy2@evil.test"}, Subject: "s", Body: "b"})
+	wire := buildRFC822(Message{From: "Fervid\r\nBcc: spy@evil.test <no@reply.test>", To: []string{"a@test\r\nBcc: spy2@evil.test"}, Subject: "s", Body: "b"}, time.Now(), "<t@x.test>")
 	for _, line := range strings.Split(wire, "\r\n") {
 		if strings.HasPrefix(line, "Bcc:") {
 			t.Fatalf("an injected header reached the wire:\n%s", wire)

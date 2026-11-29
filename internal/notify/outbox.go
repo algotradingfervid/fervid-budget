@@ -47,11 +47,23 @@ func (s *Service) enqueue(ctx context.Context, event string, req store.Request, 
 	}, time.Now()); err != nil {
 		return err
 	}
+	s.WakeMailWorker()
+	return nil
+}
+
+// WakeMailWorker asks the mail worker to run a pass now rather than on its
+// next tick, as after an admin retries failed emails.
+func (s *Service) WakeMailWorker() {
 	select {
 	case s.wake <- struct{}{}:
 	default: // a wake-up is already pending
 	}
-	return nil
+}
+
+// QueueMail queues an email that is about no request (a password-reset link)
+// for the mail worker, so the caller never waits on the mail server.
+func (s *Service) QueueMail(ctx context.Context, event string, msg Message) error {
+	return s.enqueue(ctx, event, store.Request{}, msg)
 }
 
 // DeliverQueuedMail first queues again any email a crashed process left
