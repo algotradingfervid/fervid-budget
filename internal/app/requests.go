@@ -724,7 +724,7 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 		return PageData{}, err
 	}
 	data := PageData{Title: title, Request2: req, Thread: thread, RequestAtts: atts,
-		MayAskCancellation: a.mayAskCancellation(auth.CurrentUser(r), req)}
+		MayAskCancellation: a.mayAskCancellation(auth.CurrentUser(r), req), MayHold: a.mayHold(r, req), MayUnhold: a.mayUnhold(r, req), MayCloseBalance: a.mayCloseBalance(r, req)}
 	data.RequestRevision, err = a.st.RequestEditRevision(r.Context(), req)
 	if err != nil {
 		return PageData{}, err

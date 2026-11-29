@@ -39,7 +39,7 @@ import {
   admin as adminUser,
   approverFor,
   capturePageErrors,
-  createApprovedRequest,
+  createApprovedRequest as createApprovedRequestBy,
   createApproverUser,
   login,
   settlePayment,
@@ -67,6 +67,32 @@ const RESERVED = 'With Accounts';
 interface Ref {
   number: string;
   id: number;
+}
+
+// The admin is this file's accountant, and nobody pays a request they raised
+// (ruling R3-5). So every request here is raised by one Requester of its own,
+// signed in once, and approved by the run's Manager as before.
+let raiserSession: Promise<{ page: Page; name: string }> | null = null;
+
+/** The Requester who raises this file's requests, signed in once. */
+async function raiser(adminPage: Page, runId: string) {
+  if (!raiserSession) {
+    const browser = adminPage.context().browser();
+    if (!browser) throw new Error('raiser needs a browser-backed context');
+    raiserSession = asRole(adminPage, browser, runId, ['Requester'], 'raiser').then(session => ({
+      page: session.page,
+      name: session.subject.name
+    }));
+  }
+  return raiserSession;
+}
+
+async function createApprovedRequest(
+  page: Page,
+  runId: string,
+  opts: { amount: string; payee?: string; neededBy?: string; head?: string }
+): Promise<Ref> {
+  return createApprovedRequestBy(page, runId, { ...opts, raiseAs: (await raiser(page, runId)).page });
 }
 
 interface Session {
@@ -282,46 +308,48 @@ async function createApprovedRecoverable(
   amount: string
 ): Promise<Ref> {
   const approver = await createApproverUser(adminPage, `rec-${category}-${runId}`);
+  // Raised by this file's Requester, so the admin may pay it (ruling R3-5).
+  const form = (await raiser(adminPage, runId)).page;
 
   const advance = category === 'employee_advance';
-  await adminPage.goto(advance ? '/requests/new?type=employee_advance' : '/requests/new?type=recoverable');
-  await adminPage.getByLabel('Short title').fill(`Deposit ${category} ${runId}`);
+  await form.goto(advance ? '/requests/new?type=employee_advance' : '/requests/new?type=recoverable');
+  await form.getByLabel('Short title').fill(`Deposit ${category} ${runId}`);
   await expect(
-    adminPage.locator('input[name="treatment"][value="recoverable"]'),
+    form.locator('input[name="treatment"][value="recoverable"]'),
     'both forms open on the recoverable treatment'
   ).toHaveCount(1);
   if (!advance) {
     // Choosing a category swaps #form-fields. The reliable signal is the
     // server-rendered `selected` attribute: before the swap no option carries
     // one, because the first render had no category to select.
-    await adminPage.locator('#rcategory').selectOption(category);
+    await form.locator('#rcategory').selectOption(category);
     await expect(
-      adminPage.locator(`#rcategory option[value="${category}"]`),
+      form.locator(`#rcategory option[value="${category}"]`),
       'and the swap comes back with the category selected server-side'
     ).toHaveAttribute('selected', '');
-    await adminPage.locator('#payee').fill(`Counterparty ${runId}`);
+    await form.locator('#payee').fill(`Counterparty ${runId}`);
   }
   await expect(
-    adminPage.locator('#rproject'),
+    form.locator('#rproject'),
     `${category} requires no project, so the link is optional and left empty`
   ).not.toHaveAttribute('aria-required', 'true');
-  await expect(adminPage.locator('#head'), 'no head selector anywhere on the form').toHaveCount(0);
+  await expect(form.locator('#head'), 'no head selector anywhere on the form').toHaveCount(0);
 
-  await adminPage.getByLabel('Expected return date').fill('2027-03-31');
+  await form.getByLabel('Expected return date').fill('2027-03-31');
   if (category === 'icd' || category === 'security_deposit') {
-    await adminPage.getByLabel('Counterparty company').fill(`Counterparty ${runId}`);
+    await form.getByLabel('Counterparty company').fill(`Counterparty ${runId}`);
   }
-  await adminPage.getByLabel('Repayment or refund terms').fill(`Refundable on completion ${runId}`);
-  await adminPage.getByLabel('Amount').fill(amount);
-  if (advance) await adminPage.getByLabel('What the money is for').fill(`Site deposit ${runId}`);
-  await adminPage.getByLabel('Purpose').fill(`Recoverable ${category} for ${runId}.`);
-  await adminPage.getByLabel('Approver').selectOption({ label: approver.name });
-  await adminPage.getByRole('button', { name: 'Submit request' }).click();
-  await expect(adminPage, 'one POST creates, numbers and submits it').toHaveURL(
+  await form.getByLabel('Repayment or refund terms').fill(`Refundable on completion ${runId}`);
+  await form.getByLabel('Amount').fill(amount);
+  if (advance) await form.getByLabel('What the money is for').fill(`Site deposit ${runId}`);
+  await form.getByLabel('Purpose').fill(`Recoverable ${category} for ${runId}.`);
+  await form.getByLabel('Approver').selectOption({ label: approver.name });
+  await form.getByRole('button', { name: 'Submit request' }).click();
+  await expect(form, 'one POST creates, numbers and submits it').toHaveURL(
     /\/requests\/\d+\/submitted$/
   );
-  const id = Number(new URL(adminPage.url()).pathname.split('/')[2]);
-  const number = (await adminPage.locator('.rh-no').first().innerText()).trim();
+  const id = Number(new URL(form.url()).pathname.split('/')[2]);
+  const number = (await form.locator('.rh-no').first().innerText()).trim();
 
   const context = await browser.newContext({ viewport: adminPage.viewportSize() ?? undefined });
   try {
@@ -557,7 +585,8 @@ test.describe('D · reservation entry points and the linkable set', () => {
   test('TC-D-008/009 — the picker search finds a request by number and by requester', async ({ browser }) => {
     const c = await corpus(browser);
     expect(await pickerOptions(c.admin, c.open.number), 'by request number').toContain(c.open.number);
-    expect(await pickerOptions(c.admin, 'Fervid Admin'), 'by the requester who raised it').toContain(c.open.number);
+    const raisedBy = (await raiser(c.admin, c.runId)).name;
+    expect(await pickerOptions(c.admin, raisedBy), 'by the requester who raised it').toContain(c.open.number);
     expect(
       await pickerOptions(c.admin, `no-such-requester-${c.runId}`),
       'and a search that matches nothing says so rather than listing everything'
@@ -2463,8 +2492,10 @@ test.describe('D · recoverable settlements and the settlement gates', () => {
         await page.goto('/notifications?scope=all');
         return Number(await page.locator('.segmented a[href="/notifications?scope=all"] .n').innerText());
       };
+      // The requester is this file's raiser (ruling R3-5), not the admin.
+      const requesterPage = (await raiser(adminPage, runId)).page;
       const approverBefore = await count(approverPage);
-      const requesterBefore = await count(adminPage);
+      const requesterBefore = await count(requesterPage);
 
       const released = await probePost(adminPage, `/requests/${request.id}/release`, {
         confirm: 'on',
@@ -2473,7 +2504,7 @@ test.describe('D · recoverable settlements and the settlement gates', () => {
       expect(released.status, 'the release itself succeeds').toBe(303);
 
       expect(
-        [(await count(approverPage)) - approverBefore, (await count(adminPage)) - requesterBefore],
+        [(await count(approverPage)) - approverBefore, (await count(requesterPage)) - requesterBefore],
         'both people the screen names must actually be told, in app or by email'
       ).toEqual([1, 1]);
     } finally {

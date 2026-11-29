@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, capturePageErrors, createApprovedRequest, createDataEntryUser, login, settlePayment, thisMonth, today } from './fixtures';
+import { test, expect, capturePageErrors, createApprovedRequest, createDataEntryUser, login, payerPage, settlePayment, thisMonth, today } from './fixtures';
 
 test.describe('authentication, permissions, and navigation', () => {
   test('admin can log in, traverse primary navigation, and log out without browser errors', async ({ adminPage }) => {
@@ -135,8 +135,10 @@ test.describe('payments, budgets, locks, exports, and accessibility', () => {
     expect(errors).toEqual([]);
   });
 
-  test('payment validation retains every typed value and recovers before confirmation', async ({ adminPage, runId }) => {
-    const request = await createApprovedRequest(adminPage, runId, { amount: '5000.00' });
+  test('payment validation retains every typed value and recovers before confirmation', async ({ adminPage: admin, runId }) => {
+    const request = await createApprovedRequest(admin, runId, { amount: '5000.00' });
+    // The admin raised it, so an accountant pays it (ruling R3-5).
+    const adminPage = await payerPage(admin);
     await adminPage.goto(`/requests/${request.id}`);
     await adminPage.getByRole('button', { name: 'Record payment', exact: true }).click();
     const amount = adminPage.getByLabel('Amount actually paid');
@@ -166,6 +168,7 @@ test.describe('payments, budgets, locks, exports, and accessibility', () => {
     await adminPage.getByRole('button', { name: 'Confirm and save payment' }).click();
     await expect(adminPage).toHaveURL(/\/payments\/\d+$/);
     await expect(adminPage.getByText(`UTR-${runId}`, { exact: true })).toBeVisible();
+    await adminPage.context().close();
   });
 
   test('the primary grid is keyboard reachable and has no detectable axe violations', async ({ adminPage }) => {

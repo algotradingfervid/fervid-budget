@@ -88,7 +88,9 @@
         <td class="num" data-label="Amount">{{if or (eq .Status "approved") (eq .Status "processing")}}{{money (sub (approvedOf .) .PaidAmount)}}<span class="t-sub">remaining approved</span>{{else}}{{money (approvedOf .)}}{{end}}</td>
         <td data-label="Needed by">{{if .NeededBy}}{{dateLong .NeededBy}}{{else}}—{{end}}</td>
         <td data-label="Status">{{if .Urgent}}<span class="pill urgent">Urgent</span> {{end}}<span class="pill approved">Approved</span></td>
-        <td class="c" data-label="Action">{{if $.Perms.Can "reservation" "reserve"}}
+        {{/* Whoever raised or approved a request may not take it (ruling R3-5). */}}
+        <td class="c" data-label="Action">{{if .RaisedOrApprovedBy $.User.ID}}<a class="btn small outline" href="/requests/{{.ID}}">View</a> <span class="t-sub">You raised or approved it</span>
+          {{else if $.Perms.Can "reservation" "reserve"}}
             <form method="post" action="/requests/{{.ID}}/record-payment">
               <input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small primary" type="submit">Take for processing</button>
             </form>

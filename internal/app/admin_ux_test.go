@@ -189,7 +189,7 @@ func TestVendorModesValidationHistoryAndBackupHelp(t *testing.T) {
 func TestPaymentEntryUsesConfiguredVendorDefaultAndProtectsDestination(t *testing.T) {
 	s := newAppTestServer(t)
 	actor, head := s.seedHead("ModeUX")
-	reqID, vendorID := s.seedVendorRequest(771, actor.ID, actor.ID, head, 10000, "Mode Supplier")
+	reqID, vendorID := s.seedVendorRequest(771, s.accountsR3Raiser(), s.accountsR3Approver(), head, 10000, "Mode Supplier")
 	if _, err := s.st.DB().Exec(`UPDATE vendors SET default_payment_mode='UPI',upi_id='private-supplier@upi',bank_account_number='654321123' WHERE id=?`, vendorID); err != nil {
 		t.Fatal(err)
 	}

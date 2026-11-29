@@ -321,16 +321,13 @@ func (a *App) appliedDeductions(r *http.Request, req store.Request) ([]Deduction
 }
 
 // assigneeOptions orders the picker: colleagues by fewest open requests (the
-// store's order), the reader last as "You" (N5). The requester of a request
-// paid on a verbal approval is left out: they may not pay it. So is anyone
-// who could not see the request (ruling R2-2), as the store would refuse them.
+// store's order), the reader last as "You" (N5). Anyone canWorkTheQueue
+// refuses is left out, as the store would refuse them: who cannot see the
+// request (ruling R2-2), and who raised or approved it (ruling R3-5).
 func (a *App) assigneeOptions(r *http.Request, u store.User, req store.Request, cands []store.AssigneeLoad) []AssigneeOption {
 	var out []AssigneeOption
 	var you *AssigneeOption
 	for _, c := range cands {
-		if verbalReviewable(req) && c.User.ID == req.RequesterID {
-			continue
-		}
 		if !canWorkTheQueue(a.auth, c.User, req) {
 			continue
 		}

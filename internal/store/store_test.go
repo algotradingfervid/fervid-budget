@@ -703,7 +703,10 @@ func TestRecoverableSettlementNeedsNoHead(t *testing.T) {
 	if err := s.ApproveRequest(ctx, mgr, reqID, 500000, ""); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	if err := s.ReserveRequest(ctx, mgr, reqID); err != nil {
+	// Accounts pays it: nobody pays a request they raised or approved (ruling
+	// R3-5).
+	payer := seedUser(t, s, "payer@example.com", "Pat Payer", "admin")
+	if err := s.ReserveRequest(ctx, payer, reqID); err != nil {
 		t.Fatalf("reserve: %v", err)
 	}
 	// A budget payment in the same month, so the grid assertion below has a
@@ -715,7 +718,7 @@ func TestRecoverableSettlementNeedsNoHead(t *testing.T) {
 		t.Fatal(err)
 	}
 	// head_id=0 is exactly what the entry screen's hidden input posts.
-	payID, err := historicalSettlement(ctx, s, mgr, reqID, PaymentInput{
+	payID, err := historicalSettlement(ctx, s, payer, reqID, PaymentInput{
 		HeadID: 0, PaidOn: "2026-07-20", Amount: 500000, VendorPayee: "whatever the form carried",
 	}, "settled", "", nil)
 	if err != nil {

@@ -215,6 +215,10 @@ type PageData struct {
 	// cancelled (mayAskCancellation): the request page's one rule for its
 	// Request cancellation button and the lock banner's offer.
 	MayAskCancellation bool
+	// MayHold, MayUnhold and MayCloseBalance are whether the reader may put
+	// Request2 on hold or lift it (ruling R3-10), or close its unpaid balance
+	// (ruling R3-3): the request page's one rule for each button and sheet.
+	MayHold, MayUnhold, MayCloseBalance bool
 	// RecCategory is the recoverable category the form is on. Its Requires
 	// flags decide whether the project and counterparty fields are shown.
 	RecCategory store.RecoverableCategory

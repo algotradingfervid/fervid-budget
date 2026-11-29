@@ -117,9 +117,9 @@ func TestLesserScreensShareTheStatusPill(t *testing.T) {
 // notification link.
 func TestManagerHomeAndApprovalsQueueListPartialReviews(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Partials")
+	_, headID := s.seedHead("Partials")
 	manager := s.seedRoleUser("kavita@example.test", "Kavita Rao", "KavitaPass1234", "Manager")
-	reqID := s.seedApprovedRequest(1, admin.ID, manager.ID, headID, 9500000)
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), manager.ID, headID, 9500000)
 	s.loginAdmin()
 	s.recordPartial(reqID, headID, 6000000)
 
@@ -173,8 +173,8 @@ func TestRequestDetailOffersRecordPaymentToAccounts(t *testing.T) {
 // happened.
 func TestPaymentSavedBannerAppearsOnlyAfterTheConfirmingPost(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Banner")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 550000)
+	_, headID := s.seedHead("Banner")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 550000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	form := url.Values{"submission_key": {"saved-banner-fixture"}, "request_id": {strconvFormat(reqID)}, "head_id": {strconvFormat(headID)}, "paid_on": {"2026-07-23"},
@@ -224,8 +224,8 @@ func TestPaymentSavedBannerAppearsOnlyAfterTheConfirmingPost(t *testing.T) {
 // the same anchors still navigate.
 func TestSettlementSheetClosersDismissInPlaceOnTheHtmxPath(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Sheet")
-	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 5000000)
+	_, headID := s.seedHead("Sheet")
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 5000000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	form := url.Values{"amount": {"45000.00"}, "paid_on": {"2026-07-23"}, "payment_mode": {"bank_transfer"}, "reference_no": {"UTR-A-001"}}
@@ -265,9 +265,9 @@ func TestProcessingRequestNamesTheHolderEverywhere(t *testing.T) {
 // The status never changes.
 func TestConcernDisplaysAsUnderDiscussionUntilAccountsAnswers(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Concern")
+	_, headID := s.seedHead("Concern")
 	manager := s.seedRoleUser("kavita@example.test", "Kavita Rao", "KavitaPass1234", "Manager")
-	reqID := s.seedApprovedRequest(1, admin.ID, manager.ID, headID, 9500000)
+	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), manager.ID, headID, 9500000)
 	s.loginAdmin()
 	s.recordPartial(reqID, headID, 6000000)
 
@@ -422,7 +422,7 @@ func TestStaleSettlementConfirmationShowsCurrentHolderAndCannotResubmit(t *testi
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("StaleConfirm")
 	next := s.seedRoleUser("new-owner@example.test", "New Accounts Owner", "NextPass1234", "Accounts")
-	id := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 12345)
+	id := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 12345)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", id), url.Values{}), http.StatusSeeOther)
 	form := url.Values{"request_id": {strconvFormat(id)}, "head_id": {strconvFormat(headID)}, "amount": {"123.45"}, "paid_on": {"2026-07-23"}, "payment_mode": {"bank_transfer"}, "reference_no": {"STALE-REF-123"}, "remarks": {"Keep this processing note"}, "settlement": {"settled"}}

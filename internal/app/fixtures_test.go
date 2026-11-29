@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -131,6 +132,61 @@ func seedThirdApprover(t *testing.T, s *appTestServer) int64 {
 func (s *appTestServer) seedColleague(email, name, password string) store.User {
 	s.t.Helper()
 	return s.seedUser(email, name, password, "admin", "")
+}
+
+// accountsR3Raiser is a stand-in requester, created once per server, so a
+// request the signed-in accountant pays was raised by somebody else (ruling
+// R3-5: nobody pays a request they raised or approved). It returns their id.
+func (s *appTestServer) accountsR3Raiser() int64 {
+	s.t.Helper()
+	return s.accountsR3StandIn("r3.raiser@example.test", "Stand-in Requester", "Requester")
+}
+
+// accountsR3Approver is a stand-in approver, created once per server, so a
+// request the signed-in accountant pays was approved by somebody else (R3-5).
+func (s *appTestServer) accountsR3Approver() int64 {
+	s.t.Helper()
+	return s.accountsR3StandIn(accountsR3ApproverEmail, "Stand-in Approver", "Manager")
+}
+
+// accountsR3LoginApprover signs in as the stand-in approver, for the decisions
+// that belong to a request's own manager (accepting a partial, say).
+func (s *appTestServer) accountsR3LoginApprover() {
+	s.t.Helper()
+	s.accountsR3Approver()
+	s.login(accountsR3ApproverEmail, accountsR3StandInPassword)
+}
+
+// accountsR3LoginPayer signs in as a stand-in accountant (an admin-legacy
+// colleague, created once per server) for tests where the bootstrap admin
+// raised or approved the request and so may not pay it (R3-5).
+func (s *appTestServer) accountsR3LoginPayer() store.User {
+	s.t.Helper()
+	u, err := s.st.UserByEmail(s.ctx, accountsR3PayerEmail)
+	if errors.Is(err, store.ErrNotFound) {
+		u, err = s.seedColleague(accountsR3PayerEmail, "Stand-in Payer", accountsR3StandInPassword), nil
+	}
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.login(accountsR3PayerEmail, accountsR3StandInPassword)
+	return u
+}
+
+const (
+	accountsR3ApproverEmail   = "r3.approver@example.test"
+	accountsR3PayerEmail      = "r3.payer@example.test"
+	accountsR3StandInPassword = "StandInPass123"
+)
+
+func (s *appTestServer) accountsR3StandIn(email, name, role string) int64 {
+	s.t.Helper()
+	if u, err := s.st.UserByEmail(s.ctx, email); err == nil {
+		return u.ID
+	} else if !errors.Is(err, store.ErrNotFound) {
+		s.t.Fatal(err)
+	}
+	return s.seedRoleUser(email, name, accountsR3StandInPassword, role).ID
 }
 
 // seedProbeUser creates an active user whose single role carries exactly the
@@ -432,11 +488,11 @@ func historicalSettlement(ctx context.Context, s *store.Store, actor store.User,
 
 // settleOneRequest seeds an approved request, reserves it and records one
 // payment against it through the screens, as the signed-in accountant. It
-// returns the request and the payment it produced.
+// returns the request and the payment it produced. The request is raised and
+// approved by stand-ins, since nobody pays their own (ruling R3-5).
 func (s *appTestServer) settleOneRequest(seq int, headID, amount int64, paid, settlement, paidOn string) (int64, int64) {
 	s.t.Helper()
-	admin := s.admin()
-	reqID := s.seedApprovedRequest(seq, admin.ID, admin.ID, headID, amount)
+	reqID := s.seedApprovedRequest(seq, s.accountsR3Raiser(), s.accountsR3Approver(), headID, amount)
 	requireStatus(s.t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	form := url.Values{
 		"request_id": {strconvFormat(reqID)}, "head_id": {strconvFormat(headID)},

@@ -5,6 +5,7 @@ import {
   createApproverUser,
   approveInFull,
   createApprovedRequest,
+  payerPage,
   settlePayment,
   capturePageErrors,
   today,
@@ -952,6 +953,8 @@ test.describe('TC-E — Recoverables', () => {
       { category: 'other', opts: {} }
     ];
     const outcomes: Array<{ category: string; status: number; body: string }> = [];
+    // The admin raises them, so an accountant pays them (ruling R3-5).
+    const pay = await payerPage(adminPage);
     for (const c of cases) {
       const { id } = await raiseAndApproveRecoverable(adminPage, runId, approver, {
         category: c.category,
@@ -960,9 +963,10 @@ test.describe('TC-E — Recoverables', () => {
         notes: 'Refund on award',
         ...c.opts
       });
-      const settle = await attemptSettleRecoverable(adminPage, id, '50000');
+      const settle = await attemptSettleRecoverable(pay, id, '50000');
       outcomes.push({ category: c.category, status: settle.status, body: settle.body });
     }
+    await pay.context().close();
     // Every category is driven before any assertion runs, and the outcomes are
     // printed, so one run reports all five rather than stopping at the first.
     console.log('One settlement attempt per recoverable category:', JSON.stringify(outcomes.map(o => ({ category: o.category, status: o.status }))));

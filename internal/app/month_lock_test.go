@@ -50,7 +50,7 @@ func TestARequestCannotBeApprovedIntoALockedMonth(t *testing.T) {
 // accountant fills in the form.
 func TestTheLockedMonthFamilyConfirmsItselfAndWarnsInAdvance(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, headID := s.seedHead("Lock family")
+	_, headID := s.seedHead("Lock family")
 	requester := s.seedRequester("lockui@example.test", "Lock Requester", "LockUIPass1234")
 	month := currentMonthForTest()
 
@@ -66,7 +66,7 @@ func TestTheLockedMonthFamilyConfirmsItselfAndWarnsInAdvance(t *testing.T) {
 	}
 
 	// The entry screen says so before the accountant types anything.
-	id := s.seedApprovedRequest(997, requester.ID, admin.ID, headID, 100000)
+	id := s.seedApprovedRequest(997, requester.ID, s.accountsR3Approver(), headID, 100000)
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", id), url.Values{}), http.StatusSeeOther)
 	entry := s.get(fmt.Sprintf("/payments/new?request=%d", id))
 	if !strings.Contains(entry, `class="locked"`) {

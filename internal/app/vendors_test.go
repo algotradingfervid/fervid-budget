@@ -15,7 +15,7 @@ import (
 func TestNEFTIdentitySurvivesConfiguredEntryPreviewSaveAndReceipt(t *testing.T) {
 	s := newAppTestServer(t)
 	actor, head := s.seedHead("NEFT fidelity")
-	reqID, vendorID := s.seedVendorRequest(987, actor.ID, actor.ID, head, 12345, "NEFT Supplier Legal")
+	reqID, vendorID := s.seedVendorRequest(987, s.accountsR3Raiser(), s.accountsR3Approver(), head, 12345, "NEFT Supplier Legal")
 	if _, err := s.st.DB().Exec(`UPDATE vendors SET default_payment_mode='NEFT' WHERE id=?`, vendorID); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestVendorListTotalsCountRealWorkAndSurviveARename(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("VendorTotals")
 	const vendorName = "Sundaram Electricals Pvt Ltd"
-	reqID, vendorID := s.seedVendorRequest(1, admin.ID, admin.ID, headID, 910000, vendorName)
+	reqID, vendorID := s.seedVendorRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 910000, vendorName)
 	// A second request against the same vendor, left pending, so the open count
 	// still has something to count once the first one is paid.
 	s.insertRequest(t, map[string]any{

@@ -219,9 +219,9 @@ func TestR2DeactOutsideBudgetChargeTo(t *testing.T) {
 		"number": requestNumber(993), "status": "approved", "treatment": "budget", "type": "statutory",
 		"statutory_category": "tds", "statutory_period": "2026-10", "amount": int64(100000), "approved_amount": int64(100000),
 		"purpose": "TDS for October", "short_title": "TDS for October", "vendor_payee": "Income Tax Department",
-		"requester_id": requester.ID, "manager_id": admin.ID, "approved_by": admin.ID, "approved_at": sqlNow, "submitted_at": sqlNow,
+		"requester_id": requester.ID, "manager_id": s.accountsR3Approver(), "approved_by": s.accountsR3Approver(), "approved_at": sqlNow, "submitted_at": sqlNow,
 	})
-	budget := s.seedApprovedRequest(994, requester.ID, admin.ID, headID, 100000)
+	budget := s.seedApprovedRequest(994, requester.ID, s.accountsR3Approver(), headID, 100000)
 	for _, id := range []int64{tds, budget} {
 		if err := s.st.ReserveRequest(s.ctx, admin, id); err != nil {
 			t.Fatal(err)

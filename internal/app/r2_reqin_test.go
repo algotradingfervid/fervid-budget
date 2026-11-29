@@ -136,9 +136,9 @@ func r2ReqinIDFrom(t *testing.T, location string) int64 {
 // real one is stored without them.
 func TestR2ReqinInvisibleReferenceIsRefused(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, head := s.seedHead("R2 REQIN reference")
+	_, head := s.seedHead("R2 REQIN reference")
 	s.loginAdmin()
-	id := s.seedApprovedRequest(1, admin.ID, admin.ID, head, 101)
+	id := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), head, 101)
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", id), url.Values{}), http.StatusSeeOther)
 	form := url.Values{"request_id": {strconvFormat(id)}, "amount": {"1.01"}, "paid_on": {"2026-06-15"}, "payment_mode": {"neft"}, "settlement": {"settled"}, "reference_no": {"\u200b\u200b"}}
 	resp := s.postPayment(form)
