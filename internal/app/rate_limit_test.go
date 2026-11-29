@@ -12,6 +12,7 @@ import (
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/config"
+	"fervidbudget/internal/notify"
 	"fervidbudget/internal/store"
 )
 
@@ -89,7 +90,7 @@ func TestPasswordResetThrottleKeysOnForwardedClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	mailer := &resetTestMailer{}
-	a := &App{cfg: cfg, st: s.st, auth: am, log: slog.Default(), mailer: mailer,
+	a := &App{cfg: cfg, st: s.st, auth: am, log: slog.Default(), mailer: mailer, notify: notify.NewService(s.st, mailer),
 		tpl: template.Must(template.New("test").Parse(`{{define "login_help"}}{{.Notice}}{{end}}`))}
 	actor := s.admin()
 	if err := s.st.SetMailSettings(s.ctx, actor, store.MailSettings{SMTPHost: "localhost", SMTPFromAddr: "noreply@example.test", BaseURL: "https://budget.example.test"}); err != nil {
@@ -103,6 +104,14 @@ func TestPasswordResetThrottleKeysOnForwardedClient(t *testing.T) {
 		req.Header.Set("X-Forwarded-For", client)
 		a.passwordResetRequest(httptest.NewRecorder(), req)
 	}
+	// The reset email is queued in the outbox (QUA-01); count what was queued.
+	queued := func() int {
+		var n int
+		if err := s.st.DB().QueryRow(`SELECT COUNT(*) FROM mail_outbox WHERE event=?`, store.MailEventPasswordReset).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
 
 	// The first client uses up its allowance on unknown addresses, then asks
 	// for a real account: that request is throttled, so no email goes out.
@@ -110,13 +119,13 @@ func TestPasswordResetThrottleKeysOnForwardedClient(t *testing.T) {
 		send("203.0.113.10", fmt.Sprintf("nobody%d@example.test", i))
 	}
 	send("203.0.113.10", s.cfg.AdminEmail)
-	if len(mailer.messages) != 0 {
-		t.Fatalf("throttled client still got %d reset email(s)", len(mailer.messages))
+	if n := queued(); n != 0 {
+		t.Fatalf("throttled client still got %d reset email(s)", n)
 	}
 
 	// A different client behind the same proxy has its own allowance.
 	send("203.0.113.20", s.cfg.AdminEmail)
-	if len(mailer.messages) != 1 {
-		t.Fatalf("second client behind the proxy got %d reset emails, want 1 (shared throttle bucket)", len(mailer.messages))
+	if n := queued(); n != 1 {
+		t.Fatalf("second client behind the proxy got %d reset emails, want 1 (shared throttle bucket)", n)
 	}
 }

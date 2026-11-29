@@ -77,7 +77,12 @@ func (a *App) months(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	data.TargetMonth = defaultTargetMonth(data.MonthPlans)
+	latest, err := a.st.LatestPlannedMonth(r.Context())
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	data.TargetMonth = defaultTargetMonth(latest)
 	data.SourceMonth = previousMonth(data.TargetMonth)
 	a.render(w, r, "months", data)
 }
@@ -261,18 +266,13 @@ func lockErrorMessage(code, month string) string {
 }
 
 // defaultTargetMonth is the month the "new month" form suggests: the month
-// after the newest plan, or the current month if that is later. A month listed
-// only because it is locked is not a plan and does not move the suggestion.
-func defaultTargetMonth(plans []store.MonthPlan) string {
+// after latest, the newest month with a plan, a budget or a payment
+// (store.LatestPlannedMonth; a lock alone does not count), or the current
+// month if that is later.
+func defaultTargetMonth(latest string) string {
 	now := currentMonth()
-	for _, p := range plans {
-		if p.LockOnly {
-			continue
-		}
-		if p.Month < now {
-			return now
-		}
-		return shiftMonth(p.Month, 1)
+	if latest == "" || latest < now {
+		return now
 	}
-	return now
+	return shiftMonth(latest, 1)
 }

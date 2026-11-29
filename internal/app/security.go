@@ -5,6 +5,9 @@ package app
 // client address used for rate limits and the public static-file allowlist.
 
 import (
+	"errors"
+	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/netip"
@@ -17,6 +20,91 @@ import (
 // maxRequestBodyBytes is the body cap for file uploads: the 20 MiB attachment
 // limit plus room for the other form fields.
 const maxRequestBodyBytes int64 = 21 << 20
+
+// maxFormTextBytes caps a form's text: the whole body of an ordinary form, and
+// every part but the file of a multipart one (R2-7), so sending a form as
+// multipart is no way around the cap.
+const maxFormTextBytes int64 = 64 << 10
+
+// errFormTextTooLarge refuses a multipart form whose text passes
+// maxFormTextBytes.
+var errFormTextTooLarge = errors.New("form text too large")
+
+// parseCappedMultipart parses a multipart form as ParseMultipartForm does, but
+// holds its text to maxFormTextBytes while the body streams in: the query
+// string, then each text part's name and value. A text part is copied only up
+// to the cap, so an oversized one is refused (errFormTextTooLarge) before it
+// is held in memory. The parts are passed on through a pipe to ReadForm, which
+// stores the files exactly as ParseMultipartForm would.
+func parseCappedMultipart(r *http.Request) error {
+	if err := r.ParseForm(); err != nil { // the query only: a multipart body is left alone
+		return err
+	}
+	parts, err := r.MultipartReader()
+	if err != nil {
+		return err
+	}
+	pr, pw := io.Pipe()
+	out := multipart.NewWriter(pw)
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		pw.CloseWithError(copyCappedParts(parts, out, maxFormTextBytes-int64(len(r.URL.RawQuery))))
+	}()
+	form, err := multipart.NewReader(pr, out.Boundary()).ReadForm(1 << 20)
+	pr.Close() // stops the copy if ReadForm gave up first
+	<-copied
+	if err != nil {
+		return err
+	}
+	r.MultipartForm = form
+	for k, v := range form.Value {
+		r.Form[k] = append(r.Form[k], v...)
+		r.PostForm[k] = append(r.PostForm[k], v...)
+	}
+	return nil
+}
+
+// copyCappedParts copies every part from in to out, refusing with
+// errFormTextTooLarge once the parts' headers (a file's included, since a
+// filename is text too) and the text parts' values pass remaining bytes. File
+// contents are copied whole; the body cap (requestBodyLimit) bounds them.
+func copyCappedParts(in *multipart.Reader, out *multipart.Writer, remaining int64) error {
+	for {
+		part, err := in.NextRawPart()
+		if errors.Is(err, io.EOF) {
+			return out.Close()
+		}
+		if err != nil {
+			return err
+		}
+		for key, values := range part.Header {
+			for _, v := range values {
+				remaining -= int64(len(key) + len(v))
+			}
+		}
+		if remaining < 0 {
+			return errFormTextTooLarge
+		}
+		w, err := out.CreatePart(part.Header)
+		if err != nil {
+			return err
+		}
+		if part.FileName() != "" {
+			if _, err := io.Copy(w, part); err != nil {
+				return err
+			}
+			continue
+		}
+		n, err := io.Copy(w, io.LimitReader(part, remaining+1))
+		if err != nil {
+			return err
+		}
+		if remaining -= n; remaining < 0 {
+			return errFormTextTooLarge
+		}
+	}
+}
 
 // dummyPasswordHash is checked against when no user matches the email typed
 // at sign-in, so a wrong email takes as long as a wrong password and the
@@ -68,7 +156,8 @@ func (l *authLimiter) allow(key string, limit int, now time.Time) bool {
 
 // requestBodyLimit is how many bytes a request body may have: 8 KiB for the
 // sign-in pages, 3 MiB for the budget planner, maxRequestBodyBytes for file
-// uploads to requests and payments, and 64 KiB for every other form.
+// uploads to requests and payments (whose text parts withCSRF still holds to
+// maxFormTextBytes), and maxFormTextBytes for every other form.
 func requestBodyLimit(r *http.Request) int64 {
 	if r.URL.Path == "/login" || strings.HasPrefix(r.URL.Path, "/login/") {
 		return 8 << 10
@@ -80,7 +169,7 @@ func requestBodyLimit(r *http.Request) int64 {
 		(strings.HasPrefix(r.URL.Path, "/requests") || strings.HasPrefix(r.URL.Path, "/payments")) {
 		return maxRequestBodyBytes
 	}
-	return 64 << 10
+	return maxFormTextBytes
 }
 
 // Default per-minute caps on POSTs to /login and its sub-pages.

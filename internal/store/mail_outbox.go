@@ -18,6 +18,8 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -32,6 +34,9 @@ const (
 	sentMailRetention   = 30 * 24 * time.Hour
 	failedMailRetention = 180 * 24 * time.Hour
 )
+
+// MailEventPasswordReset is the outbox event of a password-reset email.
+const MailEventPasswordReset = "password_reset"
 
 // OutboxMail is one queued email. To and Cc are bare addresses. Event and
 // RequestID say what the email is about, for the log line when it fails.
@@ -52,6 +57,13 @@ type OutboxMail struct {
 	// Marking or releasing it needs that same token, so a worker whose claim
 	// went stale and was taken over cannot touch the new claimer's row.
 	ClaimToken string
+}
+
+// Retryable reports whether an admin may retry m after it was given up on.
+// A password-reset email may not: its one-time link expires in 30 minutes,
+// long before the worker gives up, and its body is cleared when it fails.
+func (m OutboxMail) Retryable() bool {
+	return m.Event != MailEventPasswordReset
 }
 
 // upMailOutbox is migration v26: the outbox table, and the Accounts review
@@ -142,9 +154,12 @@ func (s *Store) ClaimNextMail(ctx context.Context, due, claimedAt time.Time) (m 
 // ErrRequestRaced and changes nothing.
 
 // MarkMailSent records that the claimed email m was delivered.
+// A password-reset email's body is cleared once sent: it holds a live
+// one-time link, and only a hash of each reset token is meant to be stored.
 func (s *Store) MarkMailSent(ctx context.Context, m OutboxMail, now time.Time) error {
-	return s.updateMail(ctx, `UPDATE mail_outbox SET status='sent', sent_at=?, last_error='', claim_token=''
-		WHERE id=? AND status='sending' AND claim_token=?`, now.UTC(), m.ID, m.ClaimToken)
+	return s.updateMail(ctx, `UPDATE mail_outbox SET status='sent', sent_at=?, last_error='', claim_token='',
+		body=CASE WHEN event=? THEN '' ELSE body END
+		WHERE id=? AND status='sending' AND claim_token=?`, now.UTC(), MailEventPasswordReset, m.ID, m.ClaimToken)
 }
 
 // MarkMailAttemptFailed counts one failed send of the claimed email m at now.
@@ -152,8 +167,11 @@ func (s *Store) MarkMailSent(ctx context.Context, m OutboxMail, now time.Time) e
 // for good. reason is the mailer's short error, kept for the operator.
 func (s *Store) MarkMailAttemptFailed(ctx context.Context, m OutboxMail, now, next time.Time, giveUp bool, reason string) error {
 	if giveUp {
-		return s.updateMail(ctx, `UPDATE mail_outbox SET attempts=attempts+1, status='failed', failed_at=?, last_error=?, claim_token=''
-			WHERE id=? AND status='sending' AND claim_token=?`, now.UTC(), reason, m.ID, m.ClaimToken)
+		// A reset email given up on drops its link, as a sent one does: it is
+		// never retried (Retryable).
+		return s.updateMail(ctx, `UPDATE mail_outbox SET attempts=attempts+1, status='failed', failed_at=?, last_error=?, claim_token='',
+			body=CASE WHEN event=? THEN '' ELSE body END
+			WHERE id=? AND status='sending' AND claim_token=?`, now.UTC(), reason, MailEventPasswordReset, m.ID, m.ClaimToken)
 	}
 	return s.updateMail(ctx, `UPDATE mail_outbox SET attempts=attempts+1, status='queued', next_attempt_at=?, last_error=?, claim_token=''
 		WHERE id=? AND status='sending' AND claim_token=?`, next.UTC(), reason, m.ID, m.ClaimToken)
@@ -168,14 +186,143 @@ func (s *Store) ReleaseMail(ctx context.Context, m OutboxMail) error {
 // RequeueStaleMail queues again every email claimed more than
 // MailClaimTimeout before now: its sender died mid-send.
 func (s *Store) RequeueStaleMail(ctx context.Context, now time.Time) error {
-	return s.execMail(ctx, `UPDATE mail_outbox SET status='queued', claim_token='' WHERE status='sending' AND claimed_at < ?`, now.Add(-MailClaimTimeout).UTC())
+	return s.execMail(ctx, requeueStaleMailSQL, now.Add(-MailClaimTimeout).UTC())
 }
+
+// The worker runs RequeueStaleMail and PruneMail on every pass, under the
+// write lock. Each statement names one status, so it reads only that status's
+// rows through v30's partial indexes instead of scanning the outbox (JOB-05).
+const (
+	requeueStaleMailSQL = `UPDATE mail_outbox SET status='queued', claim_token='' WHERE status='sending' AND claimed_at < ?`
+	pruneSentMailSQL    = `DELETE FROM mail_outbox WHERE status='sent' AND sent_at < ?`
+	pruneFailedMailSQL  = `DELETE FROM mail_outbox WHERE status='failed' AND failed_at < ?`
+)
 
 // PruneMail deletes sent emails older than 30 days and failed ones older than
 // 180 days, so the outbox does not grow for ever.
 func (s *Store) PruneMail(ctx context.Context, now time.Time) error {
-	return s.execMail(ctx, `DELETE FROM mail_outbox WHERE (status='sent' AND sent_at < ?) OR (status='failed' AND failed_at < ?)`,
-		now.Add(-sentMailRetention).UTC(), now.Add(-failedMailRetention).UTC())
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, pruneSentMailSQL, now.Add(-sentMailRetention).UTC()); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, pruneFailedMailSQL, now.Add(-failedMailRetention).UTC()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// MsgResetNotRetryable refuses to retry a password-reset email.
+const MsgResetNotRetryable = "A password-reset email cannot be sent again: its link has expired. Dismiss it; the person can ask for a new link."
+
+// RetryFailedMail queues the failed email id again, due at now, with its
+// attempts reset so it gets the full set of retries (R2-22). It answers
+// ErrNotFound when id is not a failed email (already retried, dismissed or
+// pruned), and refuses a password-reset email (Retryable).
+func (s *Store) RetryFailedMail(ctx context.Context, actor User, id int64, now time.Time) error {
+	return s.resolveFailedMail(ctx, actor, id, true, retryFailedMailSQL+` AND id=?`, now.UTC(), MailEventPasswordReset, id)
+}
+
+// DismissFailedMail deletes the failed email id: an admin has seen it and
+// wants it off the list. It answers ErrNotFound when id is not a failed email.
+func (s *Store) DismissFailedMail(ctx context.Context, actor User, id int64) error {
+	return s.resolveFailedMail(ctx, actor, id, false, dismissFailedMailSQL+` AND id=?`, id)
+}
+
+// RetryAllFailedMail queues every failed email again, as RetryFailedMail does
+// for one, except password-reset emails.
+func (s *Store) RetryAllFailedMail(ctx context.Context, actor User, now time.Time) error {
+	return s.resolveFailedMail(ctx, actor, 0, true, retryFailedMailSQL, now.UTC(), MailEventPasswordReset)
+}
+
+// DismissAllFailedMail deletes every failed email.
+func (s *Store) DismissAllFailedMail(ctx context.Context, actor User) error {
+	return s.resolveFailedMail(ctx, actor, 0, false, dismissFailedMailSQL)
+}
+
+const (
+	retryFailedMailSQL   = `UPDATE mail_outbox SET status='queued', attempts=0, next_attempt_at=?, failed_at=NULL WHERE status='failed' AND event<>?`
+	dismissFailedMailSQL = `DELETE FROM mail_outbox WHERE status='failed'`
+)
+
+// failedMailAudit is what the audit row keeps about one retried or dismissed
+// email.
+type failedMailAudit struct {
+	To, Cc, Subject, Event, LastError string
+	RequestID                         int64
+}
+
+// resolveFailedMail runs one retry (retry set) or dismiss statement and
+// audits it, after re-reading inside the transaction that the actor may edit
+// notification rules. id is the one failed email it acts on, which must
+// still be failed (ErrNotFound otherwise) and, for a retry, Retryable; 0
+// means every failed email, and when none changes nothing is audited.
+func (s *Store) resolveFailedMail(ctx context.Context, actor User, id int64, retry bool, query string, args ...any) error {
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	ps, err := effectivePermissionsQ(ctx, tx, actor.ID)
+	if err != nil {
+		return err
+	}
+	if !ps.Can("notification", "edit") {
+		return fmt.Errorf("%w: retrying or dismissing failed emails needs the Notification rules: edit permission", ErrForbidden)
+	}
+	var before any
+	var entityID *int64
+	if id != 0 {
+		var m failedMailAudit
+		err := tx.QueryRowContext(ctx, `SELECT to_list,cc_list,subject,event,last_error,request_id FROM mail_outbox WHERE id=? AND status='failed'`, id).
+			Scan(&m.To, &m.Cc, &m.Subject, &m.Event, &m.LastError, &m.RequestID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if retry && !(OutboxMail{Event: m.Event}).Retryable() {
+			return fmt.Errorf("%w: %s", ErrValidation, MsgResetNotRetryable)
+		}
+		before, entityID = m, &id
+	}
+	res, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if id != 0 {
+		if err := affectedOne(res); err != nil {
+			return err
+		}
+	}
+	if n == 0 {
+		return nil // nothing failed: nothing to record
+	}
+	action, verb := "mail_dismiss", "dismissed"
+	if retry {
+		action, verb = "mail_retry", "retried"
+	}
+	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name, Action: action,
+		EntityType: "mail_outbox", EntityID: entityID, Summary: actor.Name + " " + verb + " " + failedMailCount(n), Before: before}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// failedMailCount is "1 failed email" or "3 failed emails".
+func failedMailCount(n int64) string {
+	if n == 1 {
+		return "1 failed email"
+	}
+	return strconv.FormatInt(n, 10) + " failed emails"
 }
 
 // FailedMail returns how many emails were given up on, and the newest limit

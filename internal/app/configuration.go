@@ -7,6 +7,7 @@ package app
 
 import (
 	"errors"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -85,14 +86,22 @@ var configSections = []ConfigSection{
 
 // configNumberRules are the whole-number bounds checked on save, in the order
 // they are checked, with the message shown when a posted value is outside
-// them. Other number fields are not range-checked here.
+// them. blankOK accepts an empty value, which means the default. Other number
+// fields are not range-checked here.
 var configNumberRules = []struct {
 	key      string
 	min, max int64
+	blankOK  bool
 	message  string
 }{
-	{"attachment_max_mb", 1, maxAttachmentMB, "Maximum file size must be a whole number from 1 to 20 MiB."},
-	{"number_width", 1, 12, "Number width must be a whole number from 1 to 12."},
+	{"attachment_max_mb", 1, maxAttachmentMB, false, "Maximum file size must be a whole number from 1 to 20 MiB."},
+	{"number_width", 1, 12, false, "Number width must be a whole number from 1 to 12."},
+	// The reminder job reads a value it cannot use as its default, so a
+	// typed 0, word or negative would be saved, shown and silently ignored
+	// (INT-08).
+	{"reminder_pending_days", 1, 365, true, "Remind after (days pending) must be a whole number of days from 1 to 365, or blank for the default of 3."},
+	{"reminder_repeat_days", 1, 365, true, "Then repeat every (days) must be a whole number of days from 1 to 365, or blank for the default of 1."},
+	{"reminder_stale_days", 1, 365, true, "Reservation goes stale after (days) must be a whole number of days from 1 to 365, or blank for the default of 1."},
 }
 
 // configuration shows the Configuration screen.
@@ -104,7 +113,7 @@ func (a *App) configuration(w http.ResponseWriter, r *http.Request) {
 // message. The categories are always re-read, so after a refused delete the
 // "In use" count shown is the one that refused it.
 func (a *App) renderConfiguration(w http.ResponseWriter, r *http.Request, status int, errMsg string) {
-	a.renderConfigurationDraft(w, r, status, errMsg, nil)
+	a.renderConfigurationWith(w, r, status, errMsg, nil, nil)
 }
 
 // CategoryDraft is a recoverable category save the store refused, drawn back
@@ -120,11 +129,24 @@ type CategoryDraft struct {
 // renderConfigurationDraft is renderConfiguration with a refused category
 // save's draft, when there is one.
 func (a *App) renderConfigurationDraft(w http.ResponseWriter, r *http.Request, status int, errMsg string, draft *CategoryDraft) {
+	a.renderConfigurationWith(w, r, status, errMsg, nil, draft)
+}
+
+// renderConfigurationTyped is renderConfiguration with typed laid over the
+// saved settings, so a refused save shows what the admin entered.
+func (a *App) renderConfigurationTyped(w http.ResponseWriter, r *http.Request, status int, errMsg string, typed map[string]string) {
+	a.renderConfigurationWith(w, r, status, errMsg, typed, nil)
+}
+
+// renderConfigurationWith draws the screen with any typed settings laid over
+// the saved ones and any refused category draft.
+func (a *App) renderConfigurationWith(w http.ResponseWriter, r *http.Request, status int, errMsg string, typed map[string]string, draft *CategoryDraft) {
 	settings, err := a.st.AppSettings(r.Context())
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	maps.Copy(settings, typed)
 	// Recoverable categories are table rows, not app_settings values, so they
 	// have their own fieldset and sub-form instead of a ConfigSection.
 	catUsage, err := a.st.ListRecoverableCategoriesWithUsage(r.Context())
@@ -224,11 +246,11 @@ func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, rule := range configNumberRules {
 		raw, posted := values[rule.key]
-		if !posted {
+		if !posted || (rule.blankOK && raw == "") {
 			continue
 		}
 		if n, err := strconv.ParseInt(raw, 10, 64); err != nil || n < rule.min || n > rule.max {
-			a.renderConfiguration(w, r, http.StatusBadRequest, rule.message)
+			a.renderConfigurationTyped(w, r, http.StatusBadRequest, rule.message, values)
 			return
 		}
 	}

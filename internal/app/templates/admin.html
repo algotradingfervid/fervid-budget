@@ -247,7 +247,7 @@
           <td data-label="Recovery">
             <details>
               <summary>Operator restore command</summary>
-              <p>Run from the Fervid Budget project directory on the server, with the application stopped. Follow the checks below first.</p>
+              <p>Run on the server as the account the application runs as, with the application stopped; the restore refuses to start while the database is in use. Follow the checks below first.</p>
               <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{.RestoreCommand}}</pre>
             </details>
           </td>
@@ -267,7 +267,7 @@
     <li>Copy the selected backup folder to protected storage. Verify it contains <code>fervid.db</code>, <code>attachments/</code> and <code>manifest.json</code>.</li>
     <li>Test the restore into a separate database and attachment directory. Compare expected records, totals and attachment downloads before touching production.</li>
     <li>Stop the application and its schedulers. Preserve the current database, SQLite sidecar files and attachment directory together as a rollback copy.</li>
-    <li>Run the selected command on the server. The command targets database <code>{{.BackupDBPath}}</code> and attachments <code>{{.BackupAttachmentPath}}</code>. For an installed binary, replace <code>go run ./cmd/server</code> with that binary.</li>
+    <li>Run the selected command on the server. The command targets database <code>{{.BackupDBPath}}</code> and attachments <code>{{.BackupAttachmentPath}}</code>.</li>
     <li>Restart with the same configuration. Sign in and verify totals, requests and attachments. If validation fails, stop and have the operator restore the preserved rollback copy.</li>
   </ol>
   <p>Configuration and external secrets are managed separately. Record the last successful restore test in your operations log; “files present” is not evidence of recoverability.</p>
@@ -297,10 +297,19 @@
   <span class="b-ico" aria-hidden="true">!</span>
   <div>
     <b>{{.FailedMailCount}} {{if eq .FailedMailCount 1}}email{{else}}emails{{end}} could not be delivered</b>
-    <p>Each was retried for several hours, then given up. In-app notifications were not affected. The newest:</p>
+    <p>Each was retried for several hours, then given up. In-app notifications were not affected. Fix the cause, then retry them; dismiss the ones that no longer matter. A password-reset email can only be dismissed: its link has expired. The newest:</p>
+    {{$edit := .Perms.Can "notification" "edit"}}
     <ul>{{range .FailedMail}}
-      <li>{{.Subject}} — to {{range $i, $a := .To}}{{if $i}}, {{end}}{{$a}}{{end}}{{range .Cc}}, {{.}}{{end}} — {{.LastError}} <span class="t-sub">{{date .FailedAt}}</span></li>{{end}}
+      <li>{{.Subject}} — to {{range $i, $a := .To}}{{if $i}}, {{end}}{{$a}}{{end}}{{range .Cc}}, {{.}}{{end}} — {{.LastError}} <span class="t-sub">{{date .FailedAt}}</span>
+        {{if $edit}}<span>
+          {{if .Retryable}}<form method="post" action="/admin/notifications/failed/{{.ID}}/retry" style="display:inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small outline" type="submit">Retry</button></form>{{end}}
+          <form method="post" action="/admin/notifications/failed/{{.ID}}/dismiss" style="display:inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small outline" type="submit">Dismiss</button></form>
+        </span>{{end}}</li>{{end}}
     </ul>
+    {{if $edit}}<div class="stack-8">
+      <form method="post" action="/admin/notifications/failed/all/retry" style="display:inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn small primary" type="submit">Retry all</button></form>
+      <form method="post" action="/admin/notifications/failed/all/dismiss" style="display:inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn small outline" type="submit">Dismiss all {{.FailedMailCount}}</button></form>
+    </div>{{end}}
   </div>
 </div>
 {{end}}
@@ -310,7 +319,7 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="form-grid">
       <div class="field span-6"><label for="smtp_host">SMTP host</label><input id="smtp_host" name="smtp_host" value="{{.MailCfg.SMTPHost}}" placeholder="smtp.example.com"></div>
-      <div class="field span-2 m-half"><label for="smtp_port">Port</label><input id="smtp_port" name="smtp_port" type="number" inputmode="numeric" value="{{.MailCfg.SMTPPort}}"></div>
+      <div class="field span-2 m-half"><label for="smtp_port">Port</label><input id="smtp_port" name="smtp_port" type="number" inputmode="numeric" value="{{if .MailPortText}}{{.MailPortText}}{{else}}{{.MailCfg.SMTPPort}}{{end}}"></div>
       <div class="field span-4 m-half"><label for="smtp_username">Username</label><input id="smtp_username" name="smtp_username" value="{{.MailCfg.SMTPUsername}}"></div>
       <div class="field span-4 m-half"><label for="smtp_from_name">From name</label><input id="smtp_from_name" name="smtp_from_name" value="{{.MailCfg.SMTPFromName}}"></div>
       <div class="field span-4 m-half"><label for="smtp_from_addr">From address</label><input id="smtp_from_addr" name="smtp_from_addr" value="{{.MailCfg.SMTPFromAddr}}"></div>

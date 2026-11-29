@@ -11,7 +11,7 @@ func TestMailSettingsRoundTripAndNeverStoreAPassword(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	actor, _ := seedActorAndHead(t, s)
-	in := MailSettings{SMTPHost: "smtp.test", SMTPPort: 2525, SMTPUsername: "u",
+	in := MailSettings{SMTPHost: "smtp.test", SMTPPort: 465, SMTPUsername: "u",
 		SMTPFromName: "Fervid", SMTPFromAddr: "no@reply.test", ManagementRecipients: "boss@test",
 		BaseURL: "https://budget.fervid.test"}
 	if err := s.SetMailSettings(ctx, actor, in); err != nil {

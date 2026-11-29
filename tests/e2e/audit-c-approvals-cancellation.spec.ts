@@ -532,8 +532,9 @@ test.describe('approving', () => {
     const probe = await approve(mgrA, req.id, '25000');
     refused(probe, 'approving ₹25,000 against a ₹18,400 request');
     expect(probe.status, 'an over-approval is a validation refusal, not an authorisation one').toBe(400);
-    expect(probe.body, 'and the approver is told the rule and what to do instead').toContain(
-      'you cannot approve more than'
+    // The approve sheet shows the refusal as a sentence (capital first letter).
+    expect(probe.body, 'and the approver is told the rule and what to do instead').toMatch(
+      /you cannot approve more than/i
     );
     expect(probe.body, 'naming the figure that was actually requested').toContain('₹18,400.00');
 

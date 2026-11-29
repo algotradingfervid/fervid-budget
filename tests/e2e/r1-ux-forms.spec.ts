@@ -4,6 +4,8 @@ import { createApproverUser, createUser, ensureVendor, expect, fixturePassword, 
  * Round-1 UX fixes on the request forms, driven in the browser.
  * USR-09: the statutory footer never reads "Goes to Choose an approver…".
  * USR-07: a requester's vendor select is required before the form is sent.
+ *   Since R2-4 a requester gets the searching combobox like everyone else, so
+ *   the select is the no-JavaScript control, and this is driven with scripting off.
  */
 
 test('the statutory footer names the chosen approver, and falls back to the routing text for none', async ({ adminPage, runId }) => {
@@ -56,16 +58,20 @@ test('on an edit screen a blank approver choice names nobody, not the saved appr
 test('a requester cannot send a vendor invoice without choosing a vendor', async ({ adminPage, browser, runId }) => {
   await ensureVendor(adminPage, `R1 UX Vendor ${runId}`);
   const requester = await createUser(adminPage, 'requester', runId, [/^Requester/]);
-  const context = await browser.newContext({ viewport: adminPage.viewportSize() ?? undefined });
+  const context = await browser.newContext({ viewport: adminPage.viewportSize() ?? undefined, javaScriptEnabled: false });
   const page = await context.newPage();
   try {
     await login(page, requester.email, fixturePassword);
     await page.goto('/requests/new?type=vendor_invoice');
-    const vendor = page.locator('select#vendor');
+    const vendor = page.locator('select#vendor-plain');
     await expect(vendor).toHaveAttribute('required', '');
     expect(await vendor.evaluate((el: HTMLSelectElement) => el.validity.valueMissing)).toBe(true);
 
-    // Positive control: choosing a vendor satisfies it.
+    // Positive control: choosing a vendor satisfies it. The GET search box
+    // finds it however many vendors the master holds.
+    await page.getByLabel('Not listed? Search vendors').fill(`R1 UX Vendor ${runId}`);
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page).toHaveURL(/vendor_q=/);
     await vendor.selectOption({ label: `R1 UX Vendor ${runId}` });
     expect(await vendor.evaluate((el: HTMLSelectElement) => el.validity.valid)).toBe(true);
   } finally {

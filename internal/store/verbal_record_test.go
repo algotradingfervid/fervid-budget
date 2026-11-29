@@ -71,7 +71,7 @@ func TestRecordApprovalRefusals(t *testing.T) {
 
 	// Somebody other than the request's approver.
 	for _, actor := range []User{p.other, p.accountant, p.requester} {
-		if err := s.RecordApproval(ctx, actor, id, "", true); !errors.Is(err, ErrForbidden) {
+		if err := s.RecordApproval(ctx, actor, id, "", r2VerbalRevision(t, s, id), true); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("RecordApproval as %s = %v, want ErrForbidden", actor.Name, err)
 		}
 	}
@@ -82,13 +82,13 @@ func TestRecordApprovalRefusals(t *testing.T) {
 	if _, err := s.DB().ExecContext(ctx, `UPDATE payment_requests SET manager_id=? WHERE id=?`, p.requester.ID, self); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordApproval(ctx, p.requester, self, "", true); !errors.Is(err, ErrForbidden) {
+	if err := s.RecordApproval(ctx, p.requester, self, "", r2VerbalRevision(t, s, self), true); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("RecordApproval by requester-approver = %v, want ErrForbidden", err)
 	}
 
 	// Nothing to record: an ordinary approved request.
 	plain := seedApprovedRequest(t, s, 3, p.requester.ID, p.manager.ID, p.headID, 1000, 1000)
-	if err := s.RecordApproval(ctx, p.manager, plain, "", true); !errors.Is(err, ErrValidation) ||
+	if err := s.RecordApproval(ctx, p.manager, plain, "", r2VerbalRevision(t, s, plain), true); !errors.Is(err, ErrValidation) ||
 		!strings.Contains(err.Error(), "no verbal approval waiting to be recorded") {
 		t.Fatalf("RecordApproval on an ordinary request = %v, want the nothing-to-record refusal", err)
 	}
@@ -98,19 +98,19 @@ func TestRecordApprovalRefusals(t *testing.T) {
 	if _, err := s.DB().ExecContext(ctx, `UPDATE payment_requests SET status='cancelled' WHERE id=?`, cancelled); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordApproval(ctx, p.manager, cancelled, "", true); !errors.Is(err, ErrValidation) {
+	if err := s.RecordApproval(ctx, p.manager, cancelled, "", r2VerbalRevision(t, s, cancelled), true); !errors.Is(err, ErrValidation) {
 		t.Fatalf("RecordApproval on a cancelled request = %v, want ErrValidation", err)
 	}
 
 	// Already recorded: the second attempt is refused.
-	if err := s.RecordApproval(ctx, p.manager, id, "", true); err != nil {
+	if err := s.RecordApproval(ctx, p.manager, id, "", r2VerbalRevision(t, s, id), true); err != nil {
 		t.Fatalf("first RecordApproval: %v", err)
 	}
-	if err := s.RecordApproval(ctx, p.manager, id, "", true); !errors.Is(err, ErrValidation) {
+	if err := s.RecordApproval(ctx, p.manager, id, "", r2VerbalRevision(t, s, id), true); !errors.Is(err, ErrValidation) {
 		t.Fatalf("second RecordApproval = %v, want ErrValidation", err)
 	}
 
-	if err := s.RecordApproval(ctx, p.manager, 99999, "", true); !errors.Is(err, ErrNotFound) {
+	if err := s.RecordApproval(ctx, p.manager, 99999, "", r2VerbalRevision(t, s, 99999), true); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("RecordApproval on a missing request = %v, want ErrNotFound", err)
 	}
 }
@@ -126,7 +126,7 @@ func TestRecordApprovalStampsTheApprovalAndAudits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.RecordApproval(ctx, p.manager, id, " Confirmed. ", true); err != nil {
+	if err := s.RecordApproval(ctx, p.manager, id, " Confirmed. ", r2VerbalRevision(t, s, id), true); err != nil {
 		t.Fatalf("RecordApproval: %v", err)
 	}
 	r, err := s.Request(ctx, id)
@@ -150,7 +150,7 @@ func TestRecordApprovalStampsTheApprovalAndAudits(t *testing.T) {
 
 	// Before any payment the summary says so.
 	early := plantVerbalPaid(t, s, p, 2, "")
-	if err := s.RecordApproval(ctx, p.manager, early, "", true); err != nil {
+	if err := s.RecordApproval(ctx, p.manager, early, "", r2VerbalRevision(t, s, early), true); err != nil {
 		t.Fatalf("RecordApproval before payment: %v", err)
 	}
 	if _, summary := lastAudit(t, s, early); summary != "Manav Manager recorded their approval for ₹1,85,000.00. Recorded before payment; verbal approval given 18 Nov 2026." {
@@ -229,7 +229,7 @@ func TestApprovalToRecordIsInNeedsMeUntilRecorded(t *testing.T) {
 		t.Fatal("a pending-only list lists a completed request")
 	}
 
-	if err := s.RecordApproval(ctx, p.manager, id, "", true); err != nil {
+	if err := s.RecordApproval(ctx, p.manager, id, "", r2VerbalRevision(t, s, id), true); err != nil {
 		t.Fatal(err)
 	}
 	if has(needsMe) || has(toApprove) {
@@ -287,7 +287,7 @@ func TestPendingReminderCoversApprovalToRecord(t *testing.T) {
 	if got := ids(th, now.AddDate(0, 0, 2)); len(got) != 1 {
 		t.Fatalf("due after the repeat wait = %v, want %d", got, id)
 	}
-	if err := s.RecordApproval(ctx, p.manager, id, "", true); err != nil {
+	if err := s.RecordApproval(ctx, p.manager, id, "", r2VerbalRevision(t, s, id), true); err != nil {
 		t.Fatal(err)
 	}
 	if got := ids(th, now.AddDate(0, 0, 4)); len(got) != 0 {
@@ -321,10 +321,10 @@ func TestReassignAnApprovalToRecordThenTheNewApproverRecords(t *testing.T) {
 	if err := s.ReassignRequest(ctx, p.accountant, id, p.other.ID, "Manav is away", true); err != nil {
 		t.Fatalf("ReassignRequest: %v", err)
 	}
-	if err := s.RecordApproval(ctx, p.manager, id, "", true); !errors.Is(err, ErrForbidden) {
+	if err := s.RecordApproval(ctx, p.manager, id, "", r2VerbalRevision(t, s, id), true); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("the old approver recording = %v, want ErrForbidden", err)
 	}
-	if err := s.RecordApproval(ctx, p.other, id, "", true); err != nil {
+	if err := s.RecordApproval(ctx, p.other, id, "", r2VerbalRevision(t, s, id), true); err != nil {
 		t.Fatalf("the new approver recording: %v", err)
 	}
 	after, _ := s.Request(ctx, id)

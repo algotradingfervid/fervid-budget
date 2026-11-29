@@ -20,47 +20,19 @@ var badgeCacheTTL = 15 * time.Second
 // badgeSpec is one nav badge: the count, the permission that entitles the
 // caller to see it, and the scalar sub-select that produces it.
 //
-// badgeSpecs covers the simple count badges, and accounts_review, whose list
-// is narrowed by the request scope alone (RequestScoped). The two work-queue
-// badges (approvals, accounts_queue) are never cached, because another
-// person's approval or assignment must show on the very next page: they are
-// counted on every render in internal/app/nav.go.
+// badgeSpecs covers the simple count badges. The work-queue badges
+// (approvals, accounts_review, accounts_queue) are never cached, because
+// another person's approval or assignment must show on the very next page:
+// they are counted on every render in internal/app/nav.go.
 type badgeSpec struct {
 	Key      string
 	Resource string
 	Action   string
-	// Expr is a scalar sub-select. It takes at most one parameter, the
-	// caller's user id, and only when PerUser is set (it comes before any
-	// scope parameters).
-	Expr    string
-	PerUser bool
-	// RequestScoped counts only the requests the caller's request data scope
-	// lets them see, so the badge matches the list it points at. Expr must
-	// then select from payment_requests aliased r and end in a WHERE clause,
-	// which BadgeCounts completes with AND and the scope predicate.
-	RequestScoped bool
+	// Expr is a scalar sub-select with no parameters.
+	Expr string
 }
 
 var badgeSpecs = []badgeSpec{
-	{
-		// idx_payments_entered_by answers this from the index alone.
-		Key: "my_payments", Resource: "payment", Action: "view", PerUser: true,
-		Expr: `SELECT COUNT(*) FROM payments WHERE voided_at IS NULL AND entered_by = ?`,
-	},
-	{
-		// Index only: idx_payments_voided yields the unvoided payment ids and
-		// idx_attachments_payment answers each NOT EXISTS; no table row is read.
-		Key: "receipts_missing", Resource: "attachment", Action: "create",
-		Expr: `SELECT COUNT(*) FROM payments p WHERE p.voided_at IS NULL
-		         AND NOT EXISTS (SELECT 1 FROM payment_attachments a WHERE a.payment_id = p.id)`,
-	},
-	{
-		// CR-03/05: what waits for the Accounts Manager (AccountsReviewQueue),
-		// within the request scope the review list applies.
-		Key: "accounts_review", Resource: "accounts_review", Action: "approve", RequestScoped: true,
-		Expr: `SELECT COUNT(*) FROM payment_requests r WHERE (r.status='accounts_review'
-		         OR (r.status='pending' AND r.urgent=1 AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>''))`,
-	},
 	{
 		Key: "open_months", Resource: "month", Action: "view",
 		Expr: `SELECT COUNT(*) FROM budget_months WHERE status = 'open'`,
@@ -141,26 +113,15 @@ func (s *Store) BadgeCounts(ctx context.Context, userID int64, perms PermissionS
 		return map[string]int{}, nil
 	}
 
-	requestScope := perms.Scope("request")
-	fingerprint := badgeFingerprint(specs, requestScope)
+	fingerprint := badgeFingerprint(specs)
 	cached, revision, ok := s.badges.lookup(userID, fingerprint)
 	if ok {
 		return maps.Clone(cached), nil
 	}
 
 	parts := make([]string, len(specs))
-	args := make([]any, 0, len(specs))
 	for i, spec := range specs {
-		expr := spec.Expr
-		if spec.PerUser {
-			args = append(args, userID)
-		}
-		if spec.RequestScoped {
-			scope, scopeArgs := requestScopeSQL("r", requestScope, userID)
-			expr += " AND " + scope
-			args = append(args, scopeArgs...)
-		}
-		parts[i] = "(" + expr + ")"
+		parts[i] = "(" + spec.Expr + ")"
 	}
 	query := "SELECT " + strings.Join(parts, ", ")
 
@@ -169,7 +130,7 @@ func (s *Store) BadgeCounts(ctx context.Context, userID int64, perms PermissionS
 	for i := range values {
 		targets[i] = &values[i]
 	}
-	if err := s.db.QueryRowContext(ctx, query, args...).Scan(targets...); err != nil {
+	if err := s.db.QueryRowContext(ctx, query).Scan(targets...); err != nil {
 		return nil, err
 	}
 
@@ -182,14 +143,30 @@ func (s *Store) BadgeCounts(ctx context.Context, userID int64, perms PermissionS
 }
 
 // badgeFingerprint keeps permission changes from reading a memo built for a
-// different set of grants, or for a different request scope: a scoped count
-// computed under "all" must not be served after the scope narrows.
-func badgeFingerprint(specs []badgeSpec, requestScope string) string {
-	keys := make([]string, 0, len(specs)+1)
+// different set of grants.
+func badgeFingerprint(specs []badgeSpec) string {
+	keys := make([]string, 0, len(specs))
 	for _, spec := range specs {
 		keys = append(keys, spec.Key)
 	}
-	return strings.Join(keys, ",") + ";request=" + requestScope
+	return strings.Join(keys, ",")
+}
+
+// accountsReviewWaitingSQL is what waits for the Accounts Manager: requests in
+// Accounts review, and pending urgent requests whose approver gave a verbal
+// approval (spec §7.4). AccountsReviewQueue lists it and AccountsReviewBadge
+// counts it; idx_requests_status answers both of its terms.
+const accountsReviewWaitingSQL = `(r.status='accounts_review' OR (r.status='pending' AND r.urgent=1 AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>''))`
+
+// AccountsReviewBadge counts the Accounts review list for viewerID: the rows
+// of AccountsReviewQueue that the viewer's request scope reaches. Like the
+// other work-queue badges it is counted on every page and never cached, so it
+// always equals the list (USR-11).
+func (s *Store) AccountsReviewBadge(ctx context.Context, viewerID int64, scope string) (int, error) {
+	scopeSQL, scopeArgs := requestScopeSQL("r", scope, viewerID)
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests r WHERE `+accountsReviewWaitingSQL+` AND `+scopeSQL, scopeArgs...).Scan(&n)
+	return n, err
 }
 
 // AccountsQueueBadge counts the Accounts queue's work for viewerID: its
@@ -201,8 +178,12 @@ func badgeFingerprint(specs []badgeSpec, requestScope string) string {
 func (s *Store) AccountsQueueBadge(ctx context.Context, viewerID int64, scope string) (int, error) {
 	scopeSQL, scopeArgs := requestScopeSQL("r", scope, viewerID)
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests r
-		WHERE ((r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0) OR (r.status='processing' AND r.processing_by=?))
-		AND `+scopeSQL, append([]any{viewerID}, scopeArgs...)...).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests r WHERE `+accountsQueueWorkSQL+` AND `+scopeSQL,
+		append([]any{viewerID}, scopeArgs...)...).Scan(&n)
 	return n, err
 }
+
+// accountsQueueWorkSQL is the Accounts queue badge's filter: the Approved tab
+// (approved, unclaimed, not on hold) plus the viewer's "Assigned to me" tab.
+// Its one parameter is the viewer's user id.
+const accountsQueueWorkSQL = `((r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0) OR (r.status='processing' AND r.processing_by=?))`

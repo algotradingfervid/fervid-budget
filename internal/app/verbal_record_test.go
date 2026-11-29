@@ -77,7 +77,7 @@ func TestRecordApprovalFromTheRequestPage(t *testing.T) {
 	bar := between(t, page, `<div class="action-bar">`, `<div class="overlay"`)
 	mustContain(t, "approver's action bar", bar, `data-open="record-approval-sheet"`, "Reassign approval")
 
-	resp := s.postForm(path+"/record-approval", url.Values{"note": {"Confirmed on my return."}})
+	resp := s.postForm(path+"/record-approval", url.Values{"note": {"Confirmed on my return."}, "revision": {requestRevisionFromPage(t, page)}})
 	requireStatus(t, resp, http.StatusSeeOther)
 	if loc := resp.Header.Get("Location"); loc != path {
 		t.Fatalf("redirect = %q, want %q", loc, path)
@@ -158,7 +158,15 @@ func TestApprovalsPageListsAnApprovalToRecord(t *testing.T) {
 		"Paid on 18 November 2026 on your verbal approval. Record your approval.",
 		fmt.Sprintf(`href="/requests/%d"`, id), ">Record approval<")
 
-	if err := s.st.RecordApproval(s.ctx, mustUser(t, s, mustUserByEmail(t, s, "kavita@example.test")), id, "", true); err != nil {
+	req, err := s.st.Request(s.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev, err := s.st.RequestEditRevision(s.ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.st.RecordApproval(s.ctx, mustUser(t, s, mustUserByEmail(t, s, "kavita@example.test")), id, "", rev, true); err != nil {
 		t.Fatal(err)
 	}
 	mustNotContain(t, "approvals page after recording", s.get("/approvals"), requestNumber(29))

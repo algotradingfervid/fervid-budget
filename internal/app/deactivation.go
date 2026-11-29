@@ -4,14 +4,18 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/store"
 )
 
 // Confirmation before retiring a project or a head, or deactivating a user,
-// that still has unfinished requests. Instead of saving, the handler shows a
-// page that counts those requests; confirming re-posts the same form with
+// that unfinished work still depends on. Instead of saving, the handler shows a
+// page that lists everything the change affects (R2-20): the requests filed
+// under the project or head or with a split line on it; for a user, the
+// requests waiting on them, the reservations they hold, and the users who have
+// them as default approver. Confirming re-posts the same form with
 // confirm=on. The page lists a request only to someone who may view it
 // (request:view, with their request scope reaching it); anyone else sees the
 // count alone (ruling R1-8).
@@ -28,7 +32,10 @@ type DeactivationConfirm struct {
 	// the ones the signed-in user may view; Hidden counts the rest.
 	Requests []store.OpenRequest
 	Hidden   int
-	Fields   []formField
+	// ApproverFor names the active users who have the person being
+	// deactivated as their default approver.
+	ApproverFor []store.User
+	Fields      []formField
 	// AskPassword is set when the original submit carried a new password. It is
 	// asked for again rather than echoed into the page.
 	AskPassword bool
@@ -100,7 +107,7 @@ func (a *App) projectRetirementNeedsConfirm(w http.ResponseWriter, r *http.Reque
 	}
 	a.confirmDeactivation(w, r, DeactivationConfirm{
 		Heading:     "Deactivate " + r.FormValue("name") + "?",
-		Lead:        fmt.Sprintf("%s still filed under this project.", countRequests(len(open), "is", "are")),
+		Lead:        fmt.Sprintf("%s still %s.", countRequests(len(open), "is", "are"), filedUnder("project", open)),
 		Consequence: "A payment needs an active project, so none of these can be paid while it is inactive. Reactivate the project to pay them.",
 		ConfirmText: "I understand these requests cannot be paid until the project is active again",
 		Action:      "/projects",
@@ -128,7 +135,7 @@ func (a *App) headDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Reques
 	}
 	a.confirmDeactivation(w, r, DeactivationConfirm{
 		Heading:     "Deactivate " + r.FormValue("name") + "?",
-		Lead:        fmt.Sprintf("%s still filed under this head.", countRequests(len(open), "is", "are")),
+		Lead:        fmt.Sprintf("%s still %s.", countRequests(len(open), "is", "are"), filedUnder("head", open)),
 		Consequence: "A payment needs an active head, so none of these can be paid while it is inactive. Reactivate the head to pay them.",
 		ConfirmText: "I understand these requests cannot be paid until the head is active again",
 		Action:      "/heads",
@@ -139,8 +146,9 @@ func (a *App) headDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Reques
 }
 
 // userDeactivationNeedsConfirm is the same check for a user who still has
-// requests waiting for their approval, or requests an Accounts Manager
-// assigned them to pay (CR-03/05).
+// requests waiting for their approval, requests they hold to pay (assigned by
+// an Accounts Manager, CR-03/05, or reserved themselves), or users who have
+// them as default approver.
 func (a *App) userDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Request, id int64) (bool, error) {
 	if id == 0 || r.FormValue("active") == "on" || r.FormValue("confirm") == "on" {
 		return false, nil
@@ -153,8 +161,12 @@ func (a *App) userDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		return false, err
 	}
-	assigned, err := a.assignedRequestsForConfirm(r, id)
-	if err != nil || len(waiting)+len(assigned) == 0 {
+	held, selfReserved, err := a.heldRequestsForConfirm(r, id)
+	if err != nil {
+		return false, err
+	}
+	approverFor, err := a.st.UsersWithDefaultApprover(r.Context(), id)
+	if err != nil || len(waiting)+len(held)+len(approverFor) == 0 {
 		return false, err
 	}
 	name := r.FormValue("name")
@@ -163,25 +175,53 @@ func (a *App) userDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Reques
 	}
 	c := DeactivationConfirm{
 		Heading:     "Deactivate " + name + "?",
-		Lead:        fmt.Sprintf("%s waiting on %s to decide.", countRequests(len(waiting), "is", "are"), name),
-		Consequence: "Once deactivated they cannot sign in, so these requests stay stuck until someone reassigns them. Open each one and use Reassign approval.",
-		ConfirmText: "I will reassign these requests to another approver",
 		Action:      "/users",
 		Back:        "/users",
-		Requests:    append(waiting, assigned...),
+		Requests:    append(waiting, held...),
+		ApproverFor: approverFor,
+	}
+	var lead []string
+	if len(waiting) > 0 {
+		lead = append(lead, fmt.Sprintf("%s waiting on %s to decide.", countRequests(len(waiting), "is", "are"), name))
+	}
+	if len(held) > 0 {
+		lead = append(lead, heldLead(len(held), selfReserved, name))
 	}
 	switch {
-	case len(waiting) == 0:
-		c.Lead = assignedLead(len(assigned), name)
-		c.Consequence = "Once deactivated they cannot sign in, so nobody will pay these until an Accounts Manager reassigns them. Open each one and use Reassign."
-		c.ConfirmText = "I will have these requests reassigned to another accountant"
-	case len(assigned) > 0:
-		c.Lead += " " + assignedLead(len(assigned), name)
-		c.Consequence = "Once deactivated they cannot sign in, so these requests stay stuck until someone reassigns them. Open each one and use Reassign approval, or Reassign for the ones assigned to pay."
+	case len(waiting) > 0 && len(held) > 0:
+		c.Consequence = "Once deactivated they cannot sign in, so these requests stay stuck until someone reassigns them. Open each one and use Reassign approval, or Reassign for the ones held to pay."
 		c.ConfirmText = "I will reassign these requests"
+	case len(waiting) > 0:
+		c.Consequence = "Once deactivated they cannot sign in, so these requests stay stuck until someone reassigns them. Open each one and use Reassign approval."
+		c.ConfirmText = "I will reassign these requests to another approver"
+	case len(held) > 0:
+		c.Consequence = "Once deactivated they cannot sign in, so nobody will pay these until someone reassigns them. Open each one and use Reassign."
+		c.ConfirmText = "I will have these requests reassigned to another accountant"
 	}
+	if len(approverFor) > 0 {
+		lead = append(lead, fmt.Sprintf("%s is the default approver for %d %s.", name, len(approverFor), plural(len(approverFor), "user", "users")))
+		c.Consequence = strings.TrimSpace(c.Consequence + " Give each of them a new default approver. Until then they must choose another approver for every request, and cannot raise one at all while employees may not choose their approver.")
+		if c.ConfirmText == "" {
+			c.ConfirmText = "I will give these users a new default approver"
+		} else {
+			c.ConfirmText += ", and give these users a new default approver"
+		}
+	}
+	c.Lead = strings.Join(lead, " ")
 	a.confirmDeactivation(w, r, c)
 	return true, nil
+}
+
+// filedUnder is how a head or project confirmation says the requests depend
+// on it: "filed under this head", or, when any of them has a split line on it,
+// "filed under this head or charged to it on a split line".
+func filedUnder(kind string, open []store.OpenRequest) string {
+	for _, o := range open {
+		if len(o.SplitLines) > 0 {
+			return "filed under this " + kind + " or charged to it on a split line"
+		}
+	}
+	return "filed under this " + kind
 }
 
 // countRequests says "1 unfinished request <one>" or "N unfinished requests

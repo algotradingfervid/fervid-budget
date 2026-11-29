@@ -363,9 +363,11 @@ it.describe('A · every type and treatment, through the real form', () => {
       await expect(page.locator('#head option').filter({ hasNotText: 'Operations /' })).toHaveCount(1);
       await page.locator('#head').selectOption({ label: 'Operations / Office Rent' });
 
-      // A Requester holds no vendor:view, so the form gives them the plain
-      // select rather than the searchable combobox.
-      await page.locator('#vendor').selectOption(world.vendor.id);
+      // A Requester may search vendor names (R2-4), so the form gives them
+      // the searchable combobox.
+      await page.locator('#vendor').pressSequentially(world.vendor.name);
+      await page.locator('#vendor-options .co', { hasText: world.vendor.name }).first().click();
+      await expect(page.locator('#vendor-id')).toHaveValue(world.vendor.id);
       await page.getByLabel('Amount').fill('100000');
       await expect(page.locator('.in-words')).toContainText('lakh', { ignoreCase: true });
       await page.getByLabel('Invoice number').fill(`INV-A1-${world.runId}`);
@@ -402,7 +404,9 @@ it.describe('A · every type and treatment, through the real form', () => {
       await page.getByLabel('Short title').fill(`Order deposit ${world.runId}`);
       await page.locator('#project').selectOption(world.operationsId);
       await page.locator('#head').selectOption(world.officeRentId);
-      await page.locator('#vendor').selectOption(world.vendor.id);
+      await page.locator('#vendor').pressSequentially(world.vendor.name);
+      await page.locator('#vendor-options .co', { hasText: world.vendor.name }).first().click();
+      await expect(page.locator('#vendor-id')).toHaveValue(world.vendor.id);
       await page.getByLabel('Amount').fill('45000');
       await page.getByLabel('Reason for the advance').fill('30% deposit before the order is cut.');
       await page.getByLabel('Purpose').fill('Advance against purchase order 4471.');
@@ -954,14 +958,17 @@ it.describe('B · the required, forced and optional matrix', () => {
     await expect(page.locator('.dl')).not.toContainText(world.vendor.name);
   });
 
-  it('TC-B-042 — a needed-by date in the past is accepted', async ({ world }) => {
-    // validateRequestInput checks the format of needed_by and nothing else.
-    const id = await raiseOk(
-      world.requester.page,
-      validBody(world, 'vendor_invoice', { needed_by: '2019-01-01' })
-    );
+  it('TC-B-042 — a needed-by date in the past is refused (R2-8)', async ({ world }) => {
+    // The required-by date runs from today to five years ahead.
+    const past = await raise(world.requester.page, validBody(world, 'vendor_invoice', { needed_by: '2019-01-01' }));
+    expectRefused(past, 'required-by date must be between today and five years from today', 'a past needed-by');
+    // Positive control: a date ahead is accepted and shown.
+    const ahead = new Date();
+    ahead.setFullYear(ahead.getFullYear() + 1, 0, 15);
+    const iso = `${ahead.getFullYear()}-01-15`;
+    const id = await raiseOk(world.requester.page, validBody(world, 'vendor_invoice', { needed_by: iso }));
     await world.requester.page.goto(`/requests/${id}`);
-    await expect(world.requester.page.locator('.dl')).toContainText('1 January 2019');
+    await expect(world.requester.page.locator('.dl')).toContainText(`15 January ${ahead.getFullYear()}`);
   });
 
   it('TC-B-043 — an expected return date before today is accepted', async ({ world }) => {
@@ -973,9 +980,17 @@ it.describe('B · the required, forced and optional matrix', () => {
     await expect(world.requester.page.locator('.dl')).toContainText('30 June 2019');
   });
 
-  it('TC-B-044 — a purpose at length round-trips', async ({ world }) => {
-    const long = `Head. ${'The audit needs a long purpose. '.repeat(600)}Tail.`;
-    expect(long.length, 'long enough to matter').toBeGreaterThan(18000);
+  it('TC-B-044 — a purpose at length round-trips, and one over the cap is refused (R2-7)', async ({ world }) => {
+    const over = `Head. ${'The audit needs a long purpose. '.repeat(600)}Tail.`;
+    expect(over.length, 'past the 4,000-character cap').toBeGreaterThan(4000);
+    expectRefused(
+      await raise(world.requester.page, validBody(world, 'vendor_invoice', { purpose: over })),
+      'keep the purpose within 4000 characters',
+      'an over-long purpose'
+    );
+    const long = `Head. ${'The audit needs a long purpose. '.repeat(124)}Tail.`;
+    expect(long.length, 'long enough to matter, inside the cap').toBeGreaterThan(3900);
+    expect(long.length).toBeLessThanOrEqual(4000);
     const id = await raiseOk(world.requester.page, validBody(world, 'vendor_invoice', { purpose: long }));
     await world.requester.page.goto(`/requests/${id}`);
     const shown = await world.requester.page.locator('dd').filter({ hasText: 'Tail.' }).innerText();
@@ -1425,32 +1440,32 @@ it.describe('D · the vendor control', () => {
     expectRefused(probe, /vendor/i, 'an inactive vendor named directly in the POST');
   });
 
-  it('TC-B-061 — a Requester without vendor:view gets the plain select and cannot search', async ({
+  // Ruling R2-4: holders of request:create may search active vendors and get
+  // the id and name only; the form uses the search for everyone.
+  it('TC-B-061 — a Requester without vendor:view searches vendor names only', async ({
     world
   }) => {
-    const search = await probeGet(world.requester.page, '/vendors/search?q=audit');
-    expectOutcome(search, [403], 'GET /vendors/search needs vendor:view');
+    const search = await probeGet(world.requester.page, `/vendors/search?q=${encodeURIComponent(world.vendor.name)}`);
+    expectOutcome(search, [200], 'GET /vendors/search is open to request:create (R2-4)');
+    expect(search.body, 'the requester gets the vendor name').toContain(world.vendor.name);
+    expect(search.body, 'and no link into the vendor master').not.toContain(`href="/vendors/${world.vendor.id}"`);
+    const inactive = await probeGet(world.requester.page, `/vendors/search?q=${encodeURIComponent(world.inactiveVendor.name)}`);
+    expect(inactive.body, 'an inactive vendor is never offered').not.toContain(`data-id="${world.inactiveVendor.id}"`);
 
     const page = await world.requester.ctx.newPage();
     const failures = capturePageErrors(page);
     try {
       await page.goto('/requests/new?type=vendor_invoice');
       const vendorField = page.locator('#vendor');
-      expect(await vendorField.evaluate(node => node.tagName), 'the degraded control is a select').toBe(
-        'SELECT'
-      );
-      expect(await vendorField.getAttribute('name'), 'and it posts the vendor id itself').toBe('vendor_id');
-      await expect(page.locator('.combo-input'), 'no combobox is offered').toHaveCount(0);
-      await expect(page.locator(`#vendor option[value="${world.vendor.id}"]`)).toHaveCount(1);
-      await expect(
-        page.locator(`#vendor option[value="${world.inactiveVendor.id}"]`),
-        'vendorChoices lists active vendors only'
-      ).toHaveCount(0);
+      await expect(page.locator('input#vendor.combo-input'), 'the requester gets the combobox').toHaveCount(1);
+      expect(await vendorField.getAttribute('name'), 'the visible box posts a search term').toBe('q');
 
       await page.getByLabel('Short title').fill(`Degraded pick ${world.runId}`);
       await page.locator('#project').selectOption(world.operationsId);
       await page.locator('#head').selectOption(world.officeRentId);
-      await vendorField.selectOption(world.vendor.id);
+      await vendorField.pressSequentially(world.vendor.name);
+      await page.locator('#vendor-options .co', { hasText: world.vendor.name }).first().click();
+      await expect(page.locator('#vendor-id')).toHaveValue(world.vendor.id);
       await page.getByLabel('Amount').fill('7700');
       await page.getByLabel('Invoice number').fill(`INV-D61-${world.runId}`);
       await page.getByLabel('Invoice date').fill('2026-07-18');
@@ -1470,7 +1485,7 @@ it.describe('D · the vendor control', () => {
   // Driven end to end through the real control.
   it('TC-B-094 — the vendor combobox on the edit screen can search', async ({ world }) => {
     // The admin holds vendor:view, so the edit screen renders the combobox for
-    // them; a Requester gets the plain select on both screens (TC-B-061).
+    // them; a Requester gets it too, with names only (TC-B-061, R2-4).
     const id = await raiseOk(world.adminPage, validBody(world, 'vendor_invoice'));
     const page = await world.adminPage.context().newPage();
     const failures = capturePageErrors(page);
@@ -2006,7 +2021,8 @@ it.describe('H · the conversation', () => {
     const id = await raiseOk(world.requester.page, validBody(world, 'reimbursement'));
     const probe = await probePost(world.requester.page, `/requests/${id}/comment`, { body: '   ' });
     expect(probe.status, `got ${probe.outcome}`).toBe(400);
-    expect(message(probe)).toContain('comment cannot be empty');
+    // The refusal is shown as a sentence (capital first letter), so match the words, not their case.
+    expect(message(probe).toLowerCase()).toContain('comment cannot be empty');
   });
 });
 

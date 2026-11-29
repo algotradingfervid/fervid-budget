@@ -438,12 +438,12 @@ func TestVerbalPayNeedsAccountsReviewWhenEnabled(t *testing.T) {
 	f.enable(t, true)
 	id := seedUrgentPending(t, f.s, 950, f.requester.ID, f.manager.ID, f.headID, requesterVerbal(f.requester.ID))
 	// A plain accountant holds pay_verbal but not accounts_review:approve.
-	if err := f.s.PayOnVerbalApproval(t.Context(), f.acc1, id, true, nil, true); !errors.Is(err, ErrForbidden) {
+	if err := f.s.PayOnVerbalApproval(t.Context(), f.acc1, id, true, nil, r2VerbalRevision(t, f.s, id), true); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("plain Accounts with the switch on: %v, want ErrForbidden", err)
 	}
 	// The Accounts Manager pays it and assigns it with a deduction.
 	err := f.s.PayOnVerbalAndAssign(t.Context(), f.am, id, true, nil,
-		AccountsDecision{AssigneeID: f.acc1.ID, Deductions: []Deduction{{Kind: "tds", Section: "194C", Amount: 370000}}}, true)
+		AccountsDecision{AssigneeID: f.acc1.ID, Revision: f.revision(t, id), Deductions: []Deduction{{Kind: "tds", Section: "194C", Amount: 370000}}}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +460,7 @@ func TestVerbalPayNeedsAccountsReviewWhenEnabled(t *testing.T) {
 	// With the switch off, plain Accounts may pay on a verbal approval as before.
 	f.enable(t, false)
 	other := seedUrgentPending(t, f.s, 951, f.requester.ID, f.manager.ID, f.headID, requesterVerbal(f.requester.ID))
-	if err := f.s.PayOnVerbalApproval(t.Context(), f.acc1, other, true, nil, true); err != nil {
+	if err := f.s.PayOnVerbalApproval(t.Context(), f.acc1, other, true, nil, r2VerbalRevision(t, f.s, other), true); err != nil {
 		t.Fatalf("switch off: %v", err)
 	}
 }

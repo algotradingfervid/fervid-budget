@@ -222,6 +222,20 @@ export async function ensureVendor(page: Page, name: string) {
 }
 
 /**
+ * Picks `name` in the request form's vendor combobox. Everyone who may raise a
+ * request searches the vendor master this way (ruling R2-4); the combobox
+ * writes the vendor's id into the hidden input the form posts.
+ */
+export async function pickVendor(page: Page, name: string) {
+  await page.locator('#vendor').pressSequentially(name);
+  const option = page.locator('#vendor-options .co[data-id]', { hasText: name }).first();
+  const id = await option.getAttribute('data-id');
+  expect(id, `the combobox offered ${name}`).toMatch(/^\d+$/);
+  await option.click();
+  await expect(page.locator('#vendor-id')).toHaveValue(id!);
+}
+
+/**
  * Raises a vendor-invoice request through the real form and has a second user
  * (a Manager created once per runId) approve it in full, because nobody may
  * approve their own request.

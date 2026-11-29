@@ -113,12 +113,12 @@
     {{if .RecCategory.RequiresCounterparty}}
     <div class="field span-6 m-half" data-when="recoverable_category:{{.RecCategory.Code}}">
       <label for="counterparty">Counterparty company <span class="req" aria-hidden="true">*</span></label>
-      <input id="counterparty" name="counterparty" aria-required="true" value="{{.Request2.Counterparty}}" placeholder="Company receiving the deposit">
+      <input id="counterparty" name="counterparty" aria-required="true" value="{{.Request2.Counterparty}}" placeholder="Company receiving the deposit" maxlength="200">
     </div>
     {{end}}
     <div class="field span-12">
       <label for="terms">Repayment or refund terms <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "terms"}}<span class="field-error-message" id="error-terms">{{.}}</span>{{end}}
-      <textarea id="terms" name="repayment_notes" aria-required="true" {{if index .RequestFieldErrors "terms"}}aria-invalid="true" aria-describedby="error-terms"{{end}}>{{.Request2.RepaymentNotes}}</textarea>
+      <textarea id="terms" name="repayment_notes" aria-required="true" {{if index .RequestFieldErrors "terms"}}aria-invalid="true" aria-describedby="error-terms"{{end}} maxlength="2000">{{.Request2.RepaymentNotes}}</textarea>
     </div>
     <div class="field span-12">
       <div class="banner brand" style="margin:0">
@@ -184,13 +184,16 @@
 <form method="post" enctype="multipart/form-data" action="/requests">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="type" value="{{.FormType}}">
+  {{/* One press of this form raises one request: a second press with the same
+       key shows the request the first one raised (DAT-01). */}}
+  <input type="hidden" name="submission_key" value="{{.SubmissionKey}}">
 
   <fieldset>
     <legend>What is this for</legend>
     <div class="form-grid">
       <div class="field span-12">
         <label for="short-title">Short title <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "short-title"}}<span class="field-error-message" id="error-short-title">{{.}}</span>{{end}}
-        <input id="short-title" name="short_title" value="{{.Request2.ShortTitle}}" required {{if index .RequestFieldErrors "short-title"}}aria-invalid="true" aria-describedby="error-short-title"{{end}}>
+        <input id="short-title" name="short_title" value="{{.Request2.ShortTitle}}" required {{if index .RequestFieldErrors "short-title"}}aria-invalid="true" aria-describedby="error-short-title"{{end}} maxlength="200">
         <span class="hint">What your approver will see in their approval list.</span>
       </div>
       {{/* The recoverable treatment is offered only where the store accepts it. The
@@ -243,8 +246,8 @@
         <span class="in-words">{{if .Request2.Amount}}{{inWords .Request2.Amount}}{{else}}Enter the amount you are requesting{{end}}</span>
       </div>
       <div class="field span-6 m-half">
-        <label for="needed-by">Needed by</label>
-        <input id="needed-by" type="date" name="needed_by" value="{{.Request2.NeededBy}}">
+        <label for="needed-by">Needed by</label>{{with index .RequestFieldErrors "needed-by"}}<span class="field-error-message" id="error-needed-by">{{.}}</span>{{end}}
+        <input id="needed-by" type="date" name="needed_by" value="{{.Request2.NeededBy}}" {{if index .RequestFieldErrors "needed-by"}}aria-invalid="true" aria-describedby="error-needed-by"{{end}}>
         <span class="hint">Optional. It tells your approver how long they have.</span>
       </div>
       {{if ne (index .Settings "urgency_mode") "disabled"}}
@@ -256,7 +259,7 @@
       <div class="field span-12" data-when="urgent:on" {{if not .Request2.Urgent}}hidden{{end}}>
         <label for="urgency-reason">Why is it urgent <span class="req" aria-hidden="true">*</span></label>
         <input id="urgency-reason" name="urgency_reason" aria-required="true" data-required-when-visible data-validation-required-message="Explain why this is urgent." value="{{.Request2.UrgencyReason}}"
-               placeholder="Supply stops if this is not cleared by Monday">
+               placeholder="Supply stops if this is not cleared by Monday" maxlength="2000">
       </div>
       {{end}}
       {{end}}
@@ -267,48 +270,12 @@
   <fieldset>
     <legend>Vendor and {{if eq .FormType "vendor_invoice"}}invoice{{else}}advance{{end}}</legend>
     <div class="form-grid">
-      <div class="field span-6">
-        <label for="vendor">Vendor <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "vendor"}}<span class="field-error-message" id="error-vendor">{{.}}</span>{{end}}
-        {{/* The combobox is offered only to somebody allowed to call GET /vendors/search.
-             Everyone else, and any browser without JavaScript, gets a plain select
-             posting the same vendor_id. The visible text is never trusted: the server
-             reads the hidden id, which comes from the vendor master. */}}
-        {{if .Perms.Can "vendor" "view"}}
-        <span class="combo">
-          <input class="combo-input" id="vendor" name="q" aria-required="true" autocomplete="off" value="{{.Request2.Vendor}}"
-                 placeholder="Type a name, GSTIN or city"
-                 hx-get="/vendors/search" hx-trigger="input changed delay:250ms" hx-target="#vendor-options" {{if index .RequestFieldErrors "vendor"}}aria-invalid="true" aria-describedby="error-vendor"{{end}}>
-          <span class="combo-caret" aria-hidden="true">▾</span>
-        </span>
-        <div id="vendor-options"></div>
-        <noscript>
-          <label for="vendor-plain">Or pick from the list</label>
-          <select id="vendor-plain" name="vendor_id" required>
-            <option value="">Choose a vendor</option>
-            {{range .Vendors}}
-              <option value="{{.ID}}" {{if eq (deref $.Request2.VendorID) .ID}}selected{{end}}>{{if .DisplayName}}{{.DisplayName}}{{if ne .DisplayName .Name}} ({{.Name}}){{end}}{{else}}{{.Name}}{{end}}</option>
-            {{end}}
-          </select>
-        </noscript>
-        {{/* Last, so that with scripting off the <noscript> select above is the
-             first vendor_id in the body and therefore the one that wins. */}}
-        <input type="hidden" name="vendor_id" id="vendor-id" data-combo-value value="{{deref .Request2.VendorID}}">
-        <span class="hint">Type to search the vendor master. Bank details stay in the vendor record — never on this form.</span>
-        {{else}}
-        <select id="vendor" name="vendor_id" required {{if index .RequestFieldErrors "vendor"}}aria-invalid="true" aria-describedby="error-vendor"{{end}}>
-          <option value="">Choose a vendor</option>
-          {{range .Vendors}}
-            <option value="{{.ID}}" {{if eq (deref $.Request2.VendorID) .ID}}selected{{end}}>{{if .DisplayName}}{{.DisplayName}}{{if ne .DisplayName .Name}} ({{.Name}}){{end}}{{else}}{{.Name}}{{end}}</option>
-          {{end}}
-        </select>
-        <span class="hint">Bank details stay in the vendor record — never on this form.</span>
-        {{end}}
-      </div>
+      {{template "request_vendor_field" .}}
       {{if eq .FormType "vendor_invoice"}}
       <div class="field span-3 m-half">
         <label for="invoice-no">Invoice number <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "invoice-no"}}<span class="field-error-message" id="error-invoice-no">{{.}}</span>{{end}}
         <input id="invoice-no" name="invoice_no" value="{{.Request2.InvoiceNo}}" required
-               hx-post="/requests/duplicate-check" hx-include="closest form" hx-target="#dup-check" hx-trigger="blur" {{if index .RequestFieldErrors "invoice-no"}}aria-invalid="true" aria-describedby="error-invoice-no"{{end}}>
+               hx-post="/requests/duplicate-check" hx-include="closest form" hx-target="#dup-check" hx-trigger="blur" {{if index .RequestFieldErrors "invoice-no"}}aria-invalid="true" aria-describedby="error-invoice-no"{{end}} maxlength="64">
       </div>
       <div class="field span-3 m-half">
         <label for="invoice-date">Invoice date <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "invoice-date"}}<span class="field-error-message" id="error-invoice-date">{{.}}</span>{{end}}
@@ -317,7 +284,7 @@
       {{else}}
       <div class="field span-6">
         <label for="advance-reason">Reason for the advance <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "advance-reason"}}<span class="field-error-message" id="error-advance-reason">{{.}}</span>{{end}}
-        <input id="advance-reason" name="advance_reason" value="{{.Request2.AdvanceReason}}" required {{if index .RequestFieldErrors "advance-reason"}}aria-invalid="true" aria-describedby="error-advance-reason"{{end}}>
+        <input id="advance-reason" name="advance_reason" value="{{.Request2.AdvanceReason}}" required {{if index .RequestFieldErrors "advance-reason"}}aria-invalid="true" aria-describedby="error-advance-reason"{{end}} maxlength="2000">
       </div>
       {{end}}
     </div>
@@ -352,7 +319,7 @@
       </div>
       <div class="field span-12">
         <label for="adv-reason">What the money is for <span class="req" aria-hidden="true">*</span></label>
-        <input id="adv-reason" name="advance_reason" value="{{.Request2.AdvanceReason}}" required>
+        <input id="adv-reason" name="advance_reason" value="{{.Request2.AdvanceReason}}" required maxlength="2000">
       </div>
     </div>
   </fieldset>
@@ -363,7 +330,7 @@
     <div class="form-grid">
       <div class="field span-12">
         <label for="purpose">Purpose <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "purpose"}}<span class="field-error-message" id="error-purpose">{{.}}</span>{{end}}
-        <textarea id="purpose" name="purpose" required {{if index .RequestFieldErrors "purpose"}}aria-invalid="true" aria-describedby="error-purpose"{{end}}>{{.Request2.Purpose}}</textarea>
+        <textarea id="purpose" name="purpose" required {{if index .RequestFieldErrors "purpose"}}aria-invalid="true" aria-describedby="error-purpose"{{end}} maxlength="4000">{{.Request2.Purpose}}</textarea>
       </div>
       <div class="field span-12">
         <span class="flabel">Supporting document {{if eq (index .Settings "require_attachments") "1"}}<span class="req" aria-hidden="true">*</span>{{else}}<span class="opt" aria-hidden="true">optional</span>{{end}}</span>
@@ -374,13 +341,14 @@
             <small>PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB</small>
             <input type="file" id="attachment" name="attachment" accept=".pdf,.jpg,.jpeg,.png">
           </div>
+          {{template "attachment_not_kept" .}}
         </div>
       </div>
       {{if eq (index .Settings "require_attachments") "1"}}
       <div class="field span-12">
         <label for="att-exception">If you cannot attach a document, say why <span class="req" aria-hidden="true">*</span></label>
         <input id="att-exception" name="attachment_exception_reason" aria-required="true" value="{{.Request2.AttachmentExceptionReason}}"
-               placeholder="Vendor posts the invoice; it arrives Monday">
+               placeholder="Vendor posts the invoice; it arrives Monday" maxlength="2000">
         <span class="hint">A missing document never blocks you — it asks for this instead, and your approver sees it.</span>
       </div>
       {{end}}
@@ -426,7 +394,7 @@
   <div id="dup-check" aria-live="polite">{{if .Similar}}{{template "request_duplicates" .}}{{end}}</div>
   {{if eq .FormType "vendor_invoice"}}
     <div class="field">
-      <label for="duplicate-reason">Duplicate invoice override reason <span class="opt">only if a match is found</span></label><textarea id="duplicate-reason" name="duplicate_reason">{{.DuplicateReason}}</textarea><span class="hint">Check existing requests first. To intentionally reuse the same vendor invoice in the same year, explain why in at least 10 characters. The reason is recorded in the audit trail.</span>
+      <label for="duplicate-reason">Duplicate invoice override reason <span class="opt">only if a match is found</span></label><textarea id="duplicate-reason" name="duplicate_reason" maxlength="2000">{{.DuplicateReason}}</textarea><span class="hint">Check existing requests first. To intentionally reuse the same vendor invoice in the same year, explain why in at least 10 characters. The reason is recorded in the audit trail.</span>
     </div>
   {{end}}
 
@@ -437,6 +405,7 @@
     <button class="btn primary" type="submit" {{if $routingUnavailable}}disabled{{end}}>Submit request</button>
   </div>
 </form>
+{{template "request_vendor_search" .}}
 {{template "bottom" .}}
 {{end}}
 
@@ -451,27 +420,30 @@
     <div class="field span-6">
       <label for="payee">Paid to <span class="req" aria-hidden="true">*</span></label>
       <input id="payee" name="vendor_payee" value="{{.Request2.VendorPayee}}" required placeholder="Counterparty company or tender authority"
-             hx-post="/requests/duplicate-check" hx-include="closest form" hx-target="#dup-check" hx-trigger="blur">
+             hx-post="/requests/duplicate-check" hx-include="closest form" hx-target="#dup-check" hx-trigger="blur" maxlength="200">
       <span class="hint">The company or authority that receives the deposit. Never you — money advanced to yourself is an employee advance. Bank details stay with Accounts, never on this form.</span>
     </div>
   </div>
 </fieldset>
 {{end}}
 
-{{/* The vendor control used by the edit screen, with the same rules as the
-     new-request form's: the combobox only for somebody allowed to call
-     GET /vendors/search, a plain select for everyone else and for no-JavaScript
-     browsers. The server reads the hidden id, never the visible text. */}}
+{{/* The vendor control on the new-request and edit screens. Everyone who may
+     raise a request can search active vendors (R2-4), so everyone gets the
+     combobox; GET /vendors/search gives a requester names only. Without
+     JavaScript a plain select lists up to 200 active vendors, always with the
+     one the form already names, and a GET search box (form="vendor-search",
+     drawn after the main form by "request_vendor_search") narrows it to the
+     vendors matching what was typed. The server reads the hidden id, never the
+     visible text. */}}
 {{define "request_vendor_field"}}
 <div class="field span-6">
   <label for="vendor">Vendor <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "vendor"}}<span class="field-error-message" id="error-vendor">{{.}}</span>{{end}}
-  {{if .Perms.Can "vendor" "view"}}
   <span class="combo">
     {{/* The input must be named q: htmx sends the triggering element's own
          name/value with hx-get, and vendor search reads q. Without a name every
          search would come back empty. */}}
     <input class="combo-input" id="vendor" name="q" aria-required="true" autocomplete="off" value="{{.Request2.Vendor}}"
-           placeholder="Type a name, GSTIN or city"
+           placeholder="{{if .Perms.Can "vendor" "view"}}Type a name, GSTIN or city{{else}}Type a vendor name{{end}}"
            hx-get="/vendors/search" hx-trigger="input changed delay:250ms" hx-target="#vendor-options" {{if index .RequestFieldErrors "vendor"}}aria-invalid="true" aria-describedby="error-vendor"{{end}}>
     <span class="combo-caret" aria-hidden="true">▾</span>
   </span>
@@ -481,23 +453,26 @@
     <select id="vendor-plain" name="vendor_id" required>
       <option value="">Choose a vendor</option>
       {{range .Vendors}}
-        <option value="{{.ID}}" {{if eq (deref $.Request2.VendorID) .ID}}selected{{end}}>{{if .DisplayName}}{{.DisplayName}}{{if ne .DisplayName .Name}} ({{.Name}}){{end}}{{else}}{{.Name}}{{end}}</option>
+        <option value="{{.ID}}" {{if eq (deref $.Request2.VendorID) .ID}}selected{{end}}>{{if .DisplayName}}{{.DisplayName}}{{if ne .DisplayName .Name}} ({{.Name}}){{end}}{{else}}{{.Name}}{{end}}{{if eq .Status "inactive"}} (inactive){{end}}</option>
       {{end}}
     </select>
+    <label for="vendor-q">Not listed? Search vendors</label>
+    <span class="cluster"><input id="vendor-q" name="vendor_q" form="vendor-search" type="search" value="{{.VendorQuery}}"><button class="btn outline" type="submit" form="vendor-search">Search</button></span>
+    <span class="hint">The list shows up to 200 vendors. Searching reloads this form, so search before you fill in the rest.</span>
   </noscript>
+  {{/* Last, so that with scripting off the <noscript> select above is the
+       first vendor_id in the body and therefore the one that wins. */}}
   <input type="hidden" name="vendor_id" id="vendor-id" data-combo-value value="{{deref .Request2.VendorID}}">
-  <span class="hint">Bank details stay in the vendor record — never on this form.</span>
-  {{else}}
-  <select id="vendor" name="vendor_id" required {{if index .RequestFieldErrors "vendor"}}aria-invalid="true" aria-describedby="error-vendor"{{end}}>
-    <option value="">Choose a vendor</option>
-    {{range .Vendors}}
-      <option value="{{.ID}}" {{if eq (deref $.Request2.VendorID) .ID}}selected{{end}}>{{if .DisplayName}}{{.DisplayName}}{{if ne .DisplayName .Name}} ({{.Name}}){{end}}{{else}}{{.Name}}{{end}}</option>
-    {{end}}
-  </select>
-  <span class="hint">Bank details stay in the vendor record — never on this form.</span>
-  {{end}}
+  <span class="hint">Type to search the vendor master. Bank details stay in the vendor record — never on this form.</span>
 </div>
 {{end}}
+
+{{/* The no-JavaScript vendor search box's own GET form. Forms cannot nest, so
+     it sits after the request form and the box joins it with form="vendor-search".
+     It reloads the screen it is on with vendor_q. */}}
+{{define "request_vendor_search"}}{{if or (eq .FormType "vendor_invoice") (eq .FormType "vendor_advance")}}
+<noscript><form id="vendor-search" method="get" action="{{if .Request2.ID}}/requests/{{.Request2.ID}}/edit{{else}}/requests/new{{end}}">{{if not .Request2.ID}}<input type="hidden" name="type" value="{{.FormType}}">{{end}}</form></noscript>
+{{end}}{{end}}
 
 {{/* form_warnings renders each caution a form carries as its own banner with its
      own heading. On a legacy-category request it also links to the deposit form
@@ -557,7 +532,7 @@
     <div class="form-grid">
       <div class="field span-12">
         <label for="short-title">Short title <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "short-title"}}<span class="field-error-message" id="error-short-title">{{.}}</span>{{end}}
-        <input id="short-title" name="short_title" value="{{.Request2.ShortTitle}}" required {{if index .RequestFieldErrors "short-title"}}aria-invalid="true" aria-describedby="error-short-title"{{end}}>
+        <input id="short-title" name="short_title" value="{{.Request2.ShortTitle}}" required {{if index .RequestFieldErrors "short-title"}}aria-invalid="true" aria-describedby="error-short-title"{{end}} maxlength="200">
       </div>
     </div>
   </fieldset>
@@ -587,7 +562,7 @@
       {{if eq (index .Settings "urgency_mode") "reason"}}
       <div class="field span-12" data-when="urgent:on" {{if not .Request2.Urgent}}hidden{{end}}>
         <label for="ureason">Why is it urgent <span class="req" aria-hidden="true">*</span></label>
-        <input id="ureason" name="urgency_reason" aria-required="true" data-required-when-visible data-validation-required-message="Explain why this is urgent." value="{{.Request2.UrgencyReason}}">
+        <input id="ureason" name="urgency_reason" aria-required="true" data-required-when-visible data-validation-required-message="Explain why this is urgent." value="{{.Request2.UrgencyReason}}" maxlength="2000">
       </div>
       {{end}}
       {{end}}
@@ -601,14 +576,14 @@
       {{template "request_vendor_field" .}}
       {{if eq .FormType "vendor_invoice"}}
       <div class="field span-3 m-half">
-        <label for="inv">Invoice number <span class="req" aria-hidden="true">*</span></label><input id="inv" name="invoice_no" value="{{.Request2.InvoiceNo}}" required>
+        <label for="inv">Invoice number <span class="req" aria-hidden="true">*</span></label><input id="inv" name="invoice_no" value="{{.Request2.InvoiceNo}}" required maxlength="64">
       </div>
       <div class="field span-3 m-half">
         <label for="idate">Invoice date <span class="req" aria-hidden="true">*</span></label><input id="idate" type="date" name="invoice_date" value="{{.Request2.InvoiceDate}}" required>
       </div>
       {{else}}
       <div class="field span-6">
-        <label for="areason">Reason for the advance <span class="req" aria-hidden="true">*</span></label><input id="areason" name="advance_reason" value="{{.Request2.AdvanceReason}}" required>
+        <label for="areason">Reason for the advance <span class="req" aria-hidden="true">*</span></label><input id="areason" name="advance_reason" value="{{.Request2.AdvanceReason}}" required maxlength="2000">
       </div>
       {{end}}
     </div>
@@ -635,7 +610,7 @@
     <div class="form-grid">
       <div class="field span-6 m-half"><label for="adv-to">Paid to</label><input id="adv-to" value="{{.Request2.RequesterName}}" readonly></div>
       <div class="field span-12">
-        <label for="areason2">What the money is for <span class="req" aria-hidden="true">*</span></label><input id="areason2" name="advance_reason" value="{{.Request2.AdvanceReason}}" required>
+        <label for="areason2">What the money is for <span class="req" aria-hidden="true">*</span></label><input id="areason2" name="advance_reason" value="{{.Request2.AdvanceReason}}" required maxlength="2000">
       </div>
     </div>
   </fieldset>
@@ -644,7 +619,7 @@
   <fieldset>
     <legend>Purpose and documents</legend>
     <div class="form-grid">
-      <div class="field span-12"><label for="purp">Purpose <span class="req" aria-hidden="true">*</span></label><textarea id="purp" name="purpose" required>{{.Request2.Purpose}}</textarea></div>
+      <div class="field span-12"><label for="purp">Purpose <span class="req" aria-hidden="true">*</span></label><textarea id="purp" name="purpose" required maxlength="4000">{{.Request2.Purpose}}</textarea></div>
       <div class="field span-12">
         <span class="flabel">Documents</span>
         <div class="stack-8">
@@ -659,12 +634,13 @@
             <small>PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB</small>
             <input type="file" id="attachment" name="attachment" accept=".pdf,.jpg,.jpeg,.png">
           </div>
+          {{template "attachment_not_kept" .}}
         </div>
       </div>
       {{if eq (index .Settings "require_attachments") "1"}}
       <div class="field span-12">
         <label for="att-exception">If you cannot attach a document, say why <span class="req" aria-hidden="true">*</span></label>
-        <input id="att-exception" name="attachment_exception_reason" aria-required="true" value="{{.Request2.AttachmentExceptionReason}}">
+        <input id="att-exception" name="attachment_exception_reason" aria-required="true" value="{{.Request2.AttachmentExceptionReason}}" maxlength="2000">
       </div>
       {{end}}
     </div>
@@ -695,6 +671,7 @@
     <button class="btn primary" type="submit" data-follows-select="apr" data-follows-text="Save and notify {name}"{{if eq .Request2.Status "returned"}} name="submit_action" value="resubmit"{{end}}>Save and notify {{.Request2.ManagerName}}</button>
   </div>
 </form>
+{{template "request_vendor_search" .}}
 {{template "bottom" .}}
 {{end}}
 
@@ -704,9 +681,13 @@
      to their fields; request_duplicates is the possible-match warning. */}}
 {{define "duplicate_override"}}{{if eq .Request2.Type "vendor_invoice"}}
   <div class="field">
-    <label for="duplicate-reason">Duplicate invoice override reason</label><textarea id="duplicate-reason" name="duplicate_reason">{{.DuplicateReason}}</textarea><span class="hint">Only needed when changing this to a vendor invoice already recorded in the same year. Explain why in at least 10 characters.</span>
+    <label for="duplicate-reason">Duplicate invoice override reason</label><textarea id="duplicate-reason" name="duplicate_reason" maxlength="2000">{{.DuplicateReason}}</textarea><span class="hint">Only needed when changing this to a vendor invoice already recorded in the same year. Explain why in at least 10 characters.</span>
   </div>
 {{end}}{{end}}
+{{/* A browser never posts a chosen file again, so a refused form says which
+     file it dropped instead of losing it silently (USR-04). */}}
+{{define "attachment_not_kept"}}{{with .DroppedAttachment}}<p class="field-error-message" role="alert">“{{.}}” was not saved, because the form was not accepted. Choose the file again before you submit.</p>{{end}}{{end}}
+
 {{define "request_error_summary"}}{{if .RequestFieldErrors}}
   <div class="error-summary" role="alert" tabindex="-1">
     <h2>Check the highlighted fields</h2>

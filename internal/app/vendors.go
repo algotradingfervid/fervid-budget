@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -19,8 +20,12 @@ import (
 // the bank details (Vendor.Bank is nil) unless they hold vendor_bank:view. The
 // templates also check permissions, but the data is already absent.
 
-// vendorsList shows the vendor list with its filters, stats and the totals of
-// paid-this-year and open requests over the listed vendors.
+// vendorListPageSize is how many vendors one page of the list shows.
+const vendorListPageSize = 100
+
+// vendorsList shows one page of the vendor list with its filters, stats and
+// the totals of paid-this-year and open requests over every vendor the filter
+// matches, not only the page (QUA-04).
 func (a *App) vendorsList(w http.ResponseWriter, r *http.Request) {
 	perms := a.auth.Permissions(auth.CurrentUser(r))
 	query := r.URL.Query()
@@ -30,8 +35,15 @@ func (a *App) vendorsList(w http.ResponseWriter, r *http.Request) {
 		Category:     query.Get("category"),
 		Status:       queryDefault(r, "status", "active"),
 		MissingGSTIN: query.Get("gap") == "gstin",
+		Limit:        vendorListPageSize,
+		Offset:       max(int(parseID(query.Get("offset"))), 0),
 	}
 	vendors, err := a.st.ListVendors(r.Context(), opt, perms)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	totals, err := a.st.VendorListTotals(r.Context(), opt, perms)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -46,24 +58,19 @@ func (a *App) vendorsList(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	var paid int64
-	open := 0
-	for _, v := range vendors {
-		paid += v.PaidThisYear
-		open += v.OpenRequests
-	}
 	a.render(w, r, "vendors_list", PageData{
 		Title:            "Vendors",
 		Vendors:          vendors,
 		VendorStats:      stats,
 		VendorCategories: categories,
-		VendorPaidTotal:  paid,
-		VendorOpenTotal:  open,
-		Query:            opt.Query,
-		Status:           opt.Status,
-		VendorType:       opt.VendorType,
-		VendorCategory:   opt.Category,
-		VendorGap:        query.Get("gap"),
+		VendorTotals:     totals,
+		Page: store.RequestPage{Offset: opt.Offset, Limit: opt.Limit, Total: totals.Count,
+			Truncated: opt.Offset+len(vendors) < totals.Count},
+		Query:          opt.Query,
+		Status:         opt.Status,
+		VendorType:     opt.VendorType,
+		VendorCategory: opt.Category,
+		VendorGap:      query.Get("gap"),
 	})
 }
 
@@ -81,14 +88,88 @@ func (a *App) vendorNew(w http.ResponseWriter, r *http.Request) {
 
 // vendorSearch returns the vendor options for the request form's search box as
 // an HTML fragment, which htmx puts straight into the list (no page shell).
+// Anyone who may raise a request may search (R2-4): a vendor:view holder gets
+// the full picker row, and a holder of request:create alone gets active
+// vendors' ids and names, matched on the names only.
 func (a *App) vendorSearch(w http.ResponseWriter, r *http.Request) {
+	perms := a.auth.Permissions(auth.CurrentUser(r))
 	q := r.URL.Query().Get("q")
-	vendors, err := a.st.SearchVendors(r.Context(), q, 0)
+	var vendors []store.Vendor
+	var err error
+	switch {
+	case perms.Can("vendor", "view"):
+		vendors, err = a.st.SearchVendors(r.Context(), q, 0)
+	case perms.Can("request", "create"):
+		if strings.TrimSpace(q) != "" {
+			vendors, err = a.st.SearchVendorNames(r.Context(), q, 10)
+		}
+	default:
+		a.respondError(w, r, http.StatusForbidden, "You do not have permission to perform this action.", nil)
+		return
+	}
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
 	a.render(w, r, "vendor_combo_options", PageData{Title: "Vendors", Vendors: vendors, Query: q})
+}
+
+// vendorChoiceLimit is how many vendors the request form's no-JavaScript
+// vendor select lists; its GET search box finds the rest.
+const vendorChoiceLimit = 200
+
+// setVendorChoices fills the request form's plain vendor <select>, used when
+// the search box cannot run (no JavaScript): the active vendors matching the
+// form's GET search box (vendor_q), names only, and the vendor the form
+// already names, so a refused form keeps it (see mayListChosenVendor). Types
+// without a vendor get none.
+func (a *App) setVendorChoices(r *http.Request, data *PageData, formType string) error {
+	data.Vendors = nil
+	if formType != "vendor_invoice" && formType != "vendor_advance" {
+		return nil
+	}
+	data.VendorQuery = r.URL.Query().Get("vendor_q")
+	choices, err := a.st.SearchVendorNames(r.Context(), data.VendorQuery, vendorChoiceLimit)
+	if err != nil {
+		return err
+	}
+	if id := data.Request2.VendorID; id != nil && !slices.ContainsFunc(choices, func(v store.Vendor) bool { return v.ID == *id }) {
+		chosen, err := a.st.Vendor(r.Context(), *id, nil)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if err == nil {
+			ok, err := a.mayListChosenVendor(r, data.Request2.ID, chosen)
+			if err != nil {
+				return err
+			}
+			if ok {
+				choices = append([]store.Vendor{chosen}, choices...)
+			}
+		}
+	}
+	data.Vendors = choices
+	return nil
+}
+
+// mayListChosenVendor reports whether the no-JS select may name chosen, the
+// vendor a refused form posted. An active vendor is one any requester can
+// search for anyway. An inactive one is named only to a vendor:view holder, or
+// on the edit screen of the request that already names it, where it is shown
+// (marked inactive) rather than silently dropped; the store refuses it on save.
+// A requester who posts some other vendor's id learns nothing from the page.
+func (a *App) mayListChosenVendor(r *http.Request, requestID int64, chosen store.Vendor) (bool, error) {
+	if chosen.Status == "active" || a.auth.Can(auth.CurrentUser(r), "vendor", "view") {
+		return true, nil
+	}
+	if requestID == 0 {
+		return false, nil
+	}
+	stored, err := a.st.Request(r.Context(), requestID)
+	if err != nil {
+		return false, err
+	}
+	return stored.VendorID != nil && *stored.VendorID == chosen.ID, nil
 }
 
 // vendorDetail shows one vendor's form, editable for readers with vendor:edit.
@@ -134,6 +215,19 @@ func (a *App) vendorUpdate(w http.ResponseWriter, r *http.Request) {
 		a.renderVendorTermsError(w, r, id, in)
 		return
 	}
+	// A save the store would refuse is shown with its field errors before any
+	// deactivation question, which would only end in that refusal.
+	if err := store.CheckVendorInput(in); err != nil {
+		fields, msg := vendorRefusal(err)
+		a.renderVendorForm(w, r, http.StatusBadRequest, vendorFromInput(id, in), true, fields, msg)
+		return
+	}
+	if asked, err := a.vendorDeactivationNeedsConfirm(w, r, id, in); asked || err != nil {
+		if err != nil {
+			a.respondStoreError(w, r, err)
+		}
+		return
+	}
 	if err := a.st.UpdateVendor(r.Context(), auth.CurrentUser(r), id, in, perms); err != nil {
 		// A vendor that no longer exists gets the not-found page, not the form.
 		if status, ok := userError(err); ok && status != http.StatusNotFound {
@@ -145,6 +239,52 @@ func (a *App) vendorUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/vendors/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+}
+
+// vendorDeactivationNeedsConfirm reports whether vendorUpdate must stop and
+// ask (having shown the confirmation page). It asks whenever an active vendor
+// is being made inactive and the save is not yet confirmed, and counts the
+// vendor's open requests: they can still be approved and paid (R2-19).
+func (a *App) vendorDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Request, id int64, in store.VendorInput) (bool, error) {
+	if !strings.EqualFold(strings.TrimSpace(in.Status), "inactive") || r.FormValue("confirm") == "on" {
+		return false, nil
+	}
+	stored, err := a.st.Vendor(r.Context(), id, nil)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil // UpdateVendor answers with the not-found page
+	}
+	if err != nil || stored.Status != "active" {
+		return false, err
+	}
+	open, err := a.st.OpenRequestsForVendor(r.Context(), id)
+	if err != nil {
+		return false, err
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = stored.Name
+	}
+	lead, consequence := "No open request names this vendor.", "New requests cannot choose an inactive vendor."
+	switch n := len(open); {
+	case n == 1:
+		lead = "1 open request names this vendor."
+	case n > 1:
+		lead = fmt.Sprintf("%d open requests name this vendor.", n)
+	}
+	if len(open) > 0 {
+		consequence = "They can still be approved and paid, and their screens will say the vendor is inactive. " + consequence
+	}
+	path := "/vendors/" + strconv.FormatInt(id, 10)
+	a.confirmDeactivation(w, r, DeactivationConfirm{
+		Heading:     "Deactivate " + name + "?",
+		Lead:        lead,
+		Consequence: consequence,
+		ConfirmText: "Deactivate this vendor",
+		Action:      path,
+		Back:        path,
+		Requests:    open,
+	})
+	return true, nil
 }
 
 // renderVendorTermsError shows the form again when the payment terms are not a
