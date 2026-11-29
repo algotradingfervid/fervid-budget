@@ -89,6 +89,8 @@ type migration struct {
 //	v34 the "hold answered" notification rule, to the Accounts group (R2 USR-06)
 //	v35 index payments(head_id, paid_on) for a head's payments over a report
 //	    period (R3 PERF-04)
+//	v38 request_search, an FTS5 trigram index over what the request list
+//	    searches, kept by triggers and back-filled (R3-14, PERF-03)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -428,6 +430,55 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 33, Name: "request_invoice_key", Up: upInvoiceKey},
 	{Version: 34, Name: "hold_answered_notification", Up: upHoldAnsweredNotification},
 	{Version: 35, Name: "payments_head_paid_on_index", Up: upPaymentsHeadPaidOnIndex},
+	{Version: 38, Name: "request_search_index", Up: upRequestSearch},
+}
+
+// A migration that rebuilds payment_requests, vendors or users must re-create these triggers.
+//
+// upRequestSearch is migration v38 (R3-14), safe to re-run. request_search is
+// an FTS5 trigram index over the six things the request list searches: the
+// number, short title, purpose, invoice number, payee as displayed (the
+// vendor's name, else the typed payee) and the requester's name, one row per
+// request with the request's id as its rowid. A trigram index finds any
+// substring of three characters or more, so it can stand in front of the LIKE
+// search (see requestWhere). Triggers keep it exact on every row written: a
+// request's own columns, a vendor's rename (only that vendor's requests) and a
+// person's rename (only their requests). The index is rebuilt from the
+// requests here, so it is complete whatever was there before.
+func upRequestSearch(tx *sql.Tx) error {
+	const row = `SELECT r.id, r.number, r.short_title, r.purpose, r.invoice_no,
+ COALESCE((SELECT v.name FROM vendors v WHERE v.id=r.vendor_id), r.vendor_payee),
+ (SELECT u.name FROM users u WHERE u.id=r.requester_id)
+ FROM payment_requests r`
+	_, err := tx.Exec(`
+CREATE VIRTUAL TABLE IF NOT EXISTS request_search USING fts5(number, short_title, purpose, invoice_no, payee, requester, tokenize='trigram');
+DELETE FROM request_search;
+INSERT INTO request_search(rowid, number, short_title, purpose, invoice_no, payee, requester) ` + row + `;
+DROP TRIGGER IF EXISTS request_search_insert;
+DROP TRIGGER IF EXISTS request_search_update;
+DROP TRIGGER IF EXISTS request_search_delete;
+DROP TRIGGER IF EXISTS request_search_vendor_name;
+DROP TRIGGER IF EXISTS request_search_requester_name;
+CREATE TRIGGER request_search_insert AFTER INSERT ON payment_requests BEGIN
+ INSERT INTO request_search(rowid, number, short_title, purpose, invoice_no, payee, requester) ` + row + ` WHERE r.id=NEW.id;
+END;
+CREATE TRIGGER request_search_update AFTER UPDATE OF id, number, short_title, purpose, invoice_no, vendor_id, vendor_payee, requester_id ON payment_requests
+ WHEN OLD.id IS NOT NEW.id OR OLD.number IS NOT NEW.number OR OLD.short_title IS NOT NEW.short_title OR OLD.purpose IS NOT NEW.purpose
+ OR OLD.invoice_no IS NOT NEW.invoice_no OR OLD.vendor_id IS NOT NEW.vendor_id OR OLD.vendor_payee IS NOT NEW.vendor_payee
+ OR OLD.requester_id IS NOT NEW.requester_id BEGIN
+ DELETE FROM request_search WHERE rowid=OLD.id;
+ INSERT INTO request_search(rowid, number, short_title, purpose, invoice_no, payee, requester) ` + row + ` WHERE r.id=NEW.id;
+END;
+CREATE TRIGGER request_search_delete AFTER DELETE ON payment_requests BEGIN
+ DELETE FROM request_search WHERE rowid=OLD.id;
+END;
+CREATE TRIGGER request_search_vendor_name AFTER UPDATE OF name ON vendors WHEN OLD.name IS NOT NEW.name BEGIN
+ UPDATE request_search SET payee=NEW.name WHERE rowid IN (SELECT id FROM payment_requests WHERE vendor_id=NEW.id);
+END;
+CREATE TRIGGER request_search_requester_name AFTER UPDATE OF name ON users WHEN OLD.name IS NOT NEW.name BEGIN
+ UPDATE request_search SET requester=NEW.name WHERE rowid IN (SELECT id FROM payment_requests WHERE requester_id=NEW.id);
+END;`)
+	return err
 }
 
 // upPaymentsHeadPaidOnIndex is migration v35, safe to re-run. A one-head

@@ -355,7 +355,9 @@ func paymentWhere(opts PaymentListOptions) (string, []any) {
 		// whole ledger instead of reading idx_payments_paid_on.
 		where = append(where, `+py.voided_at IS NULL`)
 	}
-	search := strings.ToLower(strings.TrimSpace(opts.Query))
+	// Not lower-cased in Go: lower() and LIKE fold ASCII only, so the search
+	// text is folded by the same rule as the columns (QUA-05).
+	search := strings.TrimSpace(opts.Query)
 	if search != "" {
 		where = append(where, `(lower(p.name) LIKE ? ESCAPE '\' OR lower(h.name) LIKE ? ESCAPE '\' OR lower(COALESCE(py.vendor_payee,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.invoice_no,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.reference_no,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.remarks,'')) LIKE ? ESCAPE '\')`)
 		needle := "%" + escapeLike(search) + "%"
