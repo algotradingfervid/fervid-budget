@@ -622,6 +622,10 @@ func (s *Store) AcceptPartial(ctx context.Context, actor User, id int64, note st
 	if before.ManagerID != actor.ID {
 		return ErrForbidden
 	}
+	// Nor may whoever paid it short write the balance off (ruling R4-1).
+	if err := refuseDecideOwnPaymentTx(ctx, tx, id, actor.ID); err != nil {
+		return err
+	}
 	// concern_open goes with it: the discussion ends with the decision.
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='completed_partial', concern_open=0, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='partial_review'`, id)
 	if err != nil {

@@ -1173,21 +1173,28 @@ test.describe('TC-E — Recoverables', () => {
     await expect(adminPage.locator('.metric').filter({ has: adminPage.locator('.metric-label', { hasText: /^Outstanding$/ }) }).locator('.metric-value')).not.toBeEmpty();
   });
 
-  test('TC-E-040b — Outstanding dashboard drilldowns exclude unpaid and reconciled siblings in the same category', async ({ adminPage, runId }, testInfo) => {
+  test('TC-E-040b — Outstanding dashboard drilldowns exclude unpaid and reconciled siblings in the same category', async ({ adminPage, browser, runId }, testInfo) => {
     const approver = await createApproverUser(adminPage, runId);
     const counterparty = `Drilldown Company ${runId}`;
     const records: Array<{ id: number; number: string }> = [];
-    for (const [index, amount] of ['7000', '8000', '3000'].entries()) {
-      const record = await raiseAndApproveRecoverable(adminPage, `${runId}-${index}`, approver, {
-        category: 'icd', counterparty, amount, expectedReturn: '2027-12-31', notes: 'Same category and counterparty, distinct payout/recovery states'
-      });
-      records.push(record);
-      if (index === 1) continue;
-      await settlePayment(adminPage, record.id, { amount, paidOn: today() });
-      await adminPage.goto(`/recoverables/${record.id}`);
-      const token = await adminPage.locator('#record-recovery input[name="token"]').inputValue();
-      const result = await probePost(adminPage, `/recoverables/${record.id}/events`, { kind: 'return', amount: index === 0 ? '2000' : '3000', occurred_on: today(), reference: `DRILL-${runId}-${index}`, note: 'Bank statement confirms this return; retained for dashboard drilldown evidence.', token });
-      expect(result.status).toBe(303);
+    // The administrator raised these, so Accounts records their recoveries:
+    // nobody records a recovery on a request they raised (ruling R4-1).
+    const accounts = await asRole(adminPage, browser, runId, ['Accounts']);
+    try {
+      for (const [index, amount] of ['7000', '8000', '3000'].entries()) {
+        const record = await raiseAndApproveRecoverable(adminPage, `${runId}-${index}`, approver, {
+          category: 'icd', counterparty, amount, expectedReturn: '2027-12-31', notes: 'Same category and counterparty, distinct payout/recovery states'
+        });
+        records.push(record);
+        if (index === 1) continue;
+        await settlePayment(adminPage, record.id, { amount, paidOn: today() });
+        await accounts.page.goto(`/recoverables/${record.id}`);
+        const token = await accounts.page.locator('#record-recovery input[name="token"]').inputValue();
+        const result = await probePost(accounts.page, `/recoverables/${record.id}/events`, { kind: 'return', amount: index === 0 ? '2000' : '3000', occurred_on: today(), reference: `DRILL-${runId}-${index}`, note: 'Bank statement confirms this return; retained for dashboard drilldown evidence.', token });
+        expect(result.status).toBe(303);
+      }
+    } finally {
+      await accounts.context.close();
     }
     for (const [tag, viewport] of [['desktop', { width: 1440, height: 900 }], ['mobile', { width: 390, height: 844 }]] as const) {
       await adminPage.setViewportSize(viewport);

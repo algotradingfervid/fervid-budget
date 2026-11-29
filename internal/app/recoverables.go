@@ -272,7 +272,7 @@ func (a *App) renderRecoverableDetail(w http.ResponseWriter, r *http.Request, in
 		notice = "Recovery recorded. The outstanding balance and dated history have been updated."
 	}
 	a.renderStatus(w, r, status, "recoverable_detail", PageData{
-		RecoveryEvents: events, RecoveryInput: input, RecoveryError: recoveryError, CanRecordRecovery: a.auth.Can(u, "payment", "create") && row.Amount > 0, Notice: notice,
+		RecoveryEvents: events, RecoveryInput: input, RecoveryError: recoveryError, CanRecordRecovery: a.auth.Can(u, "payment", "create") && row.Amount > 0 && req.RequesterID != u.ID, Notice: notice,
 		Title: "Recoverable " + req.Number, Request2: req, Recoverable: row,
 		RecPayment: pay, HasPayment: payErr == nil, PaymentAccess: a.readablePayments(r, req, pay), Thread: thread,
 	})

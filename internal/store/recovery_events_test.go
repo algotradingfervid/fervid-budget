@@ -9,12 +9,18 @@ import (
 	"time"
 )
 
+// recoveryFixtureEmployee raised the fixture's advance. The actor the fixture
+// returns records its recoveries, so it is someone else: nobody records a
+// recovery on a request they raised (ruling R4-1).
+const recoveryFixtureEmployee = "Esha Employee"
+
 func recoveryFixture(t *testing.T) (*Store, User, int64, int64) {
 	t.Helper()
 	s := newTestStore(t)
 	u, h := seedActorAndHead(t, s)
+	employee := seedUser(t, s, "employee@example.com", recoveryFixtureEmployee, "data_entry")
 	id := seedRecoverableRequestOnly(t, s, u, h, 0, "PR-REC-1", "completed", "employee_advance", "", "2026-06-01", 1200000, false)
-	if _, err := s.DB().Exec(`UPDATE payment_requests SET type='employee_advance' WHERE id=?`, id); err != nil {
+	if _, err := s.DB().Exec(`UPDATE payment_requests SET type='employee_advance', requester_id=? WHERE id=?`, employee.ID, id); err != nil {
 		t.Fatal(err)
 	}
 	payRecoverable(t, s, u, h, id, "2026-01-02", 700000)
@@ -40,7 +46,7 @@ func TestRecoveryLifecyclePreservesPaymentsAndAggregatesInstallments(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].Amount != 500000 || rows[0].PaidAmount != 700000 || rows[0].RecoveredAmount != 200000 || rows[0].Counterparty != u.Name {
+	if len(rows) != 1 || rows[0].Amount != 500000 || rows[0].PaidAmount != 700000 || rows[0].RecoveredAmount != 200000 || rows[0].Counterparty != recoveryFixtureEmployee {
 		t.Fatalf("after return %+v", rows)
 	}
 	payRecoverable(t, s, u, h, id, "2026-03-01", 500000)
@@ -187,7 +193,7 @@ func TestRecoveryDateUsesPaymentLocalCalendarAtMidnight(t *testing.T) {
 }
 
 func TestRecoverableLegacyDepositPreservesThirdPartyIdentity(t *testing.T) {
-	s, u, _, id := recoveryFixture(t)
+	s, _, _, id := recoveryFixture(t)
 	if _, err := s.DB().Exec(`UPDATE payment_requests SET recoverable_category='icd',counterparty='Legacy Deposit Company' WHERE id=?`, id); err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +201,7 @@ func TestRecoverableLegacyDepositPreservesThirdPartyIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].Counterparty != "Legacy Deposit Company" || rows[0].Counterparty == u.Name {
+	if len(rows) != 1 || rows[0].Counterparty != "Legacy Deposit Company" || rows[0].Counterparty == recoveryFixtureEmployee {
 		t.Fatalf("legacy deposit identity %+v", rows)
 	}
 }
