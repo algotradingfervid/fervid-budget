@@ -109,12 +109,21 @@ type migration struct {
 //	v42 the stored payee and counterparty of every request cleaned as
 //	    CleanLine cleans new ones, so old twins that differ only in spacing
 //	    or invisible characters group together (R3-15)
+//	v44 mail_outbox.priority, set for password resets and urgent-request
+//	    mail, and the due index rebuilt to claim them first (R4-6, JOB-01)
+//	v45 notification_replaced (tombstones of replaced reminders), partial
+//	    indexes for the batched daily cleanup, and one unread reminder per
+//	    person, request and event, the newest (R4-6);
+//	    and the cancellation-requested notice names the approver as the one
+//	    who decides, on a row still holding the v7 text (USR-09)
 //	v47 audit_log.created_at rewritten as "YYYY-MM-DD HH:MM:SS" where a row
 //	    spelled it otherwise; index audit_log(entity_type, created_at), so
 //	    the audit filters seek a date range and an entity type's rows newest
 //	    first, and audit_log(entity_type, entity_id, created_at), so one
 //	    record's history reads just its rows newest first; it replaces
 //	    idx_audit_entity, its prefix (R4 PERF-04)
+//	v48 the "balance kept payable" notification rule, to the requester and
+//	    the Accounts group (R4 USR-10)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -461,7 +470,10 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 40, Name: "reminder_wait_from", Up: upReminderWait},
 	{Version: 41, Name: "mail_outbox_dropped", Up: upMailOutboxDropped},
 	{Version: 42, Name: "clean_request_payees", Up: upCleanRequestPayees},
+	{Version: 44, Name: "mail_outbox_priority", Up: upMailOutboxPriority},
+	{Version: 45, Name: "notification_tidy", Up: upNotificationTidy},
 	{Version: 47, Name: "audit_filter_index", Up: upAuditFilterIndex},
+	{Version: 48, Name: "balance_payable_notification", Up: upBalancePayableNotification},
 }
 
 // upCleanRequestPayees is migration v42 (R3-15), safe to re-run. New requests

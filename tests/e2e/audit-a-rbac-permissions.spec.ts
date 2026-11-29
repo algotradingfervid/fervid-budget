@@ -1509,7 +1509,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
       head_id: W.headId, payment_mode: 'bank_transfer', reference_no: `UTR-${W.runId}-forged`, settlement: 'written-off'
     });
     expect(probe.status, 'settlement is an explicit disposition vocabulary checked in the store').toBe(400);
-    expect(probe.body.includes('choose how the remaining balance should be handled'), 'and named').toBe(true);
+    expect(probe.body.toLowerCase().includes('choose how the remaining balance should be handled'), 'and named').toBe(true);
   });
 
   test('TC-A-104 — an amount above the approved ceiling is refused', async () => {

@@ -7,6 +7,7 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -30,12 +31,23 @@ type Service struct {
 	// wake tells the mail worker an email was queued, so it is sent now
 	// rather than on the worker's next tick.
 	wake chan struct{}
+	// linkBase is the operator's site address (FERVID_BASE_URL), which
+	// request links use ahead of the saved base URL (SetLinkBase).
+	linkBase string
 }
 
 // NewService builds a Service that reads rules and people from st, queues
 // email in st's outbox, and sends it through mailer (see MailWorker).
 func NewService(st *store.Store, mailer Mailer) *Service {
 	return &Service{st: st, mailer: mailer, wake: make(chan struct{}, 1)}
+}
+
+// SetLinkBase makes request links in emails start with base, the operator's
+// FERVID_BASE_URL, whatever base URL is saved on the rules screen, as reset
+// links do (ruling R4-7). With base "" they use the saved one. The application
+// calls it once, before the mail worker starts.
+func (s *Service) SetLinkBase(base string) {
+	s.linkBase = base
 }
 
 // RequestView is the flattened request an email template renders from. It
@@ -103,33 +115,54 @@ func (s *Service) notify(ctx context.Context, event string, req store.Request) (
 // notifyExcept is notify leaving out the user except (see NotifyExcept); 0
 // leaves out nobody.
 func (s *Service) notifyExcept(ctx context.Context, event string, req store.Request, except int64) (told []string, emailed bool, err error) {
+	told, msg, err := s.deliver(ctx, event, req, except)
+	if err != nil || msg == nil {
+		return told, false, err
+	}
+	if err := s.enqueue(ctx, event, req, msg.Message); err != nil {
+		return told, false, err
+	}
+	return told, true, nil
+}
+
+// preparedMail is an email deliver rendered but did not queue, with the link
+// to its request.
+type preparedMail struct {
+	Message
+	Link string
+}
+
+// deliver writes the in-app rows for event on req and returns who got one,
+// and the email to queue (nil when there is none). notifyExcept queues it at
+// once; the reminder job gathers a pass's emails into digests first.
+func (s *Service) deliver(ctx context.Context, event string, req store.Request, except int64) (told []string, msg *preparedMail, err error) {
 	cfg, err := s.st.NotificationSetting(ctx, event)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, false, nil // unknown event: nothing configured, nothing to deliver
+		return nil, nil, nil // unknown event: nothing configured, nothing to deliver
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	app, err := s.st.GetMailSettings(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	view, err := s.newRequestView(ctx, req, app)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	accountUsers, err := s.accountsUsers(ctx, event, cfg, req)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	accountUsers = s.visibleTo(ctx, accountUsers, req)
 	copies, err := s.accountsManagerCopies(ctx, event, cfg, req)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	if len(copies) == 0 {
 		if copies, err = s.reminderStandIns(ctx, event, cfg, req); err != nil {
-			return nil, false, err
+			return nil, nil, err
 		}
 	}
 	if except != 0 {
@@ -150,35 +183,32 @@ func (s *Service) notifyExcept(ctx context.Context, event string, req store.Requ
 	// 1. In-app, always.
 	told, err = s.writeInApp(ctx, event, cfg, req, view, accountUsers, copies, except)
 	if err != nil {
-		return told, false, err
+		return told, nil, err
 	}
 
 	// 2. Email, only when this event opted in.
 	if !cfg.EmailEnabled {
-		return told, false, nil
+		return told, nil, nil
 	}
 	to, cc := resolveRecipients(event, cfg, app, view, emails(accountUsers))
 	if len(copies) > 0 {
 		to = append(to, dedupe(slices.Concat(to, cc), emails(copies))...)
 	}
 	if len(to) == 0 && len(cc) == 0 {
-		return told, false, nil
+		return told, nil, nil
 	}
 	subject, err := renderTemplate(cfg.SubjectTemplate, view)
 	if err != nil {
-		return told, false, fmt.Errorf("notification %q subject: %w", event, err)
+		return told, nil, fmt.Errorf("notification %q subject: %w", event, err)
 	}
 	if urgentForHolder(event, req) && view.HolderEmail != "" && slices.Contains(to, strings.ToLower(view.HolderEmail)) {
 		subject = urgentPrefix + subject
 	}
 	body, err := renderTemplate(cfg.BodyTemplate, view)
 	if err != nil {
-		return told, false, fmt.Errorf("notification %q body: %w", event, err)
+		return told, nil, fmt.Errorf("notification %q body: %w", event, err)
 	}
-	if err := s.enqueue(ctx, event, req, Message{From: formatFrom(app), To: to, Cc: cc, Subject: subject, Body: body}); err != nil {
-		return told, false, err
-	}
-	return told, true, nil
+	return told, &preparedMail{Message{From: FromHeader(app), To: to, Cc: cc, Subject: subject, Body: body}, view.Link}, nil
 }
 
 // accountsUsers loads the Accounts group when the rule includes Accounts, and
@@ -215,10 +245,12 @@ func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.Not
 // accountsManagerCopies are the people copied, on top of the rule's audience,
 // on the stale reminder for a request an Accounts Manager assigned: the
 // Accounts Managers, who reassign it when the assignee is away. It is nobody
-// for every other event, for a self-reserved request, and when the rule leaves
-// Accounts out. Only those who may see the request are returned.
+// for every other event, for a self-reserved request, for a request on hold
+// (it waits on the requester, so there is nothing to reassign; R4-13), and
+// when the rule leaves Accounts out. Only those who may see the request are
+// returned.
 func (s *Service) accountsManagerCopies(ctx context.Context, event string, cfg store.NotificationSetting, req store.Request) ([]store.User, error) {
-	if event != EventReminderStaleReservation || !cfg.IncludeAccounts || req.AssignedBy == nil {
+	if event != EventReminderStaleReservation || !cfg.IncludeAccounts || req.AssignedBy == nil || req.OnHold {
 		return nil, nil
 	}
 	ams, err := s.st.UsersWithPermission(ctx, "accounts_review", "approve")
@@ -370,9 +402,9 @@ type audience struct {
 // past approval it is Accounts' (with management copied on the email) and no
 // longer the approver's.
 //
-// An approval that went to Accounts review (status accounts_review, which only
-// happens while accounts_review_enabled is on) is not the Accounts group's
-// news yet: the Accounts Managers hear of it through accounts_review_needed,
+// An approval, or a balance kept payable, that went to Accounts review
+// (status accounts_review, which only happens while accounts_review_enabled
+// is on) is not the Accounts group's news yet: the Accounts Managers hear of it through accounts_review_needed,
 // and the colleagues only when one of them is assigned it. Its urgency does
 // reach Accounts: accountsUsers makes the Accounts side of request_urgent the
 // Accounts Managers while the request is in review, and the assignee's own
@@ -380,7 +412,7 @@ type audience struct {
 func audienceFor(event string, cfg store.NotificationSetting, status string) audience {
 	urgentBeforeApproval := event == EventRequestUrgent && status == "pending"
 	urgentAfterApproval := event == EventRequestUrgent && status != "pending"
-	inReview := status == "accounts_review" && event == EventRequestApproved
+	inReview := status == "accounts_review" && (event == EventRequestApproved || event == EventBalancePayable)
 	return audience{
 		requester:      cfg.IncludeRequester,
 		manager:        cfg.IncludeManager && !urgentAfterApproval,
@@ -527,7 +559,7 @@ func (s *Service) newRequestView(ctx context.Context, req store.Request, app sto
 		Purpose: req.Purpose, Status: req.Status, Amount: req.Amount, NeededBy: req.NeededBy,
 		RequesterName: requester.Name, RequesterEmail: requester.Email,
 		ManagerName: manager.Name, ManagerEmail: manager.Email,
-		Link: app.BaseURL + requestHref(req),
+		Link: cmp.Or(s.linkBase, app.BaseURL) + requestHref(req),
 	}
 	if req.ApprovedAmount != nil {
 		v.ApprovedAmount = *req.ApprovedAmount
@@ -739,12 +771,14 @@ func emails(users []store.User) []string {
 	return out
 }
 
-// formatFrom builds the From header, "Name <address>" when both are set in
-// the mail settings, otherwise just the address. Control characters (a line
-// break would start a new header) and the characters that delimit an address
-// are dropped: the settings screen refuses them, but a value saved before it
-// did must not reach the header.
-func formatFrom(app store.MailSettings) string {
+// FromHeader builds the From header from the mail settings: the address
+// with the sender name, quoted or encoded by net/mail so any name (a comma, a
+// colon, another script) stays one mailbox (ruling R4-7), or just the address
+// when no name is set. Control characters (a line break would start a new
+// header) and the characters that delimit an address are dropped: the
+// settings screen refuses them, but a value saved before it did must not
+// reach the header. Workflow emails and the test email both use it.
+func FromHeader(app store.MailSettings) string {
 	unsafe := func(r rune) bool { return unicode.IsControl(r) || strings.ContainsRune(`<>"`, r) }
 	clean := func(v string) string {
 		return strings.TrimSpace(strings.Map(func(r rune) rune {
@@ -757,7 +791,7 @@ func formatFrom(app store.MailSettings) string {
 	name := clean(app.SMTPFromName)
 	addr := clean(app.SMTPFromAddr)
 	if name != "" && addr != "" {
-		return fmt.Sprintf("%s <%s>", name, addr)
+		return (&mail.Address{Name: name, Address: addr}).String()
 	}
 	return addr
 }

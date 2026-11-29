@@ -18,7 +18,7 @@
   <tr>
     <td class="t-lead" data-label="Request"><a href="/requests/{{.ID}}">{{.Number}}</a></td>
     <td data-label="Title">{{.Title}}{{with .SplitLineNote}}<br><small class="muted">{{.}}</small>{{end}}</td>
-    <td data-label="Status">{{reqStatus .Status}}</td>
+    <td data-label="Status">{{heldStatus .Status .OnHold}}</td>
     <td class="r" data-label="Amount">{{money .Amount}}</td>
   </tr>
 {{end}}
@@ -116,6 +116,7 @@
     <form method="post" action="/users">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       <input type="hidden" name="id" value="{{.ID}}">
+      <input type="hidden" name="revision" value="{{$.EditUser.Revision}}">
       <input type="hidden" name="email" value="{{.Email}}">
       {{if $.Query}}<input type="hidden" name="q" value="{{$.Query}}">{{end}}{{if $.Page.Offset}}<input type="hidden" name="offset" value="{{$.Page.Offset}}">{{end}}
       <div class="sh-head"><div><h2>{{.Name}}</h2><p class="sh-sub">{{.Email}}</p></div>{{template "sheet_close" (dict "ID" (printf "user-%d" .ID) "Href" $back)}}</div>
@@ -232,6 +233,7 @@
 <form id="role-form" method="post" action="/roles">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="role_id" value="{{.Role.ID}}">
+  <input type="hidden" name="revision" value="{{.Role.Revision}}">
 
   <div class="card">
     <div class="card-head">

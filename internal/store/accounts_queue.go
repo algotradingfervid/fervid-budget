@@ -48,6 +48,13 @@ func (r Request) RaisedOrApprovedBy(uid int64) bool {
 	return r.RequesterID == uid || r.ManagerID == uid || (r.ApprovedBy != nil && *r.ApprovedBy == uid)
 }
 
+// raisedOrApprovedBySQL is RaisedOrApprovedBy in SQL, for a request aliased
+// r. It takes the viewer's id three times: raisedOrApprovedByArgs.
+const raisedOrApprovedBySQL = `(r.requester_id=? OR r.manager_id=? OR COALESCE(r.approved_by,0)=?)`
+
+// raisedOrApprovedByArgs are raisedOrApprovedBySQL's arguments for uid.
+func raisedOrApprovedByArgs(uid int64) []any { return []any{uid, uid, uid} }
+
 // refuseOwnPayment is RaisedOrApprovedBy as the refusal the actor uid reads
 // when they try to pay r themselves, or nil.
 func refuseOwnPayment(uid int64, r Request) error {
@@ -341,6 +348,9 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if settlement == "partial" && IsBlank(partialReason) {
 		return 0, fmt.Errorf("%w: a reason is required for a partial settlement", ErrValidation)
 	}
+	if err := checkLength("reason", partialReason, MaxReasonRunes); err != nil {
+		return 0, err
+	}
 	if attachment != nil {
 		if err := validateAttachment(*attachment); err != nil {
 			return 0, err
@@ -622,6 +632,10 @@ func (s *Store) AcceptPartial(ctx context.Context, actor User, id int64, note st
 	if before.ManagerID != actor.ID {
 		return ErrForbidden
 	}
+	// Nor may whoever paid it short write the balance off (ruling R4-1).
+	if err := refuseDecideOwnPaymentTx(ctx, tx, id, actor.ID); err != nil {
+		return err
+	}
 	// concern_open goes with it: the discussion ends with the decision.
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='completed_partial', concern_open=0, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='partial_review'`, id)
 	if err != nil {
@@ -809,7 +823,7 @@ func (s *Store) UnholdRequest(ctx context.Context, actor User, id int64) error {
 // scope (PERF-06). The work tabs are read through idx_requests_status, which
 // narrows them to the few open statuses; the Paid count, most of the table, is
 // answered from that index alone. Neither part reads every request row. The
-// columns are Approved, ApprovedAmount, Processing, Hold, PartialReview,
+// columns are Approved, ApprovedAmount, Processing, Hold, HoldReplied, PartialReview,
 // ReservedByMe, ReservedByOthers, StaleReservations, Verbal and Paid.
 func accountsQueueCountsSQL(scope string, viewerID int64, staleCutoff string) (string, []any) {
 	scopeSQL, scopeArgs := requestScopeSQL("r", scope, viewerID)
@@ -818,6 +832,7 @@ func accountsQueueCountsSQL(scope string, viewerID int64, staleCutoff string) (s
 		COALESCE(SUM(CASE WHEN r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0 THEN MAX(0,COALESCE(r.approved_amount, r.amount)-(SELECT COALESCE(SUM(ip.amount),0) FROM payments ip WHERE ip.request_id=r.id AND ip.voided_at IS NULL)) ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN ` + heldSQL + ` THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN ` + heldSQL + ` AND ` + holdAnsweredSQL + ` THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='partial_review' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by IS NOT NULL AND r.processing_by<>? THEN 1 ELSE 0 END),0),
@@ -867,7 +882,7 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		countQ, countArgs := accountsQueueCountsSQL(opts.Scope, opts.ViewerID, staleCutoff)
 		if err := s.db.QueryRowContext(ctx, countQ, countArgs...).Scan(
 			&out.Counts.Approved, &out.Counts.ApprovedAmount, &out.Counts.Processing,
-			&out.Counts.Hold, &out.Counts.PartialReview,
+			&out.Counts.Hold, &out.Counts.HoldReplied, &out.Counts.PartialReview,
 			&out.Counts.ReservedByMe, &out.Counts.ReservedByOthers, &out.Counts.StaleReservations, &out.Counts.Verbal,
 			&out.Counts.Paid); err != nil {
 			return out, err
@@ -905,6 +920,11 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		q += heldSQL
 	case "partial_review":
 		q += `r.status='partial_review'`
+		if opts.ConcernsMine {
+			q += ` AND r.processing_by=? AND r.concern_open=1`
+			args = append(args, opts.ViewerID)
+			out.ConcernsMine = true
+		}
 	case "paid":
 		q += `r.status IN ('completed','completed_partial')`
 	case "verbal":
@@ -962,7 +982,20 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 	// history, not work: newest approval first, so its first page is the
 	// recent past.
 	order := ` ORDER BY r.urgent DESC, r.approved_at, r.id`
-	if opts.Status == "paid" {
+	var orderArgs []any
+	if opts.Status == "" {
+		// The picker's pool lists what may be taken first, then what the
+		// reader already holds, then what someone else holds (ruling R4-9,
+		// QUA-05), so a capped page never hides the reader's work behind
+		// older rows they can only look at. "Takeable" is the test the rows
+		// are split on below, less what the reader raised or approved
+		// (RaisedOrApprovedBy, ruling R3-5).
+		order = ` ORDER BY CASE
+			WHEN r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0 AND NOT ` + raisedOrApprovedBySQL + ` THEN 0
+			WHEN r.status='processing' AND r.processing_by=? THEN 1
+			ELSE 2 END, r.urgent DESC, r.approved_at, r.id`
+		orderArgs = append(raisedOrApprovedByArgs(opts.ViewerID), opts.ViewerID)
+	} else if opts.Status == "paid" {
 		order = ` ORDER BY r.approved_at DESC, r.id DESC`
 	} else if opts.Status == "verbal" {
 		order = ` ORDER BY r.submitted_at, r.id`
@@ -994,7 +1027,7 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		page = strings.Replace(q, ` FROM payment_requests r`, ` FROM payment_requests r INDEXED BY idx_requests_paid_order`, 1)
 	}
 	q = requestSelect + ` WHERE r.id IN (SELECT r.id` + page + order + ` LIMIT ? OFFSET ?)` + order
-	args = append(args, limit, out.Offset)
+	args = append(append(append(args, orderArgs...), limit, out.Offset), orderArgs...)
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return out, err

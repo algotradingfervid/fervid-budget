@@ -84,7 +84,9 @@
             {{$p := statusPill . $.User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>
             {{$w := waitingOn . $.User.ID $.Perms}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>
           </small></span>
-        <span class="al-amt">{{money (approvedOf .)}}</span>
+        {{/* What is left to pay while it can still be paid, as the payment
+             queue shows it (USR-05). */}}
+        <span class="al-amt">{{if or (eq .Status "approved") (eq .Status "processing")}}{{money (sub (approvedOf .) .PaidAmount)}}{{if .PaidAmount}} <small>remaining</small>{{end}}{{else}}{{money (approvedOf .)}}{{end}}</span>
       </a>
       {{end}}
       {{range .Links}}

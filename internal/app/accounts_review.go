@@ -294,6 +294,14 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 	if edit != nil {
 		edit(&view)
 	}
+	// A posted form may carry any number of lines; the editor draws no more
+	// than one approval may carry, and says so (INP-08).
+	if len(view.Lines) > maxDeductionLines {
+		view.Lines = view.Lines[:maxDeductionLines]
+		if view.Error == "" {
+			view.Error = msgTooManyDeductions
+		}
+	}
 	if view.Note == "" && req.AssignNote != "" && view.AssigneeID == 0 {
 		view.Note = req.AssignNote
 	}
@@ -435,21 +443,11 @@ func (a *App) reviewChecks(r *http.Request, u store.User, req store.Request, v *
 		}
 		v.PayeeNote = strings.Join(notes, " · ")
 	}
-	// The head's budget figures are the variance grid's, so only a reader who
-	// may open the grid sees them.
-	if req.HeadID != nil && req.Treatment != "recoverable" && a.auth.Can(u, "grid", "view") {
-		budget, actual, err := a.st.HeadMonthFigures(ctx, *req.HeadID, currentMonth())
-		if err != nil {
+	// A split statutory request has a hint per line (RequestSplits, R4-11).
+	if req.HeadID != nil && req.Treatment != "recoverable" && req.Type != "statutory" {
+		var err error
+		if v.BudgetLeft, err = a.headBudgetHint(r, *req.HeadID); err != nil {
 			return err
-		}
-		month := time.Now().Format("January")
-		switch left := budget - actual; {
-		case budget == 0:
-			v.BudgetLeft = "No budget set for " + month
-		case left < 0:
-			v.BudgetLeft = money.FormatPaise(-left) + " over the budget in " + month
-		default:
-			v.BudgetLeft = money.FormatPaise(left) + " left in " + month
 		}
 	}
 	if req.Type == "vendor_invoice" && req.VendorID != nil && req.InvoiceNo != "" {

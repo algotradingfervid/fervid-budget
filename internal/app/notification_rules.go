@@ -36,14 +36,17 @@ func (a *App) renderAdminNotificationsPage(w http.ResponseWriter, r *http.Reques
 		a.respondStoreError(w, r, err)
 		return
 	}
-	// A refused save brings what the admin typed in pd.MailCfg; otherwise the
-	// form shows the saved settings.
-	if pd.MailCfg == (store.MailSettings{}) {
-		if pd.MailCfg, err = a.st.GetMailSettings(r.Context()); err != nil {
-			a.respondStoreError(w, r, err)
-			return
-		}
+	saved, err := a.st.GetMailSettings(r.Context())
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
 	}
+	// A refused save brings what the admin typed in pd.MailCfg; otherwise the
+	// form shows the saved settings. The warnings are about the saved ones.
+	if pd.MailCfg == (store.MailSettings{}) {
+		pd.MailCfg = saved
+	}
+	pd.MailWarnings = a.mailWarnings(saved)
 	pd.Title, pd.NotifSettings = "Notification rules", settings
 	if pd.MailAdmin, err = a.st.IsBuiltInAdmin(r.Context(), auth.CurrentUser(r).ID); err != nil {
 		a.respondStoreError(w, r, err)
@@ -55,6 +58,25 @@ func (a *App) renderAdminNotificationsPage(w http.ResponseWriter, r *http.Reques
 	}
 	pd.NotifFields = notify.NotifyFieldNames()
 	a.renderStatus(w, r, status, "admin_notifications", pd)
+}
+
+// mailWarnings says what is wrong with the saved mail settings that the
+// worker cannot get round (ruling R4-7): an SMTP host the operator no longer
+// allows, so nothing is sent, or, with a host saved, no site address at all,
+// so every link in an email is a bare path a mail client cannot open.
+func (a *App) mailWarnings(saved store.MailSettings) []string {
+	var out []string
+	if host := strings.TrimSpace(saved.SMTPHost); host != "" && !notify.AllowedSMTPHost(host, a.cfg.SMTPAllowedHosts) {
+		out = append(out, "The saved SMTP host "+host+" is not in FERVID_SMTP_ALLOWED_HOSTS, so no email is sent and sign-in help does not offer reset links. Ask the server operator to allow it, or save an allowed host.")
+	}
+	if saved.SMTPHost != "" && trustedResetBase(a.cfg.BaseURL) == "" && saved.BaseURL == "" {
+		if a.cfg.BaseURL != "" {
+			out = append(out, "The server operator's FERVID_BASE_URL is not a usable site address, and no base URL is saved here, so links in emails are bare paths that a mail client cannot open. Enter the site address under Base URL for links, or ask the operator to fix FERVID_BASE_URL.")
+		} else {
+			out = append(out, "No base URL is set, so links in emails are bare paths that a mail client cannot open. Enter the site address under Base URL for links.")
+		}
+	}
+	return out
 }
 
 // adminNotificationsSMTP saves the mail settings (sender, management
@@ -220,13 +242,8 @@ func (a *App) adminNotificationsTest(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	// "Name <address>" when a sender name is set, as workflow emails use.
-	from := strings.TrimSpace(mail.SMTPFromAddr)
-	if name := strings.TrimSpace(mail.SMTPFromName); name != "" && from != "" {
-		from = name + " <" + from + ">"
-	}
 	err = a.mailer.Send(r.Context(), notify.Message{
-		From: from, To: []string{to},
+		From: notify.FromHeader(mail), To: []string{to},
 		Subject: "Fervid Budget test email",
 		Body:    "This is a test from the notification rules screen. If you are reading it, SMTP is configured correctly.",
 	})

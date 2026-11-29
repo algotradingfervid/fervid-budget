@@ -122,11 +122,11 @@
   <figcaption> </figcaption>
 </figure></li>
 <li>Say why in <strong>Why</strong>. It is required, and everybody who can see the request will read it.</li>
-<li>Select <strong>Reassign</strong>.<p class="step-note">You land back on the request. The <strong>Approver</strong> field now names somebody else.</p></li>
+<li>Select <strong>Reassign</strong>.<p class="step-note">You land on <strong>Approvals</strong>, with a notice naming the person who has the request now — <em>PR-2026-000123 is now with Karthik Bose for approval.</em> You land there even if you can no longer open the request itself.</p></li>
 </ol>
 <h2 id="the-panel-field-by-field">The panel, field by field</h2>
 <div class="table-wrap"><table class="fields"><caption>The reassign panel.</caption><thead><tr><th scope="col">Field</th><th scope="col"></th><th scope="col">What it is for</th></tr></thead><tbody>
-<tr><td><strong>Send it to</strong></td><td><span class="req">Required</span></td><td>Every active person whose roles let them approve requests, in name order, minus the requester. The current approver and your own name appear in the list but cannot be chosen — a request is never handed to the person moving it.</td></tr>
+<tr><td><strong>Send it to</strong></td><td><span class="req">Required</span></td><td>Every active person whose roles let them approve requests, in name order, minus the requester and anyone who recorded, reserved or checked a payment on it. The current approver and your own name appear in the list but cannot be chosen — a request is never handed to the person moving it.</td></tr>
 <tr><td><strong>Why</strong></td><td><span class="req">Required</span></td><td>Recorded in the history and visible to everyone who can see this request. A blank reason is refused.</td></tr>
 </tbody></table></div>
 <p>The line under the panel says what the move costs and what it does not: <em>The request keeps its number and its history. The new approver is told, and the reminder clock starts again.</em></p>
@@ -155,6 +155,7 @@
 <tr><td><em>you cannot reassign a request to yourself</em></td><td>You picked your own name. A request is never handed to the person moving it.</td></tr>
 <tr><td><em>that person cannot approve requests — choose one of the approvers offered</em></td><td>The chosen account is deactivated or no longer carries the approver role. Pick another, or ask an administrator.</td></tr>
 <tr><td><em>a request cannot be reassigned to its own requester</em></td><td>You picked the person who raised it. Nobody may approve their own request.</td></tr>
+<tr><td><em>That person recorded, reserved or checked a payment on this request, so they cannot be its approver. Choose someone else.</em></td><td>The person you chose has handled this request’s money: they recorded a payment on it, hold it for payment, or checked a payment made on a verbal approval. Whoever pays a request never decides it as well. Pick somebody else.</td></tr>
 </tbody></table></div>
 <aside class="callout callout-tip"><p>Reassigning is not a way to avoid a decision you find awkward. It is recorded with your name and your reason, in a stream the requester reads. Say something true and specific — <em>I am on leave from Friday</em> rather than <em>not mine</em>.</p></aside>
 <dl class="faq"><dt>Can I reassign a request to myself?</dt><dd><p>No — nobody can, an administrator included. A stranded request is picked up by an administrator moving it to you, and that move is recorded with their name and reason. Nor can a request be reassigned to the person who raised it.</p></dd>

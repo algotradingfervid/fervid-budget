@@ -13,22 +13,23 @@ import (
 )
 
 // INT-03: a sender name holding a line break cannot add a header, whether it
-// arrives through the saved settings (formatFrom) or straight into a Message
+// arrives through the saved settings (FromHeader) or straight into a Message
 // (buildRFC822, which the test-email form also feeds).
 func TestR1MailSenderNameCannotInjectAHeader(t *testing.T) {
-	from := formatFrom(store.MailSettings{SMTPFromName: "Fervid\r\nBcc: spy@evil.test", SMTPFromAddr: "no@reply.test"})
+	from := FromHeader(store.MailSettings{SMTPFromName: "Fervid\r\nBcc: spy@evil.test", SMTPFromAddr: "no@reply.test"})
 	if strings.ContainsAny(from, "\r\n") {
-		t.Fatalf("formatFrom = %q, want no line breaks", from)
+		t.Fatalf("FromHeader = %q, want no line breaks", from)
 	}
-	if from != "FervidBcc: spy@evil.test <no@reply.test>" {
-		t.Fatalf("formatFrom = %q", from)
+	if from != `"FervidBcc: spy@evil.test" <no@reply.test>` {
+		t.Fatalf("FromHeader = %q", from)
 	}
-	if got := formatFrom(store.MailSettings{SMTPFromName: `Fervid "Budget" <x@y>`, SMTPFromAddr: "no@reply.test"}); got != "Fervid Budget x@y <no@reply.test>" {
-		t.Fatalf("formatFrom with address delimiters = %q", got)
+	if got := FromHeader(store.MailSettings{SMTPFromName: `Fervid "Budget" <x@y>`, SMTPFromAddr: "no@reply.test"}); got != `"Fervid Budget x@y" <no@reply.test>` {
+		t.Fatalf("FromHeader with address delimiters = %q", got)
 	}
-	// Positive control: an ordinary name is written as it always was.
-	if got := formatFrom(store.MailSettings{SMTPFromName: "Fervid Budget", SMTPFromAddr: "no@reply.test"}); got != "Fervid Budget <no@reply.test>" {
-		t.Fatalf("formatFrom = %q, want Fervid Budget <no@reply.test>", got)
+	// Positive control: an ordinary name is written as net/mail quotes it
+	// (ruling R4-7).
+	if got := FromHeader(store.MailSettings{SMTPFromName: "Fervid Budget", SMTPFromAddr: "no@reply.test"}); got != `"Fervid Budget" <no@reply.test>` {
+		t.Fatalf(`FromHeader = %q, want "Fervid Budget" <no@reply.test>`, got)
 	}
 
 	wire := buildRFC822(Message{From: "Fervid\r\nBcc: spy@evil.test <no@reply.test>", To: []string{"a@test\r\nBcc: spy2@evil.test"}, Subject: "s", Body: "b"}, time.Now(), "<t@x.test>")

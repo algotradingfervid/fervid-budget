@@ -81,7 +81,7 @@ test.describe('payment linking and settlement', () => {
     await sheet.getByRole('button', { name: 'Confirm and save payment' }).click();
     expect((await refusedPayment).status()).toBe(400);
     await expect(adminPage).toHaveURL(/\/payments$/);
-    await expect(sheet.locator('.banner.bad')).toContainText('explain the deduction');
+    await expect(sheet.locator('.banner.bad')).toContainText(/explain the deduction/i);
     await sheet.getByRole('button', { name: 'Go back' }).click();
     await expect(adminPage).toHaveURL(new RegExp(`/payments/new\\?request=${request.id}$`));
     await expect(adminPage.getByLabel('Amount actually paid')).toHaveValue('4,000.00');

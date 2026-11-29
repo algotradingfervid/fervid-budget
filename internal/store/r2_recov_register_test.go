@@ -91,8 +91,9 @@ func TestR2RecovReportReadsOneRequestByID(t *testing.T) {
 }
 
 // PERF-04: the dashboard tiles come from one SQL aggregate, which returns a
-// single row however many recoverables match, and RecoverableMetrics reports
-// exactly that row (not a Go loop over every register row).
+// single row however many recoverables match, and RecoverableDashboard reports
+// exactly that row (not a Go loop over every register row). Since R4 PERF-06
+// the same query also carries the roll-up rows, one per group.
 func TestR2RecovTilesAreOneSQLAggregate(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
@@ -102,33 +103,39 @@ func TestR2RecovTilesAreOneSQLAggregate(t *testing.T) {
 		id := seedRecoverableRequestOnly(t, s, actor, headID, 0, fmt.Sprintf("PR-2026-%06d", 950+i), "completed", "emd", "Ridge Metro", "2026-06-30", int64(i)*10000, false)
 		payRecoverable(t, s, actor, headID, id, "2026-03-01", int64(i)*10000)
 	}
-	q, args := recoverableTilesQuery(RecoverableViewerAll(), asOf.Format("2006-01-02"))
+	q, args := recoverableDashboardQuery(RecoverableViewerAll(), asOf.Format("2006-01-02"))
 	rows, err := s.DB().QueryContext(ctx, q, args...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
 	var got []RecoverableMetrics
+	all := 0
 	for rows.Next() {
+		var kind int
+		var label, detail, oldest, back string
 		var m RecoverableMetrics
-		if err := rows.Scan(&m.OutstandingAmount, &m.OutstandingCount, &m.OverdueAmount, &m.OverdueCount, &m.DueIn30Amount, &m.DueIn30Count); err != nil {
+		if err := rows.Scan(&kind, &label, &detail, &m.OutstandingCount, &m.OutstandingAmount, &m.OverdueAmount, &m.OverdueCount, &m.DueIn30Amount, &m.DueIn30Count, &oldest, &back); err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, m)
+		all++
+		if kind == 0 {
+			got = append(got, m)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 {
-		t.Fatalf("the tiles query returned %d rows for 4 recoverables, want one aggregate row", len(got))
+	if len(got) != 1 || all != 3 {
+		t.Fatalf("the dashboard query returned %d tile rows and %d rows in all for 4 recoverables in one category and one counterparty, want one tile row and 3 rows", len(got), all)
 	}
-	m, err := s.RecoverableMetrics(ctx, asOf, RecoverableViewerAll())
+	m, err := recovTestMetrics(s.RecoverableDashboard(ctx, asOf, RecoverableViewerAll()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.PaidThisMonthAmount, m.PaidThisMonthCount = 0, 0
 	if m != got[0] || m.OutstandingCount != 4 || m.OverdueAmount != 100000 {
-		t.Fatalf("RecoverableMetrics = %+v, aggregate row = %+v", m, got[0])
+		t.Fatalf("RecoverableDashboard metrics = %+v, aggregate row = %+v", m, got[0])
 	}
 }
 
@@ -159,7 +166,7 @@ func TestR2RecovMetricsEqualTheListTheyLinkTo(t *testing.T) {
 	seed(6, "2026-01-01", 80000, 80000, 80000)   // reconciled
 	seed(7, "2026-01-01", 60000, 0, 0)           // not yet paid
 
-	m, err := s.RecoverableMetrics(ctx, asOf, RecoverableViewerAll())
+	m, err := recovTestMetrics(s.RecoverableDashboard(ctx, asOf, RecoverableViewerAll()))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -292,6 +292,8 @@ func TestR1MailAccountsReviewIsRemindedToTheAccountsManagers(t *testing.T) {
 	if count(c.am, reqID) != 1 {
 		t.Fatal("the Accounts review reminder repeated inside the cadence")
 	}
+	// Read, so the repeat adds a row rather than replacing an unread one (R4-6).
+	must(t, st.MarkAllNotificationsRead(ctx, c.am, now))
 	must(t, svc.RunReminders(ctx, now.AddDate(0, 0, 1)))
 	if count(c.am, reqID) != 2 {
 		t.Fatal("the Accounts review reminder did not repeat after the cadence")
