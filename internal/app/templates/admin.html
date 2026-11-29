@@ -321,22 +321,26 @@
 {{end}}
 <fieldset>
   <legend>Email delivery</legend>
+  {{/* Only the built-in Admin changes these (R3-1): anyone else sees them
+       read-only, and the store refuses their save. */}}
+  {{$ro := not .MailAdmin}}
   <form method="post" action="/admin/notifications/smtp">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if $ro}}<p class="hint" style="margin:0 0 10px">Only the Admin can change the email delivery settings: the SMTP server, sender, base URL and management copy list.</p>{{end}}
     <div class="form-grid">
-      <div class="field span-6"><label for="smtp_host">SMTP host</label><input id="smtp_host" name="smtp_host" value="{{.MailCfg.SMTPHost}}" placeholder="smtp.example.com"></div>
-      <div class="field span-2 m-half"><label for="smtp_port">Port</label><input id="smtp_port" name="smtp_port" type="number" inputmode="numeric" value="{{if .MailPortText}}{{.MailPortText}}{{else}}{{.MailCfg.SMTPPort}}{{end}}"></div>
-      <div class="field span-4 m-half"><label for="smtp_username">Username</label><input id="smtp_username" name="smtp_username" value="{{.MailCfg.SMTPUsername}}"></div>
-      <div class="field span-4 m-half"><label for="smtp_from_name">From name</label><input id="smtp_from_name" name="smtp_from_name" value="{{.MailCfg.SMTPFromName}}"></div>
-      <div class="field span-4 m-half"><label for="smtp_from_addr">From address</label><input id="smtp_from_addr" name="smtp_from_addr" value="{{.MailCfg.SMTPFromAddr}}"></div>
-      <div class="field span-4 m-half"><label for="base_url">Base URL for links</label><input id="base_url" name="base_url" value="{{.MailCfg.BaseURL}}" placeholder="https://budget.example.com"></div>
+      <div class="field span-6"><label for="smtp_host">SMTP host</label><input id="smtp_host" name="smtp_host" value="{{.MailCfg.SMTPHost}}" placeholder="smtp.example.com"{{if $ro}} readonly{{end}}></div>
+      <div class="field span-2 m-half"><label for="smtp_port">Port</label><input id="smtp_port" name="smtp_port" type="number" inputmode="numeric" value="{{if .MailPortText}}{{.MailPortText}}{{else}}{{.MailCfg.SMTPPort}}{{end}}"{{if $ro}} readonly{{end}}></div>
+      <div class="field span-4 m-half"><label for="smtp_username">Username</label><input id="smtp_username" name="smtp_username" value="{{.MailCfg.SMTPUsername}}"{{if $ro}} readonly{{end}}></div>
+      <div class="field span-4 m-half"><label for="smtp_from_name">From name</label><input id="smtp_from_name" name="smtp_from_name" value="{{.MailCfg.SMTPFromName}}"{{if $ro}} readonly{{end}}></div>
+      <div class="field span-4 m-half"><label for="smtp_from_addr">From address</label><input id="smtp_from_addr" name="smtp_from_addr" value="{{.MailCfg.SMTPFromAddr}}"{{if $ro}} readonly{{end}}></div>
+      <div class="field span-4 m-half"><label for="base_url">Base URL for links</label><input id="base_url" name="base_url" value="{{.MailCfg.BaseURL}}" placeholder="https://budget.example.com"{{if $ro}} readonly{{end}}></div>
       <div class="field span-12">
-        <label for="management_recipients">Management copy list</label><input id="management_recipients" name="management_recipients" value="{{.MailCfg.ManagementRecipients}}" placeholder="one@example.com, two@example.com">
+        <label for="management_recipients">Management copy list</label><input id="management_recipients" name="management_recipients" value="{{.MailCfg.ManagementRecipients}}" placeholder="one@example.com, two@example.com"{{if $ro}} readonly{{end}}>
         <span class="hint">Copied on approvals and on urgent requests once they are approved.</span></div>
     </div>
     <p class="hint" style="margin:10px 0 0">The SMTP password is read from the <b>FERVID_SMTP_PASSWORD</b> environment variable and is never stored in the database. There is deliberately no field for it here.</p>
     <div class="row-end"></div>
-    <div class="stack-8" style="margin-top:10px"><button class="btn primary" type="submit">Save email settings</button></div>
+    {{if not $ro}}<div class="stack-8" style="margin-top:10px"><button class="btn primary" type="submit">Save email settings</button></div>{{end}}
   </form>
   <form method="post" action="/admin/notifications/test" style="margin-top:10px">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -385,10 +389,10 @@
         <label class="checkline"><input type="checkbox" name="include_accounts" {{check $d.IncludeAccounts}}> The Accounts group</label>
       </div>
       <div class="field">
-        <label for="to-{{.Event}}" class="flabel">Always also send To</label><input id="to-{{.Event}}" name="to_recipients" value="{{$d.ToRecipients}}" placeholder="one@example.com, two@example.com"><span class="hint">Email addresses separated by commas; no display names.</span>
+        <label for="to-{{.Event}}" class="flabel">Always also send To</label><input id="to-{{.Event}}" name="to_recipients" value="{{$d.ToRecipients}}" placeholder="one@example.com, two@example.com"{{if not $.MailAdmin}} readonly{{end}}><span class="hint">{{if $.MailAdmin}}Email addresses separated by commas; no display names.{{else}}Only the Admin can change who an event always emails.{{end}}</span>
       </div>
       <div class="field">
-        <label for="cc-{{.Event}}" class="flabel">Always copy (Cc)</label><input id="cc-{{.Event}}" name="cc_recipients" value="{{$d.CcRecipients}}"><span class="hint">Email addresses separated by commas; no display names.</span>
+        <label for="cc-{{.Event}}" class="flabel">Always copy (Cc)</label><input id="cc-{{.Event}}" name="cc_recipients" value="{{$d.CcRecipients}}"{{if not $.MailAdmin}} readonly{{end}}><span class="hint">{{if $.MailAdmin}}Email addresses separated by commas; no display names.{{else}}Only the Admin can change who an event always emails.{{end}}</span>
       </div>
       <div class="field"><label for="sub-{{.Event}}" class="flabel">Subject</label><input id="sub-{{.Event}}" name="subject_template" value="{{$d.SubjectTemplate}}"></div>
       <div class="field"><label for="body-{{.Event}}" class="flabel">Message</label><textarea id="body-{{.Event}}" name="body_template" rows="6">{{$d.BodyTemplate}}</textarea></div>

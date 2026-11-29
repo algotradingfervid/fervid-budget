@@ -327,8 +327,10 @@ and body with `{{token}}` placeholders.
 - Notification reads are filtered by current request visibility, so losing
   access to a request also hides its old notifications.
 - Email goes through one SMTP mailer (`mailer.go`) that only talks to hosts in
-  `FERVID_SMTP_ALLOWED_HOSTS`, over verified TLS. Host and sender are admin
-  settings; the password comes only from `FERVID_SMTP_PASSWORD`.
+  `FERVID_SMTP_ALLOWED_HOSTS`, over verified TLS. Host, sender, base URL,
+  management list and each event's fixed To/Cc are settings only the built-in
+  Admin can change; the password comes only from `FERVID_SMTP_PASSWORD`.
+  Password-reset links use `FERVID_BASE_URL` when it is set.
 - **The reminder job** (`reminders.go`) runs every hour on the same service and
   mailer. It reminds approvers about requests pending longer than the configured
   wait, and accountants about reservations held too long. Each request is stamped

@@ -74,10 +74,33 @@ func (s *Store) GetMailSettings(ctx context.Context) (MailSettings, error) {
 // on 587 and TLS on 465, and a blank port means 587.
 const MsgSMTPPort = "SMTP port must be 587 (STARTTLS) or 465 (TLS), or blank for 587."
 
+// The refusals for what only the built-in Admin may change (R3-1). Links in
+// every email and the people copied on them are the Admin's to decide, so a
+// delegated holder of notification:edit cannot redirect a password-reset
+// link or copy themselves on every request (ACC-01).
+const (
+	MsgMailSettingsAdminOnly   = "Only the Admin can change the email delivery settings: the SMTP server, sender, base URL and management copy list."
+	MsgRuleRecipientsAdminOnly = "Only the Admin can change who an event always emails (To and Cc). You can still switch the email on or off and edit the message."
+)
+
+// requireBuiltInAdmin refuses, with msg, an actor who is not an active holder
+// of the built-in Admin role, read through q (the write's transaction).
+func requireBuiltInAdmin(ctx context.Context, q querier, actorID int64, msg string) error {
+	admin, err := adminMember(ctx, q, actorID)
+	if err != nil {
+		return err
+	}
+	if !admin {
+		return fmt.Errorf("%w: %s", ErrForbidden, msg)
+	}
+	return nil
+}
+
 // SetMailSettings saves the email settings (trimmed, base URL without a
-// trailing slash) through SetAppSettings, which audits the change. The port,
-// sender name, sender address, management list and base URL are checked
-// first, and nothing is saved if one is refused.
+// trailing slash) and audits the change. The port, sender name, sender
+// address, management list and base URL are checked first, and nothing is
+// saved if one is refused. Only the built-in Admin may save them, checked
+// inside the write (R3-1).
 func (s *Store) SetMailSettings(ctx context.Context, actor User, in MailSettings) error {
 	if in.SMTPPort != 0 && in.SMTPPort != 587 && in.SMTPPort != 465 {
 		return fmt.Errorf("%w: %s", ErrValidation, MsgSMTPPort)
@@ -98,10 +121,18 @@ func (s *Store) SetMailSettings(ctx context.Context, actor User, in MailSettings
 	if err := validateRecipientList("Management copy list", in.ManagementRecipients); err != nil {
 		return err
 	}
-	if err := validateBaseURL(in.BaseURL); err != nil {
+	if err := ValidateBaseURL(in.BaseURL); err != nil {
 		return err
 	}
-	return s.SetAppSettings(ctx, actor, map[string]string{
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := requireBuiltInAdmin(ctx, tx, actor.ID, MsgMailSettingsAdminOnly); err != nil {
+		return err
+	}
+	if err := setAppSettingsTx(ctx, tx, actor, map[string]string{
 		keySMTPHost:       strings.TrimSpace(in.SMTPHost),
 		keySMTPPort:       strconv.Itoa(in.SMTPPort),
 		keySMTPUsername:   strings.TrimSpace(in.SMTPUsername),
@@ -109,7 +140,16 @@ func (s *Store) SetMailSettings(ctx context.Context, actor User, in MailSettings
 		keySMTPFromAddr:   in.SMTPFromAddr,
 		keyManagementList: in.ManagementRecipients,
 		keyBaseURL:        in.BaseURL,
-	})
+	}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// LocalHTTPHost reports whether host names this machine (localhost, 127.0.0.1
+// or ::1), the only hosts a base URL may reach over plain http.
+func LocalHTTPHost(host string) bool {
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
 // validateFromName refuses a sender display name that could break out of the
@@ -122,11 +162,13 @@ func validateFromName(name string) error {
 	return nil
 }
 
-// validateBaseURL accepts an empty base URL (links render as bare paths) or an
+// ValidateBaseURL accepts an empty base URL (links render as bare paths) or an
 // absolute http(s) URL naming only a host and optional port: the request path
 // is appended to it, so a path, query, fragment or user name would break every
-// link in every email.
-func validateBaseURL(raw string) error {
+// link in every email. Plain http is only for this machine (LocalHTTPHost),
+// so a reset link never travels unencrypted (INT-10). It is the one rule for
+// the saved base URL and FERVID_BASE_URL alike.
+func ValidateBaseURL(raw string) error {
 	if raw == "" {
 		return nil
 	}
@@ -134,6 +176,9 @@ func validateBaseURL(raw string) error {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
 		u.Path != "" || u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(raw, "?#") {
 		return fmt.Errorf("%w: Base URL must be the site address only, such as https://budget.example.com", ErrValidation)
+	}
+	if u.Scheme == "http" && !LocalHTTPHost(u.Hostname()) {
+		return fmt.Errorf("%w: Base URL must start with https://, such as https://budget.example.com. Plain http:// is only for localhost", ErrValidation)
 	}
 	return nil
 }
@@ -223,6 +268,13 @@ func (s *Store) SetNotificationSetting(ctx context.Context, actor User, in Notif
 	was, err := notificationRuleTx(ctx, tx, in.Event)
 	if err != nil {
 		return err
+	}
+	// The fixed recipients are the Admin's to change (R3-1); the switches and
+	// templates are anyone's with notification:edit.
+	if strings.TrimSpace(in.ToRecipients) != was.ToRecipients || strings.TrimSpace(in.CcRecipients) != was.CcRecipients {
+		if err := requireBuiltInAdmin(ctx, tx, actor.ID, MsgRuleRecipientsAdminOnly); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE notification_settings SET
 		email_enabled=?, to_recipients=?, cc_recipients=?,

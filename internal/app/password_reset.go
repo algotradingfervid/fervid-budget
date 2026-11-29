@@ -9,9 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"net"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -36,18 +34,26 @@ func resetHash(value string) string {
 }
 
 // trustedResetBase returns the configured base URL without a trailing slash
-// when it is safe to put in a reset email: https (or http to localhost or a
-// loopback address), with a host and no credentials, query or fragment.
-// Otherwise it returns "" and reset emails are not offered.
+// when it is safe to put in a reset email, by the same rule as a saved base
+// URL (store.ValidateBaseURL): https, or http to this machine, naming only a
+// host and optional port. Otherwise it returns "" and reset emails are not
+// offered.
 func trustedResetBase(raw string) string {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	base := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if base == "" || store.ValidateBaseURL(base) != nil {
 		return ""
 	}
-	if u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback())) {
-		return ""
+	return base
+}
+
+// resetBase is the site address reset links are built from: FERVID_BASE_URL
+// when the operator set it, otherwise the base URL saved on the rules screen
+// (R3-1). It is "" when that address is not trustedResetBase.
+func (a *App) resetBase(mail store.MailSettings) string {
+	if a.cfg.BaseURL != "" {
+		return trustedResetBase(a.cfg.BaseURL)
 	}
-	return strings.TrimRight(u.String(), "/")
+	return trustedResetBase(mail.BaseURL)
 }
 
 // resetPageData is the data both sign-in help pages start from: who to
@@ -55,7 +61,7 @@ func trustedResetBase(raw string) string {
 // address and a trusted base URL are all configured).
 func (a *App) resetPageData(r *http.Request) PageData {
 	cfg, _ := a.st.GetMailSettings(r.Context())
-	return PageData{Title: "Sign-in help", RecoveryName: a.cfg.AdminName, RecoveryContact: a.cfg.AdminEmail, ResetEmailAvailable: strings.TrimSpace(cfg.SMTPHost) != "" && strings.TrimSpace(cfg.SMTPFromAddr) != "" && trustedResetBase(cfg.BaseURL) != ""}
+	return PageData{Title: "Sign-in help", RecoveryName: a.cfg.AdminName, RecoveryContact: a.cfg.AdminEmail, ResetEmailAvailable: strings.TrimSpace(cfg.SMTPHost) != "" && strings.TrimSpace(cfg.SMTPFromAddr) != "" && a.resetBase(cfg) != ""}
 }
 
 // loginHelp shows the "Sign-in help" page.
@@ -108,7 +114,7 @@ func (a *App) sendResetLink(ctx context.Context, email string) error {
 		return err
 	}
 	cfg, _ := a.st.GetMailSettings(ctx)
-	return a.notify.QueueMail(ctx, store.MailEventPasswordReset, notify.Message{From: cfg.SMTPFromAddr, To: []string{u.Email}, Subject: "Reset your Fervid Budget password", Body: "Use this one-time link within 30 minutes to set a new password:\n\n" + trustedResetBase(cfg.BaseURL) + "/login/reset?token=" + raw + "\n\nIf you did not request this, ignore this email. Never share this link or your password."})
+	return a.notify.QueueMail(ctx, store.MailEventPasswordReset, notify.Message{From: cfg.SMTPFromAddr, To: []string{u.Email}, Subject: "Reset your Fervid Budget password", Body: "Use this one-time link within 30 minutes to set a new password:\n\n" + a.resetBase(cfg) + "/login/reset?token=" + raw + "\n\nIf you did not request this, ignore this email. Never share this link or your password."})
 }
 
 // passwordResetForm shows the "choose a new password" form for the token in

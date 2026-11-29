@@ -45,6 +45,10 @@ func (a *App) renderAdminNotificationsPage(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	pd.Title, pd.NotifSettings = "Notification rules", settings
+	if pd.MailAdmin, err = a.st.IsBuiltInAdmin(r.Context(), auth.CurrentUser(r).ID); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	if pd.FailedMailCount, pd.FailedMail, err = a.st.FailedMail(r.Context(), failedMailShown); err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -55,10 +59,12 @@ func (a *App) renderAdminNotificationsPage(w http.ResponseWriter, r *http.Reques
 
 // adminNotificationsSMTP saves the mail settings (sender, management
 // recipients, base URL for links). The SMTP host must be one the server
-// operator allowed in FERVID_SMTP_ALLOWED_HOSTS.
+// operator allowed in FERVID_SMTP_ALLOWED_HOSTS, and only the built-in Admin
+// may save them (R3-1).
 //
-// A blank port means 587. A port that is not a whole number, like one the
-// mailer cannot use, is refused on the rules screen with what was typed.
+// A blank port means 587. A refused value (a port that is not a whole number
+// or one the mailer cannot use, a host that is not allowed, a save by someone
+// who is not the Admin) is shown on the rules screen with what was typed.
 func (a *App) adminNotificationsSMTP(w http.ResponseWriter, r *http.Request) {
 	in := store.MailSettings{
 		SMTPHost:             r.FormValue("smtp_host"),
@@ -77,14 +83,14 @@ func (a *App) adminNotificationsSMTP(w http.ResponseWriter, r *http.Request) {
 		in.SMTPPort = port
 	}
 	if in.SMTPHost != "" && !notify.AllowedSMTPHost(in.SMTPHost, a.cfg.SMTPAllowedHosts) {
-		a.respondError(w, r, http.StatusBadRequest, "SMTP host must be authorized in FERVID_SMTP_ALLOWED_HOSTS by the server operator.", nil)
+		a.renderAdminNotificationsPage(w, r, http.StatusBadRequest, PageData{Error: "SMTP host must be authorized in FERVID_SMTP_ALLOWED_HOSTS by the server operator.", MailCfg: in})
 		return
 	}
 	if err := a.st.SetMailSettings(r.Context(), auth.CurrentUser(r), in); err != nil {
-		if storeErrorStatus(err) == http.StatusBadRequest {
+		if status := storeErrorStatus(err); status == http.StatusBadRequest || status == http.StatusForbidden {
 			// A refused value is shown on the rules screen itself, as a refused
 			// rule is, rather than on a bare error page.
-			a.renderAdminNotificationsPage(w, r, http.StatusBadRequest, PageData{Error: friendly(err), MailCfg: in})
+			a.renderAdminNotificationsPage(w, r, status, PageData{Error: friendly(err), MailCfg: in})
 			return
 		}
 		a.respondStoreError(w, r, err)
@@ -166,8 +172,20 @@ func (a *App) adminNotificationEventSave(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	if err := a.st.SetNotificationSetting(r.Context(), auth.CurrentUser(r), in); err != nil {
-		if storeErrorStatus(err) == http.StatusBadRequest {
-			a.renderAdminNotificationsPage(w, r, http.StatusBadRequest, PageData{NotifDraft: &in, NotifDraftError: friendly(err)})
+		// A refused rule, or a recipient change by someone who is not the
+		// Admin (R3-1), reopens the sheet with what was typed. For the
+		// recipient refusal, To and Cc show the stored rule instead: they are
+		// read-only to this person, so the sheet can then be saved.
+		if errors.Is(err, store.ErrForbidden) {
+			stored, readErr := a.st.NotificationSetting(r.Context(), event)
+			if readErr != nil {
+				a.respondStoreError(w, r, readErr)
+				return
+			}
+			in.ToRecipients, in.CcRecipients = stored.ToRecipients, stored.CcRecipients
+		}
+		if status := storeErrorStatus(err); status == http.StatusBadRequest || status == http.StatusForbidden {
+			a.renderAdminNotificationsPage(w, r, status, PageData{NotifDraft: &in, NotifDraftError: friendly(err)})
 			return
 		}
 		a.respondStoreError(w, r, err)

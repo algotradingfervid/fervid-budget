@@ -26,13 +26,19 @@ export default page({
     prose(`Nothing is emailed anywhere until the product knows about a mail server. The **Email
        delivery** block at the top is where you tell it.`),
 
+    note(`Only the built-in **Admin** can change the email delivery settings: the SMTP server, sender,
+       base URL and management copy list. Anyone else who can edit notification rules sees these
+       fields read-only, with no **Save email settings** button, and a save is refused with "Only the
+       Admin can change the email delivery settings". They can still switch each event's email on or
+       off, choose who it goes to, and edit its message.`, `Admin only`),
+
     fields([
       { name: `SMTP host`, required: false, note: `The mail server. The placeholder shows the shape — \`smtp.example.com\`. The host must be one the person who runs the server has allowed; any other is refused with "SMTP host must be authorized in FERVID_SMTP_ALLOWED_HOSTS by the server operator."` },
       { name: `Port`, required: false, note: `The port the server listens on.` },
       { name: `Username`, required: false, note: `The account the product authenticates as.` },
       { name: `From name`, required: false, note: `The display name on the messages the product sends.` },
       { name: `From address`, required: false, note: `The address the messages come from.` },
-      { name: `Base URL for links`, required: false, note: `Where the product is reachable, so the links inside an email go somewhere. The placeholder is \`https://budget.example.com\`.` },
+      { name: `Base URL for links`, required: false, note: `Where the product is reachable, so the links inside an email go somewhere. The placeholder is \`https://budget.example.com\`. It must start with \`https://\`; plain \`http://\` is accepted only for localhost, 127.0.0.1 or [::1].` },
       { name: `Management copy list`, required: false, note: `Comma-separated addresses. The hint says exactly when they are used: "Copied on approvals and on urgent requests once they are approved."` },
     ]),
 
@@ -112,7 +118,7 @@ export default page({
       { text: `Select **Edit** on the event’s row.` },
       { text: `Tick **Also send an email for this event** if you want mail as well as the in-app notification.`, note: `Leaving it clear does not silence the event. The in-app notification still fires.` },
       { text: `Choose the audience under **Who it goes to**.`, note: `Three tick boxes: **The requester**, **The approver** and **The Accounts group**. They are resolved per request, so "the approver" means whoever is actually approving that one. They decide who gets the in-app notification as well as the email, so clearing all three leaves nobody told.` },
-      { text: `Add fixed addresses in **Always also send To** and **Always copy (Cc)** if the event has a standing audience.`, note: `Email addresses separated by commas, with no display names. These are added to the email audience above rather than replacing it; they get no in-app notification. A malformed address is refused, for example "Always copy (Cc) contains an invalid email address; enter addresses such as name@example.com separated by commas".` },
+      { text: `Add fixed addresses in **Always also send To** and **Always copy (Cc)** if the event has a standing audience.`, note: `Email addresses separated by commas, with no display names. These are added to the email audience above rather than replacing it; they get no in-app notification. A malformed address is refused, for example "Always copy (Cc) contains an invalid email address; enter addresses such as name@example.com separated by commas". Only the built-in Admin can change these two fields; for anyone else they are read-only, and a change is refused with "Only the Admin can change who an event always emails (To and Cc)".` },
       { text: `Edit the **Subject** and the **Message**.` },
       { text: `Select **Save rule**.`, note: `The panel closes and the row updates. **Cancel** abandons the change.` },
     ]),
@@ -167,6 +173,10 @@ export default page({
        for local development). The **Sign-in help** page offers email recovery when all three are set;
        otherwise it points users to their administrator. Reset links are single-use,
        expire after 30 minutes, and replacing the password revokes existing sessions. Keep the Base
-       URL correct so recovery links reach the intended deployment.`),
+       URL correct so recovery links reach the intended deployment.
+
+       When whoever runs the server sets the \`FERVID_BASE_URL\` environment variable, reset links are
+       built from it and the **Base URL for links** on this screen is not used for them. If that
+       variable is not a usable address, emailed reset is off and the server logs a warning naming it.`),
   ],
 });
