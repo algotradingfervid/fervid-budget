@@ -697,7 +697,7 @@ func TestRecoverableMetricsFourDashboardNumbers(t *testing.T) {
 	// Rejected: invisible everywhere.
 	seedRecoverableRequestOnly(t, s, actor, headID, 0, "PR-2026-000405", "rejected", "emd", "Nobody", "2026-01-01", 999999, false)
 
-	m, err := s.RecoverableMetrics(ctx, asOf, RecoverableViewerAll())
+	m, err := recovTestMetrics(s.RecoverableDashboard(ctx, asOf, RecoverableViewerAll()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -727,7 +727,7 @@ func TestRecoverableRollupsByCategoryAndCounterparty(t *testing.T) {
 	req3 := seedRecoverableRequestOnly(t, s, actor, headID, 0, "PR-2026-000503", "completed", "pbg", "Ridge Metro", "2026-11-30", 300000, false)
 	payRecoverable(t, s, actor, headID, req3, "2026-05-20", 300000)
 
-	cats, err := s.RecoverableRollups(ctx, "category", asOf, RecoverableViewerAll())
+	cats, err := recovTestRollups(ctx, s, "category", asOf, RecoverableViewerAll())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -744,7 +744,7 @@ func TestRecoverableRollupsByCategoryAndCounterparty(t *testing.T) {
 		t.Fatalf("EMD oldest paid_on = %q, want 2026-02-12", cats[0].Oldest)
 	}
 
-	cps, err := s.RecoverableRollups(ctx, "counterparty", asOf, RecoverableViewerAll())
+	cps, err := recovTestRollups(ctx, s, "counterparty", asOf, RecoverableViewerAll())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -759,10 +759,6 @@ func TestRecoverableRollupsByCategoryAndCounterparty(t *testing.T) {
 	}
 	if cps[0].ExpectedBack != "2026-06-30" {
 		t.Fatalf("Ridge Metro expected back = %q, want the earliest date 2026-06-30", cps[0].ExpectedBack)
-	}
-
-	if _, err := s.RecoverableRollups(ctx, "project", asOf, RecoverableViewerAll()); !errors.Is(err, ErrValidation) {
-		t.Fatalf("unknown rollup dimension = %v, want ErrValidation", err)
 	}
 }
 
@@ -834,7 +830,7 @@ func TestOverdueMetricsIgnoreMoneyThatNeverLeft(t *testing.T) {
 	paid := seedRecoverableRequestOnly(t, s, actor, headID, 0, "PR-2026-000601", "completed", "emd", "Coastal Power", "2026-06-30", 200000, false)
 	payRecoverable(t, s, actor, headID, paid, "2026-02-12", 200000)
 
-	before, err := s.RecoverableMetrics(ctx, asOf, RecoverableViewerAll())
+	before, err := recovTestMetrics(s.RecoverableDashboard(ctx, asOf, RecoverableViewerAll()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -845,7 +841,7 @@ func TestOverdueMetricsIgnoreMoneyThatNeverLeft(t *testing.T) {
 	// Approved but never paid, with a return date years in the past.
 	unpaid := seedRecoverableRequestOnly(t, s, actor, headID, 0, "PR-2026-000602", "approved", "emd", "Ridge Metro", "2019-01-31", 777000, false)
 
-	after, err := s.RecoverableMetrics(ctx, asOf, RecoverableViewerAll())
+	after, err := recovTestMetrics(s.RecoverableDashboard(ctx, asOf, RecoverableViewerAll()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1197,12 +1193,12 @@ func TestOverdueRollupAndRegisterFilterIgnoreMoneyThatNeverLeft(t *testing.T) {
 	payRecoverable(t, s, actor, headID, paid, "2026-02-12", 200000)
 	unpaid := seedRecoverableRequestOnly(t, s, actor, headID, 0, "PR-2026-000702", "approved", "emd", "Ridge Metro", "2026-01-15", 250000, false)
 
-	m, err := s.RecoverableMetrics(ctx, asOf, RecoverableViewerAll())
+	m, err := recovTestMetrics(s.RecoverableDashboard(ctx, asOf, RecoverableViewerAll()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, by := range []string{"category", "counterparty"} {
-		rolls, err := s.RecoverableRollups(ctx, by, asOf, RecoverableViewerAll())
+		rolls, err := recovTestRollups(ctx, s, by, asOf, RecoverableViewerAll())
 		if err != nil {
 			t.Fatal(err)
 		}

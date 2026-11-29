@@ -70,7 +70,7 @@ func TestRecoveryLifecyclePreservesPaymentsAndAggregatesInstallments(t *testing.
 	if len(rows) != 1 || rows[0].Amount != 0 || rows[0].AgeingLabel != "Reconciled" || rows[0].Overdue {
 		t.Fatalf("reconciled %+v", rows)
 	}
-	m, err := s.RecoverableMetrics(ctx, time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC), RecoverableViewerAll())
+	m, err := recovTestMetrics(s.RecoverableDashboard(ctx, time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC), RecoverableViewerAll()))
 	if err != nil {
 		t.Fatal(err)
 	}
