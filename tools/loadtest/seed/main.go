@@ -949,12 +949,12 @@ func nullStr(s string) any {
 func insertRequests(ctx context.Context, tx *sql.Tx, reqs []*request) error {
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO payment_requests
  (id,number,status,treatment,type,recoverable_category,recoverable_category_id,project_id,head_id,
-  vendor_id,vendor_payee,short_title,amount,purpose,needed_by,invoice_no,invoice_date,expense_date,
+  vendor_id,vendor_payee,short_title,amount,purpose,needed_by,invoice_no,invoice_key,invoice_date,expense_date,
   advance_reason,counterparty,expected_return_date,repayment_notes,urgent,urgency_reason,
   attachment_exception_reason,requester_id,manager_id,approved_amount,approved_by,approved_at,
   decision_reason,cancel_reason,on_hold,hold_reason,processing_by,processing_at,concern_open,
   reminder_last_sent,submitted_at,created_at,updated_at)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -965,7 +965,7 @@ func insertRequests(ctx context.Context, tx *sql.Tx, reqs []*request) error {
 			inv = s
 		}
 		if _, err := stmt.ExecContext(ctx, r.id, r.number, r.status, r.treatment, r.typ, r.category, r.categoryID, r.project, r.head,
-			r.vendor, r.payee, r.title, r.amount, r.purpose, r.neededBy, inv, r.invoiceDate, r.expenseDate,
+			r.vendor, r.payee, r.title, r.amount, r.purpose, r.neededBy, inv, store.InvoiceKey(inv), r.invoiceDate, r.expenseDate,
 			r.advanceReason, r.counterparty, r.expectedReturn, r.repaymentNotes, r.urgent, r.urgencyReason,
 			"", r.requester, r.manager, r.approvedAmount, r.approvedBy, r.approvedAt,
 			r.decisionReason, r.cancelReason, r.onHold, r.holdReason, r.processingBy, r.processingAt, r.concernOpen,

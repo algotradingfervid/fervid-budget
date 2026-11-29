@@ -82,6 +82,10 @@ type migration struct {
 //	v32 indexes for the per-user caps (R2-1, R2-12): requests by requester and
 //	    time, attachments by uploader and time, and request attachments by
 //	    stored file
+//	v33 payment_requests.invoice_key (the normalised invoice number every
+//	    duplicate check compares, back-filled), indexed with vendor and
+//	    invoice date; and an index on created_at for the similar-request
+//	    window (R2-10)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -418,6 +422,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 30, Name: "mail_housekeeping", Up: upMailHousekeeping},
 	{Version: 31, Name: "recoverable_indexes", Up: upRecoverableIndexes},
 	{Version: 32, Name: "caps_indexes", Up: upCapsIndexes},
+	{Version: 33, Name: "request_invoice_key", Up: upInvoiceKey},
 }
 
 // upCapsIndexes is migration v32, safe to re-run. The request-creation
@@ -431,6 +436,51 @@ CREATE INDEX IF NOT EXISTS idx_requests_requester_created ON payment_requests(re
 CREATE INDEX IF NOT EXISTS idx_request_attachments_uploaded ON request_attachments(uploaded_by, created_at);
 CREATE INDEX IF NOT EXISTS idx_payment_attachments_uploaded ON payment_attachments(uploaded_by, created_at);
 CREATE INDEX IF NOT EXISTS idx_request_attachments_stored ON request_attachments(stored_path);`)
+	return err
+}
+
+// upInvoiceKey is migration v33 (R2-10). invoice_key holds InvoiceKey of the
+// invoice number, so the duplicate warning and the save check match on one
+// stored, indexed value instead of lower() in SQL or EqualFold in Go. The key
+// needs Unicode normalisation, which SQL cannot do, so existing rows are filled
+// here in Go. Safe to re-run: it fills only rows whose key is out of date.
+func upInvoiceKey(tx *sql.Tx) error {
+	if err := addColumnIfMissing(tx, "payment_requests", "invoice_key", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	rows, err := tx.Query(`SELECT id, invoice_no, invoice_key FROM payment_requests WHERE invoice_no<>''`)
+	if err != nil {
+		return err
+	}
+	keys := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var no, key string
+		if err := rows.Scan(&id, &no, &key); err != nil {
+			rows.Close()
+			return err
+		}
+		if k := InvoiceKey(no); k != key {
+			keys[id] = k
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	update, err := tx.Prepare(`UPDATE payment_requests SET invoice_key=? WHERE id=?`)
+	if err != nil {
+		return err
+	}
+	defer update.Close()
+	for id, k := range keys {
+		if _, err := update.Exec(k, id); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(`
+CREATE INDEX IF NOT EXISTS idx_requests_invoice_key ON payment_requests(vendor_id, invoice_key, invoice_date);
+CREATE INDEX IF NOT EXISTS idx_requests_created ON payment_requests(created_at);`)
 	return err
 }
 

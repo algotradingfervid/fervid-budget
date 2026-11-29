@@ -405,15 +405,11 @@ func (a *App) reviewChecks(r *http.Request, u store.User, req store.Request, v *
 	if req.Type == "vendor_invoice" && req.VendorID != nil && req.InvoiceNo != "" {
 		v.DupChecked = true
 		dups, err := a.st.DuplicateInvoices(ctx, store.RequestInput{VendorID: *req.VendorID, InvoiceNo: req.InvoiceNo, InvoiceDate: req.InvoiceDate},
-			store.RequestListOptions{Scope: a.auth.Scope(u, "request"), ViewerID: u.ID})
+			req.ID, store.RequestListOptions{Scope: a.auth.Scope(u, "request"), ViewerID: u.ID})
 		if err != nil {
 			return err
 		}
-		for _, d := range dups {
-			if d.ID != req.ID {
-				v.Duplicates = append(v.Duplicates, d)
-			}
-		}
+		v.Duplicates = dups
 	}
 	return nil
 }
