@@ -247,6 +247,10 @@ func (a *App) requestCreate(w http.ResponseWriter, r *http.Request) {
 		a.refuseStatutory(w, r)
 		return
 	}
+	if in.Type == "statutory" && r.FormValue("split_op") != "" {
+		a.statutoryRedraw(w, r, in, nil) // a line button without JavaScript
+		return
+	}
 	var stagedPath string
 	if err == nil {
 		var attachment *store.AttachmentInput
@@ -986,6 +990,10 @@ func (a *App) requestEdit(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
 	resubmitting := r.FormValue("submit_action") == "resubmit"
 	in, err := requestInput(r)
+	if req.Type == "statutory" && r.FormValue("split_op") != "" {
+		a.statutoryRedraw(w, r, in, &req) // a line button without JavaScript
+		return
+	}
 	revision := strings.TrimSpace(r.FormValue("revision"))
 	if err == nil && revision == "" {
 		err = fmt.Errorf("%w: this edit form has expired. Reload the request before saving corrections", store.ErrValidation)

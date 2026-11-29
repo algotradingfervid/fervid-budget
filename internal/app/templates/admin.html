@@ -355,25 +355,26 @@
     <td class="c" data-label="Email">{{if .EmailEnabled}}<span class="pill good no-dot">On</span>{{else}}<span class="pill neutral no-dot">Off</span>{{end}}</td>
     <td data-label="Goes to">{{.Audience}}</td>
     <td data-label="Fixed To / CC">{{if or .ToRecipients .CcRecipients}}{{if .ToRecipients}}{{.ToRecipients}}{{end}}{{if .CcRecipients}} / {{.CcRecipients}}{{end}}{{else}}—{{end}}</td>
-    <td class="c" data-label="Edit">{{if $.Perms.Can "notification" "edit"}}<button class="btn small outline" data-open="ev-{{.Event}}">Edit</button>{{else}}—{{end}}</td>
+    <td class="c" data-label="Edit">{{if $.Perms.Can "notification" "edit"}}<button class="btn small outline" type="button" data-open="ev-{{.Event}}" popovertarget="ev-{{.Event}}">Edit</button>{{else}}—{{end}}</td>
   </tr>{{else}}<tr><td colspan="6" class="empty" data-label="">No notification events are configured.</td></tr>{{end}}</tbody>
 </table></div>
 
-{{/* Each event sheet starts with the hidden attribute, like every .overlay;
-     without it every sheet would be open at once, stacked over the page.
-     openDialog and closeDialog in fervid-app.js toggle the attribute. */}}
+{{/* Each event sheet starts closed, as a popover like every .overlay;
+     without that every sheet would be open at once, stacked over the page.
+     fervid-app.js turns it into a hidden overlay it opens and closes. */}}
 {{if .Perms.Can "notification" "edit"}}
 {{range .NotifSettings}}
 {{/* $d is what the sheet's fields show: the stored rule, or, for the one
      rule just refused, what the admin typed, so nothing they entered is lost.
-     data-reopen asks fervid-app.js to open that one sheet on load. */}}
+     That one sheet is served open, so it shows with or without JavaScript,
+     and its Cancel is a link back to the page. */}}
 {{$d := .}}{{$refused := and $.NotifDraft (eq $.NotifDraft.Event .Event)}}{{if $refused}}{{$d = $.NotifDraft}}{{end}}
-<div class="overlay" id="ev-{{.Event}}" hidden{{if $refused}} data-reopen{{end}}>
+<div class="overlay" id="ev-{{.Event}}" {{if $refused}}data-open-on-load{{else}}popover{{end}}>
   <form class="sheet" method="post" action="/admin/notifications/events/{{.Event}}">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <div class="sh-head">
       <div><b>{{.Label}}</b><span class="sh-sub">{{.Audience}}</span></div>
-      <button class="sh-close" type="button" data-close="ev-{{.Event}}" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" (printf "ev-%s" .Event) "Href" (and $refused "/admin/notifications"))}}
     </div>
     <div class="sh-body stack-12">
       {{if $refused}}<div class="banner warn" role="alert"><span class="b-ico" aria-hidden="true">⚠</span><div><b>That did not save</b><p>{{$.NotifDraftError}}</p></div></div>{{end}}
@@ -395,7 +396,7 @@
     </div>
     <div class="sh-foot">
       <span class="row-end"></span>
-      <button class="btn outline" type="button" data-close="ev-{{.Event}}">Cancel</button>
+      {{if $refused}}<a class="btn outline" href="/admin/notifications" data-close="ev-{{.Event}}">Cancel</a>{{else}}<button class="btn outline" type="button" data-close="ev-{{.Event}}" popovertarget="ev-{{.Event}}" popovertargetaction="hide">Cancel</button>{{end}}
       <button class="btn primary" type="submit">Save rule</button>
     </div>
   </form>

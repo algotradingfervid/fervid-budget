@@ -1726,6 +1726,22 @@ pre {
   align-items: flex-start;
 }
 
+/* How, Date and Note show only while the verbal box is ticked. The stylesheet
+   does it rather than the hidden attribute, so ticking the box reveals them
+   with JavaScript off too (R2-18); fervid-app.js's data-when agrees. */
+.verbal-box:not(:has(input[name="verbal"]:checked)) > [data-when="verbal:on"] {
+  display: none;
+}
+
+/* Release or reassign a reservation: the target and button of the action not
+   chosen are hidden by the stylesheet, so choosing the other radio reveals
+   them with JavaScript off too (R2-18). A reader offered only one action has
+   that radio checked from the start. */
+#reservation-form:not(:has(input[name="action"][value="reassign"]:checked)) [data-when="action:reassign"],
+#reservation-form:not(:has(input[name="action"][value="release"]:checked)) [data-when="action:release"] {
+  display: none;
+}
+
 .budget-editor {
   overflow-x: auto;
 }
@@ -2727,7 +2743,8 @@ legend {
 }
 .who.is-you .who-i { background: var(--brand); color: #fff; }
 .who.is-inactive { color: var(--muted); }
-.who.is-inactive .who-i { opacity: .6; }
+/* Muted by colour, not opacity: faded initials fell to 2.99:1 contrast. */
+.who.is-inactive .who-i { color: var(--muted); }
 .who .who-tag {
   padding: 0 6px; border: 1px solid var(--line-2); border-radius: var(--r-pill);
   color: var(--muted); font-size: 10.5px; font-weight: 700;
@@ -3390,6 +3407,21 @@ legend {
   padding: 20px;
   background: rgba(24, 22, 20, .48);
 }
+
+/* Without JavaScript a closed sheet is a native popover (R2-18): its buttons
+   open and close it through popovertarget. These undo the browser's popover
+   box so it is the same full-screen backdrop. fervid-app.js swaps popover for
+   hidden when it runs. A browser without popovers keeps the sheet closed. */
+.overlay[popover] {
+  display: none;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border: 0;
+  color: inherit;
+}
+
+.overlay[popover]:popover-open { display: grid; }
 
 .sheet {
   width: min(520px, 100%);

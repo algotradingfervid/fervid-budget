@@ -26,12 +26,18 @@ type newUserForm struct {
 // ceiling refuses.
 const userCeilingRefusal = "You can only manage users whose roles are all within your own permissions. The Admin role is given and changed by an administrator."
 
-// users shows the users screen.
+// users shows the users screen. ?edit={id} serves that user's edit sheet
+// open with its approver list filled in, which is where the Edit button goes
+// when JavaScript is off (R2-18), for a reader who may edit users. An id that
+// is not a listed user opens nothing.
 func (a *App) users(w http.ResponseWriter, r *http.Request) {
 	data, err := a.usersPageData(r)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
+	}
+	if a.auth.Can(auth.CurrentUser(r), "user", "edit") {
+		data.EditUser.ID = parseID(r.URL.Query().Get("edit"))
 	}
 	a.render(w, r, "users", data)
 }

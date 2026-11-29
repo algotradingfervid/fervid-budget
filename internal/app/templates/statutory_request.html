@@ -105,14 +105,15 @@
     <div><label class="ml" for="sp-amount-{{$i}}">Amount</label>
       <span class="amt-in"><input id="sp-amount-{{$i}}" name="split_amount" inputmode="decimal" aria-label="Amount, line {{add $i 1}}" value="{{$row.Amount}}"
         hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields" hx-trigger="change"></span></div>
-    <div class="c-x"><button type="button" class="x" aria-label="Remove line {{add $i 1}}"
-        hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields"
-        hx-vals='{"split_op":"remove","split_index":"{{$i}}"}'>✕</button></div>
+    <div class="c-x"><button type="submit" class="x" name="split_op" value="remove:{{$i}}" formnovalidate aria-label="Remove line {{add $i 1}}"
+        hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields">✕</button></div>
   </div>
   {{end}}
-  <div class="row" style="margin-top:10px">{{if $f.CanAddSplit}}<button type="button" class="btn small outline"
-      hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields"
-      hx-vals='{"split_op":"add"}'>＋ Add project</button>{{else}}<span class="hint">{{$f.SplitLimit}}</span>{{end}}</div>
+  {{/* The line buttons are submit buttons named split_op. With JavaScript
+       htmx sends them to the fragment above; without it they post the whole
+       form, which comes back with the line added or removed (R2-18). */}}
+  <div class="row" style="margin-top:10px">{{if $f.CanAddSplit}}<button type="submit" class="btn small outline" name="split_op" value="add" formnovalidate
+      hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields">＋ Add project</button>{{else}}<span class="hint">{{$f.SplitLimit}}</span>{{end}}</div>
 {{template "you_typed" (dict "Page" $ "Field" "splits")}}
   <div class="split-total{{if ne $f.Gap 0}} is-bad{{end}}" aria-live="polite">
     <span>Lines total {{money $f.LinesTotal}} of {{money $f.Amount}}</span>
@@ -126,6 +127,9 @@
 </fieldset>
 {{end}}
 {{end}}
+{{/* With JavaScript the fields above redraw as the category, amount or a
+     project changes. Without it, this posts the form back to redraw them. */}}
+<noscript><div class="row" style="margin-top:10px"><button type="submit" class="btn small outline" name="split_op" value="refresh" formnovalidate>Update the form</button><span class="hint">After changing the category, the amount or a project, update the form to see its fields and the split total.</span></div></noscript>
 {{end}}
 
 {{/* The refused-split banner (F2) and the duplicate warning with its reason. */}}
@@ -213,6 +217,10 @@
   <input type="hidden" name="submission_key" value="{{.SubmissionKey}}">
   <input type="hidden" name="type" value="statutory">
   <input type="hidden" name="treatment" value="budget">
+  {{/* Enter presses the first submit button in the form; the line buttons
+       below are submit buttons too, so this hidden one, which submits, comes
+       first. */}}
+  <button type="submit" hidden tabindex="-1" aria-hidden="true"></button>
   <div id="statutory-fields">{{template "statutory_fields" .}}</div>
   {{template "statutory_purpose" .}}
   {{template "statutory_duplicate_reason" .}}
@@ -257,6 +265,9 @@
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="type" value="statutory">
   <input type="hidden" name="treatment" value="budget">
+  {{/* The Enter default, ahead of the line buttons: it does what the main
+       button below does. */}}
+  <button type="submit" hidden tabindex="-1" aria-hidden="true"{{if eq .Request2.Status "returned"}} name="submit_action" value="resubmit"{{end}}></button>
   <div id="statutory-fields">{{template "statutory_fields" .}}</div>
   {{template "statutory_purpose" .}}
   {{template "statutory_duplicate_reason" .}}

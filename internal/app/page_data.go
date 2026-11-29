@@ -155,7 +155,10 @@ type PageData struct {
 	// form: the request's approver can no longer decide a copy of it.
 	ReraiseApprovers []store.User
 	NewUser          newUserForm
-	EditUser         editUserForm
+	// EditUser is the user whose edit sheet the users screen serves open: a
+	// refused save (with Error and what was posted), or ?edit= (only ID), the
+	// Edit button's way in without JavaScript.
+	EditUser editUserForm
 	// MarkUrgent is the requester's "Mark as urgent" window (verbal_mark.go);
 	// nil when the reader may not use it on this request.
 	MarkUrgent *markUrgentSheet

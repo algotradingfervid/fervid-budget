@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -286,6 +287,8 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 			a.respondStoreError(w, r, err)
 			return
 		}
+	} else if r.Method == http.MethodPost {
+		data.RequestRevision = r.FormValue("revision") // a no-JS line redraw keeps the form's revision
 	}
 	a.renderStatus(w, r, status, "accounts_review_page", data)
 }
@@ -521,6 +524,19 @@ func parseSigned(s string) (int64, error) {
 // postedLines reads the deduction rows of the review form. A row left wholly
 // blank is dropped.
 func postedLines(r *http.Request) []ReviewDeductionLine {
+	var out []ReviewDeductionLine
+	for _, l := range postedRows(r) {
+		if l.Section == "" && l.Rate == "" && l.Amount == "" && l.Note == "" {
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// postedRows reads every deduction row of the review form in order, blank
+// ones too, so redrawing the editor keeps a row the person has not filled in.
+func postedRows(r *http.Request) []ReviewDeductionLine {
 	kinds, sections, rates, amounts, notes := r.Form["ded_kind"], r.Form["ded_section"], r.Form["ded_rate"], r.Form["ded_amount"], r.Form["ded_note"]
 	at := func(xs []string, i int) string {
 		if i < len(xs) {
@@ -528,13 +544,9 @@ func postedLines(r *http.Request) []ReviewDeductionLine {
 		}
 		return ""
 	}
-	var out []ReviewDeductionLine
+	out := make([]ReviewDeductionLine, 0, len(kinds))
 	for i := range kinds {
-		l := ReviewDeductionLine{Kind: at(kinds, i), Section: at(sections, i), Rate: at(rates, i), Amount: at(amounts, i), Note: at(notes, i)}
-		if l.Section == "" && l.Rate == "" && l.Amount == "" && l.Note == "" {
-			continue
-		}
-		out = append(out, l)
+		out = append(out, ReviewDeductionLine{Kind: at(kinds, i), Section: at(sections, i), Rate: at(rates, i), Amount: at(amounts, i), Note: at(notes, i)})
 	}
 	return out
 }
@@ -597,6 +609,10 @@ const (
 func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 	req, ok := a.loadViewableRequest(w, r)
 	if !ok {
+		return
+	}
+	if op := r.FormValue("ded_op"); op != "" {
+		a.redrawReview(w, r, req, op)
 		return
 	}
 	u := auth.CurrentUser(r)
@@ -711,6 +727,40 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	a.fire(r, notify.EventRequestAssigned, req.ID)
 	http.Redirect(w, r, fmt.Sprintf("/accounts-review?assigned=%d", req.ID), http.StatusSeeOther)
+}
+
+// redrawReview answers the review form's own buttons when JavaScript is off
+// (R2-18): "＋ Add a deduction" (ded_op=add), a line's ✕ (remove:N) and
+// "Update the net" (refresh). It draws the page again from what was posted,
+// with the net worked out from the typed lines, and saves nothing.
+func (a *App) redrawReview(w http.ResponseWriter, r *http.Request, req store.Request, op string) {
+	if !reviewable(req) {
+		http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
+		return
+	}
+	lines := postedRows(r)
+	switch {
+	case op == "add":
+		lines = append(lines, ReviewDeductionLine{Kind: "tds"})
+	case op == "refresh":
+	case strings.HasPrefix(op, "remove:"):
+		i, err := strconv.Atoi(strings.TrimPrefix(op, "remove:"))
+		if err != nil || i < 0 || i >= len(lines) {
+			a.respondError(w, r, http.StatusBadRequest, "That deduction line is no longer on the form. Reload the page and try again.", nil)
+			return
+		}
+		lines = slices.Delete(lines, i, i+1)
+	default:
+		a.respondError(w, r, http.StatusBadRequest, "That button is not on this form. Reload the page and try again.", nil)
+		return
+	}
+	if len(lines) == 0 {
+		lines = []ReviewDeductionLine{{Kind: "tds"}}
+	}
+	a.renderReview(w, r, http.StatusOK, req, nil, func(v *AccountsReviewView) {
+		v.Lines, v.Deduct = lines, r.FormValue("deductions") == "deduct"
+		v.AssigneeID, v.Note, v.Checked = parseID(r.FormValue("assignee_id")), r.FormValue("note"), r.FormValue("checked") == "on"
+	})
 }
 
 // markAmounts flags the lines whose parsed amount matches.

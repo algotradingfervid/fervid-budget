@@ -98,8 +98,9 @@ func TestEmptyStatesOfferAnAction(t *testing.T) {
 }
 
 // Basic usability of several screens as rendered: the per-event sheets on
-// /admin/notifications start hidden like every other overlay (otherwise they
-// stack full-viewport and cover every control), the audit filters can select
+// /admin/notifications start closed like every other overlay — as popovers,
+// so they also stay closed without JavaScript (R2-18); otherwise they stack
+// full-viewport and cover every control — the audit filters can select
 // payment-request actions, the Accounts queue has a desktop filter form, and
 // the sidebar links to the notification centre.
 func TestScreensAreUsableAsRendered(t *testing.T) {
@@ -112,12 +113,12 @@ func TestScreensAreUsableAsRendered(t *testing.T) {
 	if sheets == 0 {
 		t.Fatal("no per-event sheets are rendered at all")
 	}
-	if strings.Count(rules, ` hidden>`) < hidden {
-		t.Fatalf("%d event sheets and fewer hidden attributes — the stack covers every control beneath it", sheets)
+	if strings.Count(rules, ` popover>`) < hidden {
+		t.Fatalf("%d event sheets and fewer popover attributes — the stack covers every control beneath it", sheets)
 	}
 	for _, event := range notify.AllEvents {
-		if !strings.Contains(rules, fmt.Sprintf(`<div class="overlay" id="ev-%s" hidden>`, event)) {
-			t.Fatalf("the %s sheet is not hidden", event)
+		if !strings.Contains(rules, fmt.Sprintf(`<div class="overlay" id="ev-%s" popover>`, event)) {
+			t.Fatalf("the %s sheet does not start closed", event)
 		}
 	}
 

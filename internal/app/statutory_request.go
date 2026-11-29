@@ -134,7 +134,7 @@ func (a *App) statutoryNew(w http.ResponseWriter, r *http.Request) {
 // statutoryFields returns the category-dependent middle of the form as an htmx
 // fragment. It keeps what was typed, fills the authority from the new category
 // unless the person changed it, and adds or removes a project line
-// (split_op=add, or split_op=remove with split_index).
+// (split_op=add or split_op=remove:N, from the line buttons htmx sends).
 func (a *App) statutoryFields(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil || tooManySplitRows(r.Form) {
 		a.respondError(w, r, http.StatusBadRequest, store.MsgTooManySplitLines, nil)
@@ -144,30 +144,87 @@ func (a *App) statutoryFields(w http.ResponseWriter, r *http.Request) {
 		VendorPayee: r.FormValue("vendor_payee"), NeededBy: r.FormValue("needed_by")}
 	in.Amount, _ = money.ParsePaise(r.FormValue("amount"))
 	readStatutoryFields(r, &in)
-	// Lines still empty are kept, so "＋ Add project" always adds one and a
-	// re-draw never drops a line the person is about to fill in.
-	rows := editorSplitRows(r.Form)
-	switch r.FormValue("split_op") {
-	case "add":
-		if len(rows) < store.MaxSplitLines {
-			rows = append(rows, statutorySplitRow{})
-		}
-	case "remove":
-		if i, err := strconv.Atoi(r.FormValue("split_index")); err == nil && i >= 0 && i < len(rows) {
-			rows = slices.Delete(rows, i, i+1)
-		}
+	rows, ok := applySplitOp(editorSplitRows(r.Form), r.FormValue("split_op"))
+	if !ok {
+		a.respondError(w, r, http.StatusBadRequest, msgSplitLineGone, nil)
+		return
 	}
 	data, err := a.statutoryPageData(r, "", in, rows, r.FormValue("penalty_amount"), r.FormValue("amount"))
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	// The authority follows the category until the person types their own.
-	if p := strings.TrimSpace(in.VendorPayee); p == "" || slices.ContainsFunc(data.Statutory.Categories,
+	followAuthority(&data, in.VendorPayee)
+	a.renderPartial(w, r, "statutory_fields", data)
+}
+
+const msgSplitLineGone = "That project line is no longer on the form. Reload the page and try again."
+
+// applySplitOp changes the split editor's lines for the button pressed
+// (split_op): "add" adds an empty line, "remove:N" takes line N out, and ""
+// or "refresh" (the form's Update button without JavaScript) changes
+// nothing. Lines still empty are kept, so "＋ Add project" always adds one
+// and a redraw never drops a line the person is about to fill in. ok is false
+// for any other value.
+func applySplitOp(rows []statutorySplitRow, op string) ([]statutorySplitRow, bool) {
+	switch {
+	case op == "" || op == "refresh":
+		return rows, true
+	case op == "add":
+		if len(rows) < store.MaxSplitLines {
+			rows = append(rows, statutorySplitRow{})
+		}
+		return rows, true
+	case strings.HasPrefix(op, "remove:"):
+		i, err := strconv.Atoi(strings.TrimPrefix(op, "remove:"))
+		if err != nil || i < 0 || i >= len(rows) {
+			return nil, false
+		}
+		return slices.Delete(rows, i, i+1), true
+	}
+	return nil, false
+}
+
+// followAuthority fills "Paid to" from the chosen category until the person
+// types an authority of their own.
+func followAuthority(data *PageData, typed string) {
+	if p := strings.TrimSpace(typed); p == "" || slices.ContainsFunc(data.Statutory.Categories,
 		func(c store.StatutoryCategory) bool { return c.DefaultAuthority == p }) {
 		data.Request2.VendorPayee = data.Statutory.Category.DefaultAuthority
 	}
-	a.renderPartial(w, r, "statutory_fields", data)
+}
+
+// statutoryRedraw answers the statutory form's own buttons when JavaScript
+// is off (R2-18): the whole form was posted with split_op, so it is drawn
+// again, for the category chosen and with the line added or removed, keeping
+// everything typed. Nothing is saved. stored is nil on the new form.
+func (a *App) statutoryRedraw(w http.ResponseWriter, r *http.Request, in store.RequestInput, stored *store.Request) {
+	rows, ok := applySplitOp(editorSplitRows(r.Form), r.FormValue("split_op"))
+	if !ok || tooManySplitRows(r.Form) {
+		a.respondError(w, r, http.StatusBadRequest, msgSplitLineGone, nil)
+		return
+	}
+	var data PageData
+	var err error
+	page := "statutory_request_form"
+	if stored == nil {
+		data, err = a.statutoryPageData(r, "Statutory payment", in, rows, r.FormValue("penalty_amount"), r.FormValue("amount"))
+		if err == nil {
+			data.SubmissionKey, err = submissionKeyFor(r)
+		}
+	} else {
+		page = "statutory_request_edit"
+		data, err = a.statutoryEditData(r, *stored, in, rows, r.FormValue("penalty_amount"), r.FormValue("amount"))
+		data.RequestRevision = r.FormValue("revision") // a stale form stays stale
+	}
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	followAuthority(&data, in.VendorPayee)
+	data.DuplicateReason = in.DuplicateReason
+	data.DroppedAttachment = droppedAttachmentName(r, nil)
+	a.render(w, r, page, data)
 }
 
 // readStatutoryFields reads the statutory form's own fields into in, and

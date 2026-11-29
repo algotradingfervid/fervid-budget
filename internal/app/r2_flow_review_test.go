@@ -95,7 +95,7 @@ func TestR2FlowStaleAccountsSendBackComesBackCurrent(t *testing.T) {
 	resp := s.postForm(f.path("accounts-send-back"), url.Values{"revision": {seen}, "comment": {comment}})
 	requireStatus(t, resp, http.StatusBadRequest)
 	body := responseBody(t, resp)
-	mustContain(t, "stale send-back", body, "What changed since you opened it", comment+"</textarea>", `id="send-back-sheet" hidden`)
+	mustContain(t, "stale send-back", body, "What changed since you opened it", comment+"</textarea>", `id="send-back-sheet" popover`)
 	redrawn := requestRevisionFromPage(t, body)
 	if redrawn == seen {
 		t.Fatal("the stale send-back kept the stale revision")

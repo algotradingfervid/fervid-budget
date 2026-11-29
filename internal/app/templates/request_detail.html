@@ -51,11 +51,12 @@
      the refusal inside it, unless the refusal was that the request changed:
      then the sheet stays shut, keeping what was typed, and the page lists
      what changed (ruling R2-17). Dot is a dict of Page (the PageData) and ID. */}}
-{{define "decision_sheet_open"}}{{if and (eq .Page.DecisionSheet .ID) .Page.DecisionOpen}}data-open-on-load{{else}}hidden{{end}}{{end}}
+{{define "decision_sheet_open"}}{{if and (eq .Page.DecisionSheet .ID) .Page.DecisionOpen}}data-open-on-load{{else}}popover{{end}}{{end}}
 {{define "decision_sheet_error"}}{{if and (eq .Page.DecisionSheet .ID) .Page.DecisionOpen}}<span class="field-error-message" role="alert">{{.Page.DecisionError}}</span>{{end}}{{end}}
 
 {{define "request_sheets"}}
-<div class="overlay" id="approve-sheet" {{if .ApprovalError}}data-open-on-load{{else}}hidden{{end}}>
+{{$apHref := and .ApprovalError (printf "/requests/%d" .Request2.ID)}}
+<div class="overlay" id="approve-sheet" {{if .ApprovalError}}data-open-on-load{{else}}popover{{end}}>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/approve">
 <input type="hidden" name="revision" value="{{.RequestRevision}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -64,7 +65,7 @@
         <h2>Approve {{money .Request2.Amount}}?</h2>
         <p class="sh-sub">{{.Request2.Number}} · {{.Request2.Vendor}}</p>
       </div>
-      <button class="sh-close" type="button" data-close="approve-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "approve-sheet" "Href" $apHref)}}
     </div>
     <div class="sh-body stack-12">
       <div class="field money-field">
@@ -80,7 +81,7 @@
       </div>
       <p class="hint" style="margin:0">Accounts will be able to reserve this immediately. {{.Request2.RequesterName}} can no longer edit it.</p>
     </div>
-    {{template "sheet_foot" (dict "ID" "approve-sheet" "Back" "Cancel" "Tone" "primary" "Submit" "Approve request")}}
+    {{template "sheet_foot" (dict "ID" "approve-sheet" "Href" $apHref "Back" "Cancel" "Tone" "primary" "Submit" "Approve request")}}
   </form>
 </div>
 
@@ -93,7 +94,7 @@
         <h2>Return for correction</h2>
         <p class="sh-sub">{{.Request2.RequesterName}} can edit and resubmit. The number and history stay.</p>
       </div>
-      <button class="sh-close" type="button" data-close="return-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "return-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="field">
@@ -114,7 +115,7 @@
         <h2>Reject this request?</h2>
         <p class="sh-sub">Rejection is final and read-only. {{.Request2.RequesterName}} would have to raise a new request.</p>
       </div>
-      <button class="sh-close" type="button" data-close="reject-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "reject-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="banner bad" style="margin:0">
@@ -358,9 +359,9 @@
       <button class="btn primary" type="submit">Raise it again</button></form>
   {{end}}
   {{if and $mineToDecide (eq .Request2.Status "pending")}}
-    {{if .Perms.Can "approval" "reject"}}<button class="btn danger outline" type="button" data-open="reject-sheet">Reject</button>{{end}}
-    {{if .Perms.Can "approval" "return"}}<button class="btn outline" type="button" data-open="return-sheet">Return for correction</button>{{end}}
-    {{if .Perms.Can "approval" "approve"}}<button class="btn primary" type="button" data-open="approve-sheet">Approve {{money .Request2.Amount}}</button>{{end}}
+    {{if .Perms.Can "approval" "reject"}}<button class="btn danger outline" type="button" data-open="reject-sheet" popovertarget="reject-sheet">Reject</button>{{end}}
+    {{if .Perms.Can "approval" "return"}}<button class="btn outline" type="button" data-open="return-sheet" popovertarget="return-sheet">Return for correction</button>{{end}}
+    {{if .Perms.Can "approval" "approve"}}<button class="btn primary" type="button" data-open="approve-sheet" popovertarget="approve-sheet">Approve {{money .Request2.Amount}}</button>{{end}}
   {{end}}
   {{if and $mineToDecide .Request2.AwaitingPayment (eq .Request2.PaidAmount 0) (.Perms.Can "approval" "cancel")}}
     <a class="btn danger outline" href="/requests/{{.Request2.ID}}/cancellation">Cancel with reason</a>
@@ -382,7 +383,7 @@
     <form method="post" action="/requests/{{.Request2.ID}}/unhold"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">Release hold</button></form>
   {{end}}
   {{if and (not $held) (eq .Request2.Status "approved") $mayHold}}
-    <button class="btn outline" type="button" data-open="hold-sheet">Put on hold</button>
+    <button class="btn outline" type="button" data-open="hold-sheet" popovertarget="hold-sheet">Put on hold</button>
   {{end}}
   {{/* "Record payment" on the request itself when it is approved, unclaimed and
        not on hold. It posts to the same reservation route the payments queue
@@ -396,7 +397,7 @@
        CanReassignApprover is true for the request's own approver or a holder of
        user:edit, in a status the store will move; the route checks the same. */}}
   {{if and .CanReassignApprover .Approvers}}
-    <button class="btn outline" type="button" data-open="reassign-approver-sheet">Reassign approval</button>
+    <button class="btn outline" type="button" data-open="reassign-approver-sheet" popovertarget="reassign-approver-sheet">Reassign approval</button>
   {{end}}
   {{template "verbal_record_button" .}}
   {{template "accounts_review_action" .}}
@@ -404,7 +405,7 @@
 {{template "verbal_record_sheet" .}}
 
 {{if and .CanReassignApprover .Approvers}}
-<div class="overlay" id="reassign-approver-sheet" hidden>
+<div class="overlay" id="reassign-approver-sheet" popover>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/reassign-approver">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="sh-head">
@@ -412,7 +413,7 @@
         <h2>Reassign {{.Request2.Number}}</h2>
         <p class="sh-sub">Currently with {{.Request2.ManagerName}}</p>
       </div>
-      <button class="sh-close" type="button" data-close="reassign-approver-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "reassign-approver-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="field">
@@ -440,7 +441,7 @@
 {{/* Placing a hold uses the same .overlay > .sheet as every other reason on this
      page. The store refuses an empty reason, which is what the asterisk means. */}}
 {{if and (not $held) (eq .Request2.Status "approved") $mayHold}}
-<div class="overlay" id="hold-sheet" hidden>
+<div class="overlay" id="hold-sheet" popover>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/hold">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="sh-head">
@@ -448,7 +449,7 @@
         <h2>Put {{.Request2.Number}} on hold</h2>
         <p class="sh-sub">Payment is blocked until Accounts lifts it</p>
       </div>
-      <button class="sh-close" type="button" data-close="hold-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "hold-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="field">
@@ -697,10 +698,10 @@
   <span class="ab-note d-only">{{if eq .Request2.Status "cancellation_requested"}}{{if eq .Request2.PreCancelStatus "accounts_review"}}Declining sends it back to Accounts review.{{else}}Declining sends it back to Accounts to pay as approved.{{end}}{{else}}Cancelling closes the request permanently.{{end}}</span>
   <span class="row-end"></span>
   {{if eq .Request2.Status "cancellation_requested"}}
-    <button class="btn outline" type="button" data-open="decline-sheet">Decline — keep it live</button>
-    <button class="btn danger" type="button" data-open="accept-sheet">Cancel the request</button>
+    <button class="btn outline" type="button" data-open="decline-sheet" popovertarget="decline-sheet">Decline — keep it live</button>
+    <button class="btn danger" type="button" data-open="accept-sheet" popovertarget="accept-sheet">Cancel the request</button>
   {{else if .Request2.AwaitingPayment}}
-    <button class="btn danger" type="button" data-open="outright-sheet">Cancel with reason</button>
+    <button class="btn danger" type="button" data-open="outright-sheet" popovertarget="outright-sheet">Cancel with reason</button>
   {{else}}
     <a class="btn outline" href="/requests/{{.Request2.ID}}">Back to the request</a>
   {{end}}
@@ -717,7 +718,7 @@
         <h2>Cancel {{.Request2.Number}}?</h2>
         <p class="sh-sub">{{money .Request2.Amount}} to {{.Request2.Vendor}}</p>
       </div>
-      <button class="sh-close" type="button" data-close="accept-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "accept-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="banner bad" style="margin:0">
@@ -746,7 +747,7 @@
         <h2>Decline the cancellation</h2>
         <p class="sh-sub">The request returns to {{if eq .Request2.PreCancelStatus "accounts_review"}}Accounts review{{else}}Approved — awaiting payment{{end}}.</p>
       </div>
-      <button class="sh-close" type="button" data-close="decline-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "decline-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="field">
@@ -767,7 +768,7 @@
         <h2>Cancel {{.Request2.Number}}?</h2>
         <p class="sh-sub">{{.Request2.RequesterName}} did not ask for this.</p>
       </div>
-      <button class="sh-close" type="button" data-close="outright-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "outright-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="field">
