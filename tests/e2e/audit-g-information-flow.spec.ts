@@ -40,7 +40,8 @@ import {
   thisMonth,
   today,
   ensureVendor,
-  payerPage
+  payerPage,
+  aYearAhead
 } from './fixtures';
 import {
   asRole,
@@ -2295,7 +2296,7 @@ test.describe('G · the same fact in several places', () => {
       amount: '60000.00',
       category: 'icd',
       counterparty: `Counter Co ${runId}`,
-      expectedReturn: '2028-01-31',
+      expectedReturn: aYearAhead(),
       terms: `Refundable on completion ${runId}.`,
       approverName: approver.subject.name
     });
@@ -2369,7 +2370,7 @@ test.describe('G · the same fact in several places', () => {
       amount: '45000.00',
       category: 'icd',
       counterparty: `Deposit Co ${runId}`,
-      expectedReturn: '2028-02-28',
+      expectedReturn: aYearAhead(),
       terms: `Refundable ${runId}.`,
       approverName: approver.subject.name
     });
@@ -3250,7 +3251,7 @@ test.describe('G · confinement', () => {
       amount: '88000.00',
       category: 'icd',
       counterparty,
-      expectedReturn: '2028-03-31',
+      expectedReturn: aYearAhead(),
       terms: `Refund on close ${runId}.`,
       approverName: approver.subject.name
     });

@@ -20,7 +20,8 @@ const MsgRecordChanged = "This request changed after you opened it. Your approva
 
 // RecordApproval records the approver's own approval of a request Accounts paid
 // on their verbal approval. Only the request's current approver may do it,
-// never its requester, and only while the approval is still to be recorded on a
+// never its requester nor anyone who recorded a payment on it (ruling R4-1),
+// and only while the approval is still to be recorded on a
 // request that is not cancelled. It stamps approval_recorded_at and makes the
 // approver the one who approved (Accounts' stand-in named them already, but a
 // reassignment may have changed who that is). The audit row says how many local
@@ -28,12 +29,16 @@ const MsgRecordChanged = "This request changed after you opened it. Your approva
 //
 // authorized is the handler-resolved approval:approve grant; the store fails
 // closed without it. revision is the request's revision as the approver's
-// sheet showed it; a blank or out-of-date one is refused.
+// sheet showed it; a blank or out-of-date one is refused. The note is held to
+// MaxReasonRunes.
 func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note, revision string, authorized bool) error {
 	if !authorized {
 		return fmt.Errorf("%w: recording an approval needs the approve permission", ErrForbidden)
 	}
 	note = strings.TrimSpace(note)
+	if err := checkLength("note", note, MaxReasonRunes); err != nil {
+		return err
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
@@ -45,6 +50,10 @@ func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note, 
 	}
 	if before.ManagerID != actor.ID || before.RequesterID == actor.ID {
 		return ErrForbidden
+	}
+	// Whoever paid on the verbal approval never records it (ruling R4-1).
+	if err := refuseDecideOwnPaymentTx(ctx, tx, id, actor.ID); err != nil {
+		return err
 	}
 	if before.PaidOnVerbal && before.ApprovalRecordedAt != nil {
 		return fmt.Errorf("%w: your approval of this request is already recorded", ErrValidation)

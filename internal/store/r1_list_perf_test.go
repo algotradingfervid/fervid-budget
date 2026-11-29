@@ -66,8 +66,8 @@ func TestR1ListLargeTabsReadThePageOffTheOrderIndex(t *testing.T) {
 	}
 }
 
-// PERF-05: a count without a search reads payment_requests alone; the joins
-// the search needs are made only when there is one.
+// PERF-05: a count without a search reads payment_requests alone. R4-8: a
+// count with one still joins nothing, and still finds names.
 func TestR1ListCountJoinsOnlyForASearch(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
@@ -86,9 +86,12 @@ func TestR1ListCountJoinsOnlyForASearch(t *testing.T) {
 		if q, _ := requestCountQuery(opts); strings.Contains(q, "JOIN") {
 			t.Errorf("count of bucket %s with no search joins:\n%s", bucket, q)
 		}
+		// R4-8: a search matches the names in their own tables rather than
+		// joining both to every request it reads.
 		opts.Query = "acme"
-		if q, _ := requestCountQuery(opts); !strings.Contains(q, "JOIN users ru") || !strings.Contains(q, "JOIN vendors v") {
-			t.Errorf("count of bucket %s searching lacks the joins the search reads:\n%s", bucket, q)
+		if q, _ := requestCountQuery(opts); strings.Contains(q, "JOIN") ||
+			!strings.Contains(q, "SELECT id FROM users WHERE name LIKE") || !strings.Contains(q, "SELECT id FROM vendors WHERE name LIKE") {
+			t.Errorf("count of bucket %s searching does not read the names from their own tables:\n%s", bucket, q)
 		}
 	}
 	if n, err := s.CountRequests(ctx, all); err != nil || n != 2 {

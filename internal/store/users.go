@@ -287,11 +287,15 @@ type UserSaveInput struct {
 	RoleIDs []int64
 	// DefaultApproverID is 0 to clear the field.
 	DefaultApproverID int64
+	// Revision is the UserRevision the sheet was drawn at; a save from an
+	// older sheet is refused (ruling R4-3). Blank is not checked.
+	Revision string
 }
 
 // SaveUser saves the Users screen's edit sheet — profile, roles and default
 // approver — and its audit row in one transaction, so a refused save changes
-// nothing. Before any write it checks the profile fields, that actor may grant
+// nothing. Before any write it checks that the sheet is not older than the
+// user (in.Revision), the profile fields, that actor may grant
 // these roles (the role ceiling), that every role exists, that the last active
 // administrator is not removed, and that nobody is their own default approver.
 // A new password or a deactivation also ends the user's sessions and cancels
@@ -317,6 +321,16 @@ func saveUserTx(ctx context.Context, tx *sql.Tx, actor User, in UserSaveInput) e
 	}
 	// Zero stays in, so the role check below rejects it as an unknown role.
 	roleIDs := dedupeIDs(in.RoleIDs, false)
+
+	if in.Revision != "" {
+		current, err := userRevisionQ(ctx, tx, in.ID)
+		if err != nil {
+			return err
+		}
+		if err := requireFormRevision("user", in.Revision, current); err != nil {
+			return err
+		}
+	}
 
 	var err error
 	if err := protectUserChange(ctx, tx, actor.ID, in.ID, roleIDs, in.Active); err != nil {
@@ -448,9 +462,10 @@ func scanUser(scanner rowScanner) (User, error) {
 
 // validateUserFields checks the email, name and users.role value ("" means
 // the default). The email must be one bare address (R3-15), as a vendor's
-// is: the mailer drops anything else without a word.
+// is: the mailer drops anything else without a word. A name of invisible
+// characters alone is blank (R4-4).
 func validateUserFields(email, name, role string) error {
-	if strings.TrimSpace(email) == "" || !strings.Contains(email, "@") || strings.TrimSpace(name) == "" {
+	if strings.TrimSpace(email) == "" || !strings.Contains(email, "@") || IsBlank(name) {
 		return fmt.Errorf("%w: email and name are required", ErrValidation)
 	}
 	if !validOneEmail(email) {

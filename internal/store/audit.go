@@ -53,10 +53,13 @@ func (in AuditInput) withChange(before, after any) AuditInput {
 	return in
 }
 
+// auditSelectSQL reads every AuditEntry column of audit_log rows.
+const auditSelectSQL = `SELECT id,actor_id,COALESCE(actor_name,''),action,COALESCE(entity_type,''),entity_id,COALESCE(summary,''),COALESCE(before_json,''),COALESCE(after_json,''),COALESCE(ip,''),created_at FROM audit_log`
+
 // Audit returns the newest limit audit rows, optionally only for one entity
 // type (and, with entityID > 0, one row of it).
 func (s *Store) Audit(ctx context.Context, entityType string, entityID int64, limit int) ([]AuditEntry, error) {
-	q := `SELECT id,actor_id,COALESCE(actor_name,''),action,COALESCE(entity_type,''),entity_id,COALESCE(summary,''),COALESCE(before_json,''),COALESCE(after_json,''),COALESCE(ip,''),created_at FROM audit_log`
+	q := auditSelectSQL
 	var args []any
 	if entityType != "" {
 		q += ` WHERE entity_type=?`
@@ -155,42 +158,7 @@ type AuditPage struct {
 // log, so older rows are never hidden from a filter. With a Limit, an Offset
 // past the last row shows the last page that has rows.
 func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) {
-	where := []string{"1=1"}
-	var args []any
-	if q.EntityType != "" {
-		where = append(where, "entity_type=?")
-		args = append(args, q.EntityType)
-		if q.EntityID > 0 {
-			where = append(where, "entity_id=?")
-			args = append(args, q.EntityID)
-		}
-	}
-	if q.Action != "" {
-		where = append(where, "action=?")
-		args = append(args, q.Action)
-	}
-	// SQLite's lower() folds both sides, by the same ASCII-only rule as the
-	// other searches' LIKE (QUA-05).
-	if actor := strings.TrimSpace(q.Actor); actor != "" {
-		where = append(where, "instr(lower(COALESCE(actor_name,'')),lower(?))>0")
-		args = append(args, actor)
-	}
-	// created_at is CURRENT_TIMESTAMP, i.e. UTC text; datetime() normalises it
-	// so the comparison does not depend on how a row's timestamp was spelled.
-	if !q.From.IsZero() {
-		where = append(where, "datetime(created_at)>=datetime(?)")
-		args = append(args, q.From.UTC().Format("2006-01-02 15:04:05"))
-	}
-	if !q.To.IsZero() {
-		where = append(where, "datetime(created_at)<datetime(?)")
-		args = append(args, q.To.UTC().Format("2006-01-02 15:04:05"))
-	}
-	if q.Reader != nil {
-		pred, predArgs := auditReaderSQL(*q.Reader)
-		where = append(where, pred)
-		args = append(args, predArgs...)
-	}
-	cond := strings.Join(where, " AND ")
+	cond, args := auditWhere(q)
 	var total int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE `+cond, args...).Scan(&total); err != nil {
 		return AuditPage{}, err
@@ -203,7 +171,7 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 	if q.Limit > 0 && total > 0 && q.Offset >= total {
 		q.Offset = (total - 1) / q.Limit * q.Limit
 	}
-	query := `SELECT id,actor_id,COALESCE(actor_name,''),action,COALESCE(entity_type,''),entity_id,COALESCE(summary,''),COALESCE(before_json,''),COALESCE(after_json,''),COALESCE(ip,''),created_at FROM audit_log WHERE ` +
+	query := auditSelectSQL + ` WHERE ` +
 		cond + ` ORDER BY created_at DESC, id DESC`
 	rowArgs := append([]any{}, args...)
 	if q.Limit > 0 {
@@ -227,4 +195,47 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 	}
 	page.Truncated = page.Offset+len(page.Entries) < total
 	return page, rows.Err()
+}
+
+// auditWhere is AuditPage's filter as a predicate over audit_log, with its
+// bound arguments.
+func auditWhere(q AuditQuery) (string, []any) {
+	where := []string{"1=1"}
+	var args []any
+	if q.EntityType != "" {
+		where = append(where, "entity_type=?")
+		args = append(args, q.EntityType)
+		if q.EntityID > 0 {
+			where = append(where, "entity_id=?")
+			args = append(args, q.EntityID)
+		}
+	}
+	if q.Action != "" {
+		where = append(where, "action=?")
+		args = append(args, q.Action)
+	}
+	// SQLite's lower() folds both sides, by the same ASCII-only rule as the
+	// other searches' LIKE (QUA-05).
+	if actor := strings.TrimSpace(q.Actor); actor != "" {
+		where = append(where, "instr(lower(COALESCE(actor_name,'')),lower(?))>0")
+		args = append(args, actor)
+	}
+	// created_at is CURRENT_TIMESTAMP text, "YYYY-MM-DD HH:MM:SS" in UTC, and
+	// migration v47 rewrote any row spelled otherwise. So the range compares
+	// the raw column and seeks idx_audit_created or idx_audit_entity_created,
+	// where datetime(created_at) read the whole log (R4 PERF-04).
+	if !q.From.IsZero() {
+		where = append(where, "created_at>=?")
+		args = append(args, q.From.UTC().Format(time.DateTime))
+	}
+	if !q.To.IsZero() {
+		where = append(where, "created_at<?")
+		args = append(args, q.To.UTC().Format(time.DateTime))
+	}
+	if q.Reader != nil {
+		pred, predArgs := auditReaderSQL(*q.Reader)
+		where = append(where, pred)
+		args = append(args, predArgs...)
+	}
+	return strings.Join(where, " AND "), args
 }

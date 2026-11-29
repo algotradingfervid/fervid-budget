@@ -46,6 +46,11 @@ const (
 	// sessionLifetime is how long a sign-in lasts before the user must sign in
 	// again.
 	sessionLifetime = 12 * time.Hour
+	// deviceCookie is the name of the signed "known device" cookie (R4-2).
+	deviceCookie = "fervid_device"
+	// deviceLifetime is how long a device stays known after its last
+	// successful sign-in.
+	deviceLifetime = 90 * 24 * time.Hour
 )
 
 // Manager signs and checks session cookies and CSRF tokens and answers
@@ -108,6 +113,50 @@ func (m *Manager) Logout(w http.ResponseWriter) {
 // share. maxAge 0 means "until the browser closes"; -1 means "delete now".
 func (m *Manager) sessionCookie(value string, maxAge int) *http.Cookie {
 	return &http.Cookie{Name: sessionCookie, Value: value, Path: "/", MaxAge: maxAge, HttpOnly: true, Secure: m.cfg.SecureCookies, SameSite: http.SameSiteLaxMode}
+}
+
+// The known-device cookie holds base64("expiry:signature"), the signature an
+// HMAC over the expiry and the email signed in with (deviceEmail). It is
+// sent only to the sign-in pages. When the sign-in or reset allowances are
+// used up, an attempt carrying it for the email being tried is still let
+// through (R4-2). It grants nothing else. A device remembers the last account
+// signed in on it.
+
+// deviceEmail is the form of an email a device cookie is signed over: cleaned
+// and lower-cased, the form store.UserByEmail falls back to, so an invisible
+// character typed at sign-in does not give a cookie the plain address never
+// matches.
+func deviceEmail(email string) string {
+	return strings.ToLower(store.CleanToken(email))
+}
+
+// RememberDevice marks this browser as a known device for email.
+func (m *Manager) RememberDevice(w http.ResponseWriter, email string) {
+	exp := strconv.FormatInt(time.Now().Add(deviceLifetime).Unix(), 10)
+	value := base64.RawURLEncoding.EncodeToString([]byte(exp + ":" + m.sign("device:"+exp+":"+deviceEmail(email))))
+	http.SetCookie(w, &http.Cookie{Name: deviceCookie, Value: value, Path: "/login", MaxAge: int(deviceLifetime / time.Second), HttpOnly: true, Secure: m.cfg.SecureCookies, SameSite: http.SameSiteLaxMode})
+}
+
+// KnownDevice reports whether r carries an unexpired known-device cookie this
+// server signed for email (compared in its deviceEmail form).
+func (m *Manager) KnownDevice(r *http.Request, email string) bool {
+	c, err := r.Cookie(deviceCookie)
+	if err != nil {
+		return false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(c.Value)
+	if err != nil {
+		return false
+	}
+	exp, sig, ok := strings.Cut(string(raw), ":")
+	if !ok {
+		return false
+	}
+	expiry, err := strconv.ParseInt(exp, 10, 64)
+	if err != nil || time.Now().Unix() > expiry {
+		return false
+	}
+	return hmac.Equal([]byte(m.sign("device:"+exp+":"+deviceEmail(email))), []byte(sig))
 }
 
 // sessionSignedText is the text a session signature covers: "userID:expiry"

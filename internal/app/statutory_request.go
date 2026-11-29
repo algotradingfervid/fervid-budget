@@ -657,6 +657,9 @@ func (a *App) statutoryEditData(r *http.Request, stored store.Request, in store.
 	if data.RequestAtts, err = a.st.RequestAttachments(r.Context(), stored.ID); err != nil {
 		return PageData{}, err
 	}
+	if data.DecidedBy, err = a.decidedBy(r.Context(), stored); err != nil {
+		return PageData{}, err
+	}
 	return data, nil
 }
 

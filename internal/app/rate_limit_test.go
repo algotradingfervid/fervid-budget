@@ -19,12 +19,15 @@ import (
 // The login limiter reads its per-client and global caps from the
 // configuration, so test suites can raise them while production keeps 30/300.
 func TestLoginLimiterUsesConfiguredLimits(t *testing.T) {
-	post := func(h http.Handler, ip string) int {
-		r := httptest.NewRequest("POST", "http://example.test/login", nil)
+	postTo := func(h http.Handler, path, ip string) int {
+		r := httptest.NewRequest("POST", "http://example.test"+path, nil)
 		r.RemoteAddr = ip + ":4567"
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w.Code
+	}
+	post := func(h http.Handler, ip string) int {
+		return postTo(h, "/login", ip)
 	}
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 
@@ -42,15 +45,21 @@ func TestLoginLimiterUsesConfiguredLimits(t *testing.T) {
 		t.Fatalf("another client after one hit its limit = %d, want 204", code)
 	}
 
+	// The global cap holds the reset-link page to the reset pages' own
+	// allowance here; reset requests and failed sign-ins are held to theirs
+	// by their handlers (R4-2, login_lockout_test.go).
 	overall := &App{cfg: config.Config{LoginLimitPerIP: 1000, LoginLimitGlobal: 5}}
 	h = overall.securityBoundary(ok)
 	for i := 0; i < 5; i++ {
-		if code := post(h, fmt.Sprintf("192.0.2.%d", 10+i)); code != 204 {
+		if code := postTo(h, "/login/reset", fmt.Sprintf("192.0.2.%d", 10+i)); code != 204 {
 			t.Fatalf("attempt %d overall = %d, want 204", i+1, code)
 		}
 	}
-	if code := post(h, "192.0.2.99"); code != 429 {
+	if code := postTo(h, "/login/reset", "192.0.2.99"); code != 429 {
 		t.Fatalf("attempt over the global limit = %d, want 429", code)
+	}
+	if code := post(h, "192.0.2.98"); code != 204 {
+		t.Fatalf("sign-in after reset requests used up their allowance = %d, want 204", code)
 	}
 
 	generous := &App{cfg: config.Config{LoginLimitPerIP: 1000, LoginLimitGlobal: 5000}}
@@ -93,7 +102,7 @@ func TestPasswordResetThrottleKeysOnForwardedClient(t *testing.T) {
 	a := &App{cfg: cfg, st: s.st, auth: am, log: slog.Default(), mailer: mailer, notify: notify.NewService(s.st, mailer),
 		tpl: template.Must(template.New("test").Parse(`{{define "login_help"}}{{.Notice}}{{end}}`))}
 	actor := s.admin()
-	if err := s.st.SetMailSettings(s.ctx, actor, store.MailSettings{SMTPHost: "localhost", SMTPFromAddr: "noreply@example.test", BaseURL: "https://budget.example.test"}); err != nil {
+	if err := s.st.SetMailSettings(s.ctx, actor, store.MailSettings{SMTPHost: "smtp.example.test", SMTPFromAddr: "noreply@example.test", BaseURL: "https://budget.example.test"}); err != nil {
 		t.Fatal(err)
 	}
 	send := func(client, email string) {

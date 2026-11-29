@@ -1226,7 +1226,7 @@ func TestAdvRecoverableUrgentRequestThroughTheVerbalPath(t *testing.T) {
 		"number": "PR-2026-000901", "status": "pending", "treatment": "recoverable", "type": "employee_advance",
 		"recoverable_category": "emd", "recoverable_category_id": recoverableCategoryID(t, s, "emd"),
 		"project_id": projectOfHead(t, s, p.headID), "head_id": nil, "amount": int64(250000),
-		"purpose": "Tender deposit", "counterparty": "Ridge Metro", "expected_return_date": "2027-01-31", "repayment_notes": "Refund on close",
+		"purpose": "Tender deposit", "counterparty": "Ridge Metro", "expected_return_date": r4TextReturnDate, "repayment_notes": "Refund on close",
 		"requester_id": p.requester.ID, "manager_id": p.manager.ID, "urgent": 1, "urgency_reason": "Tender closes today",
 		"submitted_at": time.Now().UTC().AddDate(0, 0, -5).Format("2006-01-02 15:04:05"),
 	})

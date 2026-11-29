@@ -27,7 +27,8 @@ const vendorListPageSize = 100
 // the totals of paid-this-year and open requests over every vendor the filter
 // matches, not only the page (QUA-04).
 func (a *App) vendorsList(w http.ResponseWriter, r *http.Request) {
-	perms := a.auth.Permissions(auth.CurrentUser(r))
+	u := auth.CurrentUser(r)
+	perms := a.auth.Permissions(u)
 	query := r.URL.Query()
 	opt := store.VendorListOptions{
 		Query:        query.Get("q"),
@@ -37,6 +38,7 @@ func (a *App) vendorsList(w http.ResponseWriter, r *http.Request) {
 		MissingGSTIN: query.Get("gap") == "gstin",
 		Limit:        vendorListPageSize,
 		Offset:       max(int(parseID(query.Get("offset"))), 0),
+		ViewerID:     u.ID,
 	}
 	vendors, totals, err := a.st.VendorListPage(r.Context(), opt, perms)
 	if err != nil {
@@ -394,6 +396,7 @@ func vendorInputFromForm(r *http.Request, perms store.PermissionSet) (in store.V
 		State:         r.FormValue("state"),
 		StateCode:     r.FormValue("state_code"),
 		Notes:         r.FormValue("notes"),
+		Revision:      r.FormValue("revision"),
 	}
 	// Bank fields are read only from someone who can see and edit them; the form
 	// shows no bank fields to anyone else, so theirs would arrive blank.
@@ -430,7 +433,7 @@ func vendorFromInput(id int64, in store.VendorInput) store.Vendor {
 		TDSSection: in.TDSSection, TDSRate: in.TDSRate,
 		ContactPerson: in.ContactPerson, Phone: in.Phone, Email: in.Email,
 		Address: in.Address, City: in.City, State: in.State, StateCode: in.StateCode,
-		Notes: in.Notes, Bank: in.Bank,
+		Notes: in.Notes, Bank: in.Bank, Revision: in.Revision,
 	}
 }
 
@@ -467,7 +470,8 @@ func (a *App) vendorRelated(w http.ResponseWriter, r *http.Request) {
 		err = e
 		data.Requests, data.Page = page.Requests, page
 	case "payments":
-		// The same matching rule as the list's "Paid this year" (R1-11).
+		// The same matching and payment rules as the list's "Paid this
+		// year" (R1-11, R4-10).
 		data.Payments, err = a.st.VendorPayments(r.Context(), v, perms.Scope("payment"), perms.Scope("request"), u.ID, 51, offset)
 		if len(data.Payments) > 50 {
 			data.Page.Truncated = true

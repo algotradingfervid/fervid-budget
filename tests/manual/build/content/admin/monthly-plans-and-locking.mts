@@ -18,7 +18,7 @@ export default page({
       ['Column', 'What it shows'],
       [
         ['Month', 'The month, with the number of heads it covers underneath.'],
-        ['Status', '`Open` or `Locked`. A locked month also shows the date and time it was locked.'],
+        ['Status', '`Open`, `Locked` or `No plan`. A locked month also shows the date and time it was locked. `No plan` marks a month listed only because payments (or imported budgets) fall in it, with no plan created for it. The number beside **Monthly plans** in the menu counts the `Open` months.'],
         ['Source', 'The month its budgets were copied from, or `Manual` if it was started blank.'],
         ['Budget', 'The total budgeted across every head in the month.'],
         ['Actual', 'The total actually paid in the month.'],

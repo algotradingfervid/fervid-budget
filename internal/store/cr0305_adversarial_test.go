@@ -674,7 +674,7 @@ func TestAdvMoneyInvariantsAcrossMixedRequests(t *testing.T) {
 	// A recoverable deposit on a head: never spend.
 	rec := insertRequestRow(t, f.s, requestRow{"number": "PR-2026-009999", "status": "completed", "treatment": "recoverable", "type": "recoverable",
 		"recoverable_category": "emd", "recoverable_category_id": recoverableCategoryID(t, f.s, "emd"), "head_id": heads[1], "project_id": projectOfHead(t, f.s, heads[1]),
-		"amount": int64(777700), "approved_amount": int64(777700), "purpose": "EMD", "counterparty": "Metro", "expected_return_date": "2027-01-31",
+		"amount": int64(777700), "approved_amount": int64(777700), "purpose": "EMD", "counterparty": "Metro", "expected_return_date": r4TextReturnDate,
 		"repayment_notes": "Refund", "requester_id": f.requester.ID, "manager_id": f.manager.ID, "submitted_at": sqlNow})
 	if _, err := f.s.DB().Exec(`INSERT INTO payments(head_id,paid_on,amount,vendor_payee,entered_by,request_id,settlement) VALUES(?,?,777700,'Metro',?,?,'settled')`, heads[1], month+"-10", f.acc1.ID, rec); err != nil {
 		t.Fatal(err)

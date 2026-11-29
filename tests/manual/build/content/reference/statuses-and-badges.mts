@@ -44,15 +44,16 @@ export default page({
 
     section(`On hold, which has no status of its own`),
 
-    prose(`A held request is still \`approved\`. What changes is that it drops out of the set Accounts
-       can claim, and the badge is replaced: wherever you would expect **Approved — awaiting
-       payment**, a held request shows **On hold** instead, and the waiting line names the
-       requester rather than Accounts, because it is their answer everybody is waiting for.`),
+    prose(`A held request keeps its stored status, usually \`approved\`. What changes is that it drops
+       out of the set Accounts can claim, and the badge is replaced: a held request shows **On hold**
+       on every screen and list whatever its stage, in place of **Approved — awaiting payment**,
+       **Accounts review** or **With Accounts**, and the waiting line names the requester rather
+       than Accounts, because it is their answer everybody is waiting for.`),
 
     shot('accounts/queue-hold', 'The On hold tab of the payment queue. Every row shows the **On hold** badge and offers **Read reply** rather than a way to pay it.'),
 
     note(`There is no \`on_hold\` status and there never was. If a screen shows **On hold**, the
-       stored status behind it is \`approved\` — which is why a held request disappears from the
+       stored status behind it is \`approved\`, \`accounts_review\` or \`processing\` — which is why a held request disappears from the
        "approved and unclaimed" count while still being an approved request.`),
 
     section(`Where the accounts screens say it differently`),

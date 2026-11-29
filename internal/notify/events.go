@@ -95,6 +95,10 @@ const (
 	// request whose balance will not be paid (store.CloseBalance). Told to
 	// the requester and the approver, never to the person who closed it.
 	EventBalanceClosed = "payment_balance_closed"
+	// EventBalancePayable: the approver kept a partly paid request's balance
+	// payable (store.ContinuePartial), so it is back to be paid. Told to the
+	// requester and the Accounts group, never to the approver who decided.
+	EventBalancePayable = "payment_balance_payable"
 
 	// Reservations (an accountant claiming an approved request to pay it).
 
@@ -136,6 +140,7 @@ var AllEvents = []string{
 	EventHoldAnswered,
 	EventBalanceClosed,
 	EventReminderApprovalToRecord,
+	EventBalancePayable,
 }
 
 // reminderLabel names which reminder went out, for the history row

@@ -383,19 +383,25 @@ type DeductionDetailRow struct {
 	Amount                                         int64
 }
 
-// deductionDetailSQL lists one kind's deduction lines over a paid_on range,
-// narrowed by the payment access predicate scope. The unary + is there for the
-// reason deductionTotalsSQL gives.
-func deductionDetailSQL(scope string) string {
-	return `SELECT py.id,COALESCE(py.request_id,0),COALESCE(r.number,''),
-		COALESCE(NULLIF(v.name,''),NULLIF(py.vendor_payee,''),NULLIF(r.vendor_payee,''),''),
-		COALESCE(p.name,''),pd.section,pd.rate,py.paid_on,pd.amount
+// deductionLinesSQL is one kind's deduction lines over a paid_on range,
+// narrowed by the payment access predicate scope, unordered and with named
+// columns. Its arguments are the kind, the range and then scope's. The unary
+// + is there for the reason deductionTotalsSQL gives.
+func deductionLinesSQL(scope string) string {
+	return `SELECT py.id AS payment_id,COALESCE(py.request_id,0) AS request_id,COALESCE(r.number,'') AS number,
+		COALESCE(NULLIF(v.name,''),NULLIF(py.vendor_payee,''),NULLIF(r.vendor_payee,''),'') AS vendor,
+		COALESCE(p.name,'') AS project,pd.section AS section,pd.rate AS rate,py.paid_on AS paid_on,pd.amount AS amount,pd.id AS line_id
 		FROM payment_deductions pd JOIN payments py ON py.id=pd.payment_id
 		LEFT JOIN payment_requests r ON r.id=py.request_id
 		LEFT JOIN vendors v ON v.id=COALESCE(py.vendor_id,r.vendor_id)
 		LEFT JOIN heads h ON h.id=py.head_id LEFT JOIN projects p ON p.id=h.project_id
-		WHERE +py.voided_at IS NULL AND pd.kind=? AND py.paid_on>=? AND py.paid_on<? AND ` + scope + `
-		ORDER BY 4,py.paid_on,py.id,pd.id`
+		WHERE +py.voided_at IS NULL AND pd.kind=? AND py.paid_on>=? AND py.paid_on<? AND ` + scope
+}
+
+// deductionDetailSQL lists deductionLinesSQL's lines by vendor, then date.
+func deductionDetailSQL(scope string) string {
+	return `SELECT payment_id,request_id,number,vendor,project,section,rate,paid_on,amount
+		FROM (` + deductionLinesSQL(scope) + `) ORDER BY vendor,paid_on,payment_id,line_id`
 }
 
 // DeductionDetail lists the deduction lines of one kind on payments made in
@@ -419,4 +425,109 @@ func (s *Store) DeductionDetail(ctx context.Context, period, kind string, access
 		out = append(out, d)
 	}
 	return out, rows.Err()
+}
+
+// DeductionDrillCap is how many groups, and how many payment lines behind
+// them, one drill-down shows (R4-9). The totals count every line, and the CSV
+// (DeductionDetail) holds them all.
+const DeductionDrillCap = 200
+
+// DeductionGroup is one vendor, project, section and rate's deductions in a
+// drill-down: how many payments and lines, and their total.
+type DeductionGroup struct {
+	Vendor, Project, Section, Rate string
+	Payments, Lines                int
+	Amount                         int64
+}
+
+// DeductionProject is one project's total in a drill-down.
+type DeductionProject struct {
+	Project string
+	Amount  int64
+}
+
+// DeductionDrill is the drill-down behind one comparison row. Groups and
+// Lines are capped at DeductionDrillCap; the counts and totals are over every
+// line the reader's payment access reaches.
+type DeductionDrill struct {
+	Groups     []DeductionGroup     // the largest groups first
+	GroupCount int                  // every group
+	LineCount  int                  // every line
+	Listed     int64                // every line's amount
+	Projects   []DeductionProject   // every project, the largest first
+	Lines      []DeductionDetailRow // the shown groups' lines, group by group, then by date
+}
+
+// deductionGroupsSQL groups deductionLinesSQL's lines (as d) by vendor,
+// project, section and rate, the largest first, with the number of groups.
+// Its last argument is the cap.
+const deductionGroupsSQL = `SELECT vendor,project,section,rate,COUNT(DISTINCT payment_id),COUNT(*),SUM(amount) AS amount,COUNT(*) OVER ()
+		FROM d GROUP BY vendor,project,section,rate ORDER BY amount DESC,vendor,project,section,rate LIMIT ?`
+
+// DeductionDrillDown groups the deduction lines of one kind on payments made
+// in one month ("YYYY-MM"), as DeductionDetail lists them, for the
+// comparison's drill-down: the largest groups with their totals, every
+// project's total, and the lines behind the groups shown, each part capped in
+// SQL.
+func (s *Store) DeductionDrillDown(ctx context.Context, period, kind string, access PaymentAccess) (DeductionDrill, error) {
+	scope, scopeArgs := paymentAccessSQL("py", access)
+	from, to := monthBounds(period)
+	lines := `WITH d AS (` + deductionLinesSQL(scope) + `) `
+	args := append([]any{kind, from, to}, scopeArgs...)
+	var drill DeductionDrill
+
+	rows, err := s.db.QueryContext(ctx, lines+deductionGroupsSQL, append(args, DeductionDrillCap)...)
+	if err != nil {
+		return drill, err
+	}
+	for rows.Next() {
+		var g DeductionGroup
+		if err := rows.Scan(&g.Vendor, &g.Project, &g.Section, &g.Rate, &g.Payments, &g.Lines, &g.Amount, &drill.GroupCount); err != nil {
+			rows.Close()
+			return drill, err
+		}
+		drill.Groups = append(drill.Groups, g)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return drill, err
+	}
+
+	rows, err = s.db.QueryContext(ctx, lines+`SELECT project,COUNT(*),SUM(amount) AS amount FROM d GROUP BY project ORDER BY amount DESC,project`, args...)
+	if err != nil {
+		return drill, err
+	}
+	for rows.Next() {
+		var p DeductionProject
+		var n int
+		if err := rows.Scan(&p.Project, &n, &p.Amount); err != nil {
+			rows.Close()
+			return drill, err
+		}
+		drill.Projects = append(drill.Projects, p)
+		drill.LineCount += n
+		drill.Listed += p.Amount
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return drill, err
+	}
+
+	rows, err = s.db.QueryContext(ctx, lines+`, g AS (`+deductionGroupsSQL+`)
+		SELECT d.payment_id,d.request_id,d.number,d.vendor,d.project,d.section,d.rate,d.paid_on,d.amount
+		FROM d JOIN g ON g.vendor=d.vendor AND g.project=d.project AND g.section=d.section AND g.rate=d.rate
+		ORDER BY g.amount DESC,g.vendor,g.project,g.section,g.rate,d.paid_on,d.payment_id,d.line_id LIMIT ?`,
+		append(args, DeductionDrillCap, DeductionDrillCap)...)
+	if err != nil {
+		return drill, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d DeductionDetailRow
+		if err := rows.Scan(&d.PaymentID, &d.RequestID, &d.Number, &d.Vendor, &d.Project, &d.Section, &d.Rate, &d.PaidOn, &d.Amount); err != nil {
+			return drill, err
+		}
+		drill.Lines = append(drill.Lines, d)
+	}
+	return drill, rows.Err()
 }
