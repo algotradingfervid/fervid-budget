@@ -363,6 +363,21 @@ type RecoverableReportOptions struct {
 	Order        string    // "" (overdue first, then soonest return) | "amount" | "paid_on" | "number"
 	AsOf         time.Time // zero → time.Now().UTC() at normalisation
 	Viewer       RecoverableViewer
+	// RequestID, when set, reads that one request's row (the detail page).
+	RequestID int64
+	// Limit and Offset page the rows; Limit 0 reads every row (the CSV export).
+	Limit, Offset int
+}
+
+// RecoverablePage is one page of the register. Total and Outstanding cover
+// every row the filter matches, not only the rows on the page.
+type RecoverablePage struct {
+	Rows        []RecoverableRow
+	Total       int
+	Outstanding int64
+	Offset      int
+	Limit       int
+	Truncated   bool
 }
 
 // RecoverableViewer is the caller a recoverable read is answered for.

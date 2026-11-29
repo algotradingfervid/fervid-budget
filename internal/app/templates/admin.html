@@ -85,9 +85,11 @@
         {{end}}
       </tr>
     </thead>
-    <tbody>{{range .CategoryUsage}}<tr>
-      <td class="t-lead" data-label="Category">{{if $.Perms.Can "recoverable_category" "edit"}}<input form="rc-{{.ID}}" name="name" aria-label="Name for {{.Name}}" value="{{.Name}}" maxlength="120" required>{{else}}{{.Name}}{{end}}</td>
-      <td data-label="Requires">{{if $.Perms.Can "recoverable_category" "edit"}}{{$key := requiresKey .RecoverableCategory}}<select form="rc-{{.ID}}" name="requires" aria-label="Requires for {{.Name}}">
+    {{/* A refused save (.CategoryDraft) is drawn back into the row it came
+         from, so the admin keeps what they typed. */}}
+    <tbody>{{range .CategoryUsage}}{{$draft := and $.CategoryDraft (eq $.CategoryDraft.ID .ID)}}<tr>
+      <td class="t-lead" data-label="Category">{{if $.Perms.Can "recoverable_category" "edit"}}<input form="rc-{{.ID}}" name="name" aria-label="Name for {{.Name}}" value="{{if $draft}}{{$.CategoryDraft.Name}}{{else}}{{.Name}}{{end}}" maxlength="120" required>{{else}}{{.Name}}{{end}}</td>
+      <td data-label="Requires">{{if $.Perms.Can "recoverable_category" "edit"}}{{$key := requiresKey .RecoverableCategory}}{{if $draft}}{{$key = $.CategoryDraft.Requires}}{{end}}<select form="rc-{{.ID}}" name="requires" aria-label="Requires for {{.Name}}">
         <option value="none" {{select $key "none"}}>Nothing extra</option>
         <option value="project" {{select $key "project"}}>Related project</option>
         <option value="counterparty" {{select $key "counterparty"}}>Counterparty company</option>
@@ -97,8 +99,13 @@
         <form id="rc-{{.ID}}" method="post" action="/configuration/recoverable-categories">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="id" value="{{.ID}}">
+          {{if $draft}}
+          <input type="hidden" name="sort_order" value="{{$.CategoryDraft.SortOrder}}">
+          <label class="checkline"><input type="checkbox" name="active" {{check $.CategoryDraft.Active}} data-auto-submit> <span class="sr-only">Active</span></label>
+          {{else}}
           <input type="hidden" name="sort_order" value="{{.SortOrder}}">
           <label class="checkline"><input type="checkbox" name="active" {{check .Active}} data-auto-submit> <span class="sr-only">Active</span></label>
+          {{end}}
         </form>
       {{else}}{{if .Active}}<span class="pill good no-dot">On</span>{{else}}<span class="pill neutral no-dot">Off</span>{{end}}{{end}}</td>
       <td class="c" data-label="In use">{{.InUse}}</td>
@@ -130,13 +137,14 @@
   <form method="post" action="/configuration/recoverable-categories">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="active" value="on">
+    {{$new := ""}}{{$newReq := ""}}{{with .CategoryDraft}}{{if eq .ID 0}}{{$new = .Name}}{{$newReq = .Requires}}{{end}}{{end}}
     <div class="form-grid">
-      <div class="field span-5"><label for="nc-name">New category</label><input id="nc-name" name="name" placeholder="e.g. Retention deposit" maxlength="120" required></div>
+      <div class="field span-5"><label for="nc-name">New category</label><input id="nc-name" name="name" placeholder="e.g. Retention deposit" maxlength="120" required{{if $new}} value="{{$new}}"{{end}}></div>
       <div class="field span-4 m-half"><label for="nc-req">Must also capture</label><select id="nc-req" name="requires">
         <option value="none">Nothing extra</option>
-        <option value="project">Related project</option>
-        <option value="counterparty">Counterparty company</option>
-        <option value="both">Related project and counterparty company</option>
+        <option value="project" {{select $newReq "project"}}>Related project</option>
+        <option value="counterparty" {{select $newReq "counterparty"}}>Counterparty company</option>
+        <option value="both" {{select $newReq "both"}}>Related project and counterparty company</option>
       </select></div>
       <div class="field span-3 m-half" style="align-self:end"><button class="btn" type="submit">Add category</button></div>
     </div>

@@ -77,6 +77,8 @@ type migration struct {
 //	v30 partial indexes for the mail worker's housekeeping and the failed
 //	    email list; the payment_settled email names the amount transferred
 //	    and the deductions (R2-16)
+//	v31 recoverables indexes: payment_requests by recoverable category, and
+//	    the recoverable requests alone, for the register and category counts
 var migrations = []migration{
 	{
 		Version: 1,
@@ -411,6 +413,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 28, Name: "head_project_request_indexes", Up: upHeadProjectRequestIndexes},
 	{Version: 29, Name: "request_submission_key", Up: upRequestSubmissionKey},
 	{Version: 30, Name: "mail_housekeeping", Up: upMailHousekeeping},
+	{Version: 31, Name: "recoverable_indexes", Up: upRecoverableIndexes},
 }
 
 // upHeadProjectRequestIndexes is migration v28 (R2-20). Retiring a head or
