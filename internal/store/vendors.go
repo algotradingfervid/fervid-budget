@@ -636,11 +636,12 @@ func CheckVendorInput(in VendorInput) error {
 
 // normalizeVendorInput trims every field and applies the two defaults the
 // approved form itself defaults to, then validates. Returning a cleaned copy
-// keeps the caller's value untouched. The name is cleaned by
-// CleanLine, so a name of invisible characters alone is blank (R3-15).
+// keeps the caller's value untouched. The name and display name are cleaned
+// by CleanLine, so a name of invisible characters alone is blank (R3-15) and
+// neither keeps control or bidi characters (R4-4).
 func normalizeVendorInput(in VendorInput) (VendorInput, error) {
 	in.Name = CleanLine(in.Name)
-	in.DisplayName = strings.TrimSpace(in.DisplayName)
+	in.DisplayName = CleanLine(in.DisplayName)
 	in.VendorType = strings.ToLower(strings.TrimSpace(in.VendorType))
 	in.Status = strings.ToLower(strings.TrimSpace(in.Status))
 	in.Categories = strings.TrimSpace(in.Categories)

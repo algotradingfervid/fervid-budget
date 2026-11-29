@@ -230,18 +230,27 @@ func (s *Store) UpsertRecoverableCategory(ctx context.Context, actor User, id in
 		return 0, err
 	}
 	defer tx.Rollback()
-	// The name clash is checked here, in the write transaction, the same way
-	// the unique index on lower(name) compares names, so it is reported as a
-	// taken name rather than read back from whichever index a write failed on.
-	var taken bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM recoverable_categories WHERE lower(name)=lower(?) AND id<>?)`, name, id).Scan(&taken); err != nil {
+	// A category another admin deleted since the page was opened is reported
+	// as gone before its name is compared (ADM-08).
+	var before map[string]any
+	if id != 0 {
+		current, err := scanRecoverableCategory(tx.QueryRowContext(ctx, recoverableCategorySelect+` WHERE id=?`, id))
+		if err != nil {
+			return 0, notFound(err)
+		}
+		before = recoverableCategoryAudit(current.Name, current.RequiresProject, current.RequiresCounterparty, current.Active, current.SortOrder)
+	}
+	// The name clash is checked here, in the write transaction, with NameKey
+	// as every other master's is (R4-4), so a twin that differs only in case,
+	// spacing or invisible characters is reported as a taken name.
+	taken, err := nameTakenTx(ctx, tx, name, `SELECT name FROM recoverable_categories WHERE id<>?`, id)
+	if err != nil {
 		return 0, err
 	}
 	if taken {
 		return 0, fmt.Errorf("%w: a recoverable category named %s already exists", ErrDuplicate, name)
 	}
 	var savedID int64
-	var before map[string]any
 	action := "update"
 	if id == 0 {
 		code := categoryCode(name)
@@ -261,11 +270,6 @@ func (s *Store) UpsertRecoverableCategory(ctx context.Context, actor User, id in
 		}
 		action = "create"
 	} else {
-		current, err := scanRecoverableCategory(tx.QueryRowContext(ctx, recoverableCategorySelect+` WHERE id=?`, id))
-		if err != nil {
-			return 0, classify(err)
-		}
-		before = recoverableCategoryAudit(current.Name, current.RequiresProject, current.RequiresCounterparty, current.Active, current.SortOrder)
 		// code is deliberately not in the SET list: it is the identity existing
 		// requests resolve their field rules by.
 		if _, err := tx.ExecContext(ctx, `UPDATE recoverable_categories SET name=?, requires_project=?, requires_counterparty=?, active=?, sort_order=? WHERE id=?`,

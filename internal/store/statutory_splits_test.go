@@ -227,7 +227,7 @@ func TestRecoverablesStillExcluded(t *testing.T) {
 		"number": "PR-2026-000002", "status": "completed", "treatment": "recoverable", "type": "employee_advance",
 		"recoverable_category": "emd", "recoverable_category_id": recoverableCategoryID(t, s, "emd"),
 		"project_id": projectOfHead(t, s, f.headA), "head_id": nil, "amount": 250000, "approved_amount": 250000,
-		"purpose": "Deposit", "counterparty": "Ridge Metro", "expected_return_date": "2027-01-31", "repayment_notes": "Refund on close",
+		"purpose": "Deposit", "counterparty": "Ridge Metro", "expected_return_date": r4TextReturnDate, "repayment_notes": "Refund on close",
 		"requester_id": f.req.ID, "manager_id": f.mgrID, "submitted_at": sqlNow,
 	})
 	// Both shapes: today's head-less recoverable payment and a legacy one that

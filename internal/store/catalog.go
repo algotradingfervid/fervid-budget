@@ -107,7 +107,7 @@ func (s *Store) UpsertProject(ctx context.Context, id int64, name string, active
 // revision (Project.Revision): an update from a row older than the project is
 // refused and nothing is saved (ruling R4-3). A blank revision is not checked.
 func (s *Store) UpsertProjectAtRevision(ctx context.Context, id int64, revision, name string, active bool, sortOrder int, actors ...User) (int64, error) {
-	name = strings.TrimSpace(name)
+	name = CleanLine(name)
 	if err := checkName("project", name); err != nil {
 		return 0, err
 	}
@@ -209,7 +209,7 @@ func (s *Store) UpsertHead(ctx context.Context, id, projectID int64, name, dueDa
 // (Head.Revision): an update from a row older than the head is refused and
 // nothing is saved (ruling R4-3). A blank revision is not checked.
 func (s *Store) UpsertHeadAtRevision(ctx context.Context, id int64, revision string, projectID int64, name, dueDay string, active bool, sortOrder int, actors ...User) (int64, error) {
-	name = strings.TrimSpace(name)
+	name = CleanLine(name)
 	dueDay = strings.TrimSpace(dueDay)
 	if IsBlank(name) || projectID == 0 {
 		return 0, fmt.Errorf("%w: project and head name are required", ErrValidation)

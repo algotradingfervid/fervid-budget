@@ -24,7 +24,7 @@ func TestListPaymentsCanLeaveOutRecoverablesAndCarriesTreatment(t *testing.T) {
 		"number": "PR-2026-000801", "status": "completed", "treatment": "recoverable", "type": "employee_advance",
 		"recoverable_category": "emd", "recoverable_category_id": recoverableCategoryID(t, s, "emd"),
 		"project_id": projectOfHead(t, s, headID), "head_id": nil, "amount": 250000, "approved_amount": 250000,
-		"purpose": "Deposit", "counterparty": "Ridge Metro", "expected_return_date": "2027-01-31", "repayment_notes": "Refund on close",
+		"purpose": "Deposit", "counterparty": "Ridge Metro", "expected_return_date": r4TextReturnDate, "repayment_notes": "Refund on close",
 		"requester_id": actor.ID, "manager_id": actor.ID, "submitted_at": sqlNow,
 	})
 	res, err := s.DB().ExecContext(ctx, `INSERT INTO payments(head_id,paid_on,amount,vendor_payee,entered_by,request_id,settlement) VALUES(NULL,'2026-09-25',250000,'Ridge Metro',?,?,'settled')`, actor.ID, req)

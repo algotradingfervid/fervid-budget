@@ -246,11 +246,32 @@ func (s *Store) Role(ctx context.Context, id int64) (Role, error) {
 	return scanRole(row)
 }
 
+// MaxRoleDescriptionRunes is the longest role description, in characters
+// (R4-4).
+const MaxRoleDescriptionRunes = 500
+
+// checkRoleText refuses a role name that is blank or too long, or a
+// description longer than MaxRoleDescriptionRunes.
+func checkRoleText(name, description string) error {
+	if err := checkName("role", name); err != nil {
+		return err
+	}
+	return checkLength("role description", description, MaxRoleDescriptionRunes)
+}
+
+// requireRoleNameFreeTx refuses a role name that another role (any but id)
+// already has, compared with NameKey (R4-4): the unique index on lower(name)
+// misses twins that differ in spacing, invisible characters or non-ASCII
+// case, such as a second "Admin".
+func requireRoleNameFreeTx(ctx context.Context, tx *sql.Tx, id int64, name string) error {
+	return requireNameFreeTx(ctx, tx, "role", name, `SELECT name FROM roles WHERE id<>?`, id)
+}
+
 // CreateRole adds an empty, non-system role and returns its id. Grants are set
 // afterwards with UpdateRolePermissions.
 func (s *Store) CreateRole(ctx context.Context, actor User, name, description string) (int64, error) {
-	name = strings.TrimSpace(name)
-	if err := checkName("role", name); err != nil {
+	name, description = strings.TrimSpace(name), strings.TrimSpace(description)
+	if err := checkRoleText(name, description); err != nil {
 		return 0, err
 	}
 	tx, err := s.beginWriteTx(ctx)
@@ -258,7 +279,10 @@ func (s *Store) CreateRole(ctx context.Context, actor User, name, description st
 		return 0, err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `INSERT INTO roles(name,description,is_system) VALUES(?,?,0)`, name, strings.TrimSpace(description))
+	if err := requireRoleNameFreeTx(ctx, tx, 0, name); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO roles(name,description,is_system) VALUES(?,?,0)`, name, description)
 	if err != nil {
 		return 0, classify(err)
 	}
@@ -326,15 +350,16 @@ func (s *Store) SaveRoleAtRevision(ctx context.Context, actor User, id int64, re
 
 // updateRoleTx is UpdateRole inside tx.
 func updateRoleTx(ctx context.Context, tx *sql.Tx, actor User, id int64, name, description string) error {
-	name = strings.TrimSpace(name)
-	if err := checkName("role", name); err != nil {
+	name, description = strings.TrimSpace(name), strings.TrimSpace(description)
+	if err := checkRoleText(name, description); err != nil {
 		return err
 	}
 	if err := requireRoleCeiling(ctx, tx, actor.ID, []int64{id}); err != nil {
 		return err
 	}
-
-	description = strings.TrimSpace(description)
+	if err := requireRoleNameFreeTx(ctx, tx, id, name); err != nil {
+		return err
+	}
 	var current, currentDescription string
 	var sys int
 	err := tx.QueryRowContext(ctx, `SELECT name,COALESCE(description,''),is_system FROM roles WHERE id=?`, id).Scan(&current, &currentDescription, &sys)
@@ -571,8 +596,9 @@ func replaceRoleGrantsTx(ctx context.Context, tx *sql.Tx, roleID int64, grants [
 	return nil
 }
 
-// CopyRole creates a new, non-system role named `name` whose grants and scopes
-// are copied from srcID.
+// CopyRole creates a new, non-system role named `name` whose description,
+// grants and scopes are copied from srcID. A source description over
+// MaxRoleDescriptionRunes is refused: shorten it on the source role first.
 func (s *Store) CopyRole(ctx context.Context, actor User, srcID int64, name string) (int64, error) {
 	name = strings.TrimSpace(name)
 	if err := checkName("role", name); err != nil {
@@ -584,14 +610,22 @@ func (s *Store) CopyRole(ctx context.Context, actor User, srcID int64, name stri
 	}
 	defer tx.Rollback()
 
-	var srcName string
-	if err := tx.QueryRowContext(ctx, `SELECT name FROM roles WHERE id=?`, srcID).Scan(&srcName); err != nil {
+	var srcName, srcDescription string
+	if err := tx.QueryRowContext(ctx, `SELECT name, COALESCE(description,'') FROM roles WHERE id=?`, srcID).Scan(&srcName, &srcDescription); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrNotFound
 		}
 		return 0, err
 	}
 	if err := requireRoleCeiling(ctx, tx, actor.ID, []int64{srcID}); err != nil {
+		return 0, err
+	}
+	// The copy carries the source's description, so a stored one over the
+	// limit (saved before R4-4) is refused here as it would be on a save.
+	if err := checkRoleText(name, srcDescription); err != nil {
+		return 0, err
+	}
+	if err := requireRoleNameFreeTx(ctx, tx, 0, name); err != nil {
 		return 0, err
 	}
 

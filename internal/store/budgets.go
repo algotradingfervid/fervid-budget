@@ -10,6 +10,7 @@ import (
 	"fervidbudget/internal/money"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // SetBudget saves one head's budget for a month; see SetBudgets.
@@ -26,6 +27,9 @@ func (s *Store) SetBudget(ctx context.Context, actor User, headID int64, month s
 func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs []BudgetInput) error {
 	if !validMonth(month) || len(inputs) == 0 {
 		return fmt.Errorf("%w: valid month and at least one budget are required", ErrValidation)
+	}
+	if err := checkBudgetMonth(month, time.Now()); err != nil {
+		return err
 	}
 	seen := make(map[int64]struct{}, len(inputs))
 	for _, input := range inputs {
@@ -138,6 +142,9 @@ func (s *Store) CreateMonthPlan(ctx context.Context, actor User, targetMonth, so
 	sourceMonth = strings.TrimSpace(sourceMonth)
 	if !validMonth(targetMonth) {
 		return fmt.Errorf("%w: target month is required", ErrValidation)
+	}
+	if err := checkBudgetMonth(targetMonth, time.Now()); err != nil {
+		return err
 	}
 	if sourceMonth != "" && !validMonth(sourceMonth) {
 		return fmt.Errorf("%w: source month is invalid", ErrValidation)

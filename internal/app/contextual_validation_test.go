@@ -156,7 +156,7 @@ func TestARefusedUnlabelledTypeKeepsItsRealReason(t *testing.T) {
 		"type": {"recoverable"}, "treatment": {"recoverable"},
 		"recoverable_category": {"pbg"}, "short_title": {"Bank guarantee"},
 		"amount": {"1,00,000.00"}, "purpose": {"guarantee against the tender"},
-		"expected_return_date": {"2027-01-01"}, "repayment_notes": {"Released on completion"},
+		"expected_return_date": {r4TextReturnDate}, "repayment_notes": {"Released on completion"},
 		"manager_id": {strconvFormat(approver)},
 	})
 	requireStatus(t, resp, http.StatusBadRequest)

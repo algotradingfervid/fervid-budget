@@ -251,7 +251,7 @@ func TestReraiseRefusesWhatANewRequestWouldRefuse(t *testing.T) {
 			input: func(w routingWorld, _ int64) RequestInput {
 				return RequestInput{Treatment: "recoverable", Type: "recoverable", RecoverableCategory: "emd",
 					ShortTitle: "Tender EMD", ProjectID: w.projectID, Amount: 50000, Purpose: "tender deposit",
-					ExpectedReturnDate: "2026-12-31", RepaymentNotes: "refund after award",
+					ExpectedReturnDate: r4TextReturnDate, RepaymentNotes: "refund after award",
 					VendorPayee: "Tender Authority", ManagerID: w.def.ID}
 			},
 			stale: func(t *testing.T, w routingWorld, _ int64) {

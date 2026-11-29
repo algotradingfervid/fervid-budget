@@ -7,6 +7,10 @@ import { defineConfig, devices } from '@playwright/test';
 const port = Number(process.env.FERVID_E2E_PORT ?? 4173);
 const slot = port === 4173 ? '' : `-${port}`;
 const runtime = `output/playwright/runtime/run-${process.pid}`;
+// The server's database, exported so a spec can stand in for time passing
+// (a date the forms now refuse, R4-4). Workers reload this file under their
+// own pid, so only the runner sets it and they inherit its value.
+if (!process.env.TEST_WORKER_INDEX) process.env.FERVID_E2E_DB = `${runtime}/fervid-e2e.db`;
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -54,7 +58,7 @@ export default defineConfig({
       `mkdir -p ${runtime}/attachments ${runtime}/backups`,
       '&& env',
       `FERVID_ADDR=127.0.0.1:${port}`,
-      `FERVID_DB=${runtime}/fervid-e2e.db`,
+      `FERVID_DB=${process.env.FERVID_E2E_DB}`,
       `FERVID_ATTACHMENT_DIR=${runtime}/attachments`,
       `FERVID_BACKUP_DIR=${runtime}/backups`,
       'FERVID_SESSION_KEY=fervid-playwright-session-key',

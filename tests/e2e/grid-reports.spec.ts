@@ -4,7 +4,9 @@ import {
   test,
   expect,
   admin,
+  aYearAhead,
   approveInFull,
+  backdateExpectedReturn,
   createApprovedRequest,
   createApproverUser,
   login,
@@ -89,7 +91,9 @@ test('recoverables-1/-2, grid-2, grid-1 — a recoverable never reaches the grid
   const outstandingBefore = paise(await categoryTable.locator('tfoot td[data-label="Outstanding"]').innerText());
   const overdueBefore = paise(await categoryTable.locator('tfoot td[data-label="Overdue"]').innerText());
   const countBefore = Number(await categoryTable.locator('tfoot td[data-label="Count"]').innerText());
-  const { id, approver } = await raiseAndApproveEmd(adminPage, runId, amount, '2026-01-15');
+  const { id, approver } = await raiseAndApproveEmd(adminPage, runId, amount, aYearAhead());
+  // The deposit was due back in January: it would be overdue, were it paid.
+  backdateExpectedReturn(id, '2026-01-15');
 
   // Approved but unpaid remains visible in the register, with zero money
   // outstanding. Neither the category balance/count nor the overdue total may

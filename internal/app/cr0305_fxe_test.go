@@ -109,7 +109,7 @@ func TestFxeRecoverableCopyForAccountsReview(t *testing.T) {
 	for _, status := range []string{"approved", "accounts_review"} {
 		s := newAppTestServer(t)
 		_, h := s.seedHead("Fxe copy")
-		id := seedRecoverable(t, s, h, "PR-FXE-"+status, "other", "Test counterparty", "2027-12-31", "", 500000)
+		id := seedRecoverable(t, s, h, "PR-FXE-"+status, "other", "Test counterparty", r4TextReturnDate, "", 500000)
 		if _, err := s.st.DB().Exec(`UPDATE payment_requests SET status=? WHERE id=?`, status, id); err != nil {
 			t.Fatal(err)
 		}
