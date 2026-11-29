@@ -175,7 +175,7 @@ func TestLoginResetThrottleBucketsIPv6By64(t *testing.T) {
 	mailer := &resetTestMailer{}
 	a := &App{cfg: s.cfg, st: s.st, auth: am, log: slog.Default(), mailer: mailer, notify: notify.NewService(s.st, mailer),
 		tpl: template.Must(template.New("test").Parse(`{{define "login_help"}}{{.Notice}}{{end}}`))}
-	if err := s.st.SetMailSettings(s.ctx, s.admin(), store.MailSettings{SMTPHost: "localhost", SMTPFromAddr: "noreply@example.test", BaseURL: "https://budget.example.test"}); err != nil {
+	if err := s.st.SetMailSettings(s.ctx, s.admin(), store.MailSettings{SMTPHost: "smtp.example.test", SMTPFromAddr: "noreply@example.test", BaseURL: "https://budget.example.test"}); err != nil {
 		t.Fatal(err)
 	}
 	send := func(addr, email string) {
