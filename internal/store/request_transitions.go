@@ -404,7 +404,9 @@ func (s *Store) RejectRequest(ctx context.Context, actor User, id int64, reason 
 // reassignableStatuses are the states in which a request is waiting on its
 // approver, and so can be handed to another. They match the states the
 // deactivate-user warning lists (approverOpenStatuses), so every request that
-// warning tells the administrator to reassign can in fact be reassigned.
+// warning tells the administrator to reassign can in fact be reassigned. The
+// one exception is accounts_review: the warning lists it, but its approver is
+// replaced when it is sent back (AccountsSendBack), not reassigned.
 var reassignableStatuses = map[string]bool{
 	"pending": true, "returned": true, "cancellation_requested": true, "partial_review": true,
 }

@@ -298,13 +298,13 @@ func TestAccountsSendBackReturnsToApprover(t *testing.T) {
 	if _, err := f.s.DB().Exec(`INSERT INTO request_deductions(request_id,kind,section,rate,amount,note,sort_order) VALUES(?,'tds','194C','2',200000,'',0)`, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.AccountsSendBack(t.Context(), f.am, id, "too short", f.revision(t, id), true); !errors.Is(err, ErrValidation) {
+	if err := f.s.AccountsSendBack(t.Context(), f.am, id, "too short", f.revision(t, id), 0, true); !errors.Is(err, ErrValidation) {
 		t.Fatalf("short comment: %v", err)
 	}
-	if err := f.s.AccountsSendBack(t.Context(), f.am, id, "Invoice is for Block D, not C", f.revision(t, id), false); !errors.Is(err, ErrForbidden) {
+	if err := f.s.AccountsSendBack(t.Context(), f.am, id, "Invoice is for Block D, not C", f.revision(t, id), 0, false); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("unauthorized: %v", err)
 	}
-	if err := f.s.AccountsSendBack(t.Context(), f.am, id, "Invoice is for Block D, not C", f.revision(t, id), true); err != nil {
+	if err := f.s.AccountsSendBack(t.Context(), f.am, id, "Invoice is for Block D, not C", f.revision(t, id), 0, true); err != nil {
 		t.Fatal(err)
 	}
 	req, err := f.s.Request(t.Context(), id)
@@ -421,7 +421,7 @@ func TestReviewRowsStillActionableWhenSwitchOff(t *testing.T) {
 	if err := f.s.AccountsApprove(t.Context(), f.am, a, AccountsDecision{AssigneeID: f.acc2.ID, Revision: f.revision(t, a)}, true); err != nil {
 		t.Fatalf("approve with the switch off: %v", err)
 	}
-	if err := f.s.AccountsSendBack(t.Context(), f.am, b, "Wrong head, please re-check", f.revision(t, b), true); err != nil {
+	if err := f.s.AccountsSendBack(t.Context(), f.am, b, "Wrong head, please re-check", f.revision(t, b), 0, true); err != nil {
 		t.Fatalf("send back with the switch off: %v", err)
 	}
 	page, err := f.s.AccountsReviewList(t.Context(), AccountsReviewOptions{Scope: ScopeAll})

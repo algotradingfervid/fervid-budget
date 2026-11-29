@@ -81,7 +81,7 @@ func TestFxeHeadDeactivationListsAccountsReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ids []int64
-	for _, r := range open {
+	for _, r := range open.Rows {
 		ids = append(ids, r.ID)
 	}
 	if !slices.Equal(ids, []int64{review, approved}) {
@@ -89,19 +89,19 @@ func TestFxeHeadDeactivationListsAccountsReview(t *testing.T) {
 	}
 }
 
-// Deactivating the approver does not list a request in Accounts review, as it
-// does not list an approved one: neither waits on the approver.
-func TestFxeApproverDeactivationSkipsAccountsReview(t *testing.T) {
+// Deactivating the approver lists a request in Accounts review, because a
+// send-back returns it to them (ruling R3-13), but not an approved one.
+func TestFxeApproverDeactivationListsAccountsReview(t *testing.T) {
 	f := newReviewFixture(t)
-	f.inReview(t, nil)
+	review := f.inReview(t, nil)
 	f.inReview(t, requestRow{"status": "approved"})
 	pending := f.inReview(t, requestRow{"status": "pending", "approved_amount": nil, "approved_by": nil, "approved_at": nil})
 	got, err := f.s.RequestsAwaitingApprover(t.Context(), f.manager.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].ID != pending {
-		t.Fatalf("RequestsAwaitingApprover = %+v, want only the pending %d", got, pending)
+	if got.Total != 2 || len(got.Rows) != 2 || got.Rows[0].ID != review || got.Rows[1].ID != pending {
+		t.Fatalf("RequestsAwaitingApprover = %+v, want the one in review %d and the pending %d", got, review, pending)
 	}
 }
 

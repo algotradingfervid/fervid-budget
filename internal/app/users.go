@@ -196,24 +196,7 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 		}
 		_, err = a.st.CreateManagedUser(r.Context(), auth.CurrentUser(r), r.FormValue("email"), r.FormValue("name"), hash, active, roleIDs)
 	} else {
-		current := auth.CurrentUser(r)
-		// The role ceiling and last-administrator checks come first, so the
-		// confirmation below is never shown for a change that would be refused.
-		if err := a.st.CheckUserChange(r.Context(), current, id, roleIDs, active); err != nil {
-			refuseStoreError(err)
-			return
-		}
-		// Deactivating someone that open requests still wait on first shows a
-		// confirmation screen.
-		if asked, err := a.userDeactivationNeedsConfirm(w, r, id); err != nil {
-			a.respondStoreError(w, r, err)
-			return
-		} else if asked {
-			return
-		}
-		// Profile, roles and default approver are saved in one transaction, so
-		// a refusal leaves nothing half-saved.
-		err = a.st.SaveUser(r.Context(), current, store.UserSaveInput{
+		in := store.UserSaveInput{
 			ID:                id,
 			Name:              r.FormValue("name"),
 			Role:              r.FormValue("role"),
@@ -221,7 +204,21 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 			PasswordHash:      hash,
 			RoleIDs:           roleIDs,
 			DefaultApproverID: parseID(r.FormValue("default_approver_id")),
-		})
+		}
+		// A deactivation or role change that would strand work first shows a
+		// confirmation screen. It tries the save first, so a change that would
+		// be refused (the role ceiling, the last administrator) is refused
+		// here and never asked about.
+		asked, cerr := a.userChangeNeedsConfirm(w, r, in)
+		if asked {
+			return
+		}
+		err = cerr
+		// Profile, roles and default approver are saved in one transaction, so
+		// a refusal leaves nothing half-saved.
+		if err == nil {
+			err = a.st.SaveUser(r.Context(), auth.CurrentUser(r), in)
+		}
 	}
 	if err != nil {
 		refuseStoreError(err)

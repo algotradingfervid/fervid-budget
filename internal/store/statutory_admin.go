@@ -16,12 +16,19 @@ import (
 // accountsManagerExistsSQL is true when an active user holds
 // accounts_review:approve through a role other than the system Admin role.
 // Admins always hold it, so counting them would make the check meaningless.
+// The reviewer must also see the requests (ruling R3-13): request:view with
+// request scope all. A narrower scope reaches only requests they raised or
+// approve, and nobody may review those (ErrOwnReview).
 const accountsManagerExistsSQL = `EXISTS(SELECT 1 FROM users u
 	JOIN user_roles ur ON ur.user_id=u.id
 	JOIN roles ro ON ro.id=ur.role_id
 	JOIN role_permissions rp ON rp.role_id=ro.id
 	WHERE u.active=1 AND rp.resource='accounts_review' AND rp.action='approve'
-	  AND NOT (ro.is_system=1 AND lower(ro.name)='admin'))`
+	  AND NOT (ro.is_system=1 AND lower(ro.name)='admin')
+	  AND EXISTS(SELECT 1 FROM user_roles vr JOIN role_permissions vp ON vp.role_id=vr.role_id
+	    WHERE vr.user_id=u.id AND vp.resource='request' AND vp.action='view')
+	  AND EXISTS(SELECT 1 FROM user_roles sr JOIN role_data_scope ds ON ds.role_id=sr.role_id
+	    WHERE sr.user_id=u.id AND ds.resource='request' AND ds.scope='` + ScopeAll + `'))`
 
 // SetAccountsReviewEnabled turns Accounts review on or off. Turning it on is
 // refused while no active user other than an admin can review, so approvals
@@ -107,14 +114,15 @@ func (s *Store) UpsertStatutoryCategory(ctx context.Context, actor User, id int6
 	return id, nil
 }
 
-// ReservationsHeldBy lists the requests userID holds to pay, oldest first:
-// those an Accounts Manager assigned them (AssignedBy set) and those they
-// reserved for themselves. Deactivating the user lists them so they can be
-// reassigned.
-func (s *Store) ReservationsHeldBy(ctx context.Context, userID int64) ([]Request, error) {
-	rows, err := s.db.QueryContext(ctx, requestSelect+`
-		WHERE r.status='processing' AND r.processing_by=?
-		ORDER BY r.processing_at, r.id`, userID)
+// reservationsHeldQ lists, through q, the requests held to pay by the users
+// that people selects (a query of user ids with one ? for arg), oldest
+// first: those an Accounts Manager assigned them (AssignedBy set) and those
+// they reserved for themselves. A user change or role change that leaves the
+// holder unable to pay lists them so they can be reassigned.
+func reservationsHeldQ(ctx context.Context, q querier, people string, arg int64) ([]Request, error) {
+	rows, err := q.QueryContext(ctx, requestSelect+`
+		WHERE r.status='processing' AND r.processing_by IN (`+people+`)
+		ORDER BY r.processing_at, r.id`, arg)
 	if err != nil {
 		return nil, err
 	}

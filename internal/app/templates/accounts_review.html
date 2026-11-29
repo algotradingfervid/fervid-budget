@@ -203,12 +203,17 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="revision" value="{{.RequestRevision}}">
     <div class="sh-head">
-      <div><h2>Send back to {{$r.ManagerName}}?</h2><p class="sh-sub">{{$r.Number}} · {{$r.Vendor}} · {{money $v.Gross}}</p></div>
+      <div><h2>{{if $v.NewApprovers}}Send back to a new approver?{{else}}Send back to {{$r.ManagerName}}?{{end}}</h2><p class="sh-sub">{{$r.Number}} · {{$r.Vendor}} · {{money $v.Gross}}</p></div>
       {{template "sheet_close" (dict "ID" "send-back-sheet" "Href" $sbHref)}}
     </div>
     <div class="sh-body stack-12">
       <div class="field"><label for="sb-comment">What needs fixing <span class="req" aria-hidden="true">*</span></label><textarea id="sb-comment" name="comment" required minlength="10"{{if $v.SendBackErr}} aria-invalid="true" aria-describedby="sb-error" data-dialog-initial-focus{{end}}>{{$v.Comment}}</textarea>{{with $v.SendBackErr}}<span class="field-error-message" id="sb-error" role="alert">{{.}}</span>{{end}}</div>
-      <p class="hint" style="margin:0">It goes back to <b>Awaiting approval</b> with {{$r.ManagerName}}, and {{$r.RequesterName}} is told. The deductions entered here are cleared. The next review starts again from the vendor master.</p>
+      {{if $v.NewApprovers}}
+      <div class="field"><label for="sb-approver">New approver <span class="req" aria-hidden="true">*</span></label><select id="sb-approver" name="approver_id" required aria-describedby="sb-approver-hint"><option value="">Choose an approver</option>{{range $v.NewApprovers}}<option value="{{.ID}}" {{if eq .ID $v.NewApproverID}}selected{{end}}>{{.Name}}</option>{{end}}</select><span class="hint" id="sb-approver-hint">{{$r.ManagerName}} can no longer approve requests, so choose who approves it now.</span></div>
+      <p class="hint" style="margin:0">It goes back to <b>Awaiting approval</b> with the approver you choose, and {{$r.RequesterName}} is told.
+      {{else}}
+      <p class="hint" style="margin:0">It goes back to <b>Awaiting approval</b> with {{$r.ManagerName}}, and {{$r.RequesterName}} is told.
+      {{end}} The deductions entered here are cleared. The next review starts again from the vendor master.</p>
     </div>
     {{template "sheet_foot" (dict "ID" "send-back-sheet" "Href" $sbHref "Back" "Go back" "Tone" "primary" "Submit" "Send back")}}
   </form>

@@ -10,12 +10,13 @@ import (
 	"fervidbudget/internal/store"
 )
 
-// Confirmation before retiring a project or a head, or deactivating a user,
-// that unfinished work still depends on. Instead of saving, the handler shows a
-// page that lists everything the change affects (R2-20): the requests filed
-// under the project or head or with a split line on it; for a user, the
-// requests waiting on them, the reservations they hold, and the users who have
-// them as default approver. Confirming re-posts the same form with
+// Confirmation before retiring a project or a head, or deactivating a user or
+// changing their roles or a role's grants (ruling R3-13), that unfinished work
+// still depends on. Instead of saving, the handler shows a page that lists
+// everything the change affects (R2-20): the requests filed under the project
+// or head or with a split line on it; for a user, the requests waiting on
+// them, the reservations they hold, the users who have them as default
+// approver, and Accounts review left without a reviewer. Confirming re-posts the same form with
 // confirm=on. The page lists a request only to someone who may view it
 // (request:view, with their request scope reaching it); anyone else sees the
 // count alone (ruling R1-8).
@@ -28,14 +29,23 @@ type DeactivationConfirm struct {
 	ConfirmText string
 	Action      string // where the confirmed form posts
 	Back        string // where Cancel goes
-	// Requests is every affected request until confirmDeactivation keeps only
-	// the ones the signed-in user may view; Hidden counts the rest.
-	Requests []store.OpenRequest
-	Hidden   int
-	// ApproverFor names the active users who have the person being
-	// deactivated as their default approver.
-	ApproverFor []store.User
-	Fields      []formField
+	// Requests is the first store.ConfirmListLimit affected requests until
+	// confirmDeactivation keeps only the ones the signed-in user may view;
+	// Hidden counts the rest of those. RequestsTotal counts every affected
+	// request, from SQL, and More is how many were never listed.
+	Requests      []store.OpenRequest
+	Hidden        int
+	RequestsTotal int
+	More          int
+	// ApproverFor names the first store.ConfirmListLimit of the
+	// ApproverForTotal active users who have the person being deactivated as
+	// their default approver; MoreApproverFor is how many were not listed.
+	ApproverFor      []store.User
+	ApproverForTotal int
+	MoreApproverFor  int
+	Fields           []formField
+	// Submit is the confirm button's label; empty means "Deactivate anyway".
+	Submit string
 	// AskPassword is set when the original submit carried a new password. It is
 	// asked for again rather than echoed into the page.
 	AskPassword bool
@@ -49,6 +59,8 @@ type formField struct{ Name, Value string }
 // is asked for again rather than copied into the page. Only the requests the
 // signed-in user may view are listed.
 func (a *App) confirmDeactivation(w http.ResponseWriter, r *http.Request, c DeactivationConfirm) {
+	c.More = max(0, c.RequestsTotal-len(c.Requests))
+	c.MoreApproverFor = max(0, c.ApproverForTotal-len(c.ApproverFor))
 	visible := a.viewableOpenRequests(r, c.Requests)
 	c.Hidden = len(c.Requests) - len(visible)
 	c.Requests = visible
@@ -102,17 +114,18 @@ func (a *App) projectRetirementNeedsConfirm(w http.ResponseWriter, r *http.Reque
 		return false, err
 	}
 	open, err := a.st.OpenRequestsForProject(r.Context(), id)
-	if err != nil || len(open) == 0 {
+	if err != nil || open.Total == 0 {
 		return false, err
 	}
 	a.confirmDeactivation(w, r, DeactivationConfirm{
-		Heading:     "Deactivate " + r.FormValue("name") + "?",
-		Lead:        fmt.Sprintf("%s still %s.", countRequests(len(open), "is", "are"), filedUnder("project", open)),
-		Consequence: "A payment needs an active project, so none of these can be paid while it is inactive. Reactivate the project to pay them.",
-		ConfirmText: "I understand these requests cannot be paid until the project is active again",
-		Action:      "/projects",
-		Back:        "/projects",
-		Requests:    open,
+		Heading:       "Deactivate " + r.FormValue("name") + "?",
+		Lead:          fmt.Sprintf("%s still %s.", countRequests(open.Total, "is", "are"), filedUnder("project", open.Rows)),
+		Consequence:   "A payment needs an active project, so none of these can be paid while it is inactive. Reactivate the project to pay them.",
+		ConfirmText:   "I understand these requests cannot be paid until the project is active again",
+		Action:        "/projects",
+		Back:          "/projects",
+		Requests:      open.Rows,
+		RequestsTotal: open.Total,
 	})
 	return true, nil
 }
@@ -130,86 +143,149 @@ func (a *App) headDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Reques
 		return false, err
 	}
 	open, err := a.st.OpenRequestsForHead(r.Context(), id)
-	if err != nil || len(open) == 0 {
+	if err != nil || open.Total == 0 {
 		return false, err
 	}
 	a.confirmDeactivation(w, r, DeactivationConfirm{
-		Heading:     "Deactivate " + r.FormValue("name") + "?",
-		Lead:        fmt.Sprintf("%s still %s.", countRequests(len(open), "is", "are"), filedUnder("head", open)),
-		Consequence: "A payment needs an active head, so none of these can be paid while it is inactive. Reactivate the head to pay them.",
-		ConfirmText: "I understand these requests cannot be paid until the head is active again",
-		Action:      "/heads",
-		Back:        "/heads",
-		Requests:    open,
+		Heading:       "Deactivate " + r.FormValue("name") + "?",
+		Lead:          fmt.Sprintf("%s still %s.", countRequests(open.Total, "is", "are"), filedUnder("head", open.Rows)),
+		Consequence:   "A payment needs an active head, so none of these can be paid while it is inactive. Reactivate the head to pay them.",
+		ConfirmText:   "I understand these requests cannot be paid until the head is active again",
+		Action:        "/heads",
+		Back:          "/heads",
+		Requests:      open.Rows,
+		RequestsTotal: open.Total,
 	})
 	return true, nil
 }
 
-// userDeactivationNeedsConfirm is the same check for a user who still has
-// requests waiting for their approval, requests they hold to pay (assigned by
-// an Accounts Manager, CR-03/05, or reserved themselves), or users who have
-// them as default approver.
-func (a *App) userDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Request, id int64) (bool, error) {
-	if id == 0 || r.FormValue("active") == "on" || r.FormValue("confirm") == "on" {
+// userChangeNeedsConfirm is the same check for a user save (ruling R3-13):
+// deactivating the user, or changing their roles, so that they can no longer
+// decide requests waiting on them (in approval or in Accounts review), stand
+// as default approver, or pay requests they hold (assigned by an Accounts
+// Manager, CR-03/05, or reserved themselves); or so that nobody but an admin
+// can review while Accounts review is on. The change is tried in a
+// transaction that is rolled back (UserChangeStrands), so a save the store
+// would refuse returns that refusal instead of asking.
+func (a *App) userChangeNeedsConfirm(w http.ResponseWriter, r *http.Request, in store.UserSaveInput) (bool, error) {
+	if r.FormValue("confirm") == "on" {
 		return false, nil
 	}
-	target, err := a.st.UserByID(r.Context(), id)
+	target, err := a.st.UserByID(r.Context(), in.ID)
 	if err != nil || !target.Active {
 		return false, err
 	}
-	waiting, err := a.st.RequestsAwaitingApprover(r.Context(), id)
-	if err != nil {
-		return false, err
-	}
-	held, selfReserved, err := a.heldRequestsForConfirm(r, id)
-	if err != nil {
-		return false, err
-	}
-	approverFor, err := a.st.UsersWithDefaultApprover(r.Context(), id)
-	if err != nil || len(waiting)+len(held)+len(approverFor) == 0 {
+	stranded, err := a.st.UserChangeStrands(r.Context(), auth.CurrentUser(r), in)
+	if err != nil || !stranded.Any() {
 		return false, err
 	}
 	name := r.FormValue("name")
 	if name == "" {
 		name = target.Name
 	}
-	c := DeactivationConfirm{
-		Heading:     "Deactivate " + name + "?",
-		Action:      "/users",
-		Back:        "/users",
-		Requests:    append(waiting, held...),
-		ApproverFor: approverFor,
+	// The page names the user as the admin typed them.
+	for i := range stranded.Users {
+		stranded.Users[i].Name = name
 	}
-	var lead []string
-	if len(waiting) > 0 {
-		lead = append(lead, fmt.Sprintf("%s waiting on %s to decide.", countRequests(len(waiting), "is", "are"), name))
+	c := strandedConfirm(stranded, !in.Active)
+	c.Action, c.Back = "/users", "/users"
+	c.Heading = "Save changes to " + name + "?"
+	if !in.Active {
+		c.Heading = "Deactivate " + name + "?"
 	}
-	if len(held) > 0 {
-		lead = append(lead, heldLead(len(held), selfReserved, name))
-	}
-	switch {
-	case len(waiting) > 0 && len(held) > 0:
-		c.Consequence = "Once deactivated they cannot sign in, so these requests stay stuck until someone reassigns them. Open each one and use Reassign approval, or Reassign for the ones held to pay."
-		c.ConfirmText = "I will reassign these requests"
-	case len(waiting) > 0:
-		c.Consequence = "Once deactivated they cannot sign in, so these requests stay stuck until someone reassigns them. Open each one and use Reassign approval."
-		c.ConfirmText = "I will reassign these requests to another approver"
-	case len(held) > 0:
-		c.Consequence = "Once deactivated they cannot sign in, so nobody will pay these until someone reassigns them. Open each one and use Reassign."
-		c.ConfirmText = "I will have these requests reassigned to another accountant"
-	}
-	if len(approverFor) > 0 {
-		lead = append(lead, fmt.Sprintf("%s is the default approver for %d %s.", name, len(approverFor), plural(len(approverFor), "user", "users")))
-		c.Consequence = strings.TrimSpace(c.Consequence + " Give each of them a new default approver. Until then they must choose another approver for every request, and cannot raise one at all while employees may not choose their approver.")
-		if c.ConfirmText == "" {
-			c.ConfirmText = "I will give these users a new default approver"
-		} else {
-			c.ConfirmText += ", and give these users a new default approver"
-		}
-	}
-	c.Lead = strings.Join(lead, " ")
 	a.confirmDeactivation(w, r, c)
 	return true, nil
+}
+
+// roleChangeNeedsConfirm is the same check for a role save: grants or
+// scopes that leave an active holder unable to decide or pay work they could
+// before, or leave nobody but an admin able to review. A save the store would
+// refuse returns that refusal instead of asking.
+func (a *App) roleChangeNeedsConfirm(w http.ResponseWriter, r *http.Request, roleID int64, grants []store.Grant, scopes []store.ScopeGrant) (bool, error) {
+	if r.FormValue("confirm") == "on" {
+		return false, nil
+	}
+	stranded, err := a.st.RoleChangeStrands(r.Context(), auth.CurrentUser(r), roleID, r.FormValue("name"), r.FormValue("description"), grants, scopes)
+	if err != nil || !stranded.Any() {
+		return false, err
+	}
+	c := strandedConfirm(stranded, false)
+	c.Action, c.Back = "/roles", fmt.Sprintf("/roles?role=%d", roleID)
+	c.Heading = "Change the " + strings.TrimSpace(r.FormValue("name")) + " role?"
+	a.confirmDeactivation(w, r, c)
+	return true, nil
+}
+
+// strandedConfirm is the confirmation page's text and lists for what a
+// change strands; deactivating says the change is a deactivation.
+func strandedConfirm(st store.Stranded, deactivating bool) DeactivationConfirm {
+	c := DeactivationConfirm{Submit: "Save anyway"}
+	why := "After this change they cannot act on them, so"
+	if deactivating {
+		c.Submit = ""
+		why = "Once deactivated they cannot sign in, so"
+	}
+	var lead []string
+	waiting, held, approverFor, inReview := 0, 0, 0, false
+	for _, u := range st.Users {
+		if u.Waiting.Total > 0 {
+			lead = append(lead, fmt.Sprintf("%s waiting on %s to decide.", countRequests(u.Waiting.Total, "is", "are"), u.Name))
+			c.Requests = append(c.Requests, u.Waiting.Rows...)
+			waiting += u.Waiting.Total
+			for _, o := range u.Waiting.Rows {
+				inReview = inReview || o.Status == "accounts_review"
+			}
+		}
+		if len(u.Held) > 0 {
+			rows, selfReserved := heldForConfirm(u.Held)
+			lead = append(lead, heldLead(len(rows), selfReserved, u.Name))
+			c.Requests = append(c.Requests, rows...)
+			held += len(rows)
+		}
+		if u.ApproverForTotal > 0 {
+			lead = append(lead, fmt.Sprintf("%s is the default approver for %d %s.", u.Name, u.ApproverForTotal, plural(u.ApproverForTotal, "user", "users")))
+			c.ApproverFor = append(c.ApproverFor, u.ApproverFor...)
+			approverFor += u.ApproverForTotal
+		}
+	}
+	// Several people's lists are drawn as one, so each is capped again.
+	c.RequestsTotal, c.ApproverForTotal = waiting+held, approverFor
+	c.Requests = c.Requests[:min(len(c.Requests), store.ConfirmListLimit)]
+	c.ApproverFor = c.ApproverFor[:min(len(c.ApproverFor), store.ConfirmListLimit)]
+	switch {
+	case waiting > 0 && held > 0:
+		c.Consequence = why + " these requests stay stuck until someone reassigns them. Open each one and use Reassign approval, or Reassign for the ones held to pay."
+		c.ConfirmText = "I will reassign these requests"
+	case waiting > 0:
+		c.Consequence = why + " these requests stay stuck until someone reassigns them. Open each one and use Reassign approval."
+		c.ConfirmText = "I will reassign these requests to another approver"
+	case held > 0:
+		c.Consequence = why + " nobody will pay these until someone reassigns them. Open each one and use Reassign."
+		c.ConfirmText = "I will have these requests reassigned to another accountant"
+	}
+	if inReview {
+		c.Consequence += " A request in Accounts review can still be approved for payment. If it is sent back, the Accounts Manager chooses a new approver."
+	}
+	if approverFor > 0 {
+		c.Consequence = strings.TrimSpace(c.Consequence + " Give each of them a new default approver. Until then they must choose another approver for every request, and cannot raise one at all while employees may not choose their approver.")
+		c.ConfirmText = joinConfirm(c.ConfirmText, "give these users a new default approver")
+	}
+	if st.LastReviewer {
+		lead = append(lead, "After this change nobody but an admin can review requests in Accounts review.")
+		c.Consequence = strings.TrimSpace(c.Consequence + " Accounts review is on, so every approved request will wait there for a reviewer. Give someone else the Accounts Manager role, or turn Accounts review off.")
+		c.ConfirmText = joinConfirm(c.ConfirmText, "give someone else the Accounts Manager role")
+	}
+	c.Lead = strings.Join(lead, " ")
+	return c
+}
+
+// joinConfirm adds ", and <more>" to the confirmation tick's text, or starts
+// it as "I will <more>".
+func joinConfirm(text, more string) string {
+	if text == "" {
+		return "I will " + more
+	}
+	return text + ", and " + more
 }
 
 // filedUnder is how a head or project confirmation says the requests depend

@@ -24,6 +24,7 @@
 {{end}}
 </tbody></table></div>
 {{end}}
+{{if .More}}<p class="muted">And {{.More}} more {{if eq .More 1}}request{{else}}requests{{end}}, not listed here.</p>{{end}}
 {{if .Hidden}}<p class="muted">{{if .Requests}}{{.Hidden}} more {{if eq .Hidden 1}}is{{else}}are{{end}}{{else if eq .Hidden 1}}It is{{else}}They are{{end}} not listed, because you do not have permission to view {{if eq .Hidden 1}}it{{else}}them{{end}}.</p>{{end}}
 {{if .ApproverFor}}
 <div class="table-wrap"><table class="t-cards"><thead><tr><th>Default approver for</th><th>Email</th></tr></thead><tbody>
@@ -31,6 +32,7 @@
   <tr><td class="t-lead" data-label="Default approver for">{{.Name}}</td><td data-label="Email">{{.Email}}</td></tr>
 {{end}}
 </tbody></table></div>
+{{if .MoreApproverFor}}<p class="muted">And {{.MoreApproverFor}} more {{if eq .MoreApproverFor 1}}user{{else}}users{{end}}, not listed here.</p>{{end}}
 {{end}}
 <form method="post" action="{{.Action}}" class="stack-12">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -41,7 +43,7 @@
     </div>
   {{end}}
   <label class="checkline"><input type="checkbox" name="confirm" value="on" required> {{.ConfirmText}}</label>
-  <div class="row"><a class="btn outline" href="{{.Back}}">Cancel</a><button class="btn primary" type="submit">Deactivate anyway</button></div>
+  <div class="row"><a class="btn outline" href="{{.Back}}">Cancel</a><button class="btn primary" type="submit">{{or .Submit "Deactivate anyway"}}</button></div>
 </form>
 {{end}}
 {{template "bottom" .}}

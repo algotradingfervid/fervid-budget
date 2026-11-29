@@ -31,35 +31,36 @@ func TestR2DeactOpenRequestsIncludeSplitLines(t *testing.T) {
 
 	for _, tc := range []struct {
 		name  string
-		list  func() ([]OpenRequest, error)
+		list  func() (OpenRequestList, error)
 		lines []int
 	}{
-		{"line 1's head (the request's own)", func() ([]OpenRequest, error) { return s.OpenRequestsForHead(ctx, f.headA) }, []int{1}},
-		{"line 2's head", func() ([]OpenRequest, error) { return s.OpenRequestsForHead(ctx, f.headB) }, []int{2}},
-		{"line 2's project", func() ([]OpenRequest, error) { return s.OpenRequestsForProject(ctx, projectOfHead(t, s, f.headB)) }, []int{2}},
+		{"line 1's head (the request's own)", func() (OpenRequestList, error) { return s.OpenRequestsForHead(ctx, f.headA) }, []int{1}},
+		{"line 2's head", func() (OpenRequestList, error) { return s.OpenRequestsForHead(ctx, f.headB) }, []int{2}},
+		{"line 2's project", func() (OpenRequestList, error) { return s.OpenRequestsForProject(ctx, projectOfHead(t, s, f.headB)) }, []int{2}},
 	} {
-		got, err := tc.list()
+		list, err := tc.list()
 		if err != nil {
 			t.Fatal(err)
 		}
+		got := list.Rows
 		if len(got) != 1 || got[0].ID != id || !reflect.DeepEqual(got[0].SplitLines, tc.lines) {
 			t.Fatalf("%s: open requests %+v, want request %d on split lines %v", tc.name, got, id, tc.lines)
 		}
 	}
-	if got, err := s.OpenRequestsForHead(ctx, other); err != nil || len(got) != 0 {
-		t.Fatalf("an unused head lists %v (err %v), want nothing", r2DeactIDs(got), err)
+	if list, err := s.OpenRequestsForHead(ctx, other); err != nil || len(list.Rows) != 0 {
+		t.Fatalf("an unused head lists %v (err %v), want nothing", r2DeactIDs(list.Rows), err)
 	}
 	// A plain request on its own head carries no split lines.
 	plain := seedApprovedRequest(t, s, 2, f.req.ID, f.mgrID, other, 1000, 1000)
-	if got, err := s.OpenRequestsForHead(ctx, other); err != nil || len(got) != 1 || got[0].ID != plain || got[0].SplitLines != nil {
-		t.Fatalf("plain request: %+v (err %v)", got, err)
+	if list, err := s.OpenRequestsForHead(ctx, other); err != nil || len(list.Rows) != 1 || list.Rows[0].ID != plain || list.Rows[0].SplitLines != nil {
+		t.Fatalf("plain request: %+v (err %v)", list.Rows, err)
 	}
 	// A paid request no longer needs the head.
 	if _, err := s.DB().Exec(`UPDATE payment_requests SET status='paid' WHERE id=?`, id); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.OpenRequestsForHead(ctx, f.headB); err != nil || len(got) != 0 {
-		t.Fatalf("a paid split request is still listed: %v (err %v)", r2DeactIDs(got), err)
+	if list, err := s.OpenRequestsForHead(ctx, f.headB); err != nil || len(list.Rows) != 0 {
+		t.Fatalf("a paid split request is still listed: %v (err %v)", r2DeactIDs(list.Rows), err)
 	}
 }
 
@@ -161,7 +162,7 @@ func TestR2DeactUsersWithDefaultApprover(t *testing.T) {
 	if _, err := s.DB().Exec(`UPDATE users SET active=0 WHERE id=?`, gone.ID); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.UsersWithDefaultApprover(ctx, approver.ID)
+	got, total, err := s.UsersWithDefaultApprover(ctx, approver.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,10 +170,10 @@ func TestR2DeactUsersWithDefaultApprover(t *testing.T) {
 	for _, u := range got {
 		names = append(names, u.Name)
 	}
-	if !reflect.DeepEqual(names, []string{"Asha Requester", "Kiran Requester"}) {
+	if !reflect.DeepEqual(names, []string{"Asha Requester", "Kiran Requester"}) || total != 2 {
 		t.Fatalf("default approver for %v, want the two active users by name", names)
 	}
-	if got, err := s.UsersWithDefaultApprover(ctx, kiran.ID); err != nil || len(got) != 0 {
+	if got, total, err := s.UsersWithDefaultApprover(ctx, kiran.ID); err != nil || len(got) != 0 || total != 0 {
 		t.Fatalf("nobody has Kiran as approver, got %v (err %v)", got, err)
 	}
 }

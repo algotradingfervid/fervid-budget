@@ -232,6 +232,17 @@ type OpenRequest struct {
 	SplitLines  []int
 }
 
+// ConfirmListLimit caps each list a confirmation page draws; the page says
+// how many more there are from the list's Total.
+const ConfirmListLimit = 100
+
+// OpenRequestList is one confirmation list: the first ConfirmListLimit
+// matching requests, oldest first, and Total, the count of every match.
+type OpenRequestList struct {
+	Rows  []OpenRequest
+	Total int
+}
+
 // SplitLineNote says which split lines the request has on the head or project
 // being retired, for example "On split line 2", or "" when it is not split.
 func (o OpenRequest) SplitLineNote() string {
@@ -253,8 +264,9 @@ func (o OpenRequest) SplitLineNote() string {
 var headOpenStatuses = "'" + strings.Join(openStatuses, "','") + "'"
 
 // approverOpenStatuses are the states in which a request waits on its approver,
-// or will again once its requester resubmits it.
-const approverOpenStatuses = `'pending','returned','cancellation_requested','partial_review'`
+// or will again once its requester resubmits it or the Accounts Manager sends
+// it back from Accounts review (ruling R3-13).
+const approverOpenStatuses = `'pending','returned','cancellation_requested','partial_review','accounts_review'`
 
 // notFound reports a missing row as ErrNotFound, and classifies anything else.
 func notFound(err error) error {
@@ -274,7 +286,7 @@ func (s *Store) HeadIsActive(ctx context.Context, id int64) (bool, error) {
 // OpenRequestsForHead lists the requests that deactivating the head would leave
 // unpayable, because a payment requires an active head: those filed under it,
 // and those with a split line on it (a payment charges every line).
-func (s *Store) OpenRequestsForHead(ctx context.Context, headID int64) ([]OpenRequest, error) {
+func (s *Store) OpenRequestsForHead(ctx context.Context, headID int64) (OpenRequestList, error) {
 	return s.openRequestsWithSplits(ctx, "head_id", headID)
 }
 
@@ -288,35 +300,35 @@ func (s *Store) ProjectIsActive(ctx context.Context, id int64) (bool, error) {
 // OpenRequestsForProject lists the requests that retiring the project would
 // leave unpayable, because a payment requires an active head in an active
 // project: those filed under it, and those with a split line on it.
-func (s *Store) OpenRequestsForProject(ctx context.Context, projectID int64) ([]OpenRequest, error) {
+func (s *Store) OpenRequestsForProject(ctx context.Context, projectID int64) (OpenRequestList, error) {
 	return s.openRequestsWithSplits(ctx, "project_id", projectID)
 }
 
 // openRequestsWithSplits lists the open requests whose column (head_id or
 // project_id, never user input) is id, on the request itself or on one of its
 // split lines, and numbers the split lines that match.
-func (s *Store) openRequestsWithSplits(ctx context.Context, column string, id int64) ([]OpenRequest, error) {
+func (s *Store) openRequestsWithSplits(ctx context.Context, column string, id int64) (OpenRequestList, error) {
 	open, err := s.openRequests(ctx, openOnColumnWhere(column), id, id)
-	if err != nil || len(open) == 0 {
+	if err != nil || len(open.Rows) == 0 {
 		return open, err
 	}
 	rows, err := s.db.QueryContext(ctx, splitLinesOnColumnSQL(column), id, id)
 	if err != nil {
-		return nil, err
+		return OpenRequestList{}, err
 	}
 	defer rows.Close()
-	index := make(map[int64]int, len(open))
-	for i, o := range open {
+	index := make(map[int64]int, len(open.Rows))
+	for i, o := range open.Rows {
 		index[o.ID] = i
 	}
 	for rows.Next() {
 		var requestID int64
 		var n int
 		if err := rows.Scan(&requestID, &n); err != nil {
-			return nil, err
+			return OpenRequestList{}, err
 		}
 		if i, ok := index[requestID]; ok {
-			open[i].SplitLines = append(open[i].SplitLines, n)
+			open.Rows[i].SplitLines = append(open.Rows[i].SplitLines, n)
 		}
 	}
 	return open, rows.Err()
@@ -346,46 +358,55 @@ func splitLinesOnColumnSQL(column string) string {
 // RequestsAwaitingApprover lists the requests that deactivating the user would
 // leave with nobody able to decide them, including a verbal approval they have
 // still to record (CR-01), whatever its status.
-func (s *Store) RequestsAwaitingApprover(ctx context.Context, userID int64) ([]OpenRequest, error) {
+func (s *Store) RequestsAwaitingApprover(ctx context.Context, userID int64) (OpenRequestList, error) {
 	return s.openRequests(ctx, `manager_id=? AND (status IN (`+approverOpenStatuses+`)
 		OR (paid_on_verbal=1 AND approval_recorded_at IS NULL AND status<>'cancelled'))`, userID)
 }
 
-// UsersWithDefaultApprover lists the active users whose default approver is
-// userID, by name. Deactivating userID leaves them without a usable default.
-func (s *Store) UsersWithDefaultApprover(ctx context.Context, userID int64) ([]User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, email FROM users WHERE default_approver_id=? AND active=1 ORDER BY name, id`, userID)
+// UsersWithDefaultApprover lists the first ConfirmListLimit active users
+// whose default approver is userID, by name, and counts them all.
+// Deactivating userID leaves them without a usable default.
+func (s *Store) UsersWithDefaultApprover(ctx context.Context, userID int64) ([]User, int, error) {
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE default_approver_id=? AND active=1`, userID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, email FROM users WHERE default_approver_id=? AND active=1 ORDER BY name, id LIMIT ?`, userID, ConfirmListLimit)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var out []User
 	for rows.Next() {
 		var u User
 		if err := rows.Scan(&u.ID, &u.Name, &u.Email); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, u)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
-// openRequests lists requests matching where (with its args), oldest first.
-func (s *Store) openRequests(ctx context.Context, where string, args ...any) ([]OpenRequest, error) {
+// openRequests lists the first ConfirmListLimit requests matching where
+// (with its args), oldest first, and counts every match.
+func (s *Store) openRequests(ctx context.Context, where string, args ...any) (OpenRequestList, error) {
+	var out OpenRequestList
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests WHERE `+where, args...).Scan(&out.Total); err != nil {
+		return OpenRequestList{}, err
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, number, COALESCE(NULLIF(short_title,''), purpose), status, COALESCE(approved_amount, amount),
 		requester_id, manager_id
-		FROM payment_requests WHERE `+where+` ORDER BY id`, args...)
+		FROM payment_requests WHERE `+where+` ORDER BY id LIMIT ?`, append(args, ConfirmListLimit)...)
 	if err != nil {
-		return nil, err
+		return OpenRequestList{}, err
 	}
 	defer rows.Close()
-	var out []OpenRequest
 	for rows.Next() {
 		var o OpenRequest
 		if err := rows.Scan(&o.ID, &o.Number, &o.Title, &o.Status, &o.Amount, &o.RequesterID, &o.ManagerID); err != nil {
-			return nil, err
+			return OpenRequestList{}, err
 		}
-		out = append(out, o)
+		out.Rows = append(out.Rows, o)
 	}
 	return out, rows.Err()
 }

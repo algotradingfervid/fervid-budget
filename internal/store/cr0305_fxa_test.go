@@ -170,7 +170,7 @@ func TestFxaSendBackRefusedAfterPayment(t *testing.T) {
 	f.enable(t, true)
 	paid := f.inReview(t, nil)
 	f.fxaPayment(t, paid, 4000000, false)
-	err := f.s.AccountsSendBack(t.Context(), f.am, paid, "Invoice is for Block D, not C", f.revision(t, paid), true)
+	err := f.s.AccountsSendBack(t.Context(), f.am, paid, "Invoice is for Block D, not C", f.revision(t, paid), 0, true)
 	if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "Money has already gone out on this request. Release or reassign it instead of sending it back.") {
 		t.Fatalf("send back after a payment: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestFxaSendBackRefusedAfterPayment(t *testing.T) {
 	voided := f.inReview(t, nil)
 	f.fxaPayment(t, voided, 4000000, true)
 	for _, id := range []int64{voided, f.inReview(t, nil)} {
-		if err := f.s.AccountsSendBack(t.Context(), f.am, id, "Invoice is for Block D, not C", f.revision(t, id), true); err != nil {
+		if err := f.s.AccountsSendBack(t.Context(), f.am, id, "Invoice is for Block D, not C", f.revision(t, id), 0, true); err != nil {
 			t.Fatalf("send back of %d: %v", id, err)
 		}
 	}
@@ -199,7 +199,7 @@ func TestFxaSendBackDropsDeductions(t *testing.T) {
 	}
 	id := f.inReview(t, nil)
 	addDraft(id)
-	if err := f.s.AccountsSendBack(t.Context(), f.am, id, "Invoice is for Block D, not C", f.revision(t, id), true); err != nil {
+	if err := f.s.AccountsSendBack(t.Context(), f.am, id, "Invoice is for Block D, not C", f.revision(t, id), 0, true); err != nil {
 		t.Fatal(err)
 	}
 	if n := cr5Count(t, f.s, `SELECT COUNT(*) FROM request_deductions WHERE request_id=?`, id); n != 0 {
@@ -208,7 +208,7 @@ func TestFxaSendBackDropsDeductions(t *testing.T) {
 	// Control: refused for a short comment, the draft stays.
 	kept := f.inReview(t, nil)
 	addDraft(kept)
-	if err := f.s.AccountsSendBack(t.Context(), f.am, kept, "too short", f.revision(t, kept), true); !errors.Is(err, ErrValidation) {
+	if err := f.s.AccountsSendBack(t.Context(), f.am, kept, "too short", f.revision(t, kept), 0, true); !errors.Is(err, ErrValidation) {
 		t.Fatalf("short comment: %v", err)
 	}
 	if n := cr5Count(t, f.s, `SELECT COUNT(*) FROM request_deductions WHERE request_id=?`, kept); n != 1 {
