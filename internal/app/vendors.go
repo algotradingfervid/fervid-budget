@@ -38,12 +38,7 @@ func (a *App) vendorsList(w http.ResponseWriter, r *http.Request) {
 		Limit:        vendorListPageSize,
 		Offset:       max(int(parseID(query.Get("offset"))), 0),
 	}
-	vendors, err := a.st.ListVendors(r.Context(), opt, perms)
-	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
-	}
-	totals, err := a.st.VendorListTotals(r.Context(), opt, perms)
+	vendors, totals, err := a.st.VendorListPage(r.Context(), opt, perms)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return

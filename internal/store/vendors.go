@@ -181,7 +181,7 @@ func vendorNameKey(name string) string { return `lower(trim(` + name + `))` }
 // idx_payments_paid_on serves it: each pair of ? is the year and the next year.
 // The unary + on the IS NULL tests keeps the planner off idx_payments_voided
 // and idx_payments_vendor, whose NULLs cover most of the ledger.
-var vendorPaidCTE = `WITH vendor_paid(vendor_id, amount) AS MATERIALIZED (
+var vendorPaidCTE = `vendor_paid(vendor_id, amount) AS MATERIALIZED (
 	SELECT vendor_id, SUM(amount) FROM (
 		SELECT py.vendor_id AS vendor_id, py.amount AS amount FROM payments py
 		 WHERE py.vendor_id IS NOT NULL AND +py.voided_at IS NULL AND py.paid_on >= ? AND py.paid_on < ?
@@ -193,14 +193,16 @@ var vendorPaidCTE = `WITH vendor_paid(vendor_id, amount) AS MATERIALIZED (
 		JOIN vendors nv ON ` + vendorNameKey("nv.name") + ` = byname.payee)
 	GROUP BY vendor_id) `
 
-// vendorOpenRequests is the list screen's "Open requests" column: the vendor's
+// vendorOpenCTE is the list screen's "Open requests" column: each vendor's
 // requests whose status is in requestBuckets["open"], the same set behind
-// /requests?bucket=open, so the count always matches that list.
+// /requests?bucket=open, so the count always matches that list. They are
+// counted once, grouped by vendor, and joined: a count per vendor row fetched
+// every request the vendor ever had to test its status (PERF-06).
 // vendorOpenStatuses holds the bind arguments in the same order.
-var vendorOpenRequests, vendorOpenStatuses = buildVendorOpenRequests()
+var vendorOpenCTE, vendorOpenStatuses = buildVendorOpenCTE()
 
-// buildVendorOpenRequests builds vendorOpenRequests and its arguments.
-func buildVendorOpenRequests() (string, []any) {
+// buildVendorOpenCTE builds vendorOpenCTE and its arguments.
+func buildVendorOpenCTE() (string, []any) {
 	statuses := append([]string(nil), requestBuckets["open"]...)
 	sort.Strings(statuses) // deterministic SQL text, whatever order the map holds
 	args := make([]any, 0, len(statuses))
@@ -208,14 +210,15 @@ func buildVendorOpenRequests() (string, []any) {
 		args = append(args, st)
 	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(statuses)), ",")
-	return `,(SELECT COUNT(*) FROM payment_requests pr
-		WHERE pr.vendor_id = v.id AND pr.status IN (` + placeholders + `))`, args
+	return `vendor_open(vendor_id, n) AS MATERIALIZED (SELECT vendor_id, COUNT(*) FROM payment_requests
+		WHERE vendor_id IS NOT NULL AND status IN (` + placeholders + `) GROUP BY vendor_id)`, args
 }
 
 // scanVendor reads one row. withBank and withTotals must match the projection
 // vendorSelect produced, so the scan targets and the column list can never
 // drift apart.
-func scanVendor(scanner rowScanner, withBank, withTotals bool) (Vendor, error) {
+// extra are scan targets for any columns after those.
+func scanVendor(scanner rowScanner, withBank, withTotals bool, extra ...any) (Vendor, error) {
 	var v Vendor
 	dest := []any{
 		&v.ID, &v.Name, &v.DisplayName, &v.VendorType, &v.Status, &v.Categories,
@@ -233,7 +236,7 @@ func scanVendor(scanner rowScanner, withBank, withTotals bool) (Vendor, error) {
 	if withTotals {
 		dest = append(dest, &v.PaidThisYear, &v.OpenRequests)
 	}
-	if err := scanner.Scan(dest...); err != nil {
+	if err := scanner.Scan(append(dest, extra...)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return v, ErrNotFound
 		}
@@ -256,24 +259,40 @@ func (s *Store) Vendor(ctx context.Context, id int64, perms PermissionSet) (Vend
 // from opt.Offset. It applies the same bank gate as Vendor: one screen cannot
 // become a side door onto another's secret.
 func (s *Store) ListVendors(ctx context.Context, opt VendorListOptions, perms PermissionSet) ([]Vendor, error) {
+	vendors, _, err := s.VendorListPage(ctx, opt, perms)
+	return vendors, err
+}
+
+// VendorListPage is ListVendors' page and VendorListTotals' footer from one
+// statement, so the year's payments are totalled once per view (PERF-06).
+// Each row carries the footer as window totals over the whole filter; a page
+// past the end has no row to carry them, so they are counted separately.
+func (s *Store) VendorListPage(ctx context.Context, opt VendorListOptions, perms PermissionSet) ([]Vendor, VendorListTotals, error) {
 	withBank := canSeeBank(perms)
-	paidVisible, requestVisible := canSeeVendorTotals(perms)
+	totals := VendorListTotals{}
+	totals.PaidVisible, totals.RequestsVisible = canSeeVendorTotals(perms)
 	query, args := vendorListQuery(opt, perms)
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, totals, err
 	}
 	defer rows.Close()
 	var out []Vendor
 	for rows.Next() {
-		v, err := scanVendor(rows, withBank, true)
+		v, err := scanVendor(rows, withBank, true, &totals.Count, &totals.PaidThisYear, &totals.OpenRequests)
 		if err != nil {
-			return nil, err
+			return nil, totals, err
 		}
-		v.PaidTotalVisible, v.RequestTotalVisible = paidVisible, requestVisible
+		v.PaidTotalVisible, v.RequestTotalVisible = totals.PaidVisible, totals.RequestsVisible
 		out = append(out, v)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, totals, err
+	}
+	if len(out) == 0 && opt.Offset > 0 {
+		totals, err = s.VendorListTotals(ctx, opt, perms)
+	}
+	return out, totals, err
 }
 
 // canSeeVendorTotals reports whether the list may show "Paid this year" and
@@ -308,14 +327,16 @@ func (s *Store) VendorListTotals(ctx context.Context, opt VendorListOptions, per
 	return out, err
 }
 
-// vendorListQuery builds ListVendors' SQL and its arguments: the filter, in
-// name order, one page of it.
+// vendorListQuery builds VendorListPage's SQL and its arguments: the filter,
+// in name order, one page of it, each row followed by the count, paid and
+// open-request totals of the whole filter.
 func vendorListQuery(opt VendorListOptions, perms PermissionSet) (string, []any) {
 	if opt.Limit <= 0 {
 		opt.Limit = 300
 	}
 	query, args := vendorListFilter(opt, perms)
-	return query + ` ORDER BY name COLLATE NOCASE LIMIT ? OFFSET ?`, append(args, opt.Limit, max(opt.Offset, 0))
+	return `SELECT *, COUNT(*) OVER (), SUM(paid_this_year) OVER (), SUM(open_requests) OVER () FROM (` + query + `)
+		ORDER BY name COLLATE NOCASE LIMIT ? OFFSET ?`, append(args, opt.Limit, max(opt.Offset, 0))
 }
 
 // vendorListFilter is every vendor opt matches, with the paid-this-year and
@@ -323,20 +344,25 @@ func vendorListQuery(opt VendorListOptions, perms PermissionSet) (string, []any)
 // unlimited.
 func vendorListFilter(opt VendorListOptions, perms PermissionSet) (string, []any) {
 	// Parameters bind in the order the SQL text names them: the year range
-	// (twice, in the WITH clause), then the open-status list in the projection, then
-	// the WHERE parameters.
+	// (twice) and the open-status list, both in the WITH clause, then the
+	// WHERE parameters.
 	var args []any
-	with, paidProjection, paidJoin, requestProjection := "", ",0 AS paid_this_year", "", ",0 AS open_requests"
+	var ctes []string
+	paidProjection, paidJoin, requestProjection, requestJoin := ",0 AS paid_this_year", "", ",0 AS open_requests", ""
 	paidVisible, requestVisible := canSeeVendorTotals(perms)
 	if paidVisible {
-		with, paidProjection, paidJoin = vendorPaidCTE, ",COALESCE(vp.amount,0) AS paid_this_year", ` LEFT JOIN vendor_paid vp ON vp.vendor_id = v.id`
+		ctes, paidProjection, paidJoin = append(ctes, vendorPaidCTE), ",COALESCE(vp.amount,0) AS paid_this_year", ` LEFT JOIN vendor_paid vp ON vp.vendor_id = v.id`
 		year := time.Now().Year()
 		from, to := strconv.Itoa(year), strconv.Itoa(year+1)
 		args = append(args, from, to, from, to)
 	}
 	if requestVisible {
-		requestProjection = vendorOpenRequests + ` AS open_requests`
+		ctes, requestProjection, requestJoin = append(ctes, vendorOpenCTE), ",COALESCE(vo.n,0) AS open_requests", ` LEFT JOIN vendor_open vo ON vo.vendor_id = v.id`
 		args = append(args, vendorOpenStatuses...)
+	}
+	with := ""
+	if len(ctes) > 0 {
+		with = `WITH ` + strings.Join(ctes, `, `) + ` `
 	}
 	var where []string
 	switch strings.ToLower(strings.TrimSpace(opt.Status)) {
@@ -364,7 +390,7 @@ func vendorListFilter(opt VendorListOptions, perms PermissionSet) (string, []any
 		where = append(where, `trim(gstin)=''`)
 	}
 
-	query := with + `SELECT ` + vendorSelect(canSeeBank(perms)) + paidProjection + requestProjection + ` FROM vendors v` + paidJoin
+	query := with + `SELECT ` + vendorSelect(canSeeBank(perms)) + paidProjection + requestProjection + ` FROM vendors v` + paidJoin + requestJoin
 	if len(where) > 0 {
 		query += ` WHERE ` + strings.Join(where, ` AND `)
 	}

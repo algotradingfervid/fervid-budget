@@ -89,6 +89,8 @@ type migration struct {
 //	v34 the "hold answered" notification rule, to the Accounts group (R2 USR-06)
 //	v35 index payments(head_id, paid_on) for a head's payments over a report
 //	    period (R3 PERF-04)
+//	v39 partial index payment_requests(approved_at, id) over the paid
+//	    statuses, the Accounts "Paid" tab's order (R3 PERF-08)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -428,6 +430,17 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 33, Name: "request_invoice_key", Up: upInvoiceKey},
 	{Version: 34, Name: "hold_answered_notification", Up: upHoldAnsweredNotification},
 	{Version: 35, Name: "payments_head_paid_on_index", Up: upPaymentsHeadPaidOnIndex},
+	{Version: 39, Name: "requests_paid_order_index", Up: upRequestsPaidOrderIndex},
+}
+
+// upRequestsPaidOrderIndex is migration v39, safe to re-run. The Accounts
+// "Paid" tab lists the paid requests newest approval first; this index holds
+// them in that order, so a page reads one page of rows instead of sorting
+// every paid request. Its WHERE must stay the tab's status filter word for word, or SQLite
+// cannot use it.
+func upRequestsPaidOrderIndex(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_paid_order ON payment_requests(approved_at, id) WHERE status IN ('completed','completed_partial')`)
+	return err
 }
 
 // upPaymentsHeadPaidOnIndex is migration v35, safe to re-run. A one-head

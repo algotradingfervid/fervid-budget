@@ -60,19 +60,22 @@ func (a *App) grid(w http.ResponseWriter, r *http.Request) {
 		Error: lockErrorMessage(r.URL.Query().Get("lock_error"), month)})
 }
 
-// monthsPageData is the monthly plans screen: every plan, newest first.
-func (a *App) monthsPageData(ctx context.Context) (PageData, error) {
-	plans, err := a.st.ListMonthPlans(ctx)
+// monthsPageData is the monthly plans screen: one page of plans, newest
+// first, from ?offset=.
+func (a *App) monthsPageData(r *http.Request) (PageData, error) {
+	offset := max(int(parseID(r.URL.Query().Get("offset"))), 0)
+	plans, total, err := a.st.ListMonthPlans(r.Context(), offset)
 	if err != nil {
 		return PageData{}, err
 	}
-	return PageData{Title: "Monthly Plans", MonthPlans: plans}, nil
+	return PageData{Title: "Monthly Plans", MonthPlans: plans,
+		Page: store.RequestPage{Offset: offset, Limit: store.MonthPlanPageSize, Total: total, Truncated: offset+len(plans) < total}}, nil
 }
 
 // months shows the monthly plans screen, with the "new month" form
 // suggesting the month after the newest plan, copied from the month before.
 func (a *App) months(w http.ResponseWriter, r *http.Request) {
-	data, err := a.monthsPageData(r.Context())
+	data, err := a.monthsPageData(r)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -106,7 +109,7 @@ func (a *App) monthCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := a.st.CreateMonthPlan(r.Context(), auth.CurrentUser(r), target, source); err != nil {
-		data, listErr := a.monthsPageData(r.Context())
+		data, listErr := a.monthsPageData(r)
 		if listErr != nil {
 			a.respondStoreError(w, r, listErr)
 			return

@@ -180,7 +180,7 @@ test('CR-03/05 · Accounts Manager, deductions and statutory payments', async ({
   await caption(page, 'CR-03/05', 'Accounts Manager. The senior accountant becomes the Accounts Manager, and every approved payment now passes through them before it goes to the bank.');
 
   // 2 · The admin gives Priya the role and turns the switch on.
-  await page.goto('/users');
+  await page.goto(`/users?q=${encodeURIComponent(priya.name)}`);
   await caption(page, '1 / 9', `${priya.name} is the senior accountant. The admin opens her account on the Users screen.`);
   await page.locator('tr', { hasText: priya.name }).getByRole('button', { name: 'Edit' }).click();
   const userSheet = page.locator('.overlay:not([hidden])').filter({ hasText: priya.email });

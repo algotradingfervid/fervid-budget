@@ -37,10 +37,10 @@ async function addPerson(page: Page, first: string, last: string, roles: RegExp[
 }
 
 async function userId(adminPage: Page, email: string): Promise<string> {
-  await adminPage.goto('/users');
-  const open = await adminPage.locator('tr', { hasText: email }).getByRole('button', { name: 'Edit' }).getAttribute('data-open');
-  if (!open) throw new Error(`no users row for ${email}`);
-  return open.replace('user-', '');
+  await adminPage.goto(`/users?q=${encodeURIComponent(email)}`);
+  const id = await adminPage.locator('tr', { hasText: email }).locator('input[name="edit"]').getAttribute('value');
+  if (!id) throw new Error(`no users row for ${email}`);
+  return id;
 }
 
 async function addProject(page: Page, project: string) {

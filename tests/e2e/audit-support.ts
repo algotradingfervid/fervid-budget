@@ -75,7 +75,7 @@ export async function createUserWithExactRoles(
  * rather than at their next sign-in.
  */
 export async function setExactRoles(adminPage: Page, email: string, roles: RoleName[]) {
-  await adminPage.goto('/users');
+  await adminPage.goto(`/users?q=${encodeURIComponent(email)}`);
   await adminPage.locator('tr', { hasText: email }).getByRole('button', { name: 'Edit' }).click();
   const edit = adminPage.locator('.overlay:not([hidden])');
   await expect(edit).toBeVisible();

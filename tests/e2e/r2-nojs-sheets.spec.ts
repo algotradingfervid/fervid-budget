@@ -335,6 +335,11 @@ test.describe('R2-18 · sheets without JavaScript', () => {
     const page = await r2NojsSignIn(browser, admin);
     const email = `nojs-new-${runId}@example.test`.toLowerCase();
     const name = `NojsNew ${runId}`;
+    // The users list is paged (PERF-08), so each row is found by searching for it.
+    const userRow = async (who: string) => {
+      await page.goto(`/users?q=${encodeURIComponent(who)}`);
+      return page.locator('tr', { hasText: who });
+    };
     try {
       await page.goto('/users');
       await page.locator('.pb-actions').getByRole('button', { name: 'Add user' }).click();
@@ -346,7 +351,7 @@ test.describe('R2-18 · sheets without JavaScript', () => {
       await add.getByLabel('Password').fill('StrongTestPassword!42');
       await add.getByRole('button', { name: 'Add User' }).click();
       await expect(page).toHaveURL(/\/users$/);
-      const row = page.locator('tr', { hasText: email });
+      const row = await userRow(email);
       await expect(row).toHaveCount(1);
 
       // Edit offers every eligible approver, and saving keeps the choice.
@@ -355,7 +360,8 @@ test.describe('R2-18 · sheets without JavaScript', () => {
       await expect(sheet).toBeVisible();
       await sheet.getByLabel('Default approver for their own requests').selectOption({ label: approver.name });
       await sheet.getByRole('button', { name: 'Save user' }).click();
-      await expect(page.locator('tr', { hasText: email }).locator('[data-label="Default approver"]')).toHaveText(approver.name);
+      await expect(page).toHaveURL(/\/users$/);
+      await expect((await userRow(email)).locator('[data-label="Default approver"]')).toHaveText(approver.name);
 
       // A second save that changes only the name keeps the default approver.
       await page.locator('tr', { hasText: email }).getByRole('button', { name: 'Edit' }).click();
@@ -363,7 +369,8 @@ test.describe('R2-18 · sheets without JavaScript', () => {
       await expect(sheet.getByLabel('Default approver for their own requests')).toHaveValue(/^[1-9]\d*$/);
       await sheet.getByLabel('Name').fill(`${name} renamed`);
       await sheet.getByRole('button', { name: 'Save user' }).click();
-      const saved = page.locator('tr', { hasText: email });
+      await expect(page).toHaveURL(/\/users$/);
+      const saved = await userRow(email);
       await expect(saved.locator('[data-label="Name"]')).toHaveText(`${name} renamed`);
       await expect(saved.locator('[data-label="Default approver"]')).toHaveText(approver.name);
 
@@ -371,13 +378,14 @@ test.describe('R2-18 · sheets without JavaScript', () => {
       await saved.getByRole('button', { name: 'Edit' }).click();
       await expect(sheet).toBeVisible();
       await sheet.getByRole('link', { name: 'Cancel' }).click();
-      await expect(page).toHaveURL(/\/users$/);
+      // Cancel goes back to the list the sheet was opened from.
+      await expect(page).toHaveURL(/\/users\?q=/);
       await expect(sheet).toBeHidden();
 
       // The approver loses the Manager role: the saved choice is shown, marked,
       // and a save is refused on the sheet with nothing cleared.
       const aprSheet = page.locator('.overlay', { has: page.locator(`input[name="email"][value="${approver.email}"]`) });
-      await page.locator('tr', { hasText: approver.email }).getByRole('button', { name: 'Edit' }).click();
+      await (await userRow(approver.email)).getByRole('button', { name: 'Edit' }).click();
       await aprSheet.getByRole('checkbox', { name: /^Manager/ }).uncheck();
       await aprSheet.getByRole('checkbox', { name: /^Requester/ }).check();
       await aprSheet.getByRole('button', { name: 'Save user' }).click();
@@ -386,7 +394,7 @@ test.describe('R2-18 · sheets without JavaScript', () => {
       await page.getByRole('button', { name: 'Save anyway' }).click();
       await expect(page).toHaveURL(/\/users$/);
 
-      await page.locator('tr', { hasText: email }).getByRole('button', { name: 'Edit' }).click();
+      await (await userRow(email)).getByRole('button', { name: 'Edit' }).click();
       const select = sheet.getByLabel('Default approver for their own requests');
       await expect(select.locator('option:checked')).toHaveText(`${approver.name} (can't approve now)`);
       await sheet.getByRole('button', { name: 'Save user' }).click();
@@ -397,7 +405,7 @@ test.describe('R2-18 · sheets without JavaScript', () => {
       await select.selectOption('0');
       await sheet.getByRole('button', { name: 'Save user' }).click();
       await expect(page).toHaveURL(/\/users$/);
-      await expect(page.locator('tr', { hasText: email }).locator('[data-label="Default approver"]')).toHaveText('—');
+      await expect((await userRow(email)).locator('[data-label="Default approver"]')).toHaveText('—');
     } finally {
       await page.context().close();
     }
@@ -412,7 +420,7 @@ test.describe('R2-18 · sheets without JavaScript', () => {
     const subject = await createUser(adminPage, 'NojsWho', runId, [/^Requester/]);
     const page = await r2NojsSignIn(browser, admin);
     const edit = async (who: { email: string }) => {
-      await page.goto('/users');
+      await page.goto(`/users?q=${encodeURIComponent(who.email)}`);
       await page.locator('tr', { hasText: who.email }).getByRole('button', { name: 'Edit' }).click();
       return page.locator('.overlay', { has: page.locator(`input[name="email"][value="${who.email}"]`) });
     };
@@ -432,8 +440,8 @@ test.describe('R2-18 · sheets without JavaScript', () => {
       await page.context().close();
     }
 
-    // The script fills the list from the page's shared options.
-    await adminPage.goto('/users');
+    // The server draws the sheet's approver list, with the stale choice kept and marked.
+    await adminPage.goto(`/users?q=${encodeURIComponent(subject.email)}`);
     await adminPage.locator('tr', { hasText: subject.email }).getByRole('button', { name: 'Edit' }).click();
     const sheet = adminPage.locator('.overlay:not([hidden])');
     const select = sheet.getByLabel('Default approver for their own requests');
@@ -594,7 +602,7 @@ test.describe.serial('R2-18 · send back without JavaScript', () => {
       await form.getByRole('checkbox', { name: 'Accounts review before payment' }).uncheck();
       await form.getByRole('button', { name: 'Save' }).click();
       if (am) {
-        await page.goto('/users');
+        await page.goto(`/users?q=${encodeURIComponent(am.email)}`);
         await page.locator('tr', { hasText: am.email }).getByRole('button', { name: 'Edit' }).click();
         const sheet = page.locator('.overlay:not([hidden])');
         await sheet.getByRole('checkbox', { name: 'Active' }).uncheck();

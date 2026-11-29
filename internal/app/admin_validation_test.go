@@ -15,8 +15,9 @@ func TestAdminDefaultApproversFilterAndRejectIneligibleWithLegacyGuidance(t *tes
 	requester := s.seedRoleUser("default.employee@qa.test", "Default Employee", "DefaultEmployee123", "Requester")
 	invalid := s.seedRoleUser("invalid.approver@qa.test", "Not An Approver", "InvalidApprover123", "Requester")
 	manager := s.seedRoleUser("valid.approver@qa.test", "Eligible Approver", "ValidApprover123", "Manager")
-	body := responseBody(t, s.request("GET", "/users", nil, ""))
-	options := strings.Split(strings.Split(body, `<template id="approver-options">`)[1], `</template>`)[0]
+	// The approver list is drawn in the edit sheet, which the Edit button asks for.
+	body := responseBody(t, s.request("GET", "/users?edit="+strconvFormat(requester.ID), nil, ""))
+	options := strings.Split(strings.Split(body, `id="u-apr-`+strconvFormat(requester.ID)+`"`)[1], `</select>`)[0]
 	if strings.Contains(options, invalid.Name) || !strings.Contains(options, manager.Name) {
 		t.Fatalf("wrong default approver options: %s", options)
 	}

@@ -162,6 +162,9 @@ type PageData struct {
 	// refused save (with Error and what was posted), or ?edit= (only ID), the
 	// Edit button's way in without JavaScript.
 	EditUser editUserForm
+	// EditSheet holds EditUser's user: the one edit sheet the users screen
+	// draws. Every other row's sheet is drawn when its Edit button asks.
+	EditSheet []store.User
 	// MarkUrgent is the requester's "Mark as urgent" window (verbal_mark.go);
 	// nil when the reader may not use it on this request.
 	MarkUrgent *markUrgentSheet

@@ -138,38 +138,6 @@
   }
 
   /**
-   * Fills the approver <select>s inside a panel when it opens, copying the
-   * options from the page's single <template id="approver-options"> so the
-   * list is sent once rather than once per person. The panel's own user is
-   * left out: nobody may approve their own requests.
-   */
-  function fillApproverPicker(root) {
-    const source = document.getElementById("approver-options");
-    if (!source) return;
-    for (const sel of root.querySelectorAll("select[data-approver-select]")) {
-      if (sel.dataset.filled === "1") continue;
-      const self = sel.getAttribute("data-self");
-      const chosen = sel.getAttribute("data-chosen") || "0";
-      let found = chosen === "0";
-      for (const opt of source.content.cloneNode(true).querySelectorAll("option")) {
-        if (opt.value === self) continue;
-        if (opt.value === chosen) {
-          opt.selected = true;
-          found = true;
-        }
-        sel.appendChild(opt);
-      }
-      // A saved approver who can no longer approve stays chosen, marked, so
-      // a save is refused rather than quietly clearing them.
-      if (!found) {
-        const stale = new Option(`${sel.getAttribute("data-chosen-name") || "Unknown user"} (can't approve now)`, chosen, true, true);
-        sel.appendChild(stale);
-      }
-      sel.dataset.filled = "1";
-    }
-  }
-
-  /**
    * Fills a row's project <select> the first time someone reaches for it.
    * Each row ships only its current project; the full list comes from the
    * page's single <template id="project-options">.
@@ -203,7 +171,6 @@
      makes the page behind it inert and moves focus into it. */
   function openDialog(el, opener) {
     if (!el || dialogIndex(el) !== -1) return;
-    fillApproverPicker(el);
     const sheet = el.querySelector(".sheet") || el;
     sheet.setAttribute("role", "dialog");
     sheet.setAttribute("aria-modal", "true");

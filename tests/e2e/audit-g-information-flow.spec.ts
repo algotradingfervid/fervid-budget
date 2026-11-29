@@ -410,7 +410,7 @@ async function createCustomRole(
  * user already holds Accounts.
  */
 async function setRolesByLabel(adminPage: Page, email: string, labels: Array<string | RegExp>) {
-  await adminPage.goto('/users');
+  await adminPage.goto(`/users?q=${encodeURIComponent(email)}`);
   await adminPage.locator('tr', { hasText: email }).getByRole('button', { name: 'Edit' }).click();
   const edit = adminPage.locator('.overlay:not([hidden])');
   await expect(edit).toBeVisible();
@@ -4169,7 +4169,7 @@ test.describe('G · referential integrity', () => {
     const role = await createCustomRole(adminPage, `Doomed ${runId}`, ['payment:view'], {});
     const holder = await asCustomRole(adminPage, browser, runId, 'doomed', role);
 
-    await adminPage.goto('/users');
+    await adminPage.goto(`/users?q=${encodeURIComponent(holder.email)}`);
     await expect(
       adminPage.locator('tr', { hasText: holder.email }).locator('.pill', { hasText: `Doomed ${runId}` }),
       'the holder wears the role'
@@ -4192,7 +4192,7 @@ test.describe('G · referential integrity', () => {
     ).toBe(false);
 
     // Nothing happened: the role is still on its holder and still works.
-    await adminPage.goto('/users');
+    await adminPage.goto(`/users?q=${encodeURIComponent(holder.email)}`);
     await expect(
       adminPage.locator('tr', { hasText: holder.email }).locator('.pill', { hasText: `Doomed ${runId}` }),
       'the holder still wears the role'
@@ -4470,12 +4470,12 @@ test.describe('G · referential integrity', () => {
 
     // A raw save that also carries a new password: the warning asks for it
     // again instead of writing it back into the page.
-    await adminPage.goto('/users');
+    await adminPage.goto(`/users?q=${encodeURIComponent(approver.subject.email)}`);
     const opener = await adminPage
       .locator('tr', { hasText: approver.subject.email })
-      .getByRole('button', { name: 'Edit' })
-      .getAttribute('data-open');
-    const approverID = /^user-(\d+)$/.exec(opener ?? '')?.[1];
+      .locator('input[name="edit"]')
+      .getAttribute('value');
+    const approverID = /^(\d+)$/.exec(opener ?? '')?.[1];
     expect(approverID, `the approver's Edit control names their id — got ${opener}`).toBeTruthy();
     const secret = `NeverEchoed-${runId}-9`;
     const withPassword = await probePost(adminPage, '/users', {
@@ -4489,7 +4489,7 @@ test.describe('G · referential integrity', () => {
     expect(withPassword.body, 'it is asked for again instead').toContain('Type it again');
 
     // Deactivate the approver through their own edit sheet.
-    await adminPage.goto('/users');
+    await adminPage.goto(`/users?q=${encodeURIComponent(approver.subject.email)}`);
     await adminPage.locator('tr', { hasText: approver.subject.email }).getByRole('button', { name: 'Edit' }).click();
     const edit = adminPage.locator('.overlay:not([hidden])');
     await expect(edit).toBeVisible();
@@ -4514,7 +4514,7 @@ test.describe('G · referential integrity', () => {
     ).toHaveCount(0);
     const confirmBox = adminPage.getByRole('checkbox', { name: /reassign these requests/ });
     await expect(confirmBox, 'the confirmation must be ticked to go on').toHaveAttribute('required', '');
-    await adminPage.goto('/users');
+    await adminPage.goto(`/users?q=${encodeURIComponent(approver.subject.email)}`);
     await expect(statusPill, 'the approver is still active: the warning saved nothing').toHaveText('Active');
 
     // Confirm it this time.
@@ -4833,17 +4833,16 @@ test.describe('G · referential integrity', () => {
   }) => {
     const subject = await asRole(adminPage, browser, runId, ['Requester'], `atomic-${runId}`);
 
-    await adminPage.goto('/users');
+    await adminPage.goto(`/users?q=${encodeURIComponent(subject.subject.email)}`);
     const row = adminPage.locator('tr', { hasText: subject.subject.email });
     await expect(
       row.locator('td[data-label="Roles"] .pill'),
       'the subject starts as exactly a Requester'
     ).toHaveText('Requester');
 
-    // The user's id is not in the table row — it is in that user's own edit
-    // sheet, which the Edit button names through `data-open="user-<id>"`.
-    const opener = await row.getByRole('button', { name: 'Edit' }).getAttribute('data-open');
-    const userID = opener!.replace('user-', '');
+    // The user's id is not shown in the table row — the Edit button's form
+    // asks for that user's sheet with it (`edit=<id>`).
+    const userID = (await row.locator('input[name="edit"]').getAttribute('value'))!;
     expect(userID, 'the row names its own edit sheet, and the sheet is named for the user id').toMatch(/^\d+$/);
 
     // A save that renames AND assigns a role id that does not exist. The role
@@ -4866,7 +4865,7 @@ test.describe('G · referential integrity', () => {
     expect(refused.body, 'and names the role it could not find').toMatch(/unknown role 99999999/i);
 
     // The refusal is total. Neither half of the POST happened.
-    await adminPage.goto('/users');
+    await adminPage.goto(`/users?q=${encodeURIComponent(subject.subject.email)}`);
     const after = adminPage.locator('tr', { hasText: subject.subject.email });
     await expect(
       after.locator('td[data-label="Name"]'),
@@ -4896,7 +4895,7 @@ test.describe('G · referential integrity', () => {
       default_approver_id: '0'
     });
     expect(saved.status, 'a save with a role that exists succeeds').toBe(303);
-    await adminPage.goto('/users');
+    await adminPage.goto(`/users?q=${encodeURIComponent(subject.subject.email)}`);
     const applied = adminPage.locator('tr', { hasText: subject.subject.email });
     await expect(applied.locator('td[data-label="Name"]'), 'the rename lands').toHaveText(renamed);
     await expect(
@@ -5086,7 +5085,7 @@ test.describe('G · referential integrity', () => {
 
     // Nothing was written, and for the right reason: the refusal happens
     // before the hash rather than inside it.
-    await adminPage.goto('/users');
+    await adminPage.goto(`/users?q=${encodeURIComponent(email)}`);
     await expect(
       adminPage.locator('tr', { hasText: email }),
       'no user is created by a refused password'
