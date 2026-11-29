@@ -469,6 +469,7 @@ func (a *App) vendorRelated(w http.ResponseWriter, r *http.Request) {
 		data.Audit = page.Entries
 		data.Page.Truncated = page.Truncated
 		data.Page.Total = page.Total
+		data.Page.Offset = page.Offset // an offset past the end shows the last page
 	}
 	if err != nil {
 		a.respondStoreError(w, r, err)
