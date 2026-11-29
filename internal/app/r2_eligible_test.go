@@ -318,7 +318,7 @@ func TestR2EligibleUsersTableFlagsADefaultApproverWhoCannotApprove(t *testing.T)
 	}
 	s.loginAdmin()
 	// Review 1: the edit sheet's hint names the scope rule too.
-	mustContain(t, "approver hint", s.get("/users"), "Only active users who can approve requests and see the requests sent to them are offered.")
+	mustContain(t, "approver hint", s.get(fmt.Sprintf("/users?edit=%d", requester.ID)), "Only active users who can approve requests and see the requests sent to them are offered.")
 	// Positive control: an active approver is not flagged.
 	mustContain(t, "active approver", row(), "Kavita Rao")
 	mustNotContain(t, "active approver", row(), flag)

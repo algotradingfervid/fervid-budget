@@ -192,7 +192,7 @@ func planShape(plan []string) (correlated, materialized int) {
 // PERF-01, by shape rather than by clock: "Paid this year" must be totalled
 // once (vendor_paid materialised once), never as a subquery run per vendor
 // row. The viewer sees payments but not requests, so the open-requests count
-// (an indexed per-row subquery, by design) is not in the plan. The old
+// (vendor_open, grouped once) is not in the plan. The old
 // per-vendor query is checked as a control, so the test is known to tell the
 // two shapes apart on any machine.
 func TestR1VendListVendorsPlanTotalsPaymentsOnce(t *testing.T) {

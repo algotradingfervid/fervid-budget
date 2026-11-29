@@ -4,7 +4,9 @@ package app
 // approver, and creating or editing one user.
 
 import (
+	"errors"
 	"net/http"
+	"strings"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/store"
@@ -26,19 +28,22 @@ type newUserForm struct {
 // ceiling refuses.
 const userCeilingRefusal = "You can only manage users whose roles are all within your own permissions. The Admin role is given and changed by an administrator."
 
-// users shows the users screen. ?edit={id} serves that user's edit sheet
-// open with its approver list filled in, which is where the Edit button goes
-// when JavaScript is off (R2-18), for a reader who may edit users. An id that
-// is not a listed user opens nothing.
+// users shows a page of the users screen. ?edit={id} serves that user's edit
+// sheet open with its approver list filled in, for a reader who may edit
+// users; every Edit button goes there, with or without JavaScript. Only that
+// one sheet is drawn: one per row made the page grow by about 3 KB a user
+// (PERF-08). An id that is not a user opens nothing.
 func (a *App) users(w http.ResponseWriter, r *http.Request) {
-	data, err := a.usersPageData(r)
+	editID := int64(0)
+	if a.auth.Can(auth.CurrentUser(r), "user", "edit") {
+		editID = parseID(r.URL.Query().Get("edit"))
+	}
+	data, err := a.usersPageData(r, editID)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	if a.auth.Can(auth.CurrentUser(r), "user", "edit") {
-		data.EditUser.ID = parseID(r.URL.Query().Get("edit"))
-	}
+	data.EditUser.ID = editID
 	a.render(w, r, "users", data)
 }
 
@@ -59,7 +64,7 @@ type editUserForm struct {
 // user drawer still open, so the admin can correct the form instead of losing
 // it on an error page.
 func (a *App) refuseNewUser(w http.ResponseWriter, r *http.Request, status int, message string, roleIDs []int64) {
-	data, err := a.usersPageData(r)
+	data, err := a.usersPageData(r, 0)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -72,7 +77,7 @@ func (a *App) refuseNewUser(w http.ResponseWriter, r *http.Request, status int, 
 // refuseUserEdit answers a refused edit with the users screen and that user's
 // edit sheet open again with the reason and what was posted.
 func (a *App) refuseUserEdit(w http.ResponseWriter, r *http.Request, status int, message string, id int64, roleIDs []int64) {
-	data, err := a.usersPageData(r)
+	data, err := a.usersPageData(r, id)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -98,10 +103,19 @@ func idSet(ids []int64) map[int64]bool {
 	return set
 }
 
-// usersPageData is the users screen's data: every user, every role, the
-// roles each user holds, and the people who can be chosen as an approver.
-func (a *App) usersPageData(r *http.Request) (PageData, error) {
-	users, err := a.st.ListUsers(r.Context())
+// userPageSize is how many users one page of the users screen lists.
+const userPageSize = 100
+
+// usersPageData is the users screen's data: one page of the users whose name
+// or email holds q, from offset (both read from the query string or from the
+// posted sheet, so a refused save shows the same list), and how many match in
+// all; every role and the roles each user holds; the people who can be chosen
+// as an approver; the names of the shown default approvers; and user editID's
+// edit sheet, if there is such a user.
+func (a *App) usersPageData(r *http.Request, editID int64) (PageData, error) {
+	query := strings.TrimSpace(r.FormValue("q"))
+	offset := max(int(parseID(r.FormValue("offset"))), 0)
+	users, total, err := a.st.ListUsersPage(r.Context(), store.UserListOptions{Query: query, Limit: userPageSize, Offset: offset})
 	if err != nil {
 		return PageData{}, err
 	}
@@ -117,13 +131,43 @@ func (a *App) usersPageData(r *http.Request) (PageData, error) {
 	if err != nil {
 		return PageData{}, err
 	}
-	names := make(map[int64]string, len(users))
-	for _, u := range users {
+	var sheet []store.User
+	if editID > 0 {
+		switch u, err := a.st.UserByID(r.Context(), editID); {
+		case err == nil:
+			sheet = append(sheet, u)
+		case !errors.Is(err, store.ErrNotFound):
+			return PageData{}, err
+		}
+	}
+	// A default approver shown on the page, or posted by a refused save, is
+	// named from the approver list, or looked up when they can no longer
+	// approve, which is rare.
+	names := make(map[int64]string, len(approvers))
+	for _, u := range approvers {
 		names[u.ID] = u.Name
+	}
+	ids := []int64{parseID(r.PostFormValue("default_approver_id"))}
+	for _, u := range append(append([]store.User(nil), users...), sheet...) {
+		ids = append(ids, u.DefaultApproverID)
+	}
+	for _, id := range ids {
+		if id == 0 || names[id] != "" {
+			continue
+		}
+		switch approver, err := a.st.UserByID(r.Context(), id); {
+		case err == nil:
+			names[id] = approver.Name
+		case !errors.Is(err, store.ErrNotFound):
+			return PageData{}, err
+		}
 	}
 	return PageData{
 		Title:         "Users",
 		Users:         users,
+		Query:         query,
+		Page:          store.RequestPage{Offset: offset, Limit: userPageSize, Total: total, Truncated: offset+len(users) < total},
+		EditSheet:     sheet,
 		AllRoles:      roles,
 		UserRoleIDs:   assigned,
 		Approvers:     approvers,

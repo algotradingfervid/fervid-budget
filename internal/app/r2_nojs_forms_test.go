@@ -172,9 +172,7 @@ func TestR2NojsUserEditKeepsAnIneligibleApprover(t *testing.T) {
 	}
 	s.loginAdmin()
 
-	page := s.get("/users")
-	mustContain(t, "the JS list's marker", page, `data-chosen-name="Nojs Former"`)
-	page = s.get(fmt.Sprintf("/users?edit=%d", subject.ID))
+	page := s.get(fmt.Sprintf("/users?edit=%d", subject.ID))
 	mustContain(t, "the served sheet", page,
 		fmt.Sprintf(`<option value="%d" selected>Nojs Former (can't approve now)</option>`, former.ID))
 

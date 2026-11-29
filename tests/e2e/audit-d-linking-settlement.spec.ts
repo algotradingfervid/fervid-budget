@@ -125,13 +125,12 @@ async function headIds(page: Page): Promise<Map<string, string>> {
   return out;
 }
 
-/** The user id behind an email, read off the edit overlay's own DOM id. */
+/** The user id behind an email, read off the Edit button's `edit` field. */
 async function userIdByEmail(adminPage: Page, email: string): Promise<string> {
-  await adminPage.goto('/users');
-  const overlay = adminPage.locator(`.overlay:has(input[name="email"][value="${email}"])`);
-  const domId = await overlay.getAttribute('id');
-  expect(domId, `no user overlay for ${email}`).toBeTruthy();
-  return domId!.replace('user-', '');
+  await adminPage.goto(`/users?q=${encodeURIComponent(email)}`);
+  const id = await adminPage.locator('tr', { hasText: email }).locator('input[name="edit"]').getAttribute('value');
+  expect(id, `no users row for ${email}`).toBeTruthy();
+  return id!;
 }
 
 /**

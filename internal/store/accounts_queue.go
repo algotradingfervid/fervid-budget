@@ -983,7 +983,17 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 	// title and paid amount as the request's own screen. Choosing first keeps
 	// the sort small: sorting the full rows of a long tab (the Paid tab holds
 	// most of the database) costs seconds.
-	q = requestSelect + ` WHERE r.id IN (SELECT r.id` + q + order + ` LIMIT ? OFFSET ?)` + order
+	//
+	// The Paid tab with the whole company in scope reads its page in order
+	// from idx_requests_paid_order and stops after one page; left to itself
+	// SQLite picks idx_requests_status and sorts every paid request (PERF-08).
+	// A narrower scope sorts only the reader's own rows, which is cheaper than
+	// walking everyone's.
+	page := q
+	if opts.Status == "paid" && opts.Scope == ScopeAll {
+		page = strings.Replace(q, ` FROM payment_requests r`, ` FROM payment_requests r INDEXED BY idx_requests_paid_order`, 1)
+	}
+	q = requestSelect + ` WHERE r.id IN (SELECT r.id` + page + order + ` LIMIT ? OFFSET ?)` + order
 	args = append(args, limit, out.Offset)
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {

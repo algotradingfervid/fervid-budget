@@ -172,7 +172,7 @@ func requestParty(t *testing.T, s *Store) (requester User, managerID int64) {
 func TestR1MonthPlansAndGridMatchTheOldPerMonthFigures(t *testing.T) {
 	s := figuresFixture(t)
 	ctx := context.Background()
-	plans, err := s.ListMonthPlans(ctx)
+	plans, _, err := s.ListMonthPlans(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

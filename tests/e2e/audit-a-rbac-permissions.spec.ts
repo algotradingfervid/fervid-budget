@@ -1383,7 +1383,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     });
     expect(probe.status, 'POST /users is gated on user:edit, which a Requester does not hold').toBe(403);
     // Reproduced a second way: the victim's name is unchanged.
-    await W.adminPage.goto('/users');
+    await W.adminPage.goto(`/users?q=${encodeURIComponent(W.m2.subject.email)}`);
     await expect(
       W.adminPage.locator('tr', { hasText: W.m2.subject.email }),
       'and the victim row still carries its own name'
@@ -1627,7 +1627,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
       const before = await probeGet(session.page, '/users');
       expect(before.status, 'the subject starts as a working administrator').toBe(200);
 
-      await W.adminPage.goto('/users');
+      await W.adminPage.goto(`/users?q=${encodeURIComponent(subject.email)}`);
       await W.adminPage.locator('tr', { hasText: subject.email }).getByRole('button', { name: 'Edit' }).click();
       const sheet = W.adminPage.locator('.overlay:not([hidden])');
       await sheet.getByRole('checkbox', { name: 'Active' }).uncheck();
@@ -1930,7 +1930,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
         'the control is offered and its POST is honoured, because the route asks for the verb it renders'
       ).toBe(303);
       // Reproduced a second way: the user really exists.
-      await W.adminPage.goto('/users');
+      await W.adminPage.goto(`/users?q=${encodeURIComponent(created)}`);
       await expect(
         W.adminPage.locator('tr', { hasText: created }),
         'and the row is on the users screen'
@@ -1945,7 +1945,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
       });
       expect(edit.status, 'while editing an existing user needs user:edit, which this role does not hold').toBe(403);
       expect(edit.body.includes(GATE_REFUSAL), 'and says so in the permission gate’s own words').toBe(true);
-      await W.adminPage.goto('/users');
+      await W.adminPage.goto(`/users?q=${encodeURIComponent(W.m2.subject.email)}`);
       await expect(
         W.adminPage.locator('tr', { hasText: W.m2.subject.email }),
         'and the victim row still carries its own name'
@@ -2656,7 +2656,7 @@ async function grantMatrix(
 
 /** setExactRoles, but for role labels that are not the four system names. */
 async function setRolesByLabel(page: Page, email: string, labels: RegExp[]) {
-  await page.goto('/users');
+  await page.goto(`/users?q=${encodeURIComponent(email)}`);
   await page.locator('tr', { hasText: email }).getByRole('button', { name: 'Edit' }).click();
   const edit = page.locator('.overlay:not([hidden])');
   await expect(edit).toBeVisible();
@@ -2671,13 +2671,14 @@ async function setRolesByLabel(page: Page, email: string, labels: RegExp[]) {
 }
 
 async function userIdOf(page: Page, email: string): Promise<string> {
-  await page.goto('/users');
+  await page.goto(`/users?q=${encodeURIComponent(email)}`);
+  // The Edit button's form asks for /users?edit={id} (PERF-08).
   const attr = await page
     .locator('tr', { hasText: email })
-    .locator('button[data-open^="user-"]')
+    .locator('input[name="edit"]')
     .first()
-    .getAttribute('data-open');
-  const id = /user-(\d+)/.exec(attr ?? '')?.[1];
+    .getAttribute('value');
+  const id = /^(\d+)$/.exec(attr ?? '')?.[1];
   if (!id) throw new Error(`no user row for ${email}`);
   return id;
 }

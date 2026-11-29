@@ -97,6 +97,8 @@ type migration struct {
 //	    the approver (R3 ACCOUNTS-Q3)
 //	v38 request_search, an FTS5 trigram index over what the request list
 //	    searches, kept by triggers and back-filled (R3-14, PERF-03)
+//	v39 partial index payment_requests(approved_at, id) over the paid
+//	    statuses, the Accounts "Paid" tab's order (R3 PERF-08)
 //	v40 payment_requests.reminder_wait_from, so an edit, a reassignment or a
 //	    send-back restarts the reminder wait (R3 JOB-01); and the
 //	    record-approval reminder rule (R3 JOB-07)
@@ -449,6 +451,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 36, Name: "vendor_name_key", Up: upVendorNameKey},
 	{Version: 37, Name: "balance_closed_notification", Up: upBalanceClosedNotification},
 	{Version: 38, Name: "request_search_index", Up: upRequestSearch},
+	{Version: 39, Name: "requests_paid_order_index", Up: upRequestsPaidOrderIndex},
 	{Version: 40, Name: "reminder_wait_from", Up: upReminderWait},
 	{Version: 41, Name: "mail_outbox_dropped", Up: upMailOutboxDropped},
 	{Version: 42, Name: "clean_request_payees", Up: upCleanRequestPayees},
@@ -539,6 +542,16 @@ END;
 CREATE TRIGGER request_search_requester_name AFTER UPDATE OF name ON users WHEN OLD.name IS NOT NEW.name BEGIN
  UPDATE request_search SET requester=NEW.name WHERE rowid IN (SELECT id FROM payment_requests WHERE requester_id=NEW.id);
 END;`)
+	return err
+}
+
+// upRequestsPaidOrderIndex is migration v39, safe to re-run. The Accounts
+// "Paid" tab lists the paid requests newest approval first; this index holds
+// them in that order, so a page reads one page of rows instead of sorting
+// every paid request. Its WHERE must stay the tab's status filter word for word, or SQLite
+// cannot use it.
+func upRequestsPaidOrderIndex(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_paid_order ON payment_requests(approved_at, id) WHERE status IN ('completed','completed_partial')`)
 	return err
 }
 

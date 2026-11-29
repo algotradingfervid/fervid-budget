@@ -24,21 +24,21 @@ func TestR2NojsUserEditSheetServedOpenWithApprovers(t *testing.T) {
 	mustContain(t, "the edited user's sheet", body,
 		fmt.Sprintf(`<div class="overlay" id="user-%d" data-open-on-load>`, subject.ID),
 		fmt.Sprintf(`<option value="%d" selected>Nojs Approver</option>`, approver.ID),
-		`data-filled="1"`,
 		// Its Cancel goes back to the plain page.
 		fmt.Sprintf(`<a class="btn outline" href="/users" data-close="user-%d">Cancel</a>`, subject.ID))
 	// The user is never offered as their own approver.
 	sheet := body[strings.Index(body, fmt.Sprintf(`id="user-%d"`, subject.ID)):]
 	sheet = sheet[:strings.Index(sheet, "</select>")]
 	mustNotContain(t, "the edited user's approver list", sheet, fmt.Sprintf(`<option value="%d"`, subject.ID))
-	// Every other sheet stays closed and unfilled: one list per page.
-	mustContain(t, "another user's sheet", body, fmt.Sprintf(`<div class="overlay" id="user-%d" hidden>`, other.ID))
-	if n := strings.Count(body, `data-filled="1"`); n != 1 {
+	// No other user's sheet is drawn (PERF-08): one list per page.
+	mustNotContain(t, "another user's sheet", body, fmt.Sprintf(`id="user-%d"`, other.ID))
+	if n := strings.Count(body, `name="default_approver_id"`); n != 1 {
 		t.Fatalf("%d sheets carry a filled approver list, want 1", n)
 	}
 
-	// Positive control: the plain page serves every sheet closed.
+	// Positive control: the plain page draws no edit sheet, and each Edit
+	// button asks for its own user's.
 	plain := s.get("/users")
-	mustContain(t, "the plain users screen", plain, fmt.Sprintf(`<div class="overlay" id="user-%d" hidden>`, subject.ID))
-	mustNotContain(t, "the plain users screen", plain, `data-filled="1"`, `data-open-on-load>`)
+	mustNotContain(t, "the plain users screen", plain, fmt.Sprintf(`id="user-%d"`, subject.ID), `name="default_approver_id"`, `data-open-on-load>`)
+	mustContain(t, "the plain users screen", plain, fmt.Sprintf(`<input type="hidden" name="edit" value="%d">`, subject.ID))
 }

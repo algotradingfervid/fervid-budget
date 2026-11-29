@@ -375,7 +375,7 @@ func TestCreateMonthPlanCopiesOnlyActiveHeads(t *testing.T) {
 		t.Fatalf("retired head copied into new month, err=%v", err)
 	}
 
-	plans, err := s.ListMonthPlans(ctx)
+	plans, _, err := s.ListMonthPlans(ctx, 0)
 	if err != nil {
 		t.Fatalf("ListMonthPlans: %v", err)
 	}

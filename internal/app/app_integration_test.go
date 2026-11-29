@@ -980,9 +980,9 @@ func TestUsersScreenAssignsMultipleRoles(t *testing.T) {
 		}
 	}
 
-	// The users page is the approved t-cards table with a role chip per role and
-	// an editing sheet holding the role checklines.
-	body := s.get("/users")
+	// The users page is the approved t-cards table with a role chip per role,
+	// and the editing sheet its Edit button asks for holds the role checklines.
+	body := s.get(fmt.Sprintf("/users?edit=%d", s.admin().ID))
 	mustContain(t, "users page approved markup", body,
 		`class="t-cards"`, `class="t-lead" data-label="Name"`, `data-label="Email"`,
 		`data-label="Roles"`, `data-label="Default approver"`, `data-label="Status"`,
