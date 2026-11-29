@@ -66,6 +66,10 @@ type Vendor struct {
 	PaidTotalVisible    bool
 	RequestTotalVisible bool
 	OpenRequests        int
+
+	// Revision is the revision the vendor's form carries (vendorRevision);
+	// only Vendor fills it in.
+	Revision string
 }
 
 // VendorBank is the restricted block. Default payment mode and payment terms
@@ -120,6 +124,11 @@ type VendorInput struct {
 	Notes string
 
 	Bank *VendorBank
+
+	// Revision is the vendor's form revision as the form was drawn
+	// (Vendor.Revision); UpdateVendor refuses a form older than the vendor
+	// (ruling R4-3). Blank is not checked.
+	Revision string
 }
 
 // The allowed values of VendorInput.VendorType and VendorInput.Status.
@@ -249,11 +258,14 @@ func scanVendor(scanner rowScanner, withBank, withTotals bool, extra ...any) (Ve
 	return v, nil
 }
 
-// Vendor returns one vendor as the caller is entitled to see it.
+// Vendor returns one vendor as the caller is entitled to see it, with the
+// revision its form carries for this caller.
 func (s *Store) Vendor(ctx context.Context, id int64, perms PermissionSet) (Vendor, error) {
 	withBank := canSeeBank(perms)
 	row := s.db.QueryRowContext(ctx, `SELECT `+vendorSelect(withBank)+` FROM vendors WHERE id=?`, id)
-	return scanVendor(row, withBank, false)
+	v, err := scanVendor(row, withBank, false)
+	v.Revision = vendorRevision(v)
+	return v, err
 }
 
 // ListVendors is one page of the list screen: opt.Limit rows (300 when unset)
@@ -818,6 +830,17 @@ func (s *Store) UpdateVendor(ctx context.Context, actor User, id int64, in Vendo
 		return err
 	}
 	before := vendorAuditPayload(vendorAuditInput(beforeVendor), false)
+	// The form's revision is checked as its reader saw the vendor: with the
+	// bank block only when they may see it.
+	if in.Revision != "" {
+		seen, err := scanVendor(tx.QueryRowContext(ctx, `SELECT `+vendorSelect(canSeeBank(perms))+` FROM vendors WHERE id=?`, id), canSeeBank(perms), false)
+		if err != nil {
+			return err
+		}
+		if err := requireFormRevision("vendor", in.Revision, vendorRevision(seen)); err != nil {
+			return err
+		}
+	}
 	bankChanged := bankTouched && normalizedVendorBank(*in.Bank) != normalizedVendorBank(*beforeVendor.Bank)
 	if err := vendorNameTaken(ctx, tx, in.Name, id); err != nil {
 		return err

@@ -104,7 +104,9 @@ func (a *App) viewableOpenRequests(r *http.Request, open []store.OpenRequest) []
 // projectRetirementNeedsConfirm reports whether projectSave must stop and ask
 // (having shown the confirmation page). It asks only when an active project is
 // being retired, not yet confirmed, and requests that can still be paid are
-// filed under it: a payment needs an active project.
+// paid against one of its heads or have a split line on it: a payment against
+// a head needs the head's project to be active. Requests not charged to a
+// head in it are not affected and not listed (ADM-05).
 func (a *App) projectRetirementNeedsConfirm(w http.ResponseWriter, r *http.Request, id int64) (bool, error) {
 	if id == 0 || r.FormValue("active") == "on" || r.FormValue("confirm") == "on" {
 		return false, nil
@@ -117,10 +119,14 @@ func (a *App) projectRetirementNeedsConfirm(w http.ResponseWriter, r *http.Reque
 	if err != nil || open.Total == 0 {
 		return false, err
 	}
+	consequence := "Each is paid against a head in this project, so none of them can be paid while the project is inactive. Reactivate the project to pay them."
+	if open.Total == 1 {
+		consequence = "It is paid against a head in this project, so it cannot be paid while the project is inactive. Reactivate the project to pay it."
+	}
 	a.confirmDeactivation(w, r, DeactivationConfirm{
 		Heading:       "Deactivate " + r.FormValue("name") + "?",
 		Lead:          fmt.Sprintf("%s still %s.", countRequests(open.Total, "is", "are"), filedUnder("project", open.Rows)),
-		Consequence:   "A payment needs an active project, so none of these can be paid while it is inactive. Reactivate the project to pay them.",
+		Consequence:   consequence + " Requests not charged to a head in this project can still be paid, so they are not listed.",
 		ConfirmText:   "I understand these requests cannot be paid until the project is active again",
 		Action:        "/projects",
 		Back:          "/projects",

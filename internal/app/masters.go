@@ -54,7 +54,7 @@ func (a *App) projectSave(w http.ResponseWriter, r *http.Request) {
 	form := postedMasterForm(r, id)
 	err := form.orderErr
 	if err == nil {
-		_, err = a.st.UpsertProject(r.Context(), id, form.Name, form.Active, form.SortOrder, auth.CurrentUser(r))
+		_, err = a.st.UpsertProjectAtRevision(r.Context(), id, form.Revision, form.Name, form.Active, form.SortOrder, auth.CurrentUser(r))
 	}
 	if err != nil {
 		if !correctable(err) {
@@ -68,7 +68,7 @@ func (a *App) projectSave(w http.ResponseWriter, r *http.Request) {
 		}
 		for i := range projects {
 			if projects[i].ID == id {
-				projects[i].Name, projects[i].Active, projects[i].SortOrder = form.Name, form.Active, form.SortOrder
+				projects[i].Name, projects[i].Active, projects[i].SortOrder, projects[i].Revision = form.Name, form.Active, form.SortOrder, form.Revision
 			}
 		}
 		pageError := form.refusal(err, "A project with this name already exists. Choose a different name.")
@@ -82,9 +82,12 @@ func (a *App) projectSave(w http.ResponseWriter, r *http.Request) {
 // screen with the values typed. ID 0 is the Add form; any other id is that
 // row, whose values the handler puts back into the list. NameError and
 // OrderError are set only when that field was refused; other reasons are a
-// form-level alert. Order is the order exactly as typed.
+// form-level alert. Order is the order exactly as typed. Revision is the
+// row's revision as posted: a refused row keeps it, so a row older than the
+// record stays refused until the page is reloaded (ruling R4-3).
 type masterForm struct {
 	ID         int64
+	Revision   string
 	ProjectID  int64
 	Name       string
 	DueDay     string
@@ -102,7 +105,7 @@ type masterForm struct {
 func postedMasterForm(r *http.Request, id int64) masterForm {
 	order := r.FormValue("sort_order")
 	sortOrder, err := parseSortOrder(order)
-	return masterForm{ID: id, ProjectID: parseID(r.FormValue("project_id")), Name: r.FormValue("name"),
+	return masterForm{ID: id, Revision: r.FormValue("revision"), ProjectID: parseID(r.FormValue("project_id")), Name: r.FormValue("name"),
 		DueDay: r.FormValue("due_day"), SortOrder: sortOrder, Order: order, Active: r.FormValue("active") == "on", orderErr: err}
 }
 
@@ -203,7 +206,7 @@ func (a *App) headSave(w http.ResponseWriter, r *http.Request) {
 	form := postedMasterForm(r, id)
 	err := form.orderErr
 	if err == nil {
-		_, err = a.st.UpsertHead(r.Context(), id, form.ProjectID, form.Name, form.DueDay, form.Active, form.SortOrder, auth.CurrentUser(r))
+		_, err = a.st.UpsertHeadAtRevision(r.Context(), id, form.Revision, form.ProjectID, form.Name, form.DueDay, form.Active, form.SortOrder, auth.CurrentUser(r))
 	}
 	if err != nil {
 		if !correctable(err) {
@@ -217,7 +220,7 @@ func (a *App) headSave(w http.ResponseWriter, r *http.Request) {
 		}
 		for i := range data.Heads {
 			if h := &data.Heads[i]; h.ID == id {
-				h.ProjectID, h.Name, h.DueDay, h.Active, h.SortOrder = form.ProjectID, form.Name, form.DueDay, form.Active, form.SortOrder
+				h.ProjectID, h.Name, h.DueDay, h.Active, h.SortOrder, h.Revision = form.ProjectID, form.Name, form.DueDay, form.Active, form.SortOrder, form.Revision
 			}
 		}
 		data.Error = form.refusal(err, "A head with this name already exists in this project. Choose a different name.")
