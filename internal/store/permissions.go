@@ -50,6 +50,9 @@ type Role struct {
 	IsSystem    bool
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	// Revision is the RoleRevision the Roles screen's form carries; the
+	// screen sets it, and reads leave it blank.
+	Revision string
 }
 
 // ScopeGrant limits which rows of a scoped resource (request or payment) a role
@@ -315,11 +318,27 @@ func (s *Store) UpdateRole(ctx context.Context, actor User, id int64, name, desc
 // whole grant and scope set, in one transaction, so that a refusal of either
 // part (the role ceiling, an unknown grant or scope) changes nothing at all.
 func (s *Store) SaveRole(ctx context.Context, actor User, id int64, name, description string, grants []Grant, scopes []ScopeGrant) error {
+	return s.SaveRoleAtRevision(ctx, actor, id, "", name, description, grants, scopes)
+}
+
+// SaveRoleAtRevision is SaveRole for a form drawn at revision (RoleRevision):
+// a form older than the role is refused and nothing is saved (ruling R4-3).
+// A blank revision is not checked.
+func (s *Store) SaveRoleAtRevision(ctx context.Context, actor User, id int64, revision, name, description string, grants []Grant, scopes []ScopeGrant) error {
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if revision != "" {
+		current, err := roleRevisionQ(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := requireFormRevision("role", revision, current); err != nil {
+			return err
+		}
+	}
 	if err := updateRoleTx(ctx, tx, actor, id, name, description); err != nil {
 		return err
 	}

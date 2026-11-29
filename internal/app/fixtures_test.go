@@ -440,7 +440,9 @@ func seedRecoverable(t *testing.T, s *appTestServer, headID int64, number, code,
 		"recoverable_category": code, "recoverable_category_id": categoryIDByCode(t, s, code),
 		"head_id": headID, "amount": amount, "purpose": "Inter-corporate deposit", "counterparty": counterparty,
 		"expected_return_date": expectedReturn, "repayment_notes": "Recover on maturity",
-		"requester_id": admin.ID, "manager_id": admin.ID,
+		// Raised by a stand-in, so the administrator may record its recoveries
+		// (ruling R4-1: nobody records a recovery on a request they raised).
+		"requester_id": s.accountsR3Raiser(), "manager_id": admin.ID,
 		"approved_amount": amount, "approved_by": admin.ID, "approved_at": sqlNow, "submitted_at": sqlNow,
 	})
 	if paidOn != "" {

@@ -60,6 +60,7 @@ func (a *App) rolesPageData(r *http.Request, selected int64) (PageData, error) {
 	if err != nil {
 		return PageData{}, err
 	}
+	role.Revision = store.RoleRevision(role, grants, scopes)
 	sets, err := a.st.UserRoleSets(r.Context())
 	if err != nil {
 		return PageData{}, err
@@ -182,7 +183,7 @@ func (a *App) rolesSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err == nil {
-		err = a.st.SaveRole(r.Context(), auth.CurrentUser(r), roleID, r.FormValue("name"), r.FormValue("description"), grants, scopes)
+		err = a.st.SaveRoleAtRevision(r.Context(), auth.CurrentUser(r), roleID, r.FormValue("revision"), r.FormValue("name"), r.FormValue("description"), grants, scopes)
 	}
 	if err != nil {
 		// A refusal the caller can act on (a name that is taken, blank or too
@@ -206,6 +207,9 @@ func (a *App) rolesSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data.RolePosted = &postedRole{Name: r.FormValue("name"), Description: r.FormValue("description")}
+		// The form keeps the revision it was drawn at, so a form older than
+		// the role stays refused until it is reloaded (ruling R4-3).
+		data.Role.Revision = r.FormValue("revision")
 		data.PermMatrix = buildPermMatrix(grants, scopes)
 		data.Error = message
 		a.renderStatus(w, r, status, "roles", data)

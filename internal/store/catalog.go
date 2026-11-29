@@ -100,6 +100,13 @@ func requireNameFreeTx(ctx context.Context, tx *sql.Tx, kind, name, query string
 // actors is optional: seeding passes none and the audit row then has no actor.
 // It returns the project id.
 func (s *Store) UpsertProject(ctx context.Context, id int64, name string, active bool, sortOrder int, actors ...User) (int64, error) {
+	return s.UpsertProjectAtRevision(ctx, id, "", name, active, sortOrder, actors...)
+}
+
+// UpsertProjectAtRevision is UpsertProject for a Projects screen row drawn at
+// revision (Project.Revision): an update from a row older than the project is
+// refused and nothing is saved (ruling R4-3). A blank revision is not checked.
+func (s *Store) UpsertProjectAtRevision(ctx context.Context, id int64, revision, name string, active bool, sortOrder int, actors ...User) (int64, error) {
 	name = CleanLine(name)
 	if err := checkName("project", name); err != nil {
 		return 0, err
@@ -118,6 +125,15 @@ func (s *Store) UpsertProject(ctx context.Context, id int64, name string, active
 		}
 		if err = json.Unmarshal([]byte(raw), &before); err != nil {
 			return 0, err
+		}
+		if revision != "" {
+			current, err := projectRevisionQ(ctx, tx, id)
+			if err != nil {
+				return 0, err
+			}
+			if err := requireFormRevision("project", revision, current); err != nil {
+				return 0, err
+			}
 		}
 	}
 	if err := requireNameFreeTx(ctx, tx, "project", name, `SELECT name FROM projects WHERE id<>?`, id); err != nil {
@@ -174,6 +190,7 @@ func (s *Store) ListProjects(ctx context.Context, activeOnly bool) ([]Project, e
 			return nil, err
 		}
 		p.Active = active == 1
+		p.Revision = projectRevision(p)
 		out = append(out, p)
 	}
 	return out, rows.Err()
@@ -185,6 +202,13 @@ func (s *Store) ListProjects(ctx context.Context, activeOnly bool) ([]Project, e
 // already under an inactive project still saves there. actors is optional, as
 // for UpsertProject. It returns the head id.
 func (s *Store) UpsertHead(ctx context.Context, id, projectID int64, name, dueDay string, active bool, sortOrder int, actors ...User) (int64, error) {
+	return s.UpsertHeadAtRevision(ctx, id, "", projectID, name, dueDay, active, sortOrder, actors...)
+}
+
+// UpsertHeadAtRevision is UpsertHead for a Heads screen row drawn at revision
+// (Head.Revision): an update from a row older than the head is refused and
+// nothing is saved (ruling R4-3). A blank revision is not checked.
+func (s *Store) UpsertHeadAtRevision(ctx context.Context, id int64, revision string, projectID int64, name, dueDay string, active bool, sortOrder int, actors ...User) (int64, error) {
 	name = CleanLine(name)
 	dueDay = strings.TrimSpace(dueDay)
 	if IsBlank(name) || projectID == 0 {
@@ -210,6 +234,15 @@ func (s *Store) UpsertHead(ctx context.Context, id, projectID int64, name, dueDa
 		}
 		if err = json.Unmarshal([]byte(raw), &before); err != nil {
 			return 0, err
+		}
+		if revision != "" {
+			current, err := headRevisionQ(ctx, tx, id)
+			if err != nil {
+				return 0, err
+			}
+			if err := requireFormRevision("head", revision, current); err != nil {
+				return 0, err
+			}
 		}
 	}
 	var oldParent int64
@@ -286,6 +319,7 @@ type OpenRequest struct {
 	Number      string
 	Title       string
 	Status      string
+	OnHold      bool // with Status, whether it reads "On hold" (ruling R4-12)
 	Amount      int64
 	RequesterID int64
 	ManagerID   int64
@@ -358,8 +392,9 @@ func (s *Store) ProjectIsActive(ctx context.Context, id int64) (bool, error) {
 }
 
 // OpenRequestsForProject lists the requests that retiring the project would
-// leave unpayable, because a payment requires an active head in an active
-// project: those filed under it, and those with a split line on it.
+// leave unpayable, because a payment against a head requires an active head
+// in an active project: those paid against one of its heads, and those with
+// a split line on it.
 func (s *Store) OpenRequestsForProject(ctx context.Context, projectID int64) (OpenRequestList, error) {
 	return s.openRequestsWithSplits(ctx, "project_id", projectID)
 }
@@ -395,14 +430,24 @@ func (s *Store) openRequestsWithSplits(ctx context.Context, column string, id in
 }
 
 // openOnColumnWhere is openRequestsWithSplits' filter (two ? for the id): the
-// open requests filed under the head or project, or with a split line on it.
+// open requests that retiring the head or project leaves unpayable. Those are
+// the ones paid against a head in it, because validatePaymentTx checks the
+// payment's head and its project, and those with a split line on it. A
+// request filed under the project with no head (a recoverable, or a
+// statutory payment outside the budget) is paid with no head, so retiring
+// the project does not stop it and it is not listed (ADM-05).
+//
+// A request's head is always under its project (request validation refuses
+// anything else, and a head with requests cannot move), so "paid against a
+// head in the project" is project_id=? with a head.
+//
 // It is a UNION of two index lookups (v34's idx_requests_head_status or
 // idx_requests_project_status, and idx_request_splits_head or
 // idx_request_splits_project) rather than an OR, which would scan
 // payment_requests.
 func openOnColumnWhere(column string) string {
 	return `status IN (` + headOpenStatuses + `) AND id IN (
-		SELECT id FROM payment_requests WHERE ` + column + `=? AND status IN (` + headOpenStatuses + `)
+		SELECT id FROM payment_requests WHERE ` + column + `=? AND head_id IS NOT NULL AND status IN (` + headOpenStatuses + `)
 		UNION SELECT request_id FROM request_splits WHERE ` + column + `=?)`
 }
 
@@ -454,7 +499,7 @@ func (s *Store) openRequests(ctx context.Context, where string, args ...any) (Op
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests WHERE `+where, args...).Scan(&out.Total); err != nil {
 		return OpenRequestList{}, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, number, COALESCE(NULLIF(short_title,''), purpose), status, COALESCE(approved_amount, amount),
+	rows, err := s.db.QueryContext(ctx, `SELECT id, number, COALESCE(NULLIF(short_title,''), purpose), status, on_hold, COALESCE(approved_amount, amount),
 		requester_id, manager_id
 		FROM payment_requests WHERE `+where+` ORDER BY id LIMIT ?`, append(args, ConfirmListLimit)...)
 	if err != nil {
@@ -463,7 +508,7 @@ func (s *Store) openRequests(ctx context.Context, where string, args ...any) (Op
 	defer rows.Close()
 	for rows.Next() {
 		var o OpenRequest
-		if err := rows.Scan(&o.ID, &o.Number, &o.Title, &o.Status, &o.Amount, &o.RequesterID, &o.ManagerID); err != nil {
+		if err := rows.Scan(&o.ID, &o.Number, &o.Title, &o.Status, &o.OnHold, &o.Amount, &o.RequesterID, &o.ManagerID); err != nil {
 			return OpenRequestList{}, err
 		}
 		out.Rows = append(out.Rows, o)
@@ -493,6 +538,7 @@ func (s *Store) ListHeads(ctx context.Context, activeOnly bool) ([]Head, error) 
 			return nil, err
 		}
 		h.Active = active == 1
+		h.Revision = headRevision(h)
 		out = append(out, h)
 	}
 	return out, rows.Err()

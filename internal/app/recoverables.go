@@ -27,17 +27,7 @@ import (
 func (a *App) recoverablesDashboard(w http.ResponseWriter, r *http.Request) {
 	asOf := time.Now()
 	viewer := a.recoverableViewer(r)
-	metrics, err := a.st.RecoverableMetrics(r.Context(), asOf, viewer)
-	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
-	}
-	byCat, err := a.st.RecoverableRollups(r.Context(), "category", asOf, viewer)
-	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
-	}
-	byCp, err := a.st.RecoverableRollups(r.Context(), "counterparty", asOf, viewer)
+	sum, err := a.st.RecoverableDashboard(r.Context(), asOf, viewer)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -55,9 +45,17 @@ func (a *App) recoverablesDashboard(w http.ResponseWriter, r *http.Request) {
 		ids[c.Name] = c.ID
 	}
 	a.render(w, r, "recoverables_dashboard", PageData{
-		Title: "Recoverable payments", RecMetrics: metrics, ByCategory: byCat, ByCounterparty: byCp,
+		Title: "Recoverable payments", RecMetrics: sum.Metrics, ByCategory: sum.ByCategory, ByCounterparty: sum.ByCounterparty,
 		CategoryIDs: ids,
 	})
+}
+
+// recoverableAgeingLabels are the list's ageing filters, by the names its
+// Ageing select shows. They are also the allow-list recoverableListOptions
+// applies.
+var recoverableAgeingLabels = map[string]string{
+	"outstanding": "Outstanding", "overdue": "Overdue", "due30": "Due in 30 days",
+	"later": "Due later", "unpaid": "Not yet paid", "recovered": "Reconciled",
 }
 
 // recoverableListOptions reads the list filters from the URL, for both the list
@@ -67,9 +65,7 @@ func (a *App) recoverablesDashboard(w http.ResponseWriter, r *http.Request) {
 func (a *App) recoverableListOptions(r *http.Request) store.RecoverableReportOptions {
 	q := r.URL.Query()
 	ageing := q.Get("ageing")
-	switch ageing {
-	case "outstanding", "overdue", "due30", "later", "unpaid", "recovered": // allow-list; anything else means "all"
-	default:
+	if _, ok := recoverableAgeingLabels[ageing]; !ok { // allow-list; anything else means "all"
 		ageing = ""
 	}
 	order := q.Get("order")
@@ -135,19 +131,58 @@ func (a *App) exportRecoverable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := auth.CurrentUser(r)
-	scope := "all live recoverables"
-	if opts.From != "" || opts.To != "" {
-		scope = opts.From + " to " + opts.To
+	scope, err := a.recoverableExportScope(r, opts)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
 	}
 	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export",
 		EntityType: "recoverable_report", Summary: "Exported recoverable payments · " + scope})
 	cells := make([][]string, 0, len(rows))
 	for _, row := range rows {
 		cells = append(cells, []string{csvText(row.Number), csvText(row.Category), csvText(row.Counterparty), csvText(row.Project), csvAmount(row.Amount), csvAmount(row.PaidAmount), csvAmount(row.RecoveredAmount),
-			row.PaidOn, row.ExpectedReturnDate, row.AgeingLabel, csvText(requestStatusText(row.Status)), csvText(row.Requester), csvText(row.RepaymentNotes)})
+			row.PaidOn, row.ExpectedReturnDate, row.AgeingLabel, csvText(heldStatusText(row.Status, row.OnHold)), csvText(row.Requester), csvText(row.RepaymentNotes)})
 	}
 	a.sendCSV(w, r, "recoverables.csv",
 		[]string{"Number", "Category", "Counterparty", "Project", "Outstanding", "Paid out", "Recovered or reconciled", "Paid On", "Expected Return", "Ageing", "Status", "Requester", "Repayment Notes"}, cells)
+}
+
+// recoverableExportScope names, for the export's audit row, every filter the
+// store applied for opts, as it applied it (INT-06): the payment-month range
+// after its validation and swap, the category, the trimmed counterparty, the
+// allow-listed ageing and the trimmed search. Raw parameters the store ignored
+// are left out. With no filter it is "all live recoverables".
+func (a *App) recoverableExportScope(r *http.Request, opts store.RecoverableReportOptions) (string, error) {
+	var parts []string
+	if from, to, ok := opts.PaidMonthRange(); ok {
+		parts = append(parts, from+" to "+to)
+	}
+	if opts.CategoryID > 0 {
+		name := fmt.Sprintf("#%d", opts.CategoryID)
+		cats, err := a.st.ListRecoverableCategories(r.Context(), false)
+		if err != nil {
+			return "", err
+		}
+		for _, c := range cats {
+			if c.ID == opts.CategoryID {
+				name = c.Name
+			}
+		}
+		parts = append(parts, "category "+name)
+	}
+	if cp := strings.TrimSpace(opts.Counterparty); cp != "" {
+		parts = append(parts, "counterparty "+cp)
+	}
+	if label, ok := recoverableAgeingLabels[opts.Ageing]; ok {
+		parts = append(parts, "ageing "+label)
+	}
+	if q := strings.TrimSpace(opts.Query); q != "" {
+		parts = append(parts, fmt.Sprintf("search %q", q))
+	}
+	if len(parts) == 0 {
+		return "all live recoverables", nil
+	}
+	return strings.Join(parts, " · "), nil
 }
 
 // recoverableDetail shows one recoverable.
@@ -237,7 +272,7 @@ func (a *App) renderRecoverableDetail(w http.ResponseWriter, r *http.Request, in
 		notice = "Recovery recorded. The outstanding balance and dated history have been updated."
 	}
 	a.renderStatus(w, r, status, "recoverable_detail", PageData{
-		RecoveryEvents: events, RecoveryInput: input, RecoveryError: recoveryError, CanRecordRecovery: a.auth.Can(u, "payment", "create") && row.Amount > 0, Notice: notice,
+		RecoveryEvents: events, RecoveryInput: input, RecoveryError: recoveryError, CanRecordRecovery: a.auth.Can(u, "payment", "create") && row.Amount > 0 && req.RequesterID != u.ID, Notice: notice,
 		Title: "Recoverable " + req.Number, Request2: req, Recoverable: row,
 		RecPayment: pay, HasPayment: payErr == nil, PaymentAccess: a.readablePayments(r, req, pay), Thread: thread,
 	})

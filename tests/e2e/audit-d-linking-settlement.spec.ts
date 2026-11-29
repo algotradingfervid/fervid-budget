@@ -1720,7 +1720,7 @@ test.describe('D · the settlement preview writes nothing', () => {
       ...(await entryFields(adminPage, request.id))
     });
     expect(probe.status, 'a rejected figure is a bad request').toBe(400);
-    expect(probe.body, 'and the accountant is told what to fix, in the sheet').toContain('enter a valid amount');
+    expect(probe.body.toLowerCase(), 'and the accountant is told what to fix, in the sheet').toContain('enter a valid amount');
     expect(probe.body).toContain('Nothing has been saved');
     expect(probe.body, 'not thrown onto the error page').not.toContain('class="error-code"');
   });
@@ -1816,7 +1816,7 @@ test.describe('D · settlement outcomes', () => {
         ...fields
       });
       expect(probe.status, 'the manager reads this reason when deciding, so it cannot be blank').toBe(400);
-      expect(probe.body).toContain('a reason is required for a partial settlement');
+      expect(probe.body.toLowerCase()).toContain('a reason is required for a partial settlement');
     }
     expect(await statusPill(adminPage, request.id)).toContain(RESERVED);
   });
@@ -1907,7 +1907,7 @@ test.describe('D · settlement outcomes', () => {
 
       const empty = await probePost(page, `/requests/${request.id}/raise-concern`, { comment: '  ' });
       expect(empty.status, 'a concern with nothing in it is not a concern').toBe(400);
-      expect(empty.body).toContain('a concern comment is required');
+      expect(empty.body.toLowerCase()).toContain('a concern comment is required');
 
       await page.goto(`/requests/${request.id}/partial-review`);
       await page.getByRole('button', { name: 'Raise a concern' }).click();
@@ -2228,7 +2228,7 @@ test.describe('D · tampering with the settlement', () => {
     for (const settlement of ['', 'completed', 'SETTLED', 'part', 'refund']) {
       const probe = await probePost(adminPage, '/payments', { ...base, settlement });
       expect(probe.status, `settlement=${JSON.stringify(settlement)} is not in the vocabulary`).toBe(400);
-      expect(probe.body).toContain('choose how the remaining balance should be handled');
+      expect(probe.body.toLowerCase()).toContain('choose how the remaining balance should be handled');
     }
 
     for (const amount of ['0', '0.00', '-100.00', 'not-money', '', '  ', '1e400']) {
@@ -2262,7 +2262,7 @@ test.describe('D · tampering with the settlement', () => {
     for (const paid_on of ['', '2026-13-45', '20-07-2026', 'yesterday']) {
       const probe = await probePost(adminPage, '/payments', { ...base, paid_on });
       expect(probe.status, `paid_on=${JSON.stringify(paid_on)} is not a date`).toBe(400);
-      expect(probe.body).toContain('valid head, date, and positive amount are required');
+      expect(probe.body.toLowerCase()).toContain('valid head, date, and positive amount are required');
     }
 
     // A locked month is the store's other refusal, and it is a conflict rather

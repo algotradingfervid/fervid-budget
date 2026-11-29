@@ -79,7 +79,8 @@ func upRecoveryEvents(tx *sql.Tx) error {
 // request data scope, or not a recoverable at all: the register only knows
 // recoverable requests, and a hidden row must look exactly like a missing one.
 // It is ErrForbidden only when the actor can see the request but lacks the
-// recoverable_report:view grant, or payment:create for a write.
+// recoverable_report:view grant, or payment:create for a write. A write by the
+// person who raised the request is ErrRecoverOwn (ruling R4-1).
 func recoveryAccessTx(ctx context.Context, tx *sql.Tx, actorID, requestID int64, write bool) error {
 	req, ps, err := requestVisibleTx(ctx, tx, actorID, requestID)
 	if err != nil {
@@ -91,8 +92,16 @@ func recoveryAccessTx(ctx context.Context, tx *sql.Tx, actorID, requestID int64,
 	if !ps.Can("recoverable_report", "view") || (write && !ps.Can("payment", "create")) {
 		return ErrForbidden
 	}
+	if write && req.RequesterID == actorID {
+		return ErrRecoverOwn
+	}
 	return nil
 }
+
+// ErrRecoverOwn refuses a recovery recorded by the person who raised the
+// recoverable (ruling R4-1). For an employee advance that person was paid it,
+// so someone else must confirm the money came back or was spent.
+var ErrRecoverOwn = fmt.Errorf("%w: you raised this request, so someone else must record its recoveries", ErrValidation)
 
 // validRecoveryDate reports whether value is a real YYYY-MM-DD date no later
 // than now's calendar day. now is the caller's local time, so a day that has
@@ -130,7 +139,8 @@ func (s *Store) RecordRecovery(ctx context.Context, actor User, requestID int64,
 	if len(utf16.Encode([]rune(in.Reference))) > 240 {
 		return 0, fmt.Errorf("%w: keep the bank or accounting reference within 240 characters", ErrValidation)
 	}
-	if len(utf16.Encode([]rune(in.Note))) > 4000 {
+	// The textarea posts each line break as CRLF but counts it once (INP-05).
+	if len(utf16.Encode([]rune(strings.ReplaceAll(in.Note, "\r\n", "\n")))) > 4000 {
 		return 0, fmt.Errorf("%w: keep the evidence and explanation within 4000 characters", ErrValidation)
 	}
 	if len(in.Token) < 16 || len(in.Token) > 128 {

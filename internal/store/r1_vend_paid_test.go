@@ -199,7 +199,7 @@ func TestR1VendListVendorsPlanTotalsPaymentsOnce(t *testing.T) {
 	s := newTestStore(t)
 	paymentsOnly := NewPermissionSet([]Grant{{"vendor", "view"}, {"payment", "view"}}, []ScopeGrant{{"payment", "all"}})
 	for _, opt := range []VendorListOptions{{}, {Query: "infra"}, {Status: "all"}} {
-		query, args := vendorListQuery(opt, paymentsOnly)
+		query, args := vendorListQuery(opt, paymentsOnly, nil)
 		plan := vendQueryPlan(t, s, query, args...)
 		if correlated, materialized := planShape(plan); correlated != 0 || materialized != 1 {
 			t.Fatalf("opt %+v: %d correlated subqueries, vendor_paid materialised %d times; want 0 and 1. Plan:\n%s",

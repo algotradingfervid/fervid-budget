@@ -25,7 +25,7 @@ export default page({
         [`**Approved, unclaimed**`, `Requests that are approved, unclaimed and not on hold — the only ones you may take. The figure underneath is their remaining approved balance after existing payments.`],
         [`**Reserved by you**`, `Requests you are holding. The line underneath reads \`All recent\` unless one has been open longer than a day, in which case it says how many.`],
         [`**Reserved by others**`, `Requests a colleague is holding. The line underneath reads \`Visible, not yours\`.`],
-        [`**On hold**`, `Approved requests parked with a question. The line underneath reads \`Waiting on the requester\`.`],
+        [`**On hold**`, `Approved requests parked with a question. The line underneath reads \`Waiting on the requester\`, or, once a requester has replied, how many replies are waiting on you.`],
       ],
     ),
 

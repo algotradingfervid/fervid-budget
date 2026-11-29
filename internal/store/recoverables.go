@@ -464,17 +464,7 @@ func recoverableReportFrom(opts RecoverableReportOptions, today string) (string,
 		q += ` AND pr.id=?`
 		args = append(args, opts.RequestID)
 	}
-	if validMonth(opts.From) || validMonth(opts.To) {
-		from, to := opts.From, opts.To
-		if !validMonth(from) {
-			from = to
-		}
-		if !validMonth(to) {
-			to = from
-		}
-		if to < from {
-			from, to = to, from
-		}
+	if from, to, ok := opts.PaidMonthRange(); ok {
 		_, paidBefore := monthBounds(to)
 		q += ` AND EXISTS(SELECT 1 FROM payments fp WHERE fp.request_id=pr.id AND fp.voided_at IS NULL AND fp.paid_on>=? AND fp.paid_on<?)`
 		args = append(args, from, paidBefore)
@@ -518,6 +508,27 @@ func recoverableReportFrom(opts RecoverableReportOptions, today string) (string,
 		args = append(args, needle, needle, needle, needle, needle)
 	}
 	return q, args
+}
+
+// PaidMonthRange is the payment-month range the register filters on for
+// opts: From and To as YYYY-MM, a lone valid month standing for both ends, in
+// order. ok is false when neither is a valid month, and then no range applies.
+// The export's audit row names this range, so it records what was applied.
+func (opts RecoverableReportOptions) PaidMonthRange() (from, to string, ok bool) {
+	from, to = opts.From, opts.To
+	if !validMonth(from) && !validMonth(to) {
+		return "", "", false
+	}
+	if !validMonth(from) {
+		from = to
+	}
+	if !validMonth(to) {
+		to = from
+	}
+	if to < from {
+		from, to = to, from
+	}
+	return from, to, true
 }
 
 // recoverableReportQuery is the register's rows query for opts: the columns
@@ -648,92 +659,95 @@ func (s *Store) recoverableRows(ctx context.Context, opts RecoverableReportOptio
 const recoverablePaidInMonthSQL = `SELECT COALESCE(SUM(py.amount),0),COUNT(*) FROM payments py JOIN payment_requests pr ON pr.id=py.request_id
 	WHERE +py.voided_at IS NULL AND py.paid_on>=? AND py.paid_on<? AND ` + recoverableBaseWhere
 
-// RecoverableMetrics totals the register for the dashboard tiles: the
-// outstanding balance, the part overdue, the part due within 30 days of asOf,
-// and what was paid out on recoverables in asOf's month. It totals, in SQL,
-// the same rows RecoverableReport lists (recoverableReportFrom), so the tiles
-// and the list always agree. Calendar ageing stays independent of an
-// operational payment hold.
-func (s *Store) RecoverableMetrics(ctx context.Context, asOf time.Time, viewer RecoverableViewer) (RecoverableMetrics, error) {
+// RecoverableSummary is what the recoverables dashboard shows: the tiles and
+// the outstanding balances rolled up by category and by counterparty.
+type RecoverableSummary struct {
+	Metrics        RecoverableMetrics
+	ByCategory     []RecoverableRollup
+	ByCounterparty []RecoverableRollup
+}
+
+// RecoverableDashboard totals the register for the dashboard: the outstanding
+// balance, the part overdue, the part due within 30 days of asOf, what was paid
+// out on recoverables in asOf's month, and the outstanding rows grouped by
+// category and by counterparty, largest balance first. The tiles and both
+// roll-ups come from one query that works out each request's balance once
+// (PERF-06), over the rows the "outstanding" list shows (recoverableReportFrom),
+// so the tiles, the roll-ups and the lists they link to always agree. Calendar
+// ageing stays independent of an operational payment hold.
+func (s *Store) RecoverableDashboard(ctx context.Context, asOf time.Time, viewer RecoverableViewer) (RecoverableSummary, error) {
 	if asOf.IsZero() {
 		asOf = time.Now()
 	}
-	var m RecoverableMetrics
-	q, qArgs := recoverableTilesQuery(viewer, asOf.Format("2006-01-02"))
-	err := s.db.QueryRowContext(ctx, q, qArgs...).
-		Scan(&m.OutstandingAmount, &m.OutstandingCount, &m.OverdueAmount, &m.OverdueCount, &m.DueIn30Amount, &m.DueIn30Count)
+	q, qArgs := recoverableDashboardQuery(viewer, asOf.Format("2006-01-02"))
+	rows, err := s.db.QueryContext(ctx, q, qArgs...)
 	if err != nil {
-		return RecoverableMetrics{}, err
+		return RecoverableSummary{}, err
+	}
+	defer rows.Close()
+	var out RecoverableSummary
+	m := &out.Metrics
+	for rows.Next() {
+		var kind int
+		var r RecoverableRollup
+		var overdueCount, due30Count int
+		var due30 int64
+		if err := rows.Scan(&kind, &r.Label, &r.Detail, &r.Count, &r.Outstanding, &r.Overdue, &overdueCount, &due30, &due30Count, &r.Oldest, &r.ExpectedBack); err != nil {
+			return RecoverableSummary{}, err
+		}
+		switch kind {
+		case 0:
+			m.OutstandingAmount, m.OutstandingCount = r.Outstanding, r.Count
+			m.OverdueAmount, m.OverdueCount = r.Overdue, overdueCount
+			m.DueIn30Amount, m.DueIn30Count = due30, due30Count
+		case 1:
+			out.ByCategory = append(out.ByCategory, r)
+		case 2:
+			out.ByCounterparty = append(out.ByCounterparty, r)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return RecoverableSummary{}, err
 	}
 	scope, args := recoverableScope(viewer)
 	monthFrom, monthTo := monthBounds(asOf.Format("2006-01"))
 	args = append([]any{monthFrom, monthTo}, args...)
 	err = s.db.QueryRowContext(ctx, recoverablePaidInMonthSQL+scope, args...).Scan(&m.PaidThisMonthAmount, &m.PaidThisMonthCount)
-	return m, err
-}
-
-// recoverableTilesQuery is the one aggregate behind the outstanding, overdue
-// and due-in-30-days tiles: amounts and counts, in that order, over the rows
-// RecoverableReport lists for viewer, aged against today. It returns a single
-// row however many recoverables match.
-func recoverableTilesQuery(viewer RecoverableViewer, today string) (string, []any) {
-	from, fromArgs := recoverableReportFrom(RecoverableReportOptions{Viewer: viewer}, today)
-	return `SELECT
-		COALESCE(SUM(CASE WHEN amt>0 THEN amt END),0), COUNT(CASE WHEN amt>0 THEN 1 END),
-		COALESCE(SUM(CASE WHEN amt>0 AND ret<>'' AND days<0 THEN amt END),0), COUNT(CASE WHEN amt>0 AND ret<>'' AND days<0 THEN 1 END),
-		COALESCE(SUM(CASE WHEN amt>0 AND ret<>'' AND days BETWEEN 0 AND 30 THEN amt END),0), COUNT(CASE WHEN amt>0 AND ret<>'' AND days BETWEEN 0 AND 30 THEN 1 END)
-		FROM (SELECT ` + recoverableAmount + ` AS amt, COALESCE(pr.expected_return_date,'') AS ret,
-			CAST(julianday(COALESCE(NULLIF(pr.expected_return_date,''),?)) - julianday(?) AS INTEGER) AS days` + from + `)`,
-		append([]any{today, today}, fromArgs...)
-}
-
-// RecoverableRollups groups the outstanding recoverables by "category" or
-// "counterparty", with each group's count, outstanding and overdue amounts, and
-// oldest payment and expected-return dates, largest balance first.
-func (s *Store) RecoverableRollups(ctx context.Context, by string, asOf time.Time, viewer RecoverableViewer) ([]RecoverableRollup, error) {
-	if asOf.IsZero() {
-		asOf = time.Now()
-	}
-	today := asOf.Format("2006-01-02")
-	var label, detail string
-	switch by {
-	case "category":
-		label = `COALESCE(NULLIF(rc.name,''),'Uncategorised')`
-		detail = `''`
-	case "counterparty":
-		label = recoverableCounterparty
-		detail = `COALESCE(GROUP_CONCAT(DISTINCT rc.name),'')`
-	default:
-		return nil, fmt.Errorf("%w: unknown recoverable rollup dimension %q", ErrValidation, by)
-	}
-	// The overdue column counts only paid rows, like the overdue tile: these rows
-	// sit above a Total row read from RecoverableMetrics and must add up to it.
-	scopeClause, scopeArgs := recoverableScope(viewer)
-	args := append([]any{today}, scopeArgs...)
-	rows, err := s.db.QueryContext(ctx, `SELECT `+label+` AS grp, `+detail+`,
-		COUNT(*), COALESCE(SUM(`+recoverableAmount+`),0),
-		COALESCE(SUM(CASE WHEN COALESCE(py.paid_on,'') <> '' AND COALESCE(pr.expected_return_date,'') <> '' AND pr.expected_return_date < ?
-			THEN `+recoverableAmount+` ELSE 0 END),0),
-		COALESCE(MIN(NULLIF(COALESCE(py.paid_on,''),'')),''),
-		COALESCE(MIN(NULLIF(COALESCE(pr.expected_return_date,''),'')),'')
-		FROM payment_requests pr
-		`+recoverableJoins+`
-		LEFT JOIN recoverable_categories rc ON rc.id=pr.recoverable_category_id
-        LEFT JOIN users u ON u.id=pr.requester_id
-		WHERE `+recoverableBaseWhere+scopeClause+` AND (`+recoverableAmount+`)>0
-		GROUP BY grp
-		ORDER BY 4 DESC, grp`, args...)
 	if err != nil {
-		return nil, err
+		return RecoverableSummary{}, err
 	}
-	defer rows.Close()
-	var out []RecoverableRollup
-	for rows.Next() {
-		var r RecoverableRollup
-		if err := rows.Scan(&r.Label, &r.Detail, &r.Count, &r.Outstanding, &r.Overdue, &r.Oldest, &r.ExpectedBack); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return out, nil
+}
+
+// recoverableDashboardQuery is the one query behind RecoverableDashboard. The
+// MATERIALIZED CTE works out each outstanding request's balance and ageing
+// once; three aggregates read it:
+//   - kind 0, always exactly one row: the tiles;
+//   - kind 1: one row per category;
+//   - kind 2: one row per counterparty, grouped without ASCII case as the
+//     list's counterparty filter matches (QUA-04), labelled with the spelling
+//     that sorts first by byte order (MIN), so "PUNE" before "Pune".
+//
+// Columns: kind, label, detail (a counterparty's distinct categories), count,
+// outstanding, overdue amount and count, due-in-30 amount and count, oldest
+// payment date and earliest expected return. Overdue counts paid rows only,
+// like the overdue list; every row here is paid, since its balance is above 0.
+func recoverableDashboardQuery(viewer RecoverableViewer, today string) (string, []any) {
+	from, fromArgs := recoverableReportFrom(RecoverableReportOptions{Viewer: viewer, Ageing: "outstanding"}, today)
+	const overdue = `ret<>'' AND days<0`
+	return `WITH b AS MATERIALIZED (SELECT ` + recoverableAmount + ` AS amt,
+			COALESCE(py.paid_on,'') AS paid, COALESCE(pr.expected_return_date,'') AS ret,
+			CAST(julianday(COALESCE(NULLIF(pr.expected_return_date,''),?)) - julianday(?) AS INTEGER) AS days,
+			COALESCE(NULLIF(rc.name,''),'Uncategorised') AS cat, rc.name AS catname, ` + recoverableCounterparty + ` AS cp` + from + `)
+		SELECT 0, '', '', COUNT(*), COALESCE(SUM(amt),0),
+			COALESCE(SUM(CASE WHEN ` + overdue + ` THEN amt END),0), COUNT(CASE WHEN ` + overdue + ` THEN 1 END),
+			COALESCE(SUM(CASE WHEN ret<>'' AND days BETWEEN 0 AND 30 THEN amt END),0), COUNT(CASE WHEN ret<>'' AND days BETWEEN 0 AND 30 THEN 1 END),
+			'', '' FROM b
+		UNION ALL
+		SELECT 1, cat, '', COUNT(*), SUM(amt), COALESCE(SUM(CASE WHEN ` + overdue + ` THEN amt END),0), 0, 0, 0,
+			COALESCE(MIN(NULLIF(paid,'')),''), COALESCE(MIN(NULLIF(ret,'')),'') FROM b GROUP BY cat
+		UNION ALL
+		SELECT 2, MIN(cp), COALESCE(GROUP_CONCAT(DISTINCT catname),''), COUNT(*), SUM(amt), COALESCE(SUM(CASE WHEN ` + overdue + ` THEN amt END),0), 0, 0, 0,
+			COALESCE(MIN(NULLIF(paid,'')),''), COALESCE(MIN(NULLIF(ret,'')),'') FROM b GROUP BY cp COLLATE NOCASE
+		ORDER BY 1, 5 DESC, 2`, append([]any{today, today}, fromArgs...)
 }

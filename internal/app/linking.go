@@ -207,7 +207,10 @@ type PaidRequestRow struct {
 	Amount     int64
 	PaidOn     string
 	Settlement string
-	Status     string // the request's status: completed | completed_partial | partial_review
+	// Request is the request as it stands now, for its status pill: an
+	// installment leaves it approved with a balance still to pay (USR-01).
+	Request store.Request
+	Voided  bool // the payment itself was voided
 }
 
 // accountsQueue is the Accounts payment queue (/accounts-queue?tab=). An
@@ -232,7 +235,7 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query().Get("q")
 	set, err := a.st.LinkablePaymentRequests(r.Context(), store.LinkableOptions{
-		Scope: a.auth.Scope(u, "request"), ViewerID: u.ID, Status: tab, Query: query,
+		Scope: a.auth.Scope(u, "request"), ViewerID: u.ID, Status: tab, Query: query, ConcernsMine: r.URL.Query().Get("concerns") == "mine",
 		Limit: queuePageSize, Offset: int(parseID(r.URL.Query().Get("offset"))),
 	})
 	if err != nil {
@@ -256,8 +259,9 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 }
 
 // pickerData builds the payment picker (GET /payments/new with no request, and
-// its search fragment): up to 20 requests that can be paid, and the reader's
-// five most recent payments.
+// its search fragment): up to 20 requests that can be paid, those the reader
+// may take first, how many more match, and the reader's five most recent
+// payments.
 func (a *App) pickerData(r *http.Request) (PageData, error) {
 	u := auth.CurrentUser(r)
 	q := r.URL.Query().Get("q")
@@ -271,7 +275,8 @@ func (a *App) pickerData(r *http.Request) (PageData, error) {
 	if err != nil {
 		return PageData{}, err
 	}
-	return PageData{Title: "Record a payment", Linkable: set, RecentPaid: recent, Query: q}, nil
+	return PageData{Title: "Record a payment", Linkable: set, RecentPaid: recent, Query: q,
+		PickerMore: set.Total - len(set.Available) - len(set.Unavailable)}, nil
 }
 
 // recentPaidByActor lists the actor's most recently entered payments that are
@@ -300,7 +305,7 @@ func (a *App) recentPaidByActor(r *http.Request, actorID int64, limit int) ([]Pa
 		out = append(out, PaidRequestRow{
 			PaymentID: p.ID, RequestID: req.ID, Number: req.Number,
 			Payee: p.VendorPayee, Amount: p.Amount, PaidOn: p.PaidOn,
-			Settlement: p.Settlement, Status: req.Status,
+			Settlement: p.Settlement, Request: req, Voided: p.VoidedAt != nil,
 		})
 	}
 	return out, nil
@@ -538,7 +543,7 @@ func (a *App) settlementError(w http.ResponseWriter, r *http.Request, linkedID i
 	}
 	preview := newSettlementPreview(r, req, paid)
 	preview.Settlement, preview.PartialReason = settlement, partialReason
-	a.renderSettlement(w, r, status, req, preview, friendly(cause))
+	a.renderSettlement(w, r, status, req, preview, sentence(friendly(cause)))
 }
 
 // Partial review. When Accounts pays less than was approved, the request waits
@@ -559,7 +564,7 @@ func (a *App) requestPartialReview(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
 		return
 	}
-	pay, err := a.st.PaymentForRequest(r.Context(), req.ID)
+	data, err := a.partialReviewData(r, req)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			a.respondError(w, r, http.StatusNotFound,
@@ -569,15 +574,24 @@ func (a *App) requestPartialReview(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	a.render(w, r, "partial_review", data)
+}
+
+// partialReviewData is the partial-review screen for req: the payment, its
+// documents, the merged history and who raised an open concern (decidedBy). A request with no payment is
+// store.ErrNotFound.
+func (a *App) partialReviewData(r *http.Request, req store.Request) (PageData, error) {
+	pay, err := a.st.PaymentForRequest(r.Context(), req.ID)
+	if err != nil {
+		return PageData{}, err
+	}
 	comments, err := a.st.RequestComments(r.Context(), req.ID)
 	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
+		return PageData{}, err
 	}
 	trail, err := a.mergedTrail(r, req.ID)
 	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
+		return PageData{}, err
 	}
 	// The payment's summary is shown to a party to the request or a reader
 	// who may open the payment; its documents (such as the bank advice) only
@@ -586,18 +600,58 @@ func (a *App) requestPartialReview(w http.ResponseWriter, r *http.Request) {
 	var atts []store.Attachment
 	if access.Open[pay.ID] {
 		if atts, err = a.st.Attachments(r.Context(), pay.ID); err != nil {
-			a.respondStoreError(w, r, err)
-			return
+			return PageData{}, err
 		}
 	}
-	a.render(w, r, "partial_review", PageData{
+	decided, err := a.decidedBy(r.Context(), req)
+	if err != nil {
+		return PageData{}, err
+	}
+	return PageData{
+		DecidedBy:     decided,
 		Title:         "Partial payment " + req.Number,
 		Request2:      req,
 		Payment:       pay,
 		PaymentAccess: access,
 		Attachments:   atts,
 		Trail:         partialTrail(trail, comments),
-	})
+	}, nil
+}
+
+// partialDecision runs one of the approver's partial-review decisions. A
+// validation refusal draws the partial-review screen again (400) with the
+// decision's sheet, or its form, open, what was typed in field kept and the
+// refusal as a sentence inside it (USR-02). A request that has left partial
+// review meanwhile shows as it stands now (renderMovedOn). Any other refusal
+// is the error page, as before.
+func (a *App) partialDecision(w http.ResponseWriter, r *http.Request, sheet, field string, decide func(u store.User, id int64) error) bool {
+	id := pathID(r)
+	err := decide(auth.CurrentUser(r), id)
+	if err == nil {
+		return true
+	}
+	if !errors.Is(err, store.ErrValidation) {
+		a.respondStoreError(w, r, err)
+		return false
+	}
+	req, rerr := a.st.Request(r.Context(), id)
+	if rerr != nil || !a.canSeeRequest(r, req) {
+		a.respondStoreError(w, r, err)
+		return false
+	}
+	if req.Status != "partial_review" {
+		a.renderMovedOn(w, r, req, friendly(err))
+		return false
+	}
+	data, derr := a.partialReviewData(r, req)
+	if derr != nil {
+		a.respondStoreError(w, r, derr)
+		return false
+	}
+	data.DecisionSheet, data.DecisionText, data.DecisionOpen = sheet, r.FormValue(field), true
+	data.DecisionError = sentence(friendly(err))
+	a.renderStatus(w, r, http.StatusBadRequest, "partial_review", data)
+	return false
 }
 
 // TrailLine is one line of the partial-review history, which mixes the
@@ -639,27 +693,32 @@ func partialTrail(entries []store.AuditEntry, comments []store.RequestComment) [
 }
 
 // requestAcceptPartial records the approver's decision on a partial payment.
-// decision=continue keeps the request open for more payment (ContinuePartial),
-// and while Accounts review is on tells the Accounts Managers it is back with
-// them; otherwise the partial payment is accepted and the request closes as
-// completed_partial (not completed, so the written-off balance stays visible),
-// and the requester and accountant are notified.
+// decision=continue keeps the request open for more payment (ContinuePartial):
+// the requester and Accounts are told the balance is payable again (USR-10),
+// and while Accounts review is on the Accounts Managers are told it is back
+// with them. Otherwise the partial payment is accepted and the request closes
+// as completed_partial (not completed, so the written-off balance stays
+// visible), and the requester and accountant are notified. A refusal draws the
+// partial-review screen again (partialDecision).
 func (a *App) requestAcceptPartial(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r)
 	if _, ok := a.loadRequestByID(w, r, id); !ok {
 		return
 	}
 	if r.FormValue("decision") == "continue" {
-		if err := a.st.ContinuePartial(r.Context(), auth.CurrentUser(r), id, r.FormValue("note")); err != nil {
-			a.respondStoreError(w, r, err)
+		if !a.partialDecision(w, r, "continue-form", "note", func(u store.User, id int64) error {
+			return a.st.ContinuePartial(r.Context(), u, id, r.FormValue("note"))
+		}) {
 			return
 		}
+		a.fireExcept(r, notify.EventBalancePayable, id, auth.CurrentUser(r).ID)
 		a.fireAccountsReviewNeeded(r, id)
 		http.Redirect(w, r, fmt.Sprintf("/requests/%d", id), http.StatusSeeOther)
 		return
 	}
-	if err := a.st.AcceptPartial(r.Context(), auth.CurrentUser(r), id, r.FormValue("note")); err != nil {
-		a.respondStoreError(w, r, err)
+	if !a.partialDecision(w, r, "close-sheet", "note", func(u store.User, id int64) error {
+		return a.st.AcceptPartial(r.Context(), u, id, r.FormValue("note"))
+	}) {
 		return
 	}
 	a.fire(r, notify.EventPaymentPartialAccepted, id)
@@ -685,11 +744,13 @@ func (a *App) requestCloseBalance(w http.ResponseWriter, r *http.Request) {
 
 // requestRaiseConcern adds the approver's concern about a partial payment to
 // the conversation and notifies Accounts. The request stays in review; nothing
-// is reversed. (The request's scope is checked by the POST middleware.)
+// is reversed. (The request's scope is checked by the POST middleware.) A
+// refusal draws the partial-review screen again (partialDecision).
 func (a *App) requestRaiseConcern(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r)
-	if err := a.st.RaiseConcern(r.Context(), auth.CurrentUser(r), id, r.FormValue("comment")); err != nil {
-		a.respondStoreError(w, r, err)
+	if !a.partialDecision(w, r, "concern-sheet", "comment", func(u store.User, id int64) error {
+		return a.st.RaiseConcern(r.Context(), u, id, r.FormValue("comment"))
+	}) {
 		return
 	}
 	a.fire(r, notify.EventPaymentPartialConcern, id)
@@ -894,10 +955,15 @@ func (a *App) mayUnhold(r *http.Request, req store.Request) bool {
 }
 
 // mayCloseBalance reports whether the reader may close req's unpaid balance
-// (ruling R3-3): it is closable and they are its approver or in Accounts.
+// (ruling R3-3): it is closable and they are its approver or in Accounts, and
+// they recorded no payment on it (R4-1). A failed read withholds the control.
 func (a *App) mayCloseBalance(r *http.Request, req store.Request) bool {
 	u := auth.CurrentUser(r)
-	return req.BalanceClosable() && store.MayCloseBalance(a.auth.Permissions(u), u.ID, req)
+	if !req.BalanceClosable() {
+		return false
+	}
+	paid, err := a.st.RecordedPayment(r.Context(), req.ID, u.ID)
+	return err == nil && store.MayCloseBalance(a.auth.Permissions(u), u.ID, req, paid)
 }
 
 // requestHold puts a request on hold with a reason (the store requires one)
