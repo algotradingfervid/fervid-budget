@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Deploy a reviewed, clean release. Configure the destination and verify its SSH
 # host key in known_hosts before running. The remote account needs write access
-# to /opt/fervid-budget and narrowly scoped sudo access for restart/backup.
+# to /opt/fervid-budget and narrowly scoped sudo access for restart, the backup
+# helper and the restore helper (scripts/ops), which a rollback uses.
 set -euo pipefail
 SERVER="${FERVID_DEPLOY_HOST:?Set FERVID_DEPLOY_HOST explicitly}"
 PUBLIC_URL="${FERVID_PUBLIC_URL:?Set FERVID_PUBLIC_URL explicitly}"
@@ -36,14 +37,24 @@ cd /opt/fervid-budget/incoming
 sha256sum -c SHA256SUMS
 # Operator installs this root-owned helper using the service's environment.
 # It runs the currently installed binary with -backup as the service account.
-sudo -n /usr/local/sbin/fervid-budget-backup
+# Its restore twin puts that backup back if the new binary must be rolled back.
+backup="$(sudo -n /usr/local/sbin/fervid-budget-backup | sed -n 's/^Backup created at //p')"
+[[ -n "$backup" ]] || { echo "The pre-deploy backup did not report its folder"; exit 1; }
+echo "Pre-deploy backup: $backup"
+sudo -n -l /usr/local/sbin/fervid-budget-restore "$backup" >/dev/null || { echo "Install /usr/local/sbin/fervid-budget-restore and let this account sudo it with one argument; nothing was stopped"; exit 1; }
 cd /opt/fervid-budget
+printf '%s\n' "$backup" > predeploy-backup.txt
 sudo -n systemctl stop fervid-budget.service
 rollback() {
  code=$?
  if [[ $code != 0 ]]; then
+  # The new binary may have started and migrated the database: stop it first.
+  [[ -z "${started:-}" ]] || sudo -n systemctl stop fervid-budget.service || true
   [[ ! -f server.prev ]] || cp -p server.prev server
   if [[ -d web/static.prev ]]; then rm -rf web/static; mv web/static.prev web/static; fi
+  if [[ -n "${started:-}" ]]; then
+   sudo -n /usr/local/sbin/fervid-budget-restore "$backup" || { echo "Restoring $backup failed; the service is left stopped"; exit "$code"; }
+  fi
   sudo -n systemctl start fervid-budget.service || true
  fi
  exit "$code"
@@ -56,19 +67,29 @@ mv incoming/static web/static
 install -m 0755 incoming/server server.next
 mv server.next server
 mv incoming/revision.txt incoming/build-info.txt incoming/SHA256SUMS .
+started=1
 sudo -n systemctl start fervid-budget.service
 trap - EXIT
 REMOTE
-code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 "$PUBLIC_URL/login" || true)
+# Migrations run before the server listens, so poll until a 25 s deadline.
+deadline=$((SECONDS + 25))
+while :; do
+ code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$PUBLIC_URL/login" || true)
+ [[ "$code" != 200 && $SECONDS -lt $deadline ]] || break
+ sleep 1
+done
 if [[ "$code" != 200 ]]; then
- echo "Health check failed ($code); restoring previous binary and assets"
+ echo "Health check failed ($code); restoring previous binary, assets and the pre-deploy backup"
  ssh "${SSH_OPTS[@]}" "$SERVER" bash -s <<'REMOTE'
 set -euo pipefail
 cd /opt/fervid-budget
+backup="$(cat predeploy-backup.txt)"
 sudo -n systemctl stop fervid-budget.service
 mv server.prev server
 rm -rf web/static
 mv web/static.prev web/static
+# The new binary may have migrated the database: the old one restores its backup.
+sudo -n /usr/local/sbin/fervid-budget-restore "$backup" || { echo "Restoring $backup failed; the service is left stopped"; exit 1; }
 sudo -n systemctl start fervid-budget.service
 REMOTE
  exit 1

@@ -100,6 +100,9 @@ func run(logger *slog.Logger) error {
 	}
 
 	db, err := store.Open(cfg.DBPath)
+	if errors.Is(err, store.ErrDatabaseTooNew) {
+		return fail("refusing to start: the database is newer than this build", err, "db_path", cfg.DBPath)
+	}
 	if err != nil {
 		return fail("database open failed", err)
 	}

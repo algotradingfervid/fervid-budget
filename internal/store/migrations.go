@@ -1106,13 +1106,28 @@ func assignDefaultRoleTx(ctx context.Context, tx *sql.Tx, userID int64, legacyRo
 	return err
 }
 
-// migrate applies every registered migration whose Version is greater than the
-// database's current PRAGMA user_version, each inside its own transaction, then
-// stamps user_version. Re-running against a migrated DB is a no-op.
+// ErrDatabaseTooNew refuses a database whose user_version is above the newest
+// migration this build knows: a newer build has migrated it, and this one
+// would write rows that miss that build's columns and back-fills (JOB-03).
+var ErrDatabaseTooNew = errors.New("the database was migrated by a newer build of Fervid Budget")
+
+// migrate creates the base schema (schema.go), then applies every registered
+// migration whose Version is greater than the database's current PRAGMA
+// user_version, each inside its own transaction, then stamps user_version.
+// Re-running against a migrated DB is a no-op. A database newer than the
+// newest migration is refused with ErrDatabaseTooNew before any schema or row
+// is written. Only its journal mode may change: Open's DSN switches it to WAL
+// before migrate runs.
 func migrate(db *sql.DB) error {
 	var current int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&current); err != nil {
 		return fmt.Errorf("read user_version: %w", err)
+	}
+	if latest := migrations[len(migrations)-1].Version; current > latest {
+		return fmt.Errorf("%w: its schema version is %d, and the newest this build knows is %d. Run the newer build, or restore a backup taken before it was deployed", ErrDatabaseTooNew, current, latest)
+	}
+	if _, err := db.Exec(schemaSQL); err != nil {
+		return err
 	}
 	for _, m := range migrations {
 		if m.Version <= current {
