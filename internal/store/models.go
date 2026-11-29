@@ -632,6 +632,9 @@ type RequestInput struct {
 	UrgencyReason             string
 	AttachmentExceptionReason string
 	ManagerID                 int64
+	// SubmissionKey is the one-time key the new-request form carries, so a
+	// double click, a retry or two tabs posting one form raise one request.
+	SubmissionKey string
 	// DuplicateReason explains why the requester went ahead although a similar
 	// request exists.
 	DuplicateReason string
@@ -699,6 +702,9 @@ type LinkableOptions struct {
 	Limit    int       // rows per page; 0 lists every matching row
 	Offset   int       // rows to skip: the start of the page
 	Now      time.Time // injected clock; zero means time.Now()
+	// NoCounts leaves Counts zero, for a caller that draws only the rows (the
+	// payment picker) or already has the counts (the dashboard's second area).
+	NoCounts bool
 }
 
 // LinkableCounts feeds the queue's .segmented tabs and .metric-strip. It is

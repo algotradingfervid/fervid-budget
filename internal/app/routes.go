@@ -111,6 +111,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	write("POST /admin/notifications/smtp", "notification", "edit", a.adminNotificationsSMTP)
 	write("POST /admin/notifications/events/{event}", "notification", "edit", a.adminNotificationEventSave)
 	write("POST /admin/notifications/test", "notification", "edit", a.adminNotificationsTest)
+	write("POST /admin/notifications/failed/{id}/{action}", "notification", "edit", a.adminFailedMail)
 
 	// Budgets, month locks and masters. Saving a project or head needs
 	// create or edit depending on the posted id, which the handler checks.

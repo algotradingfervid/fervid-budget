@@ -46,7 +46,7 @@ var defaultNotificationSettings = []NotificationSetting{
 	{Event: "payment_settled", Label: "Payment recorded and settled", Audience: "Requester + approver",
 		IncludeRequester: true, IncludeManager: true,
 		SubjectTemplate: "{{number}} has been paid — {{paid_amount}} to {{payee}}",
-		BodyTemplate:    "{{number}} was paid {{paid_amount}} to {{payee}} and Accounts confirmed it as fully settled ({{approved_amount}} was approved). The request is now complete.\n\nOpen it: {{link}}"},
+		BodyTemplate:    "{{number}} was paid {{paid_amount}} to {{payee}} and Accounts confirmed it as fully settled ({{approved_amount}} was approved). The request is now complete.\n\nTransferred to the bank: {{bank_amount}}\nDeducted: {{deductions}}\n\nOpen it: {{link}}"},
 	{Event: "payment_partial_review", Label: "Partial payment sent for review", Audience: "Approver", IncludeManager: true,
 		SubjectTemplate: "{{number}} was partly paid — your review is needed",
 		BodyTemplate:    "{{number}} was approved for {{approved_amount}} but only {{paid_amount}} was paid to {{payee}}. Accept the difference or raise a concern.\n\nOpen it: {{link}}"},
@@ -257,6 +257,30 @@ var mailOutboxNotificationSettings = []NotificationSetting{
 		IncludeAccounts: true,
 		SubjectTemplate: "Reminder: {{number}} is still waiting for Accounts review",
 		BodyTemplate:    "{{approver}} approved {{number}} ({{approved_amount}} to {{payee}}) and it is still waiting for Accounts review. Record any deductions and assign it to a colleague to pay.\n\nOpen it: {{link}}"},
+}
+
+// v14PaymentSettledTemplate is the payment_settled wording v14 left, which
+// quoted only the gross paid amount (USR-14). v30 rewrites a row still
+// holding it.
+var v14PaymentSettledTemplate = map[string]templateText{
+	"payment_settled": {
+		Subject: "{{number}} has been paid — {{paid_amount}} to {{payee}}",
+		Body:    "{{number}} was paid {{paid_amount}} to {{payee}} and Accounts confirmed it as fully settled ({{approved_amount}} was approved). The request is now complete.\n\nOpen it: {{link}}"},
+}
+
+// upMailHousekeeping is migration v30. It adds partial indexes for the mail
+// worker's per-pass housekeeping (requeue stale claims, prune old sent and
+// failed emails) and the failed-email list (JOB-05), and makes the
+// payment_settled email say what was transferred and what was deducted
+// (R2-16), on a row still holding the v14 text.
+func upMailHousekeeping(tx *sql.Tx) error {
+	if _, err := tx.Exec(`
+CREATE INDEX IF NOT EXISTS idx_mail_outbox_sending ON mail_outbox(claimed_at) WHERE status='sending';
+CREATE INDEX IF NOT EXISTS idx_mail_outbox_sent ON mail_outbox(sent_at) WHERE status='sent';
+CREATE INDEX IF NOT EXISTS idx_mail_outbox_failed ON mail_outbox(failed_at) WHERE status='failed';`); err != nil {
+		return err
+	}
+	return replaceDefaultTemplates(tx, "migration v30", v14PaymentSettledTemplate)
 }
 
 // seedNotificationSettings inserts event rules without ever overwriting one.

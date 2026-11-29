@@ -55,12 +55,12 @@
     </div>
     <div class="field span-6">
       <label for="st-authority">Paid to (authority) <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "st-authority"}}<span class="field-error-message" id="error-st-authority">{{.}}</span>{{end}}
-      <input id="st-authority" name="vendor_payee" aria-required="true" value="{{.Request2.VendorPayee}}" {{if index .RequestFieldErrors "st-authority"}}aria-invalid="true" aria-describedby="error-st-authority"{{end}}>
+      <input id="st-authority" name="vendor_payee" aria-required="true" value="{{.Request2.VendorPayee}}" {{if index .RequestFieldErrors "st-authority"}}aria-invalid="true" aria-describedby="error-st-authority"{{end}} maxlength="200">
       <span class="hint">Filled in from the category. Change it if needed.</span>
     </div>
     <div class="field span-6">
       <label for="st-challan">Challan or reference <span class="opt">optional</span></label>
-      <input id="st-challan" name="challan_ref" value="{{$f.Challan}}" placeholder="e.g. ITNS 281 challan number">
+      <input id="st-challan" name="challan_ref" value="{{$f.Challan}}" placeholder="e.g. ITNS 281 challan number" maxlength="120">
       <span class="hint">Left empty, it takes the bank reference after payment.</span>
     </div>
   </div>
@@ -143,7 +143,7 @@
 {{define "statutory_duplicate_reason"}}{{if or .Statutory.Duplicate .DuplicateReason}}
   <div class="field">
     <label for="duplicate-reason">Reason to raise it again <span class="req" aria-hidden="true">*</span></label>
-    <textarea id="duplicate-reason" name="duplicate_reason">{{.DuplicateReason}}</textarea>
+    <textarea id="duplicate-reason" name="duplicate_reason" maxlength="2000">{{.DuplicateReason}}</textarea>
     <span class="hint">At least 10 characters. It is recorded in the history.</span>
   </div>
 {{end}}{{end}}
@@ -155,7 +155,7 @@
   <div class="form-grid">
     <div class="field span-12">
       <label for="purpose">Purpose <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "purpose"}}<span class="field-error-message" id="error-purpose">{{.}}</span>{{end}}
-      <input id="purpose" name="purpose" aria-required="true" value="{{.Request2.Purpose}}" {{if index .RequestFieldErrors "purpose"}}aria-invalid="true" aria-describedby="error-purpose"{{end}}>
+      <input id="purpose" name="purpose" aria-required="true" value="{{.Request2.Purpose}}" {{if index .RequestFieldErrors "purpose"}}aria-invalid="true" aria-describedby="error-purpose"{{end}} maxlength="4000">
     </div>
     <div class="field span-6">
       <label for="approver">Approver <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "approver"}}<span class="field-error-message" id="error-approver">{{.}}</span>{{end}}
@@ -180,12 +180,13 @@
           <small>PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB</small>
           <input type="file" id="attachment" name="attachment" accept=".pdf,.jpg,.jpeg,.png">
         </div>
+        {{template "attachment_not_kept" .}}
       </div>
     </div>
     {{if eq (index .Settings "require_attachments") "1"}}
     <div class="field span-12">
       <label for="att-exception">If you cannot attach a document, say why <span class="req" aria-hidden="true">*</span></label>
-      <input id="att-exception" name="attachment_exception_reason" aria-required="true" value="{{.Request2.AttachmentExceptionReason}}">
+      <input id="att-exception" name="attachment_exception_reason" aria-required="true" value="{{.Request2.AttachmentExceptionReason}}" maxlength="2000">
     </div>
     {{end}}
   </div>
@@ -207,6 +208,7 @@
 
 <form method="post" enctype="multipart/form-data" action="/requests">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="submission_key" value="{{.SubmissionKey}}">
   <input type="hidden" name="type" value="statutory">
   <input type="hidden" name="treatment" value="budget">
   <div id="statutory-fields">{{template "statutory_fields" .}}</div>

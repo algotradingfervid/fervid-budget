@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"fervidbudget/internal/notify"
-	"fervidbudget/internal/store"
 )
 
 // The service handed to the reminder scheduler is the one the handlers use,
@@ -29,7 +28,9 @@ func TestNewWithNotifierSharesTheAppMailerAndAllowlist(t *testing.T) {
 	actor := s.admin()
 	// Port 2525 is refused by the transport before any network access, after
 	// the allowlist check has passed, so the error tells us which check ran.
-	if err := s.st.SetMailSettings(s.ctx, actor, store.MailSettings{SMTPHost: "smtp.example.test", SMTPPort: 2525, SMTPFromAddr: "noreply@example.test"}); err != nil {
+	// The settings screen no longer saves 2525 (QUA-02), so it is written as
+	// a value stored before that check.
+	if err := s.st.SetAppSettings(s.ctx, actor, map[string]string{"smtp_host": "smtp.example.test", "smtp_port": "2525", "smtp_from_addr": "noreply@example.test"}); err != nil {
 		t.Fatal(err)
 	}
 	err = a.mailer.Send(context.Background(), notify.Message{To: []string{"x@example.test"}, Subject: "s", Body: "b"})

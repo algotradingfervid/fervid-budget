@@ -32,7 +32,7 @@ func TestR1UXVerbalPayoutWaitsOnTheApproverToRecord(t *testing.T) {
 
 	// Positive control: once the approval is recorded, nothing is pending.
 	s.login("kavita@example.test", "ApproverPass123")
-	requireStatus(t, s.postForm(path+"/record-approval", url.Values{"note": {"Confirmed on my return."}}), http.StatusSeeOther)
+	requireStatus(t, s.postForm(path+"/record-approval", url.Values{"note": {"Confirmed on my return."}, "revision": {requestRevisionFromPage(t, s.get(path))}}), http.StatusSeeOther)
 	page = s.get(path)
 	mustContain(t, "approver's page after recording", page, `<span class="waiting done">Nothing pending</span>`)
 	mustNotContain(t, "approver's page after recording", page, "to record your approval")

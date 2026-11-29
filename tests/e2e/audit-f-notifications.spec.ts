@@ -787,7 +787,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
 
     const values = {
       smtp_host: '',
-      smtp_port: '2526',
+      smtp_port: '465',
       smtp_username: `user-${RUN}`,
       smtp_from_name: `Fervid QA ${RUN}`,
       smtp_from_addr: `qa-${RUN}@example.test`,

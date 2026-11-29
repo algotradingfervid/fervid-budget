@@ -6,7 +6,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -58,7 +60,7 @@ func (s *Store) UpsertProject(ctx context.Context, id int64, name string, active
 		var raw string
 		err = tx.QueryRowContext(ctx, `SELECT json_object('name',name,'active',active,'sort_order',sort_order) FROM projects WHERE id=?`, id).Scan(&raw)
 		if err != nil {
-			return 0, classify(err)
+			return 0, notFound(err)
 		}
 		if err = json.Unmarshal([]byte(raw), &before); err != nil {
 			return 0, err
@@ -122,7 +124,9 @@ func (s *Store) ListProjects(ctx context.Context, activeOnly bool) ([]Project, e
 
 // UpsertHead creates a head (id 0) or updates one, with an audit row. A head
 // that already has budgets, payments or requests cannot move to another
-// project. actors is optional, as for UpsertProject. It returns the head id.
+// project, and no head is added to or moved into an inactive project; one
+// already under an inactive project still saves there. actors is optional, as
+// for UpsertProject. It returns the head id.
 func (s *Store) UpsertHead(ctx context.Context, id, projectID int64, name, dueDay string, active bool, sortOrder int, actors ...User) (int64, error) {
 	name = strings.TrimSpace(name)
 	dueDay = strings.TrimSpace(dueDay)
@@ -145,26 +149,40 @@ func (s *Store) UpsertHead(ctx context.Context, id, projectID int64, name, dueDa
 		var raw string
 		err = tx.QueryRowContext(ctx, `SELECT json_object('project_id',project_id,'name',name,'due_day',due_day,'active',active,'sort_order',sort_order) FROM heads WHERE id=?`, id).Scan(&raw)
 		if err != nil {
-			return 0, classify(err)
+			return 0, notFound(err)
 		}
 		if err = json.Unmarshal([]byte(raw), &before); err != nil {
 			return 0, err
 		}
 	}
+	var oldParent int64
 	if id != 0 {
-		var oldParent int64
 		if err = tx.QueryRowContext(ctx, `SELECT project_id FROM heads WHERE id=?`, id).Scan(&oldParent); err != nil {
 			return 0, err
 		}
-		if oldParent != projectID {
-			var used bool
-			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM budgets WHERE head_id=? UNION ALL SELECT 1 FROM payments WHERE head_id=? UNION ALL SELECT 1 FROM payment_requests WHERE head_id=? UNION ALL SELECT 1 FROM request_splits WHERE head_id=? UNION ALL SELECT 1 FROM payment_splits WHERE head_id=?)`, id, id, id, id, id).Scan(&used)
-			if err != nil {
-				return 0, err
-			}
-			if used {
-				return 0, fmt.Errorf("%w: a head with financial history cannot move between projects; create a new head", ErrValidation)
-			}
+	}
+	if oldParent != projectID {
+		var projectName string
+		var projectActive bool
+		err = tx.QueryRowContext(ctx, `SELECT name, active FROM projects WHERE id=?`, projectID).Scan(&projectName, &projectActive)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, fmt.Errorf("%w: choose a project for the head", ErrValidation)
+		}
+		if err != nil {
+			return 0, err
+		}
+		if !projectActive {
+			return 0, fmt.Errorf("%w: %s is inactive. Reactivate the project before adding heads to it.", ErrValidation, projectName)
+		}
+	}
+	if id != 0 && oldParent != projectID {
+		var used bool
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM budgets WHERE head_id=? UNION ALL SELECT 1 FROM payments WHERE head_id=? UNION ALL SELECT 1 FROM payment_requests WHERE head_id=? UNION ALL SELECT 1 FROM request_splits WHERE head_id=? UNION ALL SELECT 1 FROM payment_splits WHERE head_id=?)`, id, id, id, id, id).Scan(&used)
+		if err != nil {
+			return 0, err
+		}
+		if used {
+			return 0, fmt.Errorf("%w: a head with financial history cannot move between projects; create a new head", ErrValidation)
 		}
 	}
 	action := "update"
@@ -200,7 +218,9 @@ func (s *Store) UpsertHead(ctx context.Context, id, projectID int64, name, dueDa
 
 // OpenRequest is one unfinished request, named on a deactivation warning.
 // RequesterID and ManagerID decide, through RequestInScope, whether the person
-// confirming may see it.
+// confirming may see it. SplitLines numbers (from 1) the request's split lines
+// on the head or project being retired; it is nil when the request is not
+// split.
 type OpenRequest struct {
 	ID          int64
 	Number      string
@@ -209,6 +229,23 @@ type OpenRequest struct {
 	Amount      int64
 	RequesterID int64
 	ManagerID   int64
+	SplitLines  []int
+}
+
+// SplitLineNote says which split lines the request has on the head or project
+// being retired, for example "On split line 2", or "" when it is not split.
+func (o OpenRequest) SplitLineNote() string {
+	switch len(o.SplitLines) {
+	case 0:
+		return ""
+	case 1:
+		return fmt.Sprintf("On split line %d", o.SplitLines[0])
+	}
+	lines := make([]string, len(o.SplitLines))
+	for i, n := range o.SplitLines {
+		lines[i] = strconv.Itoa(n)
+	}
+	return "On split lines " + strings.Join(lines, ", ")
 }
 
 // headOpenStatuses are the states in which a request still needs its head to be
@@ -219,31 +256,91 @@ var headOpenStatuses = "'" + strings.Join(openStatuses, "','") + "'"
 // or will again once its requester resubmits it.
 const approverOpenStatuses = `'pending','returned','cancellation_requested','partial_review'`
 
+// notFound reports a missing row as ErrNotFound, and classifies anything else.
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return classify(err)
+}
+
 // HeadIsActive reports whether a head is currently active.
 func (s *Store) HeadIsActive(ctx context.Context, id int64) (bool, error) {
 	var active int
 	err := s.db.QueryRowContext(ctx, `SELECT active FROM heads WHERE id=?`, id).Scan(&active)
-	return active == 1, classify(err)
+	return active == 1, notFound(err)
 }
 
 // OpenRequestsForHead lists the requests that deactivating the head would leave
-// unpayable, because a payment requires an active head.
+// unpayable, because a payment requires an active head: those filed under it,
+// and those with a split line on it (a payment charges every line).
 func (s *Store) OpenRequestsForHead(ctx context.Context, headID int64) ([]OpenRequest, error) {
-	return s.openRequests(ctx, `head_id=? AND status IN (`+headOpenStatuses+`)`, headID)
+	return s.openRequestsWithSplits(ctx, "head_id", headID)
 }
 
 // ProjectIsActive reports whether a project is currently active.
 func (s *Store) ProjectIsActive(ctx context.Context, id int64) (bool, error) {
 	var active int
 	err := s.db.QueryRowContext(ctx, `SELECT active FROM projects WHERE id=?`, id).Scan(&active)
-	return active == 1, classify(err)
+	return active == 1, notFound(err)
 }
 
 // OpenRequestsForProject lists the requests that retiring the project would
 // leave unpayable, because a payment requires an active head in an active
-// project.
+// project: those filed under it, and those with a split line on it.
 func (s *Store) OpenRequestsForProject(ctx context.Context, projectID int64) ([]OpenRequest, error) {
-	return s.openRequests(ctx, `project_id=? AND status IN (`+headOpenStatuses+`)`, projectID)
+	return s.openRequestsWithSplits(ctx, "project_id", projectID)
+}
+
+// openRequestsWithSplits lists the open requests whose column (head_id or
+// project_id, never user input) is id, on the request itself or on one of its
+// split lines, and numbers the split lines that match.
+func (s *Store) openRequestsWithSplits(ctx context.Context, column string, id int64) ([]OpenRequest, error) {
+	open, err := s.openRequests(ctx, openOnColumnWhere(column), id, id)
+	if err != nil || len(open) == 0 {
+		return open, err
+	}
+	rows, err := s.db.QueryContext(ctx, splitLinesOnColumnSQL(column), id, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	index := make(map[int64]int, len(open))
+	for i, o := range open {
+		index[o.ID] = i
+	}
+	for rows.Next() {
+		var requestID int64
+		var n int
+		if err := rows.Scan(&requestID, &n); err != nil {
+			return nil, err
+		}
+		if i, ok := index[requestID]; ok {
+			open[i].SplitLines = append(open[i].SplitLines, n)
+		}
+	}
+	return open, rows.Err()
+}
+
+// openOnColumnWhere is openRequestsWithSplits' filter (two ? for the id): the
+// open requests filed under the head or project, or with a split line on it.
+// It is a UNION of two index lookups (v34's idx_requests_head_status or
+// idx_requests_project_status, and idx_request_splits_head or
+// idx_request_splits_project) rather than an OR, which would scan
+// payment_requests.
+func openOnColumnWhere(column string) string {
+	return `status IN (` + headOpenStatuses + `) AND id IN (
+		SELECT id FROM payment_requests WHERE ` + column + `=? AND status IN (` + headOpenStatuses + `)
+		UNION SELECT request_id FROM request_splits WHERE ` + column + `=?)`
+}
+
+// splitLinesOnColumnSQL numbers (from 1, in sort order) every split line on
+// the head or project (two ? for the id), as request_id, n.
+func splitLinesOnColumnSQL(column string) string {
+	return `SELECT request_id, n FROM (
+			SELECT request_id, ` + column + ` AS matched, ROW_NUMBER() OVER (PARTITION BY request_id ORDER BY sort_order, id) AS n
+			FROM request_splits WHERE request_id IN (SELECT request_id FROM request_splits WHERE ` + column + `=?))
+		WHERE matched=? ORDER BY request_id, n`
 }
 
 // RequestsAwaitingApprover lists the requests that deactivating the user would
@@ -254,11 +351,30 @@ func (s *Store) RequestsAwaitingApprover(ctx context.Context, userID int64) ([]O
 		OR (paid_on_verbal=1 AND approval_recorded_at IS NULL AND status<>'cancelled'))`, userID)
 }
 
-// openRequests lists requests matching where (one ? for arg), oldest first.
-func (s *Store) openRequests(ctx context.Context, where string, arg int64) ([]OpenRequest, error) {
+// UsersWithDefaultApprover lists the active users whose default approver is
+// userID, by name. Deactivating userID leaves them without a usable default.
+func (s *Store) UsersWithDefaultApprover(ctx context.Context, userID int64) ([]User, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, email FROM users WHERE default_approver_id=? AND active=1 ORDER BY name, id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []User
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(&u.ID, &u.Name, &u.Email); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// openRequests lists requests matching where (with its args), oldest first.
+func (s *Store) openRequests(ctx context.Context, where string, args ...any) ([]OpenRequest, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, number, COALESCE(NULLIF(short_title,''), purpose), status, COALESCE(approved_amount, amount),
 		requester_id, manager_id
-		FROM payment_requests WHERE `+where+` ORDER BY id`, arg)
+		FROM payment_requests WHERE `+where+` ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
 	}

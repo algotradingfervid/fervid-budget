@@ -37,7 +37,7 @@
     <div><dt>Payee</dt><dd>{{.Request2.Vendor}}{{if .Request2.VendorInactive}} <span class="pill warn no-dot">Vendor inactive</span>{{end}}</dd></div>
     <div>
       <dt>Charge to</dt>
-      <dd>{{if eq .Request2.Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span> Not charged to a budget{{if .Request2.Project}} · {{.Request2.Project}}{{end}}{{else}}{{.Request2.Project}} / {{.Request2.Head}}{{end}}</dd>
+      <dd>{{if eq .Request2.Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span> Not charged to a budget{{if .Request2.Project}} · {{.Request2.Project}}{{end}}{{else if .Request2.Project}}{{.Request2.Project}} / {{.Request2.Head}}{{else}}Outside the budget{{end}}</dd>
     </div>
     <div style="grid-column:1/-1"><dt>Purpose</dt><dd>{{.Request2.Purpose}}</dd></div>
   </dl>
@@ -102,7 +102,7 @@
         </select>
       </div>
       <div class="field span-4">
-        <label for="reference_no">Transaction / UTR reference <span class="req" aria-hidden="true">*</span></label><input id="reference_no" name="reference_no" data-payment-reference class="num" value="{{.Payment.ReferenceNo}}" required>
+        <label for="reference_no">Transaction / UTR reference <span class="req" aria-hidden="true">*</span></label><input id="reference_no" name="reference_no" data-payment-reference class="num" value="{{.Payment.ReferenceNo}}" required maxlength="120">
       </div>
     </div>
   </fieldset>
@@ -119,7 +119,7 @@
       </div>
       <div class="field span-12">
         <label for="remarks">Processing note <span class="opt" aria-hidden="true">optional</span></label>
-        <textarea id="remarks" name="remarks">{{.Payment.Remarks}}</textarea>
+        <textarea id="remarks" name="remarks" maxlength="2000">{{.Payment.Remarks}}</textarea>
         <span class="hint">{{if .PayDeductions}}The deductions above are already recorded. Note anything else about this transfer.{{else}}This system does no tax arithmetic. Record what you did so the trail explains the difference.{{end}}</span>
       </div>
     </div>

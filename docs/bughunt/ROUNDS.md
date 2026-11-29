@@ -222,6 +222,7 @@ The critical is DAT-05. If the requester edits the amount after Accounts opens t
 - **R2-8 (INP-11). Dates must fall in a sensible range.**
   - Invoice and expense dates: 2000-01-01 to today, in local time.
   - Required-by: today to today plus 5 years.
+- **R2-8a (added during the fixes). A statutory request's due date may be in the past.** Statutory `needed_by` is the statutory due date, so a late payment with a penalty is allowed. The required-by lower bound doesn't apply to statutory requests; the 5-year upper bound does. Re-raise also skips the lower bound.
 - **R2-9 (INP-12). Invisible characters don't count as content.** Unicode format characters (Cf) are stripped and whitespace folded in references, emails and invoice numbers before the blank and duplicate checks.
 - **R2-10 (QUA-06/07/08, PERF-01/09). Duplicate invoices are matched on one stored key.**
   - A stored, indexed, normalised invoice key: NFKC, whitespace and Cf removed, Unicode case-folded.

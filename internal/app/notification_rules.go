@@ -7,9 +7,11 @@ package app
 // notifications always go out, so email is the only per-event switch here.
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/notify"
@@ -34,12 +36,15 @@ func (a *App) renderAdminNotificationsPage(w http.ResponseWriter, r *http.Reques
 		a.respondStoreError(w, r, err)
 		return
 	}
-	mail, err := a.st.GetMailSettings(r.Context())
-	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
+	// A refused save brings what the admin typed in pd.MailCfg; otherwise the
+	// form shows the saved settings.
+	if pd.MailCfg == (store.MailSettings{}) {
+		if pd.MailCfg, err = a.st.GetMailSettings(r.Context()); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
 	}
-	pd.Title, pd.NotifSettings, pd.MailCfg = "Notification rules", settings, mail
+	pd.Title, pd.NotifSettings = "Notification rules", settings
 	if pd.FailedMailCount, pd.FailedMail, err = a.st.FailedMail(r.Context(), failedMailShown); err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -51,16 +56,25 @@ func (a *App) renderAdminNotificationsPage(w http.ResponseWriter, r *http.Reques
 // adminNotificationsSMTP saves the mail settings (sender, management
 // recipients, base URL for links). The SMTP host must be one the server
 // operator allowed in FERVID_SMTP_ALLOWED_HOSTS.
+//
+// A blank port means 587. A port that is not a whole number, like one the
+// mailer cannot use, is refused on the rules screen with what was typed.
 func (a *App) adminNotificationsSMTP(w http.ResponseWriter, r *http.Request) {
-	port, _ := strconv.Atoi(r.FormValue("smtp_port"))
 	in := store.MailSettings{
 		SMTPHost:             r.FormValue("smtp_host"),
-		SMTPPort:             port,
 		SMTPUsername:         r.FormValue("smtp_username"),
 		SMTPFromName:         r.FormValue("smtp_from_name"),
 		SMTPFromAddr:         r.FormValue("smtp_from_addr"),
 		ManagementRecipients: r.FormValue("management_recipients"),
 		BaseURL:              r.FormValue("base_url"),
+	}
+	if raw := strings.TrimSpace(r.FormValue("smtp_port")); raw != "" {
+		port, err := strconv.Atoi(raw)
+		if err != nil {
+			a.renderAdminNotificationsPage(w, r, http.StatusBadRequest, PageData{Error: store.MsgSMTPPort, MailCfg: in, MailPortText: raw})
+			return
+		}
+		in.SMTPPort = port
 	}
 	if in.SMTPHost != "" && !notify.AllowedSMTPHost(in.SMTPHost, a.cfg.SMTPAllowedHosts) {
 		a.respondError(w, r, http.StatusBadRequest, "SMTP host must be authorized in FERVID_SMTP_ALLOWED_HOSTS by the server operator.", nil)
@@ -70,11 +84,58 @@ func (a *App) adminNotificationsSMTP(w http.ResponseWriter, r *http.Request) {
 		if storeErrorStatus(err) == http.StatusBadRequest {
 			// A refused value is shown on the rules screen itself, as a refused
 			// rule is, rather than on a bare error page.
-			a.renderAdminNotificationsPage(w, r, http.StatusBadRequest, PageData{Error: friendly(err)})
+			a.renderAdminNotificationsPage(w, r, http.StatusBadRequest, PageData{Error: friendly(err), MailCfg: in})
 			return
 		}
 		a.respondStoreError(w, r, err)
 		return
+	}
+	http.Redirect(w, r, "/admin/notifications", http.StatusSeeOther)
+}
+
+// adminFailedMail retries or dismisses (the path's action) one failed email,
+// or every one when the path's id is "all" (R2-22). An email that is no
+// longer failed — retried or dismissed in another tab, or pruned — is
+// answered on the rules screen with a sentence.
+func (a *App) adminFailedMail(w http.ResponseWriter, r *http.Request) {
+	user := auth.CurrentUser(r)
+	all := r.PathValue("id") == "all"
+	var id int64
+	if !all {
+		var err error
+		if id, err = strconv.ParseInt(r.PathValue("id"), 10, 64); err != nil || id <= 0 {
+			a.renderAdminNotificationsPage(w, r, http.StatusBadRequest, PageData{Error: "That is not an email in the failed list."})
+			return
+		}
+	}
+	var err error
+	switch action := r.PathValue("action"); {
+	case action == "retry" && all:
+		err = a.st.RetryAllFailedMail(r.Context(), user, time.Now())
+	case action == "retry":
+		err = a.st.RetryFailedMail(r.Context(), user, id, time.Now())
+	case action == "dismiss" && all:
+		err = a.st.DismissAllFailedMail(r.Context(), user)
+	case action == "dismiss":
+		err = a.st.DismissFailedMail(r.Context(), user, id)
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	if errors.Is(err, store.ErrValidation) {
+		a.renderAdminNotificationsPage(w, r, http.StatusBadRequest, PageData{Error: friendly(err)})
+		return
+	}
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrRequestRaced) {
+		a.renderAdminNotificationsPage(w, r, http.StatusConflict, PageData{Error: "That email is no longer in the failed list. It was already retried or dismissed."})
+		return
+	}
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if r.PathValue("action") == "retry" {
+		a.notify.WakeMailWorker()
 	}
 	http.Redirect(w, r, "/admin/notifications", http.StatusSeeOther)
 }
@@ -141,6 +202,7 @@ func (a *App) adminNotificationsTest(w http.ResponseWriter, r *http.Request) {
 		Body:    "This is a test from the notification rules screen. If you are reading it, SMTP is configured correctly.",
 	})
 	if err != nil {
+		a.log.WarnContext(r.Context(), "test email could not be sent", "error", err)
 		a.renderAdminNotificationsPage(w, r, http.StatusBadGateway, PageData{Error: "The test email could not be sent. Check the operator SMTP configuration and server logs."})
 		return
 	}

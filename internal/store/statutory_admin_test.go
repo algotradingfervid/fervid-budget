@@ -134,8 +134,8 @@ func TestUpsertStatutoryCategoryKeepsRulesFixed(t *testing.T) {
 	}
 }
 
-// Deactivating a user who holds assigned requests must list them, so the
-// Accounts Manager can reassign them.
+// Deactivating a user who holds assigned or self-reserved requests must list
+// them, so they can be reassigned.
 func TestDeactivationListsAssignedRequests(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
@@ -153,17 +153,21 @@ func TestDeactivationListsAssignedRequests(t *testing.T) {
 	assignedID := insertRequestRow(t, s, assigned)
 	selfTaken := base("PR-2026-000002", "processing") // self-reserved: not assigned
 	selfTaken["processing_by"], selfTaken["processing_at"] = payer.ID, sqlNow
-	insertRequestRow(t, s, selfTaken)
+	selfID := insertRequestRow(t, s, selfTaken)
 	other := base("PR-2026-000003", "processing") // assigned to someone else
 	other["processing_by"], other["processing_at"], other["assigned_by"] = am.ID, sqlNow, am.ID
 	insertRequestRow(t, s, other)
+	paid := base("PR-2026-000004", "paid") // paid: processing_by stays set, but nothing is held
+	paid["processing_by"], paid["processing_at"], paid["assigned_by"] = payer.ID, sqlNow, am.ID
+	insertRequestRow(t, s, paid)
 
-	got, err := s.AssignedRequestsHeldBy(ctx, payer.ID)
+	// R2-20: a self-reserved request is held too, so it is listed.
+	got, err := s.ReservationsHeldBy(ctx, payer.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].ID != assignedID || got[0].Number != "PR-2026-000001" {
-		t.Fatalf("assigned requests = %+v, want only PR-2026-000001", got)
+	if len(got) != 2 || got[0].ID != assignedID || got[0].Number != "PR-2026-000001" || got[1].ID != selfID {
+		t.Fatalf("held requests = %+v, want PR-2026-000001 and the self-reserved PR-2026-000002, not someone else's or the paid one", got)
 	}
 }
 

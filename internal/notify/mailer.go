@@ -7,7 +7,9 @@ package notify
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -84,28 +86,54 @@ func (m *SMTPMailer) Send(ctx context.Context, msg Message) error {
 		auth = smtp.PlainAuth("", app.SMTPUsername, m.password, app.SMTPHost)
 	}
 	addr := fmt.Sprintf("%s:%d", app.SMTPHost, port)
-	if m.sendMail != nil {
-		return m.sendMail(addr, auth, envelopeAddr(app.SMTPFromAddr, msg.From), recipients, []byte(buildRFC822(msg)))
+	from := envelopeAddr(app.SMTPFromAddr, msg.From)
+	id, err := newMessageID(from)
+	if err != nil {
+		return err
 	}
-	return sendTLSMail(ctx, app.SMTPHost, port, auth, envelopeAddr(app.SMTPFromAddr, msg.From), recipients, []byte(buildRFC822(msg)))
+	wire := []byte(buildRFC822(msg, time.Now(), id))
+	if m.sendMail != nil {
+		return m.sendMail(addr, auth, from, recipients, wire)
+	}
+	return sendTLSMail(ctx, app.SMTPHost, port, auth, from, recipients, wire)
 }
 
-// buildRFC822 writes the message headers and body in email wire format.
+// newMessageID is a fresh, unique Message-ID in the sender's domain
+// ("<hex@example.com>"), or in "localhost" when the sender has none.
+func newMessageID(from string) (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	domain := "localhost"
+	if _, d, ok := strings.Cut(from, "@"); ok && d != "" {
+		domain = d
+	}
+	return "<" + hex.EncodeToString(b) + "@" + domain + ">", nil
+}
+
+// buildRFC822 writes the message headers and body in email wire format,
+// dated date and identified by messageID; many receiving servers refuse or
+// mark as spam a message with neither (INT-04).
+//
 // Line breaks are removed from every header value it writes, so no value —
 // the admin's sender name, an address typed on the test-email form — can end
-// its header and start another (INT-03).
-func buildRFC822(msg Message) string {
+// its header and start another (INT-03). Long values are then folded at
+// spaces, so no line goes over the 998-byte limit (INT-12).
+func buildRFC822(msg Message, date time.Time, messageID string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "From: %s\r\n", oneLine(encodeFromHeader(msg.From)))
-	fmt.Fprintf(&b, "To: %s\r\n", oneLine(strings.Join(msg.To, ", ")))
+	writeHeader(&b, "Date", date.Format(time.RFC1123Z))
+	writeHeader(&b, "Message-ID", messageID)
+	writeHeader(&b, "From", encodeFromHeader(msg.From))
+	writeHeader(&b, "To", strings.Join(msg.To, ", "))
 	if len(msg.Cc) > 0 {
-		fmt.Fprintf(&b, "Cc: %s\r\n", oneLine(strings.Join(msg.Cc, ", ")))
+		writeHeader(&b, "Cc", strings.Join(msg.Cc, ", "))
 	}
 	// Header text must be ASCII unless the server negotiated SMTPUTF8, which
 	// net/smtp does only when the server offers it — and every default subject
 	// carries a ₹ or an em dash. An RFC 2047 encoded-word is readable by every
 	// MTA and client; QEncoding leaves an all-ASCII subject untouched.
-	fmt.Fprintf(&b, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", msg.Subject))
+	writeHeader(&b, "Subject", mime.QEncoding.Encode("utf-8", msg.Subject))
 	b.WriteString("MIME-Version: 1.0\r\n")
 	// UTF-8 matters: every amount in this product carries a ₹.
 	b.WriteString("Content-Type: text/plain; charset=UTF-8\r\n\r\n")
@@ -116,6 +144,32 @@ func buildRFC822(msg Message) string {
 // oneLine removes carriage returns and line feeds from a header value.
 func oneLine(v string) string {
 	return strings.NewReplacer("\r", "", "\n", "").Replace(v)
+}
+
+// foldWidth is the line length RFC 5322 recommends; a header is folded at
+// the last space before it.
+const foldWidth = 78
+
+// writeHeader writes "name: value" on one line, or folded onto continuation
+// lines (CRLF then a space) at spaces when it is longer than foldWidth. An
+// encoded subject is a run of encoded-words of at most 75 bytes separated by
+// spaces, so it always folds within the limit; a single word longer than a
+// line is left whole. Runs of spaces count as one, so a continuation line is
+// never only whitespace.
+func writeHeader(b *strings.Builder, name, value string) {
+	start := name + ":"
+	line := start
+	for _, word := range strings.Split(oneLine(value), " ") {
+		if word == "" {
+			continue
+		}
+		if len(line)+1+len(word) > foldWidth && line != start {
+			b.WriteString(line + "\r\n")
+			line = ""
+		}
+		line += " " + word
+	}
+	b.WriteString(line + "\r\n")
 }
 
 // encodeFromHeader encodes a non-ASCII display name ("Fervid Bügets <x@y>") as
@@ -263,5 +317,11 @@ func deliverSMTP(ctx context.Context, client *smtp.Client, auth smtp.Auth, from 
 	if err = w.Close(); err != nil {
 		return errors.New("SMTP delivery failed")
 	}
-	return client.Quit()
+	// The server has accepted the message (250 after DATA): it is sent. A
+	// failed QUIT changes nothing for the recipient, and reporting it as a
+	// failure would send the email again (JOB-02).
+	if err := client.Quit(); err != nil {
+		slog.WarnContext(ctx, "SMTP QUIT failed after the message was accepted; counted as sent", "error", err)
+	}
+	return nil
 }

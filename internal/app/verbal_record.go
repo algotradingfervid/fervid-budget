@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -21,8 +22,26 @@ func (a *App) requestRecordApproval(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := a.st.RecordApproval(r.Context(), auth.CurrentUser(r), req.ID, r.FormValue("note"), a.auth.Can(auth.CurrentUser(r), "approval", "approve")); err != nil {
-		a.respondStoreError(w, r, err)
+	if err := a.st.RecordApproval(r.Context(), auth.CurrentUser(r), req.ID, r.FormValue("note"), r.FormValue("revision"), a.auth.Can(auth.CurrentUser(r), "approval", "approve")); err != nil {
+		status, ok := userError(err)
+		if !ok || errors.Is(err, store.ErrForbidden) {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		// Shown on the request page as it is now, with its revision and the
+		// typed note, so the approver sees what changed before recording.
+		fresh, ferr := a.st.Request(r.Context(), req.ID)
+		if ferr != nil {
+			a.respondStoreError(w, r, ferr)
+			return
+		}
+		data, derr := a.requestDetailData(r, fresh, fresh.Number)
+		if derr != nil {
+			a.respondStoreError(w, r, derr)
+			return
+		}
+		data.Error, data.ApprovalNote = friendly(err), r.FormValue("note")
+		a.renderStatus(w, r, status, "request_detail", data)
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)

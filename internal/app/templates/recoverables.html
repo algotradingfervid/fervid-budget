@@ -330,7 +330,7 @@
 <form class="comment-box" method="post" action="/requests/{{.Request2.ID}}/comment">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label for="cmt" class="flabel">Add a comment</label>
-  <textarea id="cmt" name="body" placeholder="Record what you heard from the counterparty." required></textarea>
+  <textarea id="cmt" name="body" placeholder="Record what you heard from the counterparty." required maxlength="4000"></textarea>
   <div class="cb-actions"><span class="row-end"></span><button class="btn primary small" type="submit">Post comment</button></div>
 </form>
 {{end}}

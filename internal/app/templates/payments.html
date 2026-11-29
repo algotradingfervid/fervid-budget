@@ -36,12 +36,12 @@
         <option value="{{.Value}}" {{select .Value $.Payment.PaymentMode}}>{{.Label}}</option>
       {{end}}
     </select></label>
-    <label class="field span-3">Invoice / Bill No<input name="invoice_no" value="{{.Payment.InvoiceNo}}"></label>
-    <label class="field span-2">Reference No<input name="reference_no" value="{{.Payment.ReferenceNo}}"></label>
+    <label class="field span-3">Invoice / Bill No<input name="invoice_no" value="{{.Payment.InvoiceNo}}" maxlength="64"></label>
+    <label class="field span-2">Reference No<input name="reference_no" value="{{.Payment.ReferenceNo}}" maxlength="120"></label>
   </div></fieldset>
   <fieldset class="payment-section payment-proof" {{if .Locked}}disabled{{end}}><legend>Proof and notes</legend><div class="form-grid">
     <label class="field span-5">Attachment<input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png"><small class="hint">Optional bill, receipt, or payment proof. PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB.</small></label>
-    <label class="field span-7">Remarks<textarea name="remarks">{{.Payment.Remarks}}</textarea></label>
+    <label class="field span-7">Remarks<textarea name="remarks" maxlength="2000">{{.Payment.Remarks}}</textarea></label>
   </div></fieldset>
   <div class="form-actions">
     <button class="primary" name="submit_action" value="save" {{if .Locked}}disabled{{end}}>Save Payment</button>{{if not .Payment.ID}}<button name="submit_action" value="add_another" {{if .Locked}}disabled{{end}}>Save and add another</button>{{end}}

@@ -35,7 +35,7 @@
 <form class="comment-box" method="post" action="/requests/{{.Request2.ID}}/comment">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label for="cmt" class="flabel">Add a comment</label>
-  <textarea id="cmt" name="body" placeholder="Anyone who can see this request will see your comment." required></textarea>
+  <textarea id="cmt" name="body" placeholder="Anyone who can see this request will see your comment." required maxlength="4000">{{.CommentBody}}</textarea>
   <div class="cb-actions"><span class="row-end"></span><button class="btn primary small" type="submit">Post comment</button></div>
 </form>
 {{end}}
@@ -68,7 +68,7 @@
         <span class="hint">You may approve a smaller amount than was asked for.</span>
       </div>
       <div class="field">
-        <label for="ap-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="ap-note" name="note" placeholder="Recorded in the history and visible to everyone.">{{.ApprovalNote}}</textarea>
+        <label for="ap-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="ap-note" name="note" placeholder="Recorded in the history and visible to everyone." maxlength="2000">{{.ApprovalNote}}</textarea>
       </div>
       <p class="hint" style="margin:0">Accounts will be able to reserve this immediately. {{.Request2.RequesterName}} can no longer edit it.</p>
     </div>
@@ -89,7 +89,7 @@
     </div>
     <div class="sh-body stack-12">
       <div class="field">
-        <label for="rt-reason">What needs correcting <span class="req" aria-hidden="true">*</span></label><textarea id="rt-reason" name="comment" required placeholder="Be specific — this is the whole message they get."></textarea>
+        <label for="rt-reason">What needs correcting <span class="req" aria-hidden="true">*</span></label><textarea id="rt-reason" name="comment" required placeholder="Be specific — this is the whole message they get." maxlength="2000"></textarea>
       </div>
     </div>
     {{template "sheet_foot" (dict "ID" "return-sheet" "Back" "Cancel" "Tone" "primary" "Submit" "Return request")}}
@@ -112,7 +112,7 @@
         <span class="b-ico" aria-hidden="true">!</span>
         <div><b>This cannot be undone</b><p>If the request is fixable, return it for correction instead.</p></div>
       </div>
-      <div class="field"><label for="rj-reason">Reason for rejection <span class="req" aria-hidden="true">*</span></label><textarea id="rj-reason" name="reason" required></textarea></div>
+      <div class="field"><label for="rj-reason">Reason for rejection <span class="req" aria-hidden="true">*</span></label><textarea id="rj-reason" name="reason" required maxlength="2000"></textarea></div>
     </div>
     {{template "sheet_foot" (dict "ID" "reject-sheet" "Back" "Cancel" "Tone" "danger" "Submit" "Reject permanently")}}
   </form>
@@ -413,7 +413,7 @@
         </select>
       </div>
       <div class="field">
-        <label for="ra-reason">Why <span class="req" aria-hidden="true">*</span></label><textarea id="ra-reason" name="reason" required placeholder="Recorded in the history and visible to everyone who can see this request."></textarea>
+        <label for="ra-reason">Why <span class="req" aria-hidden="true">*</span></label><textarea id="ra-reason" name="reason" required placeholder="Recorded in the history and visible to everyone who can see this request." maxlength="2000"></textarea>
       </div>
       <p class="hint" style="margin:0">The request keeps its number and its history. The new approver is told, and the reminder clock starts again.</p>
     </div>
@@ -437,7 +437,7 @@
     </div>
     <div class="sh-body stack-12">
       <div class="field">
-        <label for="hold-reason">What do you need from the requester <span class="req" aria-hidden="true">*</span></label><textarea id="hold-reason" name="reason" required placeholder="They see this exactly as you write it."></textarea>
+        <label for="hold-reason">What do you need from the requester <span class="req" aria-hidden="true">*</span></label><textarea id="hold-reason" name="reason" required placeholder="They see this exactly as you write it." maxlength="2000"></textarea>
       </div>
       <p class="hint" style="margin:0">{{.Request2.RequesterName}} is asked to answer. Nobody in Accounts can reserve or pay this until you release it.</p>
     </div>
@@ -513,11 +513,11 @@
     <legend>Correct and resubmit</legend>
     <div class="form-grid">
       <div class="field span-12">
-        <label for="rt-title">Short title <span class="req" aria-hidden="true">*</span></label><input id="rt-title" name="short_title" value="{{.Request2.ShortTitle}}" required>
+        <label for="rt-title">Short title <span class="req" aria-hidden="true">*</span></label><input id="rt-title" name="short_title" value="{{.Request2.ShortTitle}}" required maxlength="200">
       </div>
       {{if eq .FormType "vendor_invoice"}}
       <div class="field span-4 m-half">
-        <label for="rt-inv">Invoice number <span class="req" aria-hidden="true">*</span></label><input id="rt-inv" name="invoice_no" value="{{.Request2.InvoiceNo}}" required>
+        <label for="rt-inv">Invoice number <span class="req" aria-hidden="true">*</span></label><input id="rt-inv" name="invoice_no" value="{{.Request2.InvoiceNo}}" required maxlength="64">
       </div>
       <div class="field span-4 m-half">
         <label for="rt-idate">Invoice date <span class="req" aria-hidden="true">*</span></label><input id="rt-idate" type="date" name="invoice_date" value="{{.Request2.InvoiceDate}}" required>
@@ -530,7 +530,7 @@
       {{end}}
       {{if or (eq .FormType "vendor_advance") (eq .FormType "employee_advance")}}
       <div class="field span-8">
-        <label for="rt-areason">Reason for the advance <span class="req" aria-hidden="true">*</span></label><input id="rt-areason" name="advance_reason" value="{{.Request2.AdvanceReason}}" required>
+        <label for="rt-areason">Reason for the advance <span class="req" aria-hidden="true">*</span></label><input id="rt-areason" name="advance_reason" value="{{.Request2.AdvanceReason}}" required maxlength="2000">
       </div>
       {{end}}
       <div class="field span-4 money-field">
@@ -539,7 +539,7 @@
         <span class="in-words">{{if .Request2.Amount}}{{inWords .Request2.Amount}}{{else}}Enter the amount you are requesting{{end}}</span>
       </div>
       <div class="field span-12">
-        <label for="rt-purpose">Purpose <span class="req" aria-hidden="true">*</span></label><textarea id="rt-purpose" name="purpose" required>{{.Request2.Purpose}}</textarea>
+        <label for="rt-purpose">Purpose <span class="req" aria-hidden="true">*</span></label><textarea id="rt-purpose" name="purpose" required maxlength="4000">{{.Request2.Purpose}}</textarea>
       </div>
       <div class="field span-12">
         <span class="flabel">Documents</span>
@@ -555,6 +555,7 @@
             <small>PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB</small>
             <input type="file" id="rt-attachment" name="attachment" accept=".pdf,.jpg,.jpeg,.png">
           </div>
+          {{template "attachment_not_kept" .}}
         </div>
       </div>
     </div>
@@ -620,7 +621,7 @@
     <div class="form-grid">
       <div class="field span-12">
         <label for="reason">Reason <span class="req" aria-hidden="true">*</span></label>
-        <textarea id="reason" name="reason" required placeholder="Say what changed. {{.Request2.ManagerName}} sees exactly this."></textarea>
+        <textarea id="reason" name="reason" required placeholder="Say what changed. {{.Request2.ManagerName}} sees exactly this." maxlength="2000"></textarea>
       </div>
       <div class="field span-12">
         <span class="flabel">What happens next</span>
@@ -712,7 +713,7 @@
         </div>
       </div>
       <div class="field">
-        <label for="cx-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="cx-note" name="note" placeholder="Recorded in the history."></textarea>
+        <label for="cx-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="cx-note" name="note" placeholder="Recorded in the history." maxlength="2000"></textarea>
       </div>
     </div>
     {{template "sheet_foot" (dict "ID" "accept-sheet" "Back" "Back" "Tone" "danger" "Submit" "Cancel request")}}
@@ -733,7 +734,7 @@
     </div>
     <div class="sh-body stack-12">
       <div class="field">
-        <label for="dc-reason">Why it should still be paid <span class="req" aria-hidden="true">*</span></label><textarea id="dc-reason" name="note" required placeholder="{{.Request2.RequesterName}} and Accounts both see this."></textarea>
+        <label for="dc-reason">Why it should still be paid <span class="req" aria-hidden="true">*</span></label><textarea id="dc-reason" name="note" required placeholder="{{.Request2.RequesterName}} and Accounts both see this." maxlength="2000"></textarea>
       </div>
     </div>
     {{template "sheet_foot" (dict "ID" "decline-sheet" "Back" "Back" "Tone" "primary" "Submit" "Decline and unfreeze")}}
@@ -753,7 +754,7 @@
     </div>
     <div class="sh-body stack-12">
       <div class="field">
-        <label for="oc-reason">Reason <span class="req" aria-hidden="true">*</span></label><textarea id="oc-reason" name="reason" required placeholder="{{.Request2.RequesterName}} and Accounts both see this."></textarea>
+        <label for="oc-reason">Reason <span class="req" aria-hidden="true">*</span></label><textarea id="oc-reason" name="reason" required placeholder="{{.Request2.RequesterName}} and Accounts both see this." maxlength="2000"></textarea>
       </div>
     </div>
     {{template "sheet_foot" (dict "ID" "outright-sheet" "Back" "Back" "Tone" "danger" "Submit" "Cancel request")}}

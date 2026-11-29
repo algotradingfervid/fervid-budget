@@ -332,13 +332,13 @@
        comments. */}}
   {{if eq .User.ID .Request2.ManagerID}}
   <label for="cmt" class="flabel">Reply to Accounts</label>
-  <textarea id="cmt" name="body" placeholder="Ask {{.Payment.EnteredByName}} something before you decide." required></textarea>
+  <textarea id="cmt" name="body" placeholder="Ask {{.Payment.EnteredByName}} something before you decide." required maxlength="4000"></textarea>
   {{else if and .Request2.ConcernOpen .Request2.ProcessingBy (eq (deref .Request2.ProcessingBy) .User.ID)}}
   <label for="cmt" class="flabel">Answer {{.Request2.ManagerName}}’s concern</label>
-  <textarea id="cmt" name="body" placeholder="Your reply is recorded on the thread and the review returns to {{.Request2.ManagerName}}." required></textarea>
+  <textarea id="cmt" name="body" placeholder="Your reply is recorded on the thread and the review returns to {{.Request2.ManagerName}}." required maxlength="4000"></textarea>
   {{else}}
   <label for="cmt" class="flabel">Add a comment</label>
-  <textarea id="cmt" name="body" placeholder="Recorded on the thread. {{.Request2.ManagerName}} decides this one." required></textarea>
+  <textarea id="cmt" name="body" placeholder="Recorded on the thread. {{.Request2.ManagerName}} decides this one." required maxlength="4000"></textarea>
   {{end}}
   <div class="cb-actions"><span class="row-end"></span><button class="btn primary small" type="submit">Post comment</button></div>
 </form>
@@ -363,7 +363,7 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="decision" value="continue">
     <h2>Pay the remaining balance later</h2>
     <p>Keep {{money (sub (approvedOf .Request2) .Request2.PaidAmount)}} payable on this approval. No new request is needed.</p>
-    <label for="continue-note">Payment plan or reason</label><textarea id="continue-note" name="note" required></textarea><button class="btn primary" type="submit">Keep balance payable</button>
+    <label for="continue-note">Payment plan or reason</label><textarea id="continue-note" name="note" required maxlength="2000"></textarea><button class="btn primary" type="submit">Keep balance payable</button>
   </form>
 {{end}}
 <div class="overlay" id="close-sheet" hidden>
@@ -384,7 +384,7 @@
       </div>
       <p class="hint" style="margin:0">The request closes as <b>Completed — partial accepted</b>. Only accept this if the balance is no longer owed. Otherwise choose Keep balance payable to continue against this approval.</p>
       <div class="field">
-        <label for="cl-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="cl-note" name="note" placeholder="Recorded in the history and visible to everyone."></textarea>
+        <label for="cl-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="cl-note" name="note" placeholder="Recorded in the history and visible to everyone." maxlength="2000"></textarea>
       </div>
     </div>
     {{template "sheet_foot" (dict "ID" "close-sheet" "Back" "Back" "Tone" "primary" "Submit" "Accept and close")}}
@@ -403,7 +403,7 @@
     </div>
     <div class="sh-body stack-12">
       <div class="field">
-        <label for="cn-reason">What is wrong <span class="req" aria-hidden="true">*</span></label><textarea id="cn-reason" name="comment" required placeholder="Accounts can reply in the conversation, but the recorded payment cannot be changed."></textarea>
+        <label for="cn-reason">What is wrong <span class="req" aria-hidden="true">*</span></label><textarea id="cn-reason" name="comment" required placeholder="Accounts can reply in the conversation, but the recorded payment cannot be changed." maxlength="2000"></textarea>
       </div>
       <div class="banner warn" style="margin:0">
         <span class="b-ico" aria-hidden="true">i</span>
@@ -499,7 +499,7 @@
       {{end}}
       <div class="field span-12">
         <label for="reason">Reason <span class="req" aria-hidden="true">*</span></label>
-        <textarea id="reason" name="reason" required placeholder="Recorded in the history and visible to everyone who can see this request."></textarea>
+        <textarea id="reason" name="reason" required placeholder="Recorded in the history and visible to everyone who can see this request." maxlength="2000"></textarea>
       </div>
       <div class="field span-12">
         <label class="checkline"><input type="checkbox" name="confirm" value="on" required> I confirm no payment has been initiated for this request</label>

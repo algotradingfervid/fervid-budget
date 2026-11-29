@@ -44,14 +44,21 @@ const (
 	keyBaseURL        = "base_url"
 )
 
-// GetMailSettings reads the email settings; a missing or invalid port reads
-// as 0.
+// GetMailSettings reads the email settings. A missing or blank port reads as
+// 0 (the mailer's 587). A stored port that is not a number reads as -1, which
+// the mailer refuses and the settings screen refuses on the next save, rather
+// than quietly becoming 587.
 func (s *Store) GetMailSettings(ctx context.Context) (MailSettings, error) {
 	all, err := s.AppSettings(ctx)
 	if err != nil {
 		return MailSettings{}, err
 	}
-	port, _ := strconv.Atoi(all[keySMTPPort])
+	port := 0
+	if raw := strings.TrimSpace(all[keySMTPPort]); raw != "" {
+		if port, err = strconv.Atoi(raw); err != nil {
+			port = -1
+		}
+	}
 	return MailSettings{
 		SMTPHost:             all[keySMTPHost],
 		SMTPPort:             port,
@@ -63,11 +70,18 @@ func (s *Store) GetMailSettings(ctx context.Context) (MailSettings, error) {
 	}, nil
 }
 
+// MsgSMTPPort refuses a port the mailer cannot use: it speaks only STARTTLS
+// on 587 and TLS on 465, and a blank port means 587.
+const MsgSMTPPort = "SMTP port must be 587 (STARTTLS) or 465 (TLS), or blank for 587."
+
 // SetMailSettings saves the email settings (trimmed, base URL without a
-// trailing slash) through SetAppSettings, which audits the change. The sender
-// name, sender address, management list and base URL are checked first, and
-// nothing is saved if one is refused.
+// trailing slash) through SetAppSettings, which audits the change. The port,
+// sender name, sender address, management list and base URL are checked
+// first, and nothing is saved if one is refused.
 func (s *Store) SetMailSettings(ctx context.Context, actor User, in MailSettings) error {
+	if in.SMTPPort != 0 && in.SMTPPort != 587 && in.SMTPPort != 465 {
+		return fmt.Errorf("%w: %s", ErrValidation, MsgSMTPPort)
+	}
 	in.SMTPFromName = strings.TrimSpace(in.SMTPFromName)
 	in.SMTPFromAddr = strings.TrimSpace(in.SMTPFromAddr)
 	in.ManagementRecipients = strings.TrimSpace(in.ManagementRecipients)
@@ -252,4 +266,15 @@ func (s *Store) UsersWithPermission(ctx context.Context, resource, action string
 		out = append(out, u)
 	}
 	return out, rows.Err()
+}
+
+// PaidDeductions totals, per deduction kind, what was withheld from the
+// request's payments that are not voided, in the order the kinds were first
+// recorded. The paid notification uses it to say how the gross was made up
+// (R2-16).
+func (s *Store) PaidDeductions(ctx context.Context, requestID int64) ([]Deduction, error) {
+	return queryDeductions(ctx, s.db, `SELECT pd.kind,'','','',SUM(pd.amount) FROM payment_deductions pd
+		JOIN payments py ON py.id=pd.payment_id
+		WHERE py.request_id=? AND py.voided_at IS NULL
+		GROUP BY pd.kind ORDER BY MIN(pd.id)`, requestID)
 }
