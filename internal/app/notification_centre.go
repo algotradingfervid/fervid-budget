@@ -59,50 +59,42 @@ func notifBody(body, href string) template.HTML {
 // store's default limit).
 const notificationPageSize = 100
 
-// maxNotificationOffset caps the ?offset= the pager accepts. Each page reads
-// offset+notificationPageSize rows, so without a cap one request could be
-// made arbitrarily expensive. A hundred pages is far past any real inbox.
-const maxNotificationOffset = 10000
-
 // notificationCentre lists the user's notifications for the chosen filter,
-// one page at a time, with the counts for each filter tab.
+// one page at a time, with the counts for each filter tab. The store applies
+// the offset, and moves one past the end back to the last page, so every row
+// can be reached and "Older" shows only while older rows exist (QUA-06).
 func (a *App) notificationCentre(w http.ResponseWriter, r *http.Request) {
 	user := auth.CurrentUser(r)
 	scope := r.URL.Query().Get("scope")
 	if !notificationScopes[scope] {
 		scope = "all"
 	}
-	offset := min(max(int(parseID(r.URL.Query().Get("offset"))), 0), maxNotificationOffset)
-	// The store filter has a limit but no offset, so read offset plus one page
-	// and drop the rows before offset. page.Truncated then means exactly that
-	// older rows exist beyond this page, and Total is the full count.
 	page, err := a.st.ListNotificationsPage(r.Context(), store.NotificationFilter{
-		UserID: user.ID, Scope: scope, Limit: offset + notificationPageSize,
+		UserID: user.ID, Scope: scope, Limit: notificationPageSize,
+		Offset: int(parseID(r.URL.Query().Get("offset"))),
 	})
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
-	}
-	rows := page.Notifications
-	if offset < len(rows) {
-		rows = rows[offset:]
-	} else {
-		rows = nil
 	}
 	counts, err := a.st.NotificationCounts(r.Context(), user.ID)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	notice := ""
+	if r.URL.Query().Get("replaced") == "1" {
+		notice = notificationReplacedNotice
+	}
 	a.render(w, r, "notifications", PageData{
-		Title: "Notifications", Notifs: rows, NotifCounts: counts, NotifScope: scope,
-		NotifPage: store.NotificationPage{
-			Notifications: rows, Total: page.Total,
-			Limit: notificationPageSize, Truncated: page.Truncated,
-		},
-		NotifOffset: offset,
+		Title: "Notifications", Notifs: page.Notifications, NotifCounts: counts, NotifScope: scope,
+		NotifPage: page, NotifOffset: page.Offset, Notice: notice,
 	})
 }
+
+// notificationReplacedNotice is shown when the reader opens a reminder that a
+// newer reminder about the same request replaced.
+const notificationReplacedNotice = "That reminder was replaced by a newer one, listed here."
 
 // notificationsMarkAllRead marks all of the user's notifications read and
 // returns to the centre.
@@ -127,6 +119,18 @@ func (a *App) notificationOpen(w http.ResponseWriter, r *http.Request) {
 	n, err := a.st.Notification(r.Context(), user.ID, id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
+			// A reminder a newer one replaced (R4-6) was the viewer's own, so
+			// the centre says so. Any other id, someone else's included,
+			// answers 404 as before.
+			replaced, rerr := a.st.NotificationReplaced(r.Context(), user.ID, id)
+			if rerr != nil {
+				a.respondStoreError(w, r, rerr)
+				return
+			}
+			if replaced {
+				http.Redirect(w, r, "/notifications?replaced=1", http.StatusSeeOther)
+				return
+			}
 			a.respondError(w, r, http.StatusNotFound, "That notification is not available.", nil)
 			return
 		}

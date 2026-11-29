@@ -109,6 +109,11 @@ type migration struct {
 //	v42 the stored payee and counterparty of every request cleaned as
 //	    CleanLine cleans new ones, so old twins that differ only in spacing
 //	    or invisible characters group together (R3-15)
+//	v45 notification_replaced (tombstones of replaced reminders), partial
+//	    indexes for the batched daily cleanup, and one unread reminder per
+//	    person, request and event, the newest (R4-6);
+//	    and the cancellation-requested notice names the approver as the one
+//	    who decides, on a row still holding the v7 text (USR-09)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -455,6 +460,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 40, Name: "reminder_wait_from", Up: upReminderWait},
 	{Version: 41, Name: "mail_outbox_dropped", Up: upMailOutboxDropped},
 	{Version: 42, Name: "clean_request_payees", Up: upCleanRequestPayees},
+	{Version: 45, Name: "notification_tidy", Up: upNotificationTidy},
 }
 
 // upCleanRequestPayees is migration v42 (R3-15), safe to re-run. New requests

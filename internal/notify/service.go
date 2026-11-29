@@ -103,33 +103,54 @@ func (s *Service) notify(ctx context.Context, event string, req store.Request) (
 // notifyExcept is notify leaving out the user except (see NotifyExcept); 0
 // leaves out nobody.
 func (s *Service) notifyExcept(ctx context.Context, event string, req store.Request, except int64) (told []string, emailed bool, err error) {
+	told, msg, err := s.deliver(ctx, event, req, except)
+	if err != nil || msg == nil {
+		return told, false, err
+	}
+	if err := s.enqueue(ctx, event, req, msg.Message); err != nil {
+		return told, false, err
+	}
+	return told, true, nil
+}
+
+// preparedMail is an email deliver rendered but did not queue, with the link
+// to its request.
+type preparedMail struct {
+	Message
+	Link string
+}
+
+// deliver writes the in-app rows for event on req and returns who got one,
+// and the email to queue (nil when there is none). notifyExcept queues it at
+// once; the reminder job gathers a pass's emails into digests first.
+func (s *Service) deliver(ctx context.Context, event string, req store.Request, except int64) (told []string, msg *preparedMail, err error) {
 	cfg, err := s.st.NotificationSetting(ctx, event)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, false, nil // unknown event: nothing configured, nothing to deliver
+		return nil, nil, nil // unknown event: nothing configured, nothing to deliver
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	app, err := s.st.GetMailSettings(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	view, err := s.newRequestView(ctx, req, app)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	accountUsers, err := s.accountsUsers(ctx, event, cfg, req)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	accountUsers = s.visibleTo(ctx, accountUsers, req)
 	copies, err := s.accountsManagerCopies(ctx, event, cfg, req)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	if len(copies) == 0 {
 		if copies, err = s.reminderStandIns(ctx, event, cfg, req); err != nil {
-			return nil, false, err
+			return nil, nil, err
 		}
 	}
 	if except != 0 {
@@ -150,35 +171,32 @@ func (s *Service) notifyExcept(ctx context.Context, event string, req store.Requ
 	// 1. In-app, always.
 	told, err = s.writeInApp(ctx, event, cfg, req, view, accountUsers, copies, except)
 	if err != nil {
-		return told, false, err
+		return told, nil, err
 	}
 
 	// 2. Email, only when this event opted in.
 	if !cfg.EmailEnabled {
-		return told, false, nil
+		return told, nil, nil
 	}
 	to, cc := resolveRecipients(event, cfg, app, view, emails(accountUsers))
 	if len(copies) > 0 {
 		to = append(to, dedupe(slices.Concat(to, cc), emails(copies))...)
 	}
 	if len(to) == 0 && len(cc) == 0 {
-		return told, false, nil
+		return told, nil, nil
 	}
 	subject, err := renderTemplate(cfg.SubjectTemplate, view)
 	if err != nil {
-		return told, false, fmt.Errorf("notification %q subject: %w", event, err)
+		return told, nil, fmt.Errorf("notification %q subject: %w", event, err)
 	}
 	if urgentForHolder(event, req) && view.HolderEmail != "" && slices.Contains(to, strings.ToLower(view.HolderEmail)) {
 		subject = urgentPrefix + subject
 	}
 	body, err := renderTemplate(cfg.BodyTemplate, view)
 	if err != nil {
-		return told, false, fmt.Errorf("notification %q body: %w", event, err)
+		return told, nil, fmt.Errorf("notification %q body: %w", event, err)
 	}
-	if err := s.enqueue(ctx, event, req, Message{From: formatFrom(app), To: to, Cc: cc, Subject: subject, Body: body}); err != nil {
-		return told, false, err
-	}
-	return told, true, nil
+	return told, &preparedMail{Message{From: formatFrom(app), To: to, Cc: cc, Subject: subject, Body: body}, view.Link}, nil
 }
 
 // accountsUsers loads the Accounts group when the rule includes Accounts, and
@@ -215,10 +233,12 @@ func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.Not
 // accountsManagerCopies are the people copied, on top of the rule's audience,
 // on the stale reminder for a request an Accounts Manager assigned: the
 // Accounts Managers, who reassign it when the assignee is away. It is nobody
-// for every other event, for a self-reserved request, and when the rule leaves
-// Accounts out. Only those who may see the request are returned.
+// for every other event, for a self-reserved request, for a request on hold
+// (it waits on the requester, so there is nothing to reassign; R4-13), and
+// when the rule leaves Accounts out. Only those who may see the request are
+// returned.
 func (s *Service) accountsManagerCopies(ctx context.Context, event string, cfg store.NotificationSetting, req store.Request) ([]store.User, error) {
-	if event != EventReminderStaleReservation || !cfg.IncludeAccounts || req.AssignedBy == nil {
+	if event != EventReminderStaleReservation || !cfg.IncludeAccounts || req.AssignedBy == nil || req.OnHold {
 		return nil, nil
 	}
 	ams, err := s.st.UsersWithPermission(ctx, "accounts_review", "approve")
