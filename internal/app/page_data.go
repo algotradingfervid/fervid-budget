@@ -245,6 +245,10 @@ type PageData struct {
 	// render as one `.thread`; RequestAtts is that request's own documents.
 	Thread      []store.ThreadEntry
 	RequestAtts []store.RequestAttachment
+	// SplitLines are a split statutory Request2's project lines (R4-11), and
+	// DecidedBy who sent it back or raised its open concern (decidedBy).
+	SplitLines []SplitLine
+	DecidedBy  string
 	// Areas are the dashboard's work areas, in the order they are shown.
 	Areas []WorkArea
 

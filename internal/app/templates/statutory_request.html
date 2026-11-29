@@ -263,7 +263,7 @@
 {{if eq .Request2.Status "returned"}}
 <div class="banner warn">
   <span class="b-ico" aria-hidden="true">↩</span>
-  <div><b>{{.Request2.ManagerName}} sent this back</b><p>“{{.Request2.DecisionReason}}”</p></div>
+  <div><b>{{template "sent_back_by" .}}</b><p>“{{.Request2.DecisionReason}}”</p></div>
 </div>
 {{else}}
 <div class="banner info">
