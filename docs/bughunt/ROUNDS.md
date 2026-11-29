@@ -325,3 +325,92 @@ Pages at 40 users now meet the target: p95 is 251 ms, against 2,499 ms at hunt t
 - the race time limit and other projects' load;
 - two tasks building the same feature;
 - static fingerprints read at startup.
+
+## Round 3
+
+Main at 3cbdf11, after round 2. Nine fresh hunters worked without round 2's findings, and every finding was reproduced. Raw reports: `.work/bughunt/r3/<AREA>.md`. Repro scripts are in each hunter's worktree (`.work/r3-<AREA>/`).
+
+Status: fixing, in two batches.
+
+### Triage
+
+| Area | Critical | High | Medium | Low |
+|---|---|---|---|---|
+| ACC | 0 | 1 | 1 | 0 |
+| INP | 0 | 1 | 4 | 6 |
+| DAT | 0 | 1 | 3 | 3 |
+| INT | 0 | 1 | 2 | 9 |
+| JOB | 0 | 0 | 5 | 4 |
+| USR | 0 | 0 | 6 | 7 |
+| ADM | 0 | 0 | 4 | 11 |
+| QUA | 0 | 0 | 3 | 3 |
+| PERF | 0 | 1 | 5 | 2 |
+| **Raw** | **0** | **5** | **33** | **45** |
+
+That is 83 raw findings. Eight duplicates were merged, keeping the primary id:
+- DAT-04 = ADM-02 (approval blocked by the needed-by month's lock)
+- JOB-06 = INT-07 (stale reservation fixed at 24 h)
+- JOB-08 = INT-04 (reset email sent after its link expired)
+- ADM-09 = INT-08 = INP-09 (unchecked Configuration selects; INP-09's prefix part folds into ADM-08)
+- ADM-07 = INP-06 (user emails not checked as addresses)
+- INP-03 = ADM-14 (vendor-name twins)
+- INT-03 = USR-12 (verbal-approval tab and notice under Accounts review)
+
+Two severities were raised:
+- **ACC-01, high to critical.** A non-admin holding `notification:edit` can point password-reset links at their own host and take over the Admin account. The brief counts a security breach as critical.
+- **INT-01, high to critical.** A restore from a backup copy that has no `attachments/` folder deletes every live attachment and keeps no old copy. That is data loss with no recovery.
+
+**Unique findings: 75** (2 critical, 3 high, 32 medium, 38 low). Round 2 had 77 (1, 6, 38, 32).
+- Counting critical, high and medium, as the stop rule does: 37 against 45, which is 18% fewer.
+- Round 3 has criticals, so the stop rule does not apply and round 4 runs.
+
+Load at hunt time (150k seed, on a machine shared with the other hunters):
+- 10 users: pages p95 97 ms, bulk p95 130 ms. Passes.
+- 25 users: pages p95 109 ms, bulk p95 294 ms. Passes.
+- 40 users: pages p95 307 ms, bulk p95 1,494 ms. Fails on bulk.
+
+### Rulings
+
+- **R3-1 (ACC-01).** Only the built-in Admin can save mail settings: the SMTP fields, the base URL, the management list, and each rule's extra To/Cc recipients. A holder of `notification:edit` who is not an Admin can still turn events and in-app delivery on and off, and edit templates. Their save of a protected field is refused with a sentence. Reset links use `FERVID_BASE_URL` when it is set, and the stored base URL otherwise.
+- **R3-2 (INT-01, INT-05).**
+  - A restore refuses, before touching anything live, when the backup has no `attachments/` folder or a stored attachment has no file in the staged copy.
+  - The old attachment folder is kept until the restore succeeds.
+  - After a restore, outbox rows that were queued or sending are marked failed, so the admin retries or dismisses them on the Notifications screen. Nothing is resent by itself.
+- **R3-3 (DAT-01).** The approver, or Accounts with `payment:settle`, can close a partly paid approved request with "Close: the balance will not be paid" and a reason of at least 10 characters. The request becomes `completed_partial`. The close is audited, it leaves every payable queue and total, and no payment is invented.
+- **R3-4 (DAT-04).** Approval no longer checks the lock of the needed-by month; this applies to approve, verbal pay and record approval. A payment's month is its `paid_on`, and the payment-entry lock is unchanged.
+- **R3-5 (ACC-02).** No one may reserve, be assigned or pay a request they raised or approved. This is the rule `payOnVerbal` already applies. The store refuses with a sentence, and the reservation and assignee pickers leave those people out.
+- **R3-6 (QUA-02).** A payment's page, its attachments and audit rows need the payment scope to reach the payment (`PaymentScopeReaches`) as well as the request to be visible. That makes one rule with the ledger and the statutory register.
+- **R3-7 (PERF-01).** The narrowed audit log applies its scope in SQL, with LIMIT/OFFSET and a SQL count.
+- **R3-8 (PERF-02).** Predicates on `voided_at IS NULL` are written `+py.voided_at IS NULL`, so month queries read `idx_payments_paid_on`. Add an `EXPLAIN` test for each query.
+- **R3-9 (JOB-03, JOB-04).**
+  - The server refuses to start when the database's `user_version` is newer than the newest migration it knows.
+  - `deploy.sh` polls the health check until a 25 s deadline. When it rolls back after the new binary has migrated, it restores the pre-deploy backup.
+  - The deploy.sh change is reviewed by the user before the next deploy, and the agents never run it.
+- **R3-10 (USR-01).** With Accounts review on, the assigned accountant can hold a `processing` request and the Accounts Manager can hold an `accounts_review` request, as accountants can hold an `approved` one with review off. The "ask the requester" flow is the same in both modes.
+- **R3-11 (INP-01).** PDF validation is bounded: at most 32 MiB decoded per stream, 128 MiB decoded in total, and 10 s per file. Refused uploads count against a per-user limit of 20 refused uploads per hour, refused with a sentence.
+- **R3-12 (DAT-02, DAT-03, DAT-06).** A field the form does not show keeps its stored value on save: urgency, urgency reason, verbal approval and counterparty. A save never clears a value it did not display.
+- **R3-13 (QUA-01, ADM-01, ADM-03, ADM-05, ADM-13). Deactivation and role changes must not strand work.**
+  - A role or grant change that would leave someone unable to decide or pay work they hold gets the same confirmation as a deactivation. That covers work in approval and in Accounts review.
+  - Requests in Accounts review count as waiting on their approver.
+  - A send-back to an approver who can no longer approve is refused, with a choice of a new approver.
+  - The "someone can review" check counts only active users whose scope reaches the requests.
+  - Deactivating a user doesn't require a usable default approver for them.
+- **R3-14 (PERF-03). Search uses an FTS5 index**, kept up to date by triggers on each row written. It covers number, title, purpose, invoice, payee and requester name, and is used whenever the viewer's scope is wider than own. If the driver lacks FTS5, the task does one pass that gives both the counts and the first page, and reports that instead.
+- **R3-15 (text).**
+  - Invisible characters (Cf) and control or bidi characters never count as content and are stripped from single-line fields.
+  - Every free-text writer has the 2,000-character reason limit or the 120-character name limit.
+  - Passwords count characters, and any letter counts as a letter.
+  - Vendor names get a normalised unique key, like `InvoiceKey`, with stored rows back-filled; the backfill lists collisions for the admin and does not merge them.
+  - Statutory periods and due dates have a floor of 2000.
+  - Attachment filenames are capped at 255 characters with bidi controls stripped.
+  - Deduction lines are capped at 50.
+- **R3-16 (notices).**
+  - With Accounts review on, urgency reaches the Accounts Managers and the assignee.
+  - The verbal-approval notice and tab go only to people who can act on them.
+  - "Pay on verbal approval" is offered only when it can work.
+  - The continue-partial path tells the Accounts Manager.
+- **R3-17 (mail).**
+  - Before sending, an email tied to a request state is dropped if the request has left that state. Retry all re-queues at most one copy per request and event.
+  - Reset emails are dropped once their token has expired or been replaced.
+  - Body lines are kept under 998 bytes, encoded as quoted-printable.
+- **R3-18 (sessions).** An htmx request from a signed-out user gets `HX-Redirect` to the login page. A POST after the session ends shows "You were signed out, so your last change was not saved" and returns to the page it came from once the user signs in again.
