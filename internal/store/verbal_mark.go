@@ -129,17 +129,24 @@ func VerbalHowPhrase(how string) string {
 	return how
 }
 
-// clearVerbalSQL is the SET fragment that forgets a recorded verbal approval.
-// A return, a reassignment while pending, or an edit that changes the approver
-// or the amount or turns urgency off makes the approval stale: it was given by
-// somebody else, for a different sum, or for an urgency that no longer holds.
-// Those writes only happen while the request is pending (or returned), so the
-// paid-on-verbal columns are never touched by them.
-const clearVerbalSQL = `verbal_how='', verbal_on=NULL, verbal_note='', verbal_recorded_by=NULL, `
+// verbalPayoutResetSQL is the SET fragment that forgets a pay-out on a
+// verbal approval: the paid-on-verbal flag, who checked it and the
+// approver's recording of it.
+const verbalPayoutResetSQL = `paid_on_verbal=0, verbal_checked_by=NULL, approval_recorded_at=NULL, `
 
-// clearVerbal is r with its verbal approval forgotten, as clearVerbalSQL
-// leaves it, for an audit After snapshot.
+// clearVerbalApprovalSQL is the one SET fragment that forgets a verbal
+// approval: every verbal column (migration v21). A return, a send back from
+// Accounts review, a reassignment while pending, or an edit that changes the
+// approver, amount, vendor or payee, or turns urgency off makes the approval
+// stale: it was given by somebody else, for a different sum or payee, or for
+// an urgency that no longer holds (ruling R2-5). Whatever was paid or
+// recorded on it goes with it, so a later pay-out asks the approver again.
+const clearVerbalApprovalSQL = `verbal_how='', verbal_on=NULL, verbal_note='', verbal_recorded_by=NULL, ` + verbalPayoutResetSQL
+
+// clearVerbal is r with its verbal approval forgotten, as
+// clearVerbalApprovalSQL leaves it, for an audit After snapshot.
 func clearVerbal(r Request) Request {
 	r.VerbalHow, r.VerbalOn, r.VerbalNote, r.VerbalRecordedBy, r.VerbalRecordedByName = "", "", "", nil, ""
+	r.PaidOnVerbal, r.VerbalCheckedBy, r.VerbalCheckedByName, r.ApprovalRecordedAt = false, nil, "", nil
 	return r
 }
