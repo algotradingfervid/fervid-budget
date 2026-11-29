@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"fervidbudget/internal/money"
 )
@@ -336,7 +335,7 @@ func (s *Store) ApproveRequest(ctx context.Context, actor User, id, approvedAmou
 // refusal when it is blank. Only the request's approver may decide.
 func (s *Store) decideRequest(ctx context.Context, actor User, id int64, to, action, reason, missingMsg string, revisions ...string) error {
 	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	if IsBlank(reason) {
 		return fmt.Errorf("%w: %s", ErrValidation, missingMsg)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
@@ -425,7 +424,7 @@ var reassignableStatuses = map[string]bool{
 // approver must be able to approve.
 func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerID int64, reason string, asAdministrator bool) error {
 	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	if IsBlank(reason) {
 		return fmt.Errorf("%w: a reason is required to reassign", ErrValidation)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
@@ -731,7 +730,7 @@ func requestInputOf(r Request) RequestInput {
 // (DecideCancellation). A request with money already paid cannot be cancelled.
 func (s *Store) RequestCancellation(ctx context.Context, actor User, id int64, reason string) error {
 	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	if IsBlank(reason) {
 		return fmt.Errorf("%w: say why it should be cancelled", ErrValidation)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
@@ -791,7 +790,7 @@ func (s *Store) RequestCancellation(ctx context.Context, actor User, id int64, r
 // revision the approver saw, like approve, return and reject.
 func (s *Store) DecideCancellation(ctx context.Context, actor User, id int64, accept bool, note string, revisions ...string) error {
 	note = strings.TrimSpace(note)
-	if !accept && note == "" {
+	if !accept && IsBlank(note) {
 		return fmt.Errorf("%w: say why it should still be paid", ErrValidation)
 	}
 	if err := checkLength("note", note, MaxReasonRunes); err != nil {
@@ -877,7 +876,7 @@ func (s *Store) DecideCancellation(ctx context.Context, actor User, id int64, ac
 // saw. Any Accounts hold is cleared, since a cancelled request cannot be on hold.
 func (s *Store) CancelRequest(ctx context.Context, actor User, id int64, reason string, revisions ...string) error {
 	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	if IsBlank(reason) {
 		return fmt.Errorf("%w: a reason is required to cancel a request", ErrValidation)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
@@ -932,7 +931,7 @@ func (s *Store) CancelRequest(ctx context.Context, actor User, id int64, reason 
 // amount or changes a recorded payment. The actor must still be able to see the
 // request, be its approver, and there must be a balance left to pay.
 func (s *Store) ContinuePartial(ctx context.Context, actor User, id int64, note string) error {
-	if strings.TrimSpace(note) == "" {
+	if IsBlank(note) {
 		return fmt.Errorf("%w: explain when the remaining balance should be paid", ErrValidation)
 	}
 	if err := checkLength("note", note, MaxReasonRunes); err != nil {
@@ -1010,7 +1009,7 @@ func MayCloseBalance(ps PermissionSet, uid int64, r Request) bool {
 // least MinCloseReasonRunes characters, is recorded in its history.
 func (s *Store) CloseBalance(ctx context.Context, actor User, id int64, reason string) error {
 	reason = strings.TrimSpace(reason)
-	if utf8.RuneCountInString(reason) < MinCloseReasonRunes {
+	if visibleRunes(reason) < MinCloseReasonRunes {
 		return fmt.Errorf("%w: Write why the balance will not be paid, in at least %d characters.", ErrValidation, MinCloseReasonRunes)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {

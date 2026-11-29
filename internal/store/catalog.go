@@ -30,10 +30,10 @@ func (e NameTooLongError) Error() string {
 // Is makes errors.Is(err, ErrValidation) true for a NameTooLongError.
 func (e NameTooLongError) Is(target error) bool { return target == ErrValidation }
 
-// checkName refuses an empty name, or one longer than MaxNameLength, for the
+// checkName refuses an empty name (invisible characters count as none), or one longer than MaxNameLength, for the
 // record named by kind ("project", "head", "role" …).
 func checkName(kind, name string) error {
-	if name == "" {
+	if IsBlank(name) {
 		return fmt.Errorf("%w: %s name is required", ErrValidation, kind)
 	}
 	if utf8.RuneCountInString(name) > MaxNameLength {
@@ -130,7 +130,7 @@ func (s *Store) ListProjects(ctx context.Context, activeOnly bool) ([]Project, e
 func (s *Store) UpsertHead(ctx context.Context, id, projectID int64, name, dueDay string, active bool, sortOrder int, actors ...User) (int64, error) {
 	name = strings.TrimSpace(name)
 	dueDay = strings.TrimSpace(dueDay)
-	if name == "" || projectID == 0 {
+	if IsBlank(name) || projectID == 0 {
 		return 0, fmt.Errorf("%w: project and head name are required", ErrValidation)
 	}
 	if err := checkName("head", name); err != nil {

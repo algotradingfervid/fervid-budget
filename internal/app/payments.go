@@ -4,6 +4,7 @@ package app
 // payment detail page, editing and voiding, and who may read a payment.
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -200,12 +201,20 @@ func (a *App) paymentDetail(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	audit, err := a.st.Audit(r.Context(), "payment", id, 50)
+	a.renderUnlinkedPayment(w, r, http.StatusOK, p, atts, "")
+}
+
+// renderUnlinkedPayment draws the page of a payment without a request: its
+// own history and whether its month is locked, with the refusal shown in the
+// banner when it is not "".
+func (a *App) renderUnlinkedPayment(w http.ResponseWriter, r *http.Request, status int, p store.Payment, atts []store.Attachment, refusal string) {
+	audit, err := a.st.Audit(r.Context(), "payment", p.ID, 50)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	a.render(w, r, "payment_detail", PageData{Title: "Payment Detail", Payment: p, Attachments: atts, Audit: audit, Locked: a.st.IsLocked(r.Context(), p.PaidOn[:7])})
+	a.renderStatus(w, r, status, "payment_detail", PageData{Title: "Payment Detail", Payment: p, Attachments: atts, Audit: audit,
+		Locked: a.st.IsLocked(r.Context(), p.PaidOn[:7]), Error: refusal})
 }
 
 // loadReadablePayment loads the payment named in the URL path. A payment the
@@ -322,6 +331,16 @@ func (a *App) paymentVoid(w http.ResponseWriter, r *http.Request) {
 	}
 	id := payment.ID
 	if err := a.st.VoidPayment(r.Context(), auth.CurrentUser(r), id, r.FormValue("reason")); err != nil {
+		// A refused reason is shown on the payment's own page (R3-15).
+		if errors.Is(err, store.ErrValidation) && payment.RequestID == nil {
+			atts, aerr := a.st.Attachments(r.Context(), id)
+			if aerr != nil {
+				a.respondStoreError(w, r, aerr)
+				return
+			}
+			a.renderUnlinkedPayment(w, r, http.StatusBadRequest, payment, atts, sentence(friendly(err)))
+			return
+		}
 		a.respondStoreError(w, r, err)
 		return
 	}

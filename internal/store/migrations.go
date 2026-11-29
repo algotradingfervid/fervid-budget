@@ -89,6 +89,9 @@ type migration struct {
 //	v34 the "hold answered" notification rule, to the Accounts group (R2 USR-06)
 //	v35 index payments(head_id, paid_on) for a head's payments over a report
 //	    period (R3 PERF-04)
+//	v42 the stored payee and counterparty of every request cleaned as
+//	    CleanLine cleans new ones, so old twins that differ only in spacing
+//	    or invisible characters group together (R3-15)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -428,6 +431,47 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 33, Name: "request_invoice_key", Up: upInvoiceKey},
 	{Version: 34, Name: "hold_answered_notification", Up: upHoldAnsweredNotification},
 	{Version: 35, Name: "payments_head_paid_on_index", Up: upPaymentsHeadPaidOnIndex},
+	{Version: 42, Name: "clean_request_payees", Up: upCleanRequestPayees},
+}
+
+// upCleanRequestPayees is migration v42 (R3-15), safe to re-run. New requests
+// store their payee and counterparty through CleanLine; this cleans the rows
+// saved before, so the recoverables rollup and the verbal-approval payee
+// check see one name where the old rows held spacing or invisible-character
+// variants. Titles are not grouped, so they are left as they are.
+func upCleanRequestPayees(tx *sql.Tx) error {
+	rows, err := tx.Query(`SELECT id, COALESCE(vendor_payee,''), COALESCE(counterparty,'') FROM payment_requests WHERE vendor_payee<>'' OR counterparty<>''`)
+	if err != nil {
+		return err
+	}
+	type cleaned struct{ payee, counterparty string }
+	changed := map[int64]cleaned{}
+	for rows.Next() {
+		var id int64
+		var payee, counterparty string
+		if err := rows.Scan(&id, &payee, &counterparty); err != nil {
+			rows.Close()
+			return err
+		}
+		if c := (cleaned{CleanLine(payee), CleanLine(counterparty)}); c.payee != payee || c.counterparty != counterparty {
+			changed[id] = c
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	update, err := tx.Prepare(`UPDATE payment_requests SET vendor_payee=?, counterparty=? WHERE id=?`)
+	if err != nil {
+		return err
+	}
+	defer update.Close()
+	for id, c := range changed {
+		if _, err := update.Exec(c.payee, c.counterparty, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // upPaymentsHeadPaidOnIndex is migration v35, safe to re-run. A one-head

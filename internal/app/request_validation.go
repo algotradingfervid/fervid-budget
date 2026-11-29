@@ -16,7 +16,7 @@ import (
 func requestFieldErrors(in store.RequestInput) map[string]string {
 	out := map[string]string{}
 	require := func(id, value, message string) {
-		if strings.TrimSpace(value) == "" {
+		if store.IsBlank(value) {
 			out[id] = message
 		}
 	}

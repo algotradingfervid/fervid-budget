@@ -375,7 +375,7 @@ func (w *planWriter) saveHead(ctx context.Context, pid int64, projectActive bool
 		l := &head.Lines[i]
 		l.Description = strings.TrimSpace(l.Description)
 		w.lineCount++
-		if l.Description == "" || len([]rune(l.Description)) > maxPlanLineDescRunes || l.Amount < 0 || l.Amount > maxPlanTotal || amount > maxPlanTotal-l.Amount || w.total > maxPlanTotal-l.Amount || w.lineCount > maxPlanLines {
+		if IsBlank(l.Description) || len([]rune(l.Description)) > maxPlanLineDescRunes || l.Amount < 0 || l.Amount > maxPlanTotal || amount > maxPlanTotal-l.Amount || w.total > maxPlanTotal-l.Amount || w.lineCount > maxPlanLines {
 			return fmt.Errorf("%w: each line needs a description (up to 240 characters) and a non-negative amount; the plan may contain up to 5,000 lines", ErrValidation)
 		}
 		amount += l.Amount

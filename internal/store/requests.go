@@ -706,10 +706,11 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 	}
 	// A verbal approval was given by this approver, for this amount, to this
 	// payee, for an urgent request; changing any of those makes it stale
-	// (CR-01, ruling R2-5).
+	// (CR-01, ruling R2-5). A stored payee is compared as CleanLine leaves it,
+	// so an edit that only cleans an old payee keeps the approval.
 	clear := ``
 	if in.ManagerID != before.ManagerID || in.Amount != before.Amount || (before.Urgent && !in.Urgent) ||
-		!sameVendor(before.VendorID, in.VendorID) || in.VendorPayee != before.VendorPayee {
+		!sameVendor(before.VendorID, in.VendorID) || in.VendorPayee != CleanLine(before.VendorPayee) {
 		clear = clearVerbalApprovalSQL
 	}
 	// A duplicate override reason covers one invoice or statutory period. An
@@ -813,7 +814,7 @@ func duplicateNote(in RequestInput) string {
 // open, the reply closes the concern.
 func (s *Store) AddRequestComment(ctx context.Context, actor User, requestID int64, body string) (int64, error) {
 	body = strings.TrimSpace(body)
-	if body == "" {
+	if IsBlank(body) {
 		return 0, fmt.Errorf("%w: comment cannot be empty", ErrValidation)
 	}
 	if err := checkLength("comment", body, MaxCommentRunes); err != nil {

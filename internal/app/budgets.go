@@ -233,8 +233,8 @@ func reRenderStatus(err error) int {
 
 // setMonthLock returns the handler that locks or unlocks (depending on
 // change) the month in the path, with the reason from the form, and then
-// shows that month's grid, the screen that displays the lock. A missing reason
-// or an unlock of a month that is not locked goes back to the grid with a
+// shows that month's grid, the screen that displays the lock. A missing or
+// over-long reason or an unlock of a month that is not locked goes back to the grid with a
 // lock_error code the grid turns into a message (lockErrorMessage).
 func (a *App) setMonthLock(change func(ctx context.Context, u store.User, month, reason string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -243,6 +243,8 @@ func (a *App) setMonthLock(change func(ctx context.Context, u store.User, month,
 		switch {
 		case errors.Is(err, store.ErrLockReasonRequired):
 			http.Redirect(w, r, "/grid?month="+month+"&lock_error=reason", http.StatusSeeOther)
+		case errors.Is(err, store.ErrLockReasonTooLong):
+			http.Redirect(w, r, "/grid?month="+month+"&lock_error=reason-long", http.StatusSeeOther)
 		case errors.Is(err, store.ErrMonthNotLocked):
 			http.Redirect(w, r, "/grid?month="+month+"&lock_error=not-locked", http.StatusSeeOther)
 		case err != nil:
@@ -259,6 +261,8 @@ func lockErrorMessage(code, month string) string {
 	switch code {
 	case "reason":
 		return "Give a reason to lock or unlock " + month + "."
+	case "reason-long":
+		return fmt.Sprintf("Keep the reason to lock or unlock %s within %d characters.", month, store.MaxReasonRunes)
 	case "not-locked":
 		return month + " is not locked, so there is nothing to unlock."
 	}

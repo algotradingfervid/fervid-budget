@@ -123,7 +123,7 @@ func (s *Store) RecordRecovery(ctx context.Context, actor User, requestID int64,
 	if !validRecoveryDate(in.OccurredOn, time.Now()) {
 		return 0, fmt.Errorf("%w: enter the date the recovery happened, no later than today", ErrValidation)
 	}
-	if in.Reference == "" || in.Note == "" {
+	if IsBlank(in.Reference) || IsBlank(in.Note) {
 		return 0, fmt.Errorf("%w: a bank or accounting reference and an explanatory note are required", ErrValidation)
 	}
 	// HTML maxlength counts UTF-16 code units, not UTF-8 bytes.

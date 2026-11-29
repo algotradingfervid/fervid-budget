@@ -62,6 +62,52 @@ func CleanToken(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+// CleanLine cleans a single-line free-text field (a title, a payee, a lock
+// or void reason) for storing (R3-15): it drops control characters such as
+// NUL and the invisible format characters CleanToken drops, bidi overrides
+// included, and folds every whitespace run, line breaks and tabs too, to one
+// space with none at the ends. Unlike CleanToken it keeps ZWNJ (U+200C) and
+// ZWJ (U+200D), which spell words in Indian scripts, Urdu and emoji. Text
+// with nothing visible cleans to "".
+func CleanLine(s string) string {
+	if IsBlank(s) {
+		return ""
+	}
+	s = strings.Map(func(r rune) rune {
+		if r == '\u200c' || r == '\u200d' {
+			return r
+		}
+		if unicode.Is(unicode.Cf, r) || (unicode.IsControl(r) && !unicode.IsSpace(r)) {
+			return -1
+		}
+		return r
+	}, s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// visibleText is s with whitespace folded and every control and format
+// character removed, joiners too: what a reader sees of it.
+func visibleText(s string) string {
+	return CleanToken(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && !unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, s))
+}
+
+// IsBlank reports whether s has no visible content: nothing is left once
+// whitespace, control and format characters, joiners included, are removed.
+// Every "required" text check uses it, so a reason of zero-width spaces or
+// joiners is refused like an empty one (R3-15). Multi-line text keeps its
+// characters; only the check ignores them.
+func IsBlank(s string) bool { return visibleText(s) == "" }
+
+// visibleRunes counts the characters of s that IsBlank would not ignore, with
+// each whitespace run counted once, for the checks that need a minimum
+// length.
+func visibleRunes(s string) int { return utf8.RuneCountInString(visibleText(s)) }
+
 // CheckPaymentText applies the text limits to a payment form: its reference,
 // invoice number and remarks.
 func CheckPaymentText(in PaymentInput) error {
@@ -70,4 +116,33 @@ func CheckPaymentText(in PaymentInput) error {
 		lengthRule{"invoice number", in.InvoiceNo, MaxInvoiceNoRunes},
 		lengthRule{"remarks", in.Remarks, MaxReasonRunes},
 	)
+}
+
+// checkVendorText applies the name and reason limits (R3-15) to the vendor
+// master's free text: the address, notes and category list take a reason's
+// 2,000 characters, every other field a name's 120.
+func checkVendorText(in VendorInput) error {
+	rules := []lengthRule{
+		{"vendor name", in.Name, MaxNameLength},
+		{"display name", in.DisplayName, MaxNameLength},
+		{"categories", in.Categories, MaxReasonRunes},
+		{"MSME Udyam number", in.MSMEUdyam, MaxNameLength},
+		{"TDS section", in.TDSSection, MaxNameLength},
+		{"contact person", in.ContactPerson, MaxNameLength},
+		{"phone", in.Phone, MaxNameLength},
+		{"address", in.Address, MaxReasonRunes},
+		{"city", in.City, MaxNameLength},
+		{"state", in.State, MaxNameLength},
+		{"state code", in.StateCode, MaxNameLength},
+		{"notes", in.Notes, MaxReasonRunes},
+	}
+	if b := in.Bank; b != nil {
+		rules = append(rules,
+			lengthRule{"account name", b.AccountName, MaxNameLength},
+			lengthRule{"bank name", b.BankName, MaxNameLength},
+			lengthRule{"branch", b.Branch, MaxNameLength},
+			lengthRule{"UPI ID", b.UPIID, MaxNameLength},
+		)
+	}
+	return checkLengths(rules...)
 }
