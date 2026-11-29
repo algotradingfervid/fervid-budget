@@ -45,6 +45,23 @@ func friendly(err error) string {
 	}
 }
 
+// amountRefusal is the refusal for an amount money.ParsePaise would not read:
+// what the field asks for, then the parser's reason, such as "at most two
+// decimal places" or "maximum 100 crore rupees" (INP-10).
+func amountRefusal(ask string, err error) error {
+	return amountError{ask: ask, reason: err.Error()}
+}
+
+// amountError is amountRefusal's error. It is a validation error, and keeps
+// the parser's reason apart so the form can show it under the amount field.
+type amountError struct{ ask, reason string }
+
+func (e amountError) Error() string {
+	return store.ErrValidation.Error() + ": " + e.ask + ": " + e.reason
+}
+
+func (e amountError) Unwrap() error { return store.ErrValidation }
+
 // upperFirst capitalises the first character of s. A message may open with a
 // multi-byte character (an amount in ₹, a name in any script), so it decodes
 // the first rune; one without an upper case, such as ₹, is left as it is.

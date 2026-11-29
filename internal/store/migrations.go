@@ -70,6 +70,15 @@ type migration struct {
 //	v27 payment_requests.reraised_from_id, unique, so a request is re-raised
 //	    once, and payment_requests.duplicate_override_reason; both back-filled
 //	    from the audit trail
+//	v28 index payment_requests(head_id, status), (project_id, status) and
+//	    request_splits(head_id), (project_id) for the deactivation listing
+//	v29 payment_requests.submission_key, unique per requester, so one press
+//	    of the new-request form raises one request (R2 DAT-01)
+//	v30 partial indexes for the mail worker's housekeeping and the failed
+//	    email list; the payment_settled email names the amount transferred
+//	    and the deductions (R2-16)
+//	v31 recoverables indexes: payment_requests by recoverable category, and
+//	    the recoverable requests alone, for the register and category counts
 //	v32 indexes for the per-user caps (R2-1, R2-12): requests by requester and
 //	    time, attachments by uploader and time, and request attachments by
 //	    stored file
@@ -404,6 +413,10 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 25, Name: "financial_running_totals", Up: installFinancialLimitsTx},
 	{Version: 26, Name: "mail_outbox", Up: upMailOutbox},
 	{Version: 27, Name: "reraise_link", Up: upReraiseLink},
+	{Version: 28, Name: "head_project_request_indexes", Up: upHeadProjectRequestIndexes},
+	{Version: 29, Name: "request_submission_key", Up: upRequestSubmissionKey},
+	{Version: 30, Name: "mail_housekeeping", Up: upMailHousekeeping},
+	{Version: 31, Name: "recoverable_indexes", Up: upRecoverableIndexes},
 	{Version: 32, Name: "caps_indexes", Up: upCapsIndexes},
 }
 
@@ -418,6 +431,19 @@ CREATE INDEX IF NOT EXISTS idx_requests_requester_created ON payment_requests(re
 CREATE INDEX IF NOT EXISTS idx_request_attachments_uploaded ON request_attachments(uploaded_by, created_at);
 CREATE INDEX IF NOT EXISTS idx_payment_attachments_uploaded ON payment_attachments(uploaded_by, created_at);
 CREATE INDEX IF NOT EXISTS idx_request_attachments_stored ON request_attachments(stored_path);`)
+	return err
+}
+
+// upHeadProjectRequestIndexes is migration v28 (R2-20). Retiring a head or
+// project lists the open requests filed under it or with a split line on it
+// (openOnColumnWhere); these indexes let that read only those rows. Safe to
+// re-run.
+func upHeadProjectRequestIndexes(tx *sql.Tx) error {
+	_, err := tx.Exec(`
+CREATE INDEX IF NOT EXISTS idx_requests_head_status ON payment_requests(head_id, status);
+CREATE INDEX IF NOT EXISTS idx_requests_project_status ON payment_requests(project_id, status);
+CREATE INDEX IF NOT EXISTS idx_request_splits_head ON request_splits(head_id);
+CREATE INDEX IF NOT EXISTS idx_request_splits_project ON request_splits(project_id);`)
 	return err
 }
 
@@ -439,6 +465,17 @@ CREATE INDEX IF NOT EXISTS idx_request_attachments_stored ON request_attachments
 // after_json) is not used.
 //
 // Audit JSON is read only where json_valid says it parses.
+// upRequestSubmissionKey adds payment_requests.submission_key: the one-time
+// key the new-request form carries. It is unique per requester when set, so a
+// double click or a retried post cannot raise the same request twice.
+func upRequestSubmissionKey(tx *sql.Tx) error {
+	if err := addColumnIfMissing(tx, "payment_requests", "submission_key", "TEXT"); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_request_submission ON payment_requests(requester_id, submission_key) WHERE submission_key IS NOT NULL`)
+	return err
+}
+
 func upReraiseLink(tx *sql.Tx) error {
 	for _, c := range []struct{ col, def string }{
 		{"reraised_from_id", "INTEGER REFERENCES payment_requests(id)"},

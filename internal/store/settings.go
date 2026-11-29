@@ -51,7 +51,9 @@ func (s *Store) SetAppSetting(ctx context.Context, actor User, key, value string
 }
 
 // SetAppSettings upserts a batch of settings in one transaction with one audit
-// row, so a Configuration save is all-or-nothing.
+// row, so a Configuration save is all-or-nothing. Only the keys whose value
+// changes are written and audited (an unset key reads as ""), so a save that
+// changes nothing writes nothing.
 func (s *Store) SetAppSettings(ctx context.Context, actor User, values map[string]string) error {
 	if len(values) == 0 {
 		return nil
@@ -66,15 +68,18 @@ func (s *Store) SetAppSettings(ctx context.Context, actor User, values map[strin
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	var changed []string
 	before := map[string]any{}
 	after := map[string]any{}
 	for _, k := range keys {
-		var prev string
-		switch err := tx.QueryRowContext(ctx, `SELECT value FROM app_settings WHERE key=?`, k).Scan(&prev); err {
-		case nil, sql.ErrNoRows:
-		default:
+		prev, err := appSetting(ctx, tx, k)
+		if err != nil {
 			return err
 		}
+		if prev == values[k] {
+			continue
+		}
+		changed = append(changed, k)
 		before[k] = prev
 		after[k] = values[k]
 		if _, err := tx.ExecContext(ctx, `INSERT INTO app_settings(key,value) VALUES(?,?)
@@ -82,8 +87,11 @@ func (s *Store) SetAppSettings(ctx context.Context, actor User, values map[strin
 			return classify(err)
 		}
 	}
+	if len(changed) == 0 {
+		return nil
+	}
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "settings", "app_setting", nil,
-		"Updated configuration: "+strings.Join(keys, ", ")).withChange(before, after)); err != nil {
+		"Updated configuration: "+strings.Join(changed, ", ")).withChange(before, after)); err != nil {
 		return err
 	}
 	return tx.Commit()

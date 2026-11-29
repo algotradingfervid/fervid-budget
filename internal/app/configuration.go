@@ -7,6 +7,7 @@ package app
 
 import (
 	"errors"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -85,14 +86,22 @@ var configSections = []ConfigSection{
 
 // configNumberRules are the whole-number bounds checked on save, in the order
 // they are checked, with the message shown when a posted value is outside
-// them. Other number fields are not range-checked here.
+// them. blankOK accepts an empty value, which means the default. Other number
+// fields are not range-checked here.
 var configNumberRules = []struct {
 	key      string
 	min, max int64
+	blankOK  bool
 	message  string
 }{
-	{"attachment_max_mb", 1, maxAttachmentMB, "Maximum file size must be a whole number from 1 to 20 MiB."},
-	{"number_width", 1, 12, "Number width must be a whole number from 1 to 12."},
+	{"attachment_max_mb", 1, maxAttachmentMB, false, "Maximum file size must be a whole number from 1 to 20 MiB."},
+	{"number_width", 1, 12, false, "Number width must be a whole number from 1 to 12."},
+	// The reminder job reads a value it cannot use as its default, so a
+	// typed 0, word or negative would be saved, shown and silently ignored
+	// (INT-08).
+	{"reminder_pending_days", 1, 365, true, "Remind after (days pending) must be a whole number of days from 1 to 365, or blank for the default of 3."},
+	{"reminder_repeat_days", 1, 365, true, "Then repeat every (days) must be a whole number of days from 1 to 365, or blank for the default of 1."},
+	{"reminder_stale_days", 1, 365, true, "Reservation goes stale after (days) must be a whole number of days from 1 to 365, or blank for the default of 1."},
 }
 
 // configuration shows the Configuration screen.
@@ -104,20 +113,40 @@ func (a *App) configuration(w http.ResponseWriter, r *http.Request) {
 // message. The categories are always re-read, so after a refused delete the
 // "In use" count shown is the one that refused it.
 func (a *App) renderConfiguration(w http.ResponseWriter, r *http.Request, status int, errMsg string) {
-	a.renderConfigurationTyped(w, r, status, errMsg, nil)
+	a.renderConfigurationWith(w, r, status, errMsg, nil, nil)
 }
 
-// renderConfigurationTyped is renderConfiguration showing typed, the values a
-// refused save posted, in place of the saved ones, so nothing typed is lost.
+// CategoryDraft is a recoverable category save the store refused, drawn back
+// into the row it came from (ID) or the new-category form (ID 0) so the admin
+// keeps what they typed. SortOrder is the posted text, so a value the save
+// refused is shown as it was sent.
+type CategoryDraft struct {
+	ID                        int64
+	Name, Requires, SortOrder string
+	Active                    bool
+}
+
+// renderConfigurationDraft is renderConfiguration with a refused category
+// save's draft, when there is one.
+func (a *App) renderConfigurationDraft(w http.ResponseWriter, r *http.Request, status int, errMsg string, draft *CategoryDraft) {
+	a.renderConfigurationWith(w, r, status, errMsg, nil, draft)
+}
+
+// renderConfigurationTyped is renderConfiguration with typed laid over the
+// saved settings, so a refused save shows what the admin entered.
 func (a *App) renderConfigurationTyped(w http.ResponseWriter, r *http.Request, status int, errMsg string, typed map[string]string) {
+	a.renderConfigurationWith(w, r, status, errMsg, typed, nil)
+}
+
+// renderConfigurationWith draws the screen with any typed settings laid over
+// the saved ones and any refused category draft.
+func (a *App) renderConfigurationWith(w http.ResponseWriter, r *http.Request, status int, errMsg string, typed map[string]string, draft *CategoryDraft) {
 	settings, err := a.st.AppSettings(r.Context())
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	for key, value := range typed {
-		settings[key] = value
-	}
+	maps.Copy(settings, typed)
 	// Recoverable categories are table rows, not app_settings values, so they
 	// have their own fieldset and sub-form instead of a ConfigSection.
 	catUsage, err := a.st.ListRecoverableCategoriesWithUsage(r.Context())
@@ -132,17 +161,20 @@ func (a *App) renderConfigurationTyped(w http.ResponseWriter, r *http.Request, s
 	}
 	a.renderStatus(w, r, status, "configuration", PageData{
 		Title: "Configuration", Config: settings, CategoryUsage: catUsage, Error: errMsg,
-		StatutoryCategories: statutory,
+		StatutoryCategories: statutory, CategoryDraft: draft,
 	})
 }
 
 // recoverableCategorySave creates or updates one recoverable category from
 // its own sub-form, so a category can be saved without re-posting the rest of
 // the screen. The form's single "requires" select (none, project,
-// counterparty or both) is turned into the two stored flags here.
+// counterparty or both) is turned into the two stored flags here. A refusal is
+// a sentence on the Configuration screen, with the typed values kept.
 func (a *App) recoverableCategorySave(w http.ResponseWriter, r *http.Request) {
+	draft := &CategoryDraft{ID: parseID(r.FormValue("id")), Name: r.FormValue("name"), Requires: r.FormValue("requires"),
+		SortOrder: r.FormValue("sort_order"), Active: r.FormValue("active") == "on"}
 	var requiresProject, requiresCounterparty bool
-	switch r.FormValue("requires") {
+	switch draft.Requires {
 	case "project":
 		requiresProject = true
 	case "counterparty":
@@ -152,18 +184,26 @@ func (a *App) recoverableCategorySave(w http.ResponseWriter, r *http.Request) {
 	case "none", "":
 		// nothing extra
 	default:
-		a.respondError(w, r, http.StatusBadRequest, "That category requirement is not recognised.", nil)
+		a.renderConfigurationDraft(w, r, http.StatusBadRequest, "That category requirement is not recognised.", draft)
 		return
 	}
 	// The order travels in a hidden field, so a refusal is the page alert.
-	sortOrder, err := parseSortOrder(r.FormValue("sort_order"))
+	sortOrder, err := parseSortOrder(draft.SortOrder)
 	if err != nil {
-		a.renderConfiguration(w, r, http.StatusBadRequest, sortOrderMessage)
+		a.renderConfigurationDraft(w, r, http.StatusBadRequest, sortOrderMessage, draft)
 		return
 	}
-	_, err = a.st.UpsertRecoverableCategory(r.Context(), auth.CurrentUser(r), parseID(r.FormValue("id")),
-		r.FormValue("name"), requiresProject, requiresCounterparty, r.FormValue("active") == "on", sortOrder)
-	if err != nil {
+	_, err = a.st.UpsertRecoverableCategory(r.Context(), auth.CurrentUser(r), draft.ID,
+		draft.Name, requiresProject, requiresCounterparty, draft.Active, sortOrder)
+	switch {
+	case errors.Is(err, store.ErrDuplicate):
+		a.renderConfigurationDraft(w, r, http.StatusBadRequest,
+			"A recoverable category named "+strings.TrimSpace(draft.Name)+" already exists. Choose another name.", draft)
+		return
+	case errors.Is(err, store.ErrValidation):
+		a.renderConfigurationDraft(w, r, http.StatusBadRequest, friendly(err), draft)
+		return
+	case err != nil:
 		a.respondStoreError(w, r, err)
 		return
 	}
@@ -208,7 +248,7 @@ func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, rule := range configNumberRules {
 		raw, posted := values[rule.key]
-		if !posted {
+		if !posted || (rule.blankOK && raw == "") {
 			continue
 		}
 		if n, err := strconv.ParseInt(raw, 10, 64); err != nil || n < rule.min || n > rule.max {

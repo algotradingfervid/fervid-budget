@@ -3,6 +3,7 @@ package app
 // Budget-versus-actual reports and the grid and report CSV exports.
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -99,9 +100,28 @@ func (a *App) report(w http.ResponseWriter, r *http.Request) {
 	if back != "" {
 		query.Set("back", back)
 	}
-	data := PageData{Title: "Reports", Reports: rows, Summary: summarizeReports(rows), From: from, To: to, Mode: mode,
+	// The totals cover every row in the range; the table shows one page of
+	// them, so a long range of heads stays a page a phone can load.
+	// ReportURL is this page, offset included, so links back from the detail
+	// behind a row return to it.
+	page := pageReportRows(len(rows), int(parseID(r.URL.Query().Get("offset"))))
+	at := func(offset int) string {
+		q := maps.Clone(query)
+		q.Set("offset", strconv.Itoa(offset))
+		return "/reports/" + mode + "?" + q.Encode()
+	}
+	self := "/reports/" + mode + "?" + query.Encode()
+	if page.Offset > 0 {
+		self = at(page.Offset)
+		page.PrevURL = at(max(page.Offset-reportPageSize, 0))
+	}
+	if page.Truncated {
+		page.NextURL = at(page.Offset + page.Shown)
+	}
+	data := PageData{Title: "Reports", Reports: rows[page.Offset : page.Offset+page.Shown], ReportPage: page,
+		Summary: summarizeReports(rows), From: from, To: to, Mode: mode,
 		ReportProjectID: projectID, ReportHeadID: headID, ReportBack: back,
-		ReportURL: "/reports/" + mode + "?" + query.Encode(), ReportContext: contextLabel}
+		ReportURL: self, ReportContext: contextLabel}
 	u := auth.CurrentUser(r)
 	// The aggregate report permission does not grant permission to individual payments.
 	if headID > 0 && a.auth.Can(u, "payment", "view") {
@@ -117,6 +137,25 @@ func (a *App) report(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.render(w, r, "reports", data)
+}
+
+// reportPageSize is how many report rows one screen shows.
+const reportPageSize = 200
+
+// reportPage is the window of report rows on screen: Shown rows from Offset,
+// out of Total, with links to the pages either side ("" when there is none).
+type reportPage struct {
+	Offset, Shown, Total int
+	Truncated            bool
+	PrevURL, NextURL     string
+}
+
+// pageReportRows places a page of reportPageSize rows at offset, which is
+// clamped to the rows there are.
+func pageReportRows(total, offset int) reportPage {
+	offset = min(max(offset, 0), max(total-1, 0))
+	shown := min(reportPageSize, total-offset)
+	return reportPage{Offset: offset, Shown: shown, Total: total, Truncated: offset+shown < total}
 }
 
 // safeReportBack keeps a "back" link only when it points at one of the three

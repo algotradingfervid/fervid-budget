@@ -17,7 +17,7 @@
 {{range .Requests}}
   <tr>
     <td class="t-lead" data-label="Request"><a href="/requests/{{.ID}}">{{.Number}}</a></td>
-    <td data-label="Title">{{.Title}}</td>
+    <td data-label="Title">{{.Title}}{{with .SplitLineNote}}<br><small class="muted">{{.}}</small>{{end}}</td>
     <td data-label="Status">{{reqStatus .Status}}</td>
     <td class="r" data-label="Amount">{{money .Amount}}</td>
   </tr>
@@ -25,6 +25,13 @@
 </tbody></table></div>
 {{end}}
 {{if .Hidden}}<p class="muted">{{if .Requests}}{{.Hidden}} more {{if eq .Hidden 1}}is{{else}}are{{end}}{{else if eq .Hidden 1}}It is{{else}}They are{{end}} not listed, because you do not have permission to view {{if eq .Hidden 1}}it{{else}}them{{end}}.</p>{{end}}
+{{if .ApproverFor}}
+<div class="table-wrap"><table class="t-cards"><thead><tr><th>Default approver for</th><th>Email</th></tr></thead><tbody>
+{{range .ApproverFor}}
+  <tr><td class="t-lead" data-label="Default approver for">{{.Name}}</td><td data-label="Email">{{.Email}}</td></tr>
+{{end}}
+</tbody></table></div>
+{{end}}
 <form method="post" action="{{.Action}}" class="stack-12">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
@@ -78,8 +85,10 @@
   </table>
 </div>
 
-{{range .Users}}
-<div class="overlay" id="user-{{.ID}}" hidden>
+{{/* A refused edit comes back with that user's sheet open (data-open-on-load),
+     the reason inline and what was posted in place of the stored values. */}}
+{{range .Users}}{{$edit := eq $.EditUser.ID .ID}}
+<div class="overlay" id="user-{{.ID}}" {{if $edit}}data-open-on-load{{else}}hidden{{end}}>
   <div class="sheet">
     <form method="post" action="/users">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -87,10 +96,11 @@
       <input type="hidden" name="email" value="{{.Email}}">
       <div class="sh-head"><div><h2>{{.Name}}</h2><p class="sh-sub">{{.Email}}</p></div><button class="sh-close" type="button" data-close="user-{{.ID}}">✕</button></div>
       <div class="sh-body stack-12">
-        <div class="field"><label for="u-name-{{.ID}}">Name</label><input id="u-name-{{.ID}}" name="name" value="{{.Name}}" required maxlength="120"></div>
+        {{if $edit}}<div class="alert error" role="alert">{{$.EditUser.Error}}{{if $.EditUser.PasswordTyped}} The password is never kept, so enter it again.{{end}}</div>{{end}}
+        <div class="field"><label for="u-name-{{.ID}}">Name</label><input id="u-name-{{.ID}}" name="name" value="{{if $edit}}{{$.EditUser.Name}}{{else}}{{.Name}}{{end}}" required maxlength="120"></div>
         <div class="field"><span class="flabel">Roles</span>
           <div class="stack-8">
-            {{$uid := .ID}}{{range $.AllRoles}}<label class="checkline"><input type="checkbox" name="role_ids" value="{{.ID}}" {{if index (index $.UserRoleIDs $uid) .ID}}checked{{end}}> {{.Name}}{{if .Description}} — {{.Description}}{{end}}</label>{{end}}
+            {{$uid := .ID}}{{range $.AllRoles}}<label class="checkline"><input type="checkbox" name="role_ids" value="{{.ID}}" {{if $edit}}{{if index $.EditUser.RoleIDs .ID}}checked{{end}}{{else if index (index $.UserRoleIDs $uid) .ID}}checked{{end}}> {{.Name}}{{if .Description}} — {{.Description}}{{end}}</label>{{end}}
           </div>
         </div>
         <div class="field"><label for="u-apr-{{.ID}}">Default approver for their own requests</label>
@@ -99,7 +109,7 @@
                because rendering every approver inside every user's panel grows
                with the square of the user count. */}}
           <select id="u-apr-{{.ID}}" name="default_approver_id"
-                  data-approver-select data-self="{{.ID}}" data-chosen="{{.DefaultApproverID}}">
+                  data-approver-select data-self="{{.ID}}" data-chosen="{{if $edit}}{{$.EditUser.DefaultApproverID}}{{else}}{{.DefaultApproverID}}{{end}}">
             <option value="0">None</option>
           </select>
           <span class="hint">Only active users with permission to approve requests are offered. Self-approval is not allowed.</span>{{if and .DefaultApproverID (not (approverAvailable .DefaultApproverID $.Approvers))}}<span class="field-error-message">The saved default approver can no longer approve requests. Choose an eligible approver before saving.</span>{{end}}
@@ -108,7 +118,7 @@
           <label for="u-pw-{{.ID}}">Reset password</label><input id="u-pw-{{.ID}}" name="password" type="password" minlength="12" placeholder="Leave blank to keep the current one">
         </div>
         <input type="hidden" name="role" value="{{.Role}}">
-        <label class="checkline"><input type="checkbox" name="active" {{check .Active}}> Active</label>
+        <label class="checkline"><input type="checkbox" name="active" {{if $edit}}{{check $.EditUser.Active}}{{else}}{{check .Active}}{{end}}> Active</label>
       </div>
       {{template "sheet_foot" (dict "ID" (printf "user-%d" .ID) "Back" "Cancel" "Tone" "primary" "Submit" "Save user")}}
     </form>
@@ -181,7 +191,9 @@
      width — so the mobile accordion's inputs ship disabled and fervid-app.js
      hands over below 860px. Exactly one rendering ever contributes to a POST.
      An unavailable cell renders an em dash, never a disabled checkbox: a
-     disabled checkbox reads as "off", which is a different claim. */}}
+     disabled checkbox reads as "off", which is a different claim. Each cell
+     carries a hidden cell_was with the state it was drawn in, so rolesSave
+     can tell a cell changed without JavaScript from one its boxes changed. */}}
 {{define "roles"}}
 {{template "top" .}}
 <section class="page-banner">
@@ -228,7 +240,7 @@
         <tr>
           <td class="perm-row-head">{{.Label}}</td>
           {{range .Cells}}
-            <td class="c">{{if .Available}}<input type="checkbox" name="cell" value="{{.Value}}" data-cell="{{.Value}}" aria-label="{{.Label}}" {{if .Granted}}checked{{end}}{{if .Partial}} data-partial="1"{{end}}>{{else}}<span class="muted">—</span>{{end}}</td>
+            <td class="c">{{if .Available}}<input type="checkbox" name="cell" value="{{.Value}}" data-cell="{{.Value}}" aria-label="{{.Label}}" {{if .Granted}}checked{{end}}{{if .Partial}} data-partial="1"{{end}}><input type="hidden" name="cell_was" value="{{.Value}}={{if .Granted}}on{{else}}off{{end}}">{{else}}<span class="muted">—</span>{{end}}</td>
           {{end}}
           <td>{{if .Scoped}}{{template "permscope" .}}{{else}}<span class="perm-scope"><label class="is-on">None</label></span>{{end}}</td>
         </tr>
@@ -252,7 +264,7 @@
     <div class="pa-item">
       <button class="pa-head" type="button"><span class="chev">›</span><b>{{.Label}}</b><span class="n">{{.Held}} of {{.Total}}</span></button>
       <div class="pa-body">
-        {{range .Cells}}{{if .Available}}<label class="checkline"><input type="checkbox" name="cell" disabled value="{{.Value}}" data-cell="{{.Value}}" {{if .Granted}}checked{{end}}{{if .Partial}} data-partial="1"{{end}}> {{.Label}}</label>{{end}}{{end}}
+        {{range .Cells}}{{if .Available}}<label class="checkline"><input type="checkbox" name="cell" disabled value="{{.Value}}" data-cell="{{.Value}}" {{if .Granted}}checked{{end}}{{if .Partial}} data-partial="1"{{end}}> {{.Label}}</label><input type="hidden" name="cell_was" disabled value="{{.Value}}={{if .Granted}}on{{else}}off{{end}}">{{end}}{{end}}
         <details>
           <summary>Advanced</summary>
           {{range .Advanced}}<label class="checkline"><input type="checkbox" name="perm" disabled value="{{.Resource}}:{{.Action}}" data-cell="{{.Cell}}" {{if .Granted}}checked{{end}}> {{.Label}}</label>{{end}}
@@ -290,7 +302,7 @@
   </div>
 </div>
 
-<div class="overlay" id="role-copy" hidden>
+<div class="overlay" id="role-copy" {{if .CopyRole.Open}}data-open-on-load{{else}}hidden{{end}}>
   <div class="sheet">
     <form method="post" action="/roles/{{.Role.ID}}/copy">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -302,7 +314,9 @@
         <button class="sh-close" type="button" data-close="role-copy">✕</button>
       </div>
       <div class="sh-body stack-12">
-        <div class="field"><label for="cr-name">New role name</label><input id="cr-name" name="name" required maxlength="120"></div>
+        <div class="field">
+          <label for="cr-name">New role name</label><input id="cr-name" name="name" value="{{.CopyRole.Name}}" required maxlength="120" {{if .CopyRole.Error}}aria-invalid="true" aria-describedby="cr-error" data-dialog-initial-focus{{end}}>{{if .CopyRole.Error}}<span id="cr-error" class="field-error-message" role="alert">{{.CopyRole.Error}}</span>{{end}}
+        </div>
       </div>
       {{template "sheet_foot" (dict "ID" "role-copy" "Back" "Cancel" "Tone" "primary" "Submit" "Copy role")}}
     </form>

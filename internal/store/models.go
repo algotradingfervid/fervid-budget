@@ -363,6 +363,21 @@ type RecoverableReportOptions struct {
 	Order        string    // "" (overdue first, then soonest return) | "amount" | "paid_on" | "number"
 	AsOf         time.Time // zero → time.Now().UTC() at normalisation
 	Viewer       RecoverableViewer
+	// RequestID, when set, reads that one request's row (the detail page).
+	RequestID int64
+	// Limit and Offset page the rows; Limit 0 reads every row (the CSV export).
+	Limit, Offset int
+}
+
+// RecoverablePage is one page of the register. Total and Outstanding cover
+// every row the filter matches, not only the rows on the page.
+type RecoverablePage struct {
+	Rows        []RecoverableRow
+	Total       int
+	Outstanding int64
+	Offset      int
+	Limit       int
+	Truncated   bool
 }
 
 // RecoverableViewer is the caller a recoverable read is answered for.
@@ -495,6 +510,7 @@ type Request struct {
 	VendorID                  *int64
 	Vendor                    string // COALESCE(vendors.name, vendor_payee) — the display payee
 	VendorGSTIN               string
+	VendorInactive            bool   // the vendor is deactivated; its open requests can still be paid (R2-19)
 	VendorPayee               string // snapshot; the only payee for reimbursement / employee advance
 	ShortTitle                string
 	Amount                    int64
@@ -631,6 +647,9 @@ type RequestInput struct {
 	UrgencyReason             string
 	AttachmentExceptionReason string
 	ManagerID                 int64
+	// SubmissionKey is the one-time key the new-request form carries, so a
+	// double click, a retry or two tabs posting one form raise one request.
+	SubmissionKey string
 	// DuplicateReason explains why the requester went ahead although a similar
 	// request exists.
 	DuplicateReason string
@@ -698,6 +717,9 @@ type LinkableOptions struct {
 	Limit    int       // rows per page; 0 lists every matching row
 	Offset   int       // rows to skip: the start of the page
 	Now      time.Time // injected clock; zero means time.Now()
+	// NoCounts leaves Counts zero, for a caller that draws only the rows (the
+	// payment picker) or already has the counts (the dashboard's second area).
+	NoCounts bool
 }
 
 // LinkableCounts feeds the queue's .segmented tabs and .metric-strip. It is

@@ -191,11 +191,13 @@ func approvalTitle(summary string) (title, then string) {
 
 // accountsApproveBody is the body of an Accounts Manager's approve-and-assign
 // line: "Net to transfer ₹98,000.00." and the note to the assignee in quotes,
-// one paragraph each, read from the audit row's after snapshot.
+// one paragraph each, read from the audit row's after snapshot. After an
+// installment the net is of the unpaid balance (DAT-04).
 func accountsApproveBody(e store.AuditEntry) string {
 	var after struct {
 		Amount         int64
 		ApprovedAmount *int64
+		PaidAmount     int64
 		AssignNote     string
 		Deductions     []store.Deduction
 	}
@@ -206,6 +208,8 @@ func accountsApproveBody(e store.AuditEntry) string {
 	if after.ApprovedAmount != nil {
 		gross = *after.ApprovedAmount
 	}
+	// After an installment the deductions came off the unpaid balance.
+	gross -= after.PaidAmount
 	lines := []string{"Net to transfer " + money.FormatPaise(gross-store.DeductionsTotal(after.Deductions)) + "."}
 	if note := strings.TrimSpace(after.AssignNote); note != "" {
 		lines = append(lines, "“"+note+"”")

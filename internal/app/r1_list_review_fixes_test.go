@@ -67,7 +67,7 @@ func TestR1ListUnreadableAmountOnAMovedOnRequestKeepsTheAmountMessage(t *testing
 	resp := s.postForm(fmt.Sprintf("/requests/%d/approve", id), url.Values{"approved_amount": {"abc"}, "revision": {seen}})
 	requireStatus(t, resp, http.StatusBadRequest)
 	body := html.UnescapeString(responseBody(t, resp))
-	mustContain(t, "unreadable amount", body, "Enter the amount you are approving.")
+	mustContain(t, "unreadable amount", body, "Enter the amount you are approving: invalid amount.")
 	if strings.Contains(body, "so nothing was saved") {
 		t.Error("an unreadable amount is reported as the store's refusal")
 	}

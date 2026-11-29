@@ -85,9 +85,11 @@
         {{end}}
       </tr>
     </thead>
-    <tbody>{{range .CategoryUsage}}<tr>
-      <td class="t-lead" data-label="Category">{{if $.Perms.Can "recoverable_category" "edit"}}<input form="rc-{{.ID}}" name="name" aria-label="Name for {{.Name}}" value="{{.Name}}" maxlength="120" required>{{else}}{{.Name}}{{end}}</td>
-      <td data-label="Requires">{{if $.Perms.Can "recoverable_category" "edit"}}{{$key := requiresKey .RecoverableCategory}}<select form="rc-{{.ID}}" name="requires" aria-label="Requires for {{.Name}}">
+    {{/* A refused save (.CategoryDraft) is drawn back into the row it came
+         from, so the admin keeps what they typed. */}}
+    <tbody>{{range .CategoryUsage}}{{$draft := and $.CategoryDraft (eq $.CategoryDraft.ID .ID)}}<tr>
+      <td class="t-lead" data-label="Category">{{if $.Perms.Can "recoverable_category" "edit"}}<input form="rc-{{.ID}}" name="name" aria-label="Name for {{.Name}}" value="{{if $draft}}{{$.CategoryDraft.Name}}{{else}}{{.Name}}{{end}}" maxlength="120" required>{{else}}{{.Name}}{{end}}</td>
+      <td data-label="Requires">{{if $.Perms.Can "recoverable_category" "edit"}}{{$key := requiresKey .RecoverableCategory}}{{if $draft}}{{$key = $.CategoryDraft.Requires}}{{end}}<select form="rc-{{.ID}}" name="requires" aria-label="Requires for {{.Name}}">
         <option value="none" {{select $key "none"}}>Nothing extra</option>
         <option value="project" {{select $key "project"}}>Related project</option>
         <option value="counterparty" {{select $key "counterparty"}}>Counterparty company</option>
@@ -97,8 +99,13 @@
         <form id="rc-{{.ID}}" method="post" action="/configuration/recoverable-categories">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="id" value="{{.ID}}">
+          {{if $draft}}
+          <input type="hidden" name="sort_order" value="{{$.CategoryDraft.SortOrder}}">
+          <label class="checkline"><input type="checkbox" name="active" {{check $.CategoryDraft.Active}} data-auto-submit> <span class="sr-only">Active</span></label>
+          {{else}}
           <input type="hidden" name="sort_order" value="{{.SortOrder}}">
           <label class="checkline"><input type="checkbox" name="active" {{check .Active}} data-auto-submit> <span class="sr-only">Active</span></label>
+          {{end}}
         </form>
       {{else}}{{if .Active}}<span class="pill good no-dot">On</span>{{else}}<span class="pill neutral no-dot">Off</span>{{end}}{{end}}</td>
       <td class="c" data-label="In use">{{.InUse}}</td>
@@ -130,13 +137,14 @@
   <form method="post" action="/configuration/recoverable-categories">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="active" value="on">
+    {{$new := ""}}{{$newReq := ""}}{{with .CategoryDraft}}{{if eq .ID 0}}{{$new = .Name}}{{$newReq = .Requires}}{{end}}{{end}}
     <div class="form-grid">
-      <div class="field span-5"><label for="nc-name">New category</label><input id="nc-name" name="name" placeholder="e.g. Retention deposit" maxlength="120" required></div>
+      <div class="field span-5"><label for="nc-name">New category</label><input id="nc-name" name="name" placeholder="e.g. Retention deposit" maxlength="120" required{{if $new}} value="{{$new}}"{{end}}></div>
       <div class="field span-4 m-half"><label for="nc-req">Must also capture</label><select id="nc-req" name="requires">
         <option value="none">Nothing extra</option>
-        <option value="project">Related project</option>
-        <option value="counterparty">Counterparty company</option>
-        <option value="both">Related project and counterparty company</option>
+        <option value="project" {{select $newReq "project"}}>Related project</option>
+        <option value="counterparty" {{select $newReq "counterparty"}}>Counterparty company</option>
+        <option value="both" {{select $newReq "both"}}>Related project and counterparty company</option>
       </select></div>
       <div class="field span-3 m-half" style="align-self:end"><button class="btn" type="submit">Add category</button></div>
     </div>
@@ -239,7 +247,7 @@
           <td data-label="Recovery">
             <details>
               <summary>Operator restore command</summary>
-              <p>Run from the Fervid Budget project directory on the server, with the application stopped. Follow the checks below first.</p>
+              <p>Run on the server as the account the application runs as, with the application stopped; the restore refuses to start while the database is in use. Follow the checks below first.</p>
               <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{.RestoreCommand}}</pre>
             </details>
           </td>
@@ -259,7 +267,7 @@
     <li>Copy the selected backup folder to protected storage. Verify it contains <code>fervid.db</code>, <code>attachments/</code> and <code>manifest.json</code>.</li>
     <li>Test the restore into a separate database and attachment directory. Compare expected records, totals and attachment downloads before touching production.</li>
     <li>Stop the application and its schedulers. Preserve the current database, SQLite sidecar files and attachment directory together as a rollback copy.</li>
-    <li>Run the selected command on the server. The command targets database <code>{{.BackupDBPath}}</code> and attachments <code>{{.BackupAttachmentPath}}</code>. For an installed binary, replace <code>go run ./cmd/server</code> with that binary.</li>
+    <li>Run the selected command on the server. The command targets database <code>{{.BackupDBPath}}</code> and attachments <code>{{.BackupAttachmentPath}}</code>.</li>
     <li>Restart with the same configuration. Sign in and verify totals, requests and attachments. If validation fails, stop and have the operator restore the preserved rollback copy.</li>
   </ol>
   <p>Configuration and external secrets are managed separately. Record the last successful restore test in your operations log; “files present” is not evidence of recoverability.</p>
@@ -289,10 +297,19 @@
   <span class="b-ico" aria-hidden="true">!</span>
   <div>
     <b>{{.FailedMailCount}} {{if eq .FailedMailCount 1}}email{{else}}emails{{end}} could not be delivered</b>
-    <p>Each was retried for several hours, then given up. In-app notifications were not affected. The newest:</p>
+    <p>Each was retried for several hours, then given up. In-app notifications were not affected. Fix the cause, then retry them; dismiss the ones that no longer matter. A password-reset email can only be dismissed: its link has expired. The newest:</p>
+    {{$edit := .Perms.Can "notification" "edit"}}
     <ul>{{range .FailedMail}}
-      <li>{{.Subject}} — to {{range $i, $a := .To}}{{if $i}}, {{end}}{{$a}}{{end}}{{range .Cc}}, {{.}}{{end}} — {{.LastError}} <span class="t-sub">{{date .FailedAt}}</span></li>{{end}}
+      <li>{{.Subject}} — to {{range $i, $a := .To}}{{if $i}}, {{end}}{{$a}}{{end}}{{range .Cc}}, {{.}}{{end}} — {{.LastError}} <span class="t-sub">{{date .FailedAt}}</span>
+        {{if $edit}}<span>
+          {{if .Retryable}}<form method="post" action="/admin/notifications/failed/{{.ID}}/retry" style="display:inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small outline" type="submit">Retry</button></form>{{end}}
+          <form method="post" action="/admin/notifications/failed/{{.ID}}/dismiss" style="display:inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small outline" type="submit">Dismiss</button></form>
+        </span>{{end}}</li>{{end}}
     </ul>
+    {{if $edit}}<div class="stack-8">
+      <form method="post" action="/admin/notifications/failed/all/retry" style="display:inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn small primary" type="submit">Retry all</button></form>
+      <form method="post" action="/admin/notifications/failed/all/dismiss" style="display:inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn small outline" type="submit">Dismiss all {{.FailedMailCount}}</button></form>
+    </div>{{end}}
   </div>
 </div>
 {{end}}
@@ -302,7 +319,7 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="form-grid">
       <div class="field span-6"><label for="smtp_host">SMTP host</label><input id="smtp_host" name="smtp_host" value="{{.MailCfg.SMTPHost}}" placeholder="smtp.example.com"></div>
-      <div class="field span-2 m-half"><label for="smtp_port">Port</label><input id="smtp_port" name="smtp_port" type="number" inputmode="numeric" value="{{.MailCfg.SMTPPort}}"></div>
+      <div class="field span-2 m-half"><label for="smtp_port">Port</label><input id="smtp_port" name="smtp_port" type="number" inputmode="numeric" value="{{if .MailPortText}}{{.MailPortText}}{{else}}{{.MailCfg.SMTPPort}}{{end}}"></div>
       <div class="field span-4 m-half"><label for="smtp_username">Username</label><input id="smtp_username" name="smtp_username" value="{{.MailCfg.SMTPUsername}}"></div>
       <div class="field span-4 m-half"><label for="smtp_from_name">From name</label><input id="smtp_from_name" name="smtp_from_name" value="{{.MailCfg.SMTPFromName}}"></div>
       <div class="field span-4 m-half"><label for="smtp_from_addr">From address</label><input id="smtp_from_addr" name="smtp_from_addr" value="{{.MailCfg.SMTPFromAddr}}"></div>

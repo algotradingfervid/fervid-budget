@@ -75,6 +75,16 @@
     </tbody>
   </table>
 </div>
+{{/* The table is paged; the totals above and the CSV export cover every row.
+     The links keep the range and the chosen project, head and back link. */}}
+{{if or .ReportPage.Truncated .ReportPage.Offset}}
+<div class="cluster" style="margin-top:14px">
+  <span class="muted small">Showing {{add .ReportPage.Offset 1}}–{{add .ReportPage.Offset .ReportPage.Shown}} of {{.ReportPage.Total}} rows</span>
+  <span class="row-end"></span>
+  {{with .ReportPage.PrevURL}}<a class="btn outline" href="{{.}}">← Previous</a>{{end}}
+  {{with .ReportPage.NextURL}}<a class="btn outline" href="{{.}}">Next →</a>{{end}}
+</div>
+{{end}}
 {{if .ReportHeadID}}{{if .Perms.Can "payment" "view"}}
     <section class="report-payments">
       <h2>Payments behind these actuals</h2>

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/mail"
 	"regexp"
 	"slices"
 	"sort"
@@ -89,6 +90,7 @@ type VendorListOptions struct {
 	Status       string // "active" (default) | "inactive" | "all"
 	MissingGSTIN bool
 	Limit        int
+	Offset       int
 }
 
 // VendorInput is one submitted vendor record. Bank is applied only when the
@@ -122,11 +124,6 @@ type VendorInput struct {
 // The allowed values of VendorInput.VendorType and VendorInput.Status.
 var vendorTypes = []string{"company", "proprietor", "individual"}
 var vendorStatuses = []string{"active", "inactive"}
-
-// gstinLength is fixed by the GST regime: 2 state digits, a 10-character PAN,
-// an entity code, a fixed 'Z' and a checksum. The store checks the length only
-// — it records statutory identifiers, it never computes tax from them.
-const gstinLength = 15
 
 // vendorColumns is everything a vendor is apart from its bank block.
 const vendorColumns = `id,name,display_name,vendor_type,status,categories,
@@ -253,8 +250,9 @@ func (s *Store) Vendor(ctx context.Context, id int64, perms PermissionSet) (Vend
 	return scanVendor(row, withBank, false)
 }
 
-// ListVendors is the list screen's query. It applies the same bank gate as
-// Vendor: one screen cannot become a side door onto another's secret.
+// ListVendors is one page of the list screen: opt.Limit rows (300 when unset)
+// from opt.Offset. It applies the same bank gate as Vendor: one screen cannot
+// become a side door onto another's secret.
 func (s *Store) ListVendors(ctx context.Context, opt VendorListOptions, perms PermissionSet) ([]Vendor, error) {
 	withBank := canSeeBank(perms)
 	paidVisible, requestVisible := canSeeVendorTotals(perms)
@@ -284,26 +282,58 @@ func canSeeVendorTotals(perms PermissionSet) (paid, requests bool) {
 	return paid, requests
 }
 
-// vendorListQuery builds ListVendors' SQL and its arguments.
+// VendorListTotals is the list footer: how many vendors the filter matches,
+// and their paid-this-year and open-request totals, over every matching vendor
+// rather than one page. A total the reader may not see is zero and marked not
+// visible, as on each row.
+type VendorListTotals struct {
+	Count           int
+	PaidThisYear    int64
+	OpenRequests    int
+	PaidVisible     bool
+	RequestsVisible bool
+}
+
+// VendorListTotals totals ListVendors' filter, ignoring Limit and Offset. It
+// sums the same query the rows come from, so a footer can never disagree with
+// the rows beneath it.
+func (s *Store) VendorListTotals(ctx context.Context, opt VendorListOptions, perms PermissionSet) (VendorListTotals, error) {
+	var out VendorListTotals
+	out.PaidVisible, out.RequestsVisible = canSeeVendorTotals(perms)
+	query, args := vendorListFilter(opt, perms)
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(paid_this_year),0), COALESCE(SUM(open_requests),0) FROM (`+query+`)`, args...).
+		Scan(&out.Count, &out.PaidThisYear, &out.OpenRequests)
+	return out, err
+}
+
+// vendorListQuery builds ListVendors' SQL and its arguments: the filter, in
+// name order, one page of it.
 func vendorListQuery(opt VendorListOptions, perms PermissionSet) (string, []any) {
 	if opt.Limit <= 0 {
 		opt.Limit = 300
 	}
+	query, args := vendorListFilter(opt, perms)
+	return query + ` ORDER BY name COLLATE NOCASE LIMIT ? OFFSET ?`, append(args, opt.Limit, max(opt.Offset, 0))
+}
 
+// vendorListFilter is every vendor opt matches, with the paid-this-year and
+// open-request columns (zero when the reader may not see them), unordered and
+// unlimited.
+func vendorListFilter(opt VendorListOptions, perms PermissionSet) (string, []any) {
 	// Parameters bind in the order the SQL text names them: the year range
 	// (twice, in the WITH clause), then the open-status list in the projection, then
 	// the WHERE parameters.
 	var args []any
-	with, paidProjection, paidJoin, requestProjection := "", ",0", "", ",0"
+	with, paidProjection, paidJoin, requestProjection := "", ",0 AS paid_this_year", "", ",0 AS open_requests"
 	paidVisible, requestVisible := canSeeVendorTotals(perms)
 	if paidVisible {
-		with, paidProjection, paidJoin = vendorPaidCTE, ",COALESCE(vp.amount,0)", ` LEFT JOIN vendor_paid vp ON vp.vendor_id = v.id`
+		with, paidProjection, paidJoin = vendorPaidCTE, ",COALESCE(vp.amount,0) AS paid_this_year", ` LEFT JOIN vendor_paid vp ON vp.vendor_id = v.id`
 		year := time.Now().Year()
 		from, to := strconv.Itoa(year), strconv.Itoa(year+1)
 		args = append(args, from, to, from, to)
 	}
 	if requestVisible {
-		requestProjection = vendorOpenRequests
+		requestProjection = vendorOpenRequests + ` AS open_requests`
 		args = append(args, vendorOpenStatuses...)
 	}
 	var where []string
@@ -336,8 +366,7 @@ func vendorListQuery(opt VendorListOptions, perms PermissionSet) (string, []any)
 	if len(where) > 0 {
 		query += ` WHERE ` + strings.Join(where, ` AND `)
 	}
-	query += ` ORDER BY name COLLATE NOCASE LIMIT ?`
-	return query, append(args, opt.Limit)
+	return query, args
 }
 
 // VendorStats is the header line and the missing-GSTIN banner on the list
@@ -451,6 +480,41 @@ func (s *Store) SearchVendors(ctx context.Context, q string, limit int) ([]Vendo
 	return out, rows.Err()
 }
 
+// SearchVendorNames lists active vendors whose name or short name contains q,
+// prefix matches first, at most limit of them; a blank q lists them all in
+// name order, up to limit. It is the picker for anyone who may raise a request
+// (R2-4), so it returns the id, names and status only and matches on the names
+// only: a requester learns nothing else about the vendor master. SQLite's LIKE
+// already ignores ASCII case, so no column is lower-cased per row.
+func (s *Store) SearchVendorNames(ctx context.Context, q string, limit int) ([]Vendor, error) {
+	needle := escapeLike(q)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name,display_name,status FROM vendors
+		WHERE status='active' AND (name LIKE ? ESCAPE '\' OR display_name LIKE ? ESCAPE '\')
+		ORDER BY (CASE WHEN name LIKE ? ESCAPE '\' OR display_name LIKE ? ESCAPE '\' THEN 0 ELSE 1 END), name COLLATE NOCASE
+		LIMIT ?`,
+		"%"+needle+"%", "%"+needle+"%", needle+"%", needle+"%", limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Vendor
+	for rows.Next() {
+		var v Vendor
+		if err := rows.Scan(&v.ID, &v.Name, &v.DisplayName, &v.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// OpenRequestsForVendor lists the vendor's requests that can still end in a
+// payment, which deactivating the vendor leaves payable but unpickable for new
+// work (R2-19).
+func (s *Store) OpenRequestsForVendor(ctx context.Context, vendorID int64) ([]OpenRequest, error) {
+	return s.openRequests(ctx, `vendor_id=? AND status IN (`+headOpenStatuses+`)`, vendorID)
+}
+
 // CheckVendorInput runs the checks CreateVendor and UpdateVendor run, without
 // saving, so a form that refuses one field itself can still report every
 // other bad field in the same answer.
@@ -508,8 +572,12 @@ func normalizeVendorInput(in VendorInput) (VendorInput, error) {
 }
 
 // The formats the vendor master accepts (R1-4). Every one may be left empty.
-// PAN and IFSC are upper-cased before they are checked.
+// GSTIN, PAN and IFSC are upper-cased before they are checked.
 var (
+	// A GSTIN is 2 state digits, a PAN, an entity code, a fixed 'Z' and a check
+	// character. Only the shape is checked: the store records statutory
+	// identifiers, it never computes tax from them.
+	gstinPattern   = regexp.MustCompile(`^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$`)
 	panPattern     = regexp.MustCompile(`^[A-Z]{5}[0-9]{4}[A-Z]$`)
 	ifscPattern    = regexp.MustCompile(`^[A-Z]{4}0[A-Z0-9]{6}$`)
 	accountPattern = regexp.MustCompile(`^[0-9]{9,18}$`)
@@ -535,6 +603,13 @@ func validTDSRate(rate string) bool {
 	return err == nil && f <= 100
 }
 
+// validVendorEmail reports whether email is one bare address, with no display
+// name: the form has room for one contact address.
+func validVendorEmail(email string) bool {
+	addr, err := mail.ParseAddress(email)
+	return err == nil && addr.Name == "" && addr.Address == email
+}
+
 // vendorFieldErrors checks the formats of a normalised vendor and returns a
 // message for every field that is wrong, or nil. The bank block is checked
 // only when it is part of the save.
@@ -545,9 +620,10 @@ func vendorFieldErrors(in VendorInput) VendorFieldErrors {
 			out[field] = msg
 		}
 	}
-	check("gstin", in.GSTIN, len(in.GSTIN) == gstinLength, "a GSTIN is 15 characters; leave it blank if the vendor has none")
+	check("gstin", in.GSTIN, gstinPattern.MatchString(in.GSTIN), "a GSTIN is 15 characters in the form 29AABCS1429B1ZQ; leave it blank if the vendor has none")
 	check("pan", in.PAN, panPattern.MatchString(in.PAN), "a PAN is five letters, four digits and a letter, such as AABCS1429B")
 	check("tds_rate", in.TDSRate, validTDSRate(in.TDSRate), "the TDS rate is a percentage from 0 to 100, such as 2 or 1.5")
+	check("email", in.Email, validVendorEmail(in.Email), "enter one email address, such as accounts@example.com")
 	if b := in.Bank; b != nil {
 		check("bank_account_number", b.AccountNumber, accountPattern.MatchString(b.AccountNumber), "an account number is 9 to 18 digits")
 		check("bank_ifsc", b.IFSC, ifscPattern.MatchString(b.IFSC), "an IFSC is four letters, a zero and six letters or digits, such as HDFC0000521")
@@ -567,7 +643,7 @@ func vendorFieldErrors(in VendorInput) VendorFieldErrors {
 type VendorFieldErrors map[string]string
 
 // vendorFieldOrder is the order the checked fields appear on the form.
-var vendorFieldOrder = []string{"gstin", "pan", "tds_rate", "bank_account_number", "bank_ifsc", "default_payment_mode", "payment_terms_days"}
+var vendorFieldOrder = []string{"gstin", "pan", "tds_rate", "email", "bank_account_number", "bank_ifsc", "default_payment_mode", "payment_terms_days"}
 
 // Error lists the messages in form order.
 func (e VendorFieldErrors) Error() string {

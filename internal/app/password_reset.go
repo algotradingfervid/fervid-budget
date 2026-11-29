@@ -17,6 +17,7 @@ import (
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/notify"
+	"fervidbudget/internal/store"
 )
 
 // resetNotice is shown after every reset request, whether or not an email was
@@ -82,15 +83,17 @@ func (a *App) passwordResetRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	if allowed && err == nil && data.ResetEmailAvailable && len(email) < 255 {
 		if err := a.sendResetLink(r.Context(), email); err != nil {
-			a.log.WarnContext(r.Context(), "password reset delivery unavailable")
+			a.log.WarnContext(r.Context(), "password reset email could not be queued", "error", err)
 		}
 	}
 	a.render(w, r, "login_help", data)
 }
 
-// sendResetLink emails a fresh one-time reset link to the active user with
-// this email. An unknown or inactive address is not an error: nothing is sent
-// and the caller shows the same notice either way.
+// sendResetLink queues an email with a fresh one-time reset link to the
+// active user with this email. An unknown or inactive address is not an
+// error: nothing is queued and the caller shows the same notice either way.
+// The mail worker sends it, so the response never waits on the mail server
+// and its timing does not tell a real account from an unknown one (QUA-01).
 func (a *App) sendResetLink(ctx context.Context, email string) error {
 	u, err := a.st.UserByEmail(ctx, email)
 	if err != nil || !u.Active {
@@ -105,7 +108,7 @@ func (a *App) sendResetLink(ctx context.Context, email string) error {
 		return err
 	}
 	cfg, _ := a.st.GetMailSettings(ctx)
-	return a.mailer.Send(ctx, notify.Message{From: cfg.SMTPFromAddr, To: []string{u.Email}, Subject: "Reset your Fervid Budget password", Body: "Use this one-time link within 30 minutes to set a new password:\n\n" + trustedResetBase(cfg.BaseURL) + "/login/reset?token=" + raw + "\n\nIf you did not request this, ignore this email. Never share this link or your password."})
+	return a.notify.QueueMail(ctx, store.MailEventPasswordReset, notify.Message{From: cfg.SMTPFromAddr, To: []string{u.Email}, Subject: "Reset your Fervid Budget password", Body: "Use this one-time link within 30 minutes to set a new password:\n\n" + trustedResetBase(cfg.BaseURL) + "/login/reset?token=" + raw + "\n\nIf you did not request this, ignore this email. Never share this link or your password."})
 }
 
 // passwordResetForm shows the "choose a new password" form for the token in

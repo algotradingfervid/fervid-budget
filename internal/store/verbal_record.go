@@ -14,6 +14,10 @@ import (
 	"fervidbudget/internal/money"
 )
 
+// MsgRecordChanged refuses a recording whose sheet showed an older version of
+// the request.
+const MsgRecordChanged = "This request changed after you opened it. Your approval was not recorded. Look at it again before recording it."
+
 // RecordApproval records the approver's own approval of a request Accounts paid
 // on their verbal approval. Only the request's current approver may do it,
 // never its requester, and only while the approval is still to be recorded on a
@@ -23,8 +27,9 @@ import (
 // days after the first payment it was recorded.
 //
 // authorized is the handler-resolved approval:approve grant; the store fails
-// closed without it.
-func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note string, authorized bool) error {
+// closed without it. revision is the request's revision as the approver's
+// sheet showed it; a blank or out-of-date one is refused.
+func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note, revision string, authorized bool) error {
 	if !authorized {
 		return fmt.Errorf("%w: recording an approval needs the approve permission", ErrForbidden)
 	}
@@ -49,6 +54,10 @@ func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note s
 	}
 	if !before.ApprovalToRecord() {
 		return fmt.Errorf("%w: there is no verbal approval waiting to be recorded on this request", ErrValidation)
+	}
+	// The approver records what their sheet showed (ruling R2-5).
+	if err := requireRevision(ctx, tx, before, revision, MsgRecordChanged); err != nil {
+		return err
 	}
 	var firstPaidOn sql.NullString
 	if err := tx.QueryRowContext(ctx, `SELECT MIN(paid_on) FROM payments WHERE request_id=? AND voided_at IS NULL`, id).Scan(&firstPaidOn); err != nil {
