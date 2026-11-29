@@ -44,6 +44,8 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
 - **Server-rendered amounts must be right with JavaScript off.** Every net or total on a page, including a refused form shown again, must be correct before fervid-app.js runs.
 - **CSV exports start with a UTF-8 BOM.** Tests that read the header must expect it.
 
+- **A statutory request's `needed_by` is a due date and may be in the past.** Don't turn a realistic fixture into a convenient one to fit a new rule; a conflict with the spec is a question for the lead.
+
 **Side effects**
 - **Don't send mail on the request's context, or synchronously in a request.** Use the outbox (`mail_outbox`). It delivers at least once, and claims are tied to a token.
 
