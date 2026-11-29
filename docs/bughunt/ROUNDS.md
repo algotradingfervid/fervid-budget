@@ -330,7 +330,7 @@ Pages at 40 users now meet the target: p95 is 251 ms, against 2,499 ms at hunt t
 
 Main at 3cbdf11, after round 2. Nine fresh hunters worked without round 2's findings, and every finding was reproduced. Raw reports: `.work/bughunt/r3/<AREA>.md`. Repro scripts are in each hunter's worktree (`.work/r3-<AREA>/`).
 
-Status: fixing, in two batches.
+Status: closed. Both batches merged to main; round 4 runs (criticals found).
 
 ### Triage
 
@@ -414,3 +414,102 @@ Load at hunt time (150k seed, on a machine shared with the other hunters):
   - Reset emails are dropped once their token has expired or been replaced.
   - Body lines are kept under 998 bytes, encoded as quoted-printable.
 - **R3-18 (sessions).** An htmx request from a signed-out user gets `HX-Redirect` to the login page. A POST after the session ends shows "You were signed out, so your last change was not saved" and returns to the page it came from once the user signs in again.
+
+**Rulings made during the fixes:**
+- **R3-6a.** The requester and the approver of a request see each of its payments' summary: date, amount, mode, bank reference, and the partial-review card. The payment page, its proof and its audit rows still need the full payment rule. One SQL copy of that rule (`paymentRuleSQL`) now serves the ledger, the vendor Payments tab, the statutory register and its CSV, the deduction drill-down and the audit reader.
+- **R3-15a.** ZWJ and ZWNJ (U+200C/U+200D) are kept in stored text, because they shape Malayalam, Devanagari, Kannada and Urdu words. They are ignored only when deciding whether text is blank and when building a name key. Migration v42 cleans stored payees and counterparties the same way, so recoverables rollups don't split.
+- **R3-16a.** The assignee's own "assigned to you" notice, and a new holder's "handed to you", carry an URGENT marker. `request_urgent` is not fired again at assignment, so management is copied once.
+- **PERF-05 left unfixed.** One ranged aggregate measured slower than the per-month grid loop on the 150k seed (130–162 ms CPU against 101–122 ms at 12 months). The only faster design is per-head running totals, which would be a second copy of the spend rule.
+
+### Fixes
+
+There were twenty tasks in two batches of ten. Each task was built test-first in its own worktree from the batch's integration branch and reviewed by a fresh reviewer, with revert checks. The lead merged each one into the batch branch with quick checks, then ran the full gate once per batch: vet, test, typecheck, e2e, the audit suite and race. Migrations v35–v42 were numbered at merge.
+
+**Batch 1** (`r3/batch1`, merged to main as fb597f9):
+
+| Task | Findings | Merge |
+|---|---|---|
+| JOBSAFE | JOB-03, JOB-04 | ef7010d |
+| RESTORE | INT-01, INT-05 | e3e0e08 |
+| LOCK | DAT-04 | 10ad472 |
+| MAILSEC (critical) | ACC-01 | 75b9de7 |
+| STRAND | QUA-01, ADM-01, ADM-03, ADM-05, ADM-13 | 4008c73 |
+| LEDGERPERF | PERF-02, PERF-04 | 05321a3 (v35) |
+| AUDITSCOPE | QUA-02, PERF-01 | f8af564 |
+| ACCOUNTS (critical) | DAT-01, ACC-02, USR-01 | 1f3108e |
+| PDF | INP-01 | 7ef5978 |
+| FORMKEEP | DAT-02, DAT-03, DAT-06 | be3fb2e |
+
+**Batch 2** (`r3/batch2`):
+
+| Task | Findings | Merge |
+|---|---|---|
+| CONFIG | ADM-04, ADM-08, ADM-09/INT-08/INP-09, ADM-10, ADM-11, ADM-12, ADM-15 | ca7b669 |
+| REMIND | JOB-01, JOB-06/INT-07, JOB-07, JOB-09 | 48421af (v40) |
+| TEXT-A | INP-02, INP-10, INP-11, QUA-03 | 0dd9e5f (v42) |
+| MAILQ | JOB-02, JOB-08/INT-04, INT-06 | c25d913 (v41) |
+| SESSION | USR-03, USR-04, USR-11, USR-13 | 08428f2 |
+| NOTICE | INT-02, INT-03/USR-12, INT-12, USR-02, DAT-05 | cd1ef30 (v37) |
+| SEARCH | PERF-03, QUA-04, QUA-05, QUA-06 | c6837b3 (v38) |
+| TEXT-B | INP-03/ADM-14, ADM-06, ADM-07/INP-06, INP-04, INP-05, INP-07, INP-08 | 52e2943 (v36) |
+| SCREENS | QUA-02 completion, USR-05–USR-10, INT-09 | 9dc1f11 |
+| PERF2 | PERF-06, PERF-07, PERF-08 (PERF-05 measured, left) | becfb9e (v39) |
+
+Every finding except PERF-05 was fixed. Every task came back from review with at least one finding to fix before merge. Issues the reviewers caught include:
+- stripping ZWJ/ZWNJ, which misspelt Malayalam, Hindi, Kannada and Urdu names in titles, payees and vendor names (TEXT-A and TEXT-B);
+- an edit that only cleaned an old payee, which silently forgot the verbal approval;
+- a search containing NUL that answered 500 once FTS was in front of it;
+- the vendor Payments tab and the statutory register still showing payments and bank references the reader couldn't open;
+- management copied two or three times on one urgent request, and three diverging copies of the pay-verbal rule;
+- the error page's Go back linking to pages the user can't open;
+- a PDF size check that a lying /Length, a NUL in the header or parallel uploads got round;
+- a restore that pruned every backup after the clock moved back;
+- an audit-spec helper that the paged users screen would have broken.
+
+### Carried over
+- **Before any deploy:**
+  - Set `FERVID_BASE_URL` in production. Reset links use it.
+  - Install `scripts/ops/fervid-budget-restore` at `/usr/local/sbin/fervid-budget-restore` (root, 0755), with a one-argument sudoers entry for the deploy user. `deploy.sh` refuses to proceed without it.
+  - The user reviews the `deploy.sh` changes (R3-9).
+  - Check names over 120 characters, `FERVID_REQUEST_LIMIT_PER_USER` and non-admin `notification:edit` holders on QA and prod.
+- **v36 lists stored vendor-name twins in the audit log** (`name_clash`). After the deploy, an admin renames all but one of each.
+- **PERF-05:** left as measured (see the rulings above).
+- **A search that matches nearly every request** (for example "PR-") still takes about 1.1 s to count. Counting every match is unavoidable with this design.
+
+### Round 3 close
+
+**Checks on main:** batch 1 merged as fb597f9 and batch 2 as 64c18d9. Each merge was the tree its batch gate passed:
+
+| Batch | vet/test | typecheck | e2e | audit | race |
+|---|---|---|---|---|---|
+| 1 | ok | ok | 258 passed | all nine areas green | no data race |
+| 2 | ok | ok | 267 passed | all nine areas green | no data race |
+
+In both runs a few HTTP tests timed out under parallel `-race`, and `TestR1VendListVendorsIsQuickOnALargeLedger` failed on timing. Each was re-run alone and passed. `internal/app` alone now takes 54 minutes under `-race`, so `make test-race` allows 90.
+
+**Stress:** on main, the concurrency tests (claims, parallel and simultaneous writers, double submits) ran three times under the race detector (`-race -count=3`, store, app and notify): all passed, no data race.
+
+**Load** (main 0702a36, the 150k seed, machine load 4.4 falling to 4.1):
+
+| Users | Pages p50 / p95 | Writes p95 | Bulk p95 | Errors | Result |
+|---:|---|---:|---:|---:|---|
+| 10 | 8 / 40 ms | 8 ms | 119 ms | 0% | all targets met |
+| 25 | 8 / 46 ms | 8 ms | 196 ms | 0% | all targets met |
+| 40 | 11 / 83 ms | 9 ms | 331 ms | 0% | all targets met |
+
+Against round 2 close, at 10 / 25 / 40 users:
+- **Page p95** fell from 95 / 109 / 251 ms to 40 / 46 / 83 ms.
+- **Bulk p95** fell from 125 / 211 / 1,138 ms to 119 / 196 / 331 ms. 40 users now meets the 1 s bulk target, which round 2 missed.
+- **Throughput at 40 users** is 85 requests/s, against about 77 in round 2.
+
+**Stop rule:** round 3 counted 37 critical, high and medium findings, against 45 in round 2, an 18% drop. It also had criticals (ACC-01 and INT-01), so round 4 runs.
+
+**Lessons:** written to the repo's `CLAUDE.md`:
+- joiners kept in stored text, and `CleanLine` / `IsBlank` / `NameKey`;
+- the one home of the payment visibility rule and of the pay-on-verbal rule;
+- NUL in FTS5 queries;
+- race timeouts leave tests unchecked;
+- workers never run the load test;
+- event counts when two branches add notification events.
+
+**Videos:** none for round 3. The user stopped demo videos on 2026-11-30, so there are no more per-round or per-change videos. The narration pipeline was switched to ElevenLabs (fd5046a) and stays in `tests/demo/` unused. The six earlier MP4s are kept in `output/demo-videos/`.
