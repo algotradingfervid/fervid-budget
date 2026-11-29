@@ -87,6 +87,8 @@ type migration struct {
 //	    invoice date; and an index on created_at for the similar-request
 //	    window (R2-10)
 //	v34 the "hold answered" notification rule, to the Accounts group (R2 USR-06)
+//	v35 index payments(head_id, paid_on) for a head's payments over a report
+//	    period (R3 PERF-04)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -425,6 +427,16 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 32, Name: "caps_indexes", Up: upCapsIndexes},
 	{Version: 33, Name: "request_invoice_key", Up: upInvoiceKey},
 	{Version: 34, Name: "hold_answered_notification", Up: upHoldAnsweredNotification},
+	{Version: 35, Name: "payments_head_paid_on_index", Up: upPaymentsHeadPaidOnIndex},
+}
+
+// upPaymentsHeadPaidOnIndex is migration v35, safe to re-run. A one-head
+// report lists that head's payments over the whole period; this index reads
+// just those, where idx_payments_paid_on would read every head's payments in
+// the period.
+func upPaymentsHeadPaidOnIndex(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_payments_head_paid_on ON payments(head_id, paid_on)`)
+	return err
 }
 
 // upCapsIndexes is migration v32, safe to re-run. The request-creation

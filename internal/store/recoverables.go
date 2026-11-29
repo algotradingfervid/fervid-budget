@@ -625,6 +625,13 @@ func (s *Store) recoverableRows(ctx context.Context, opts RecoverableReportOptio
 	return out, rows.Err()
 }
 
+// recoverablePaidInMonthSQL totals the recoverable payments made in a paid_on
+// range; the caller appends the viewer's scope. The unary + keeps the planner
+// on idx_payments_paid_on rather than idx_payments_voided, whose NULLs cover
+// every live payment.
+const recoverablePaidInMonthSQL = `SELECT COALESCE(SUM(py.amount),0),COUNT(*) FROM payments py JOIN payment_requests pr ON pr.id=py.request_id
+	WHERE +py.voided_at IS NULL AND py.paid_on>=? AND py.paid_on<? AND ` + recoverableBaseWhere
+
 // RecoverableMetrics totals the register for the dashboard tiles: the
 // outstanding balance, the part overdue, the part due within 30 days of asOf,
 // and what was paid out on recoverables in asOf's month. It totals, in SQL,
@@ -645,7 +652,7 @@ func (s *Store) RecoverableMetrics(ctx context.Context, asOf time.Time, viewer R
 	scope, args := recoverableScope(viewer)
 	monthFrom, monthTo := monthBounds(asOf.Format("2006-01"))
 	args = append([]any{monthFrom, monthTo}, args...)
-	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(py.amount),0),COUNT(*) FROM payments py JOIN payment_requests pr ON pr.id=py.request_id WHERE py.voided_at IS NULL AND py.paid_on>=? AND py.paid_on<? AND `+recoverableBaseWhere+scope, args...).Scan(&m.PaidThisMonthAmount, &m.PaidThisMonthCount)
+	err = s.db.QueryRowContext(ctx, recoverablePaidInMonthSQL+scope, args...).Scan(&m.PaidThisMonthAmount, &m.PaidThisMonthCount)
 	return m, err
 }
 
