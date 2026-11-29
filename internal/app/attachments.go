@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/store"
@@ -272,11 +273,38 @@ func (a *App) stageUploadedAttachment(r *http.Request) (*store.AttachmentInput, 
 		return nil, "", fmt.Errorf("store attachment: %w", copyErr)
 	}
 	return &store.AttachmentInput{
-		OriginalName: filepath.Base(header.Filename),
+		OriginalName: attachmentName(header.Filename),
 		StoredPath:   stored,
 		MimeType:     mimeType,
 		SizeBytes:    size,
 	}, stored, nil
+}
+
+// maxAttachmentNameRunes is the longest attachment name kept, in characters.
+const maxAttachmentNameRunes = 255
+
+// attachmentName is the name an upload is stored and downloaded under
+// (R3-15): the base of the posted filename without bidi controls, which can
+// make "‮gnp.exe.png" read as "png.exe.png", cut to 255 characters with its
+// extension kept. A name with nothing left becomes "attachment".
+func attachmentName(posted string) string {
+	name := strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
+		return r
+	}, filepath.Base(posted))
+	if runes := []rune(name); len(runes) > maxAttachmentNameRunes {
+		ext := []rune(filepath.Ext(name))
+		if len(ext) >= maxAttachmentNameRunes {
+			ext = nil
+		}
+		name = string(runes[:maxAttachmentNameRunes-len(ext)]) + string(ext)
+	}
+	if name == "" {
+		return "attachment"
+	}
+	return name
 }
 
 // decodeSlots bounds how many uploads are type-checked and re-encoded at

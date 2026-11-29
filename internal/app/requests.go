@@ -137,15 +137,16 @@ func submissionKeyFor(r *http.Request) (string, error) {
 // droppedAttachmentName is the name of the file a refused form posted, or ""
 // when none was chosen. A browser cannot refill a file input, so a refused form
 // names the file the person has to choose again (USR-04). A refusal of the file
-// itself already asks for it again, so it gets "" too.
+// itself already asks for it again, so it gets "" too. The name is the one an
+// upload would be stored under (attachmentName).
 func droppedAttachmentName(r *http.Request, refusal error) string {
 	var fileRefused attachmentRefusal
 	if r.MultipartForm == nil || errors.As(refusal, &fileRefused) {
 		return ""
 	}
 	for _, h := range r.MultipartForm.File["attachment"] {
-		if name := strings.TrimSpace(h.Filename); name != "" {
-			return name
+		if strings.TrimSpace(h.Filename) != "" {
+			return attachmentName(h.Filename)
 		}
 	}
 	return ""

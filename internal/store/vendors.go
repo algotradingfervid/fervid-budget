@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // The vendor master: list, search, create and update vendors.
@@ -527,9 +528,10 @@ func CheckVendorInput(in VendorInput) error {
 
 // normalizeVendorInput trims every field and applies the two defaults the
 // approved form itself defaults to, then validates. Returning a cleaned copy
-// keeps the caller's value untouched.
+// keeps the caller's value untouched. The name is cleaned by
+// CleanLine, so a name of invisible characters alone is blank (R3-15).
 func normalizeVendorInput(in VendorInput) (VendorInput, error) {
-	in.Name = strings.TrimSpace(in.Name)
+	in.Name = CleanLine(in.Name)
 	in.DisplayName = strings.TrimSpace(in.DisplayName)
 	in.VendorType = strings.ToLower(strings.TrimSpace(in.VendorType))
 	in.Status = strings.ToLower(strings.TrimSpace(in.Status))
@@ -556,6 +558,9 @@ func normalizeVendorInput(in VendorInput) (VendorInput, error) {
 	}
 	if in.Name == "" {
 		return in, wrapValidation("a vendor name is required")
+	}
+	if utf8.RuneCountInString(in.Name) > MaxNameLength {
+		return in, NameTooLongError{Kind: "vendor"}
 	}
 	if err := checkVendorText(in); err != nil {
 		return in, err
@@ -608,9 +613,9 @@ func validTDSRate(rate string) bool {
 	return err == nil && f <= 100
 }
 
-// validVendorEmail reports whether email is one bare address, with no display
-// name: the form has room for one contact address.
-func validVendorEmail(email string) bool {
+// validOneEmail reports whether email is one bare address, with no display
+// name: a vendor's contact address, or a user's sign-in and mail address.
+func validOneEmail(email string) bool {
 	addr, err := mail.ParseAddress(email)
 	return err == nil && addr.Name == "" && addr.Address == email
 }
@@ -628,7 +633,7 @@ func vendorFieldErrors(in VendorInput) VendorFieldErrors {
 	check("gstin", in.GSTIN, gstinPattern.MatchString(in.GSTIN), "a GSTIN is 15 characters in the form 29AABCS1429B1ZQ; leave it blank if the vendor has none")
 	check("pan", in.PAN, panPattern.MatchString(in.PAN), "a PAN is five letters, four digits and a letter, such as AABCS1429B")
 	check("tds_rate", in.TDSRate, validTDSRate(in.TDSRate), "the TDS rate is a percentage from 0 to 100, such as 2 or 1.5")
-	check("email", in.Email, validVendorEmail(in.Email), "enter one email address, such as accounts@example.com")
+	check("email", in.Email, validOneEmail(in.Email), "enter one email address, such as accounts@example.com")
 	if b := in.Bank; b != nil {
 		check("bank_account_number", b.AccountNumber, accountPattern.MatchString(b.AccountNumber), "an account number is 9 to 18 digits")
 		check("bank_ifsc", b.IFSC, ifscPattern.MatchString(b.IFSC), "an IFSC is four letters, a zero and six letters or digits, such as HDFC0000521")
@@ -666,9 +671,51 @@ func wrapValidation(msg string) error {
 	return fmt.Errorf("%w: %s", ErrValidation, msg)
 }
 
-// CreateVendor inserts a vendor. The case-insensitive unique index on name is
-// what actually rejects a duplicate — checking first and inserting after is a
-// race, so the constraint decides and classify turns it into ErrDuplicate.
+// vendorNameTaken refuses name when a vendor other than id has the same
+// NameKey (R3-15), naming that vendor. q is the caller's write transaction,
+// or the database for CheckVendorName's early check.
+func vendorNameTaken(ctx context.Context, q rowQuerier, name string, id int64) error {
+	var other string
+	err := q.QueryRowContext(ctx, `SELECT name FROM vendors WHERE name_key=? AND id<>? ORDER BY id LIMIT 1`, NameKey(name), id).Scan(&other)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return VendorNameTakenError{Other: other}
+}
+
+// VendorNameTakenError refuses a vendor name another vendor already has once
+// case, spacing and invisible characters are ignored. It is an ErrDuplicate,
+// as the unique index's refusal is, and names the other vendor so the form
+// can say which one to rename.
+type VendorNameTakenError struct{ Other string }
+
+// Message is the sentence the vendor form shows.
+func (e VendorNameTakenError) Message() string {
+	return fmt.Sprintf("Another vendor, %s, already has this name. Rename one of them.", e.Other)
+}
+
+func (e VendorNameTakenError) Error() string { return ErrDuplicate.Error() + ": " + e.Message() }
+
+// Is makes errors.Is(err, ErrDuplicate) true for a VendorNameTakenError.
+func (e VendorNameTakenError) Is(target error) bool { return target == ErrDuplicate }
+
+// CheckVendorName runs the save's name check without saving, so the vendor
+// form can refuse a name another vendor has (a twin v36 listed, say) before
+// it asks to confirm a deactivation that would only end in that refusal.
+func (s *Store) CheckVendorName(ctx context.Context, id int64, name string) error {
+	return vendorNameTaken(ctx, s.db, CleanLine(name), id)
+}
+
+// CreateVendor inserts a vendor, refusing a name another vendor already has
+// once case, spacing and invisible characters are ignored (vendorNameTaken,
+// run inside the write transaction, which holds SQLite's write lock from
+// BEGIN, so no other save slips in between). A stored pair of twins (listed
+// by v36 in the audit log) is refused on its next save until one is renamed.
+// The unique index on lower(name) stays as a backstop and classify turns it
+// into ErrDuplicate.
 func (s *Store) CreateVendor(ctx context.Context, actor User, in VendorInput) (int64, error) {
 	in, err := normalizeVendorInput(in)
 	if err != nil {
@@ -679,13 +726,16 @@ func (s *Store) CreateVendor(ctx context.Context, actor User, in VendorInput) (i
 		return 0, err
 	}
 	defer tx.Rollback()
+	if err := vendorNameTaken(ctx, tx, in.Name, 0); err != nil {
+		return 0, err
+	}
 
 	res, err := tx.ExecContext(ctx, `INSERT INTO vendors(
-		name,display_name,vendor_type,status,categories,
+		name,name_key,display_name,vendor_type,status,categories,
 		gstin,pan,msme_udyam,tds_section,tds_rate,
 		contact_person,phone,email,address,city,state,state_code,notes)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		in.Name, in.DisplayName, in.VendorType, in.Status, in.Categories,
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		in.Name, NameKey(in.Name), in.DisplayName, in.VendorType, in.Status, in.Categories,
 		in.GSTIN, in.PAN, in.MSMEUdyam, in.TDSSection, in.TDSRate,
 		in.ContactPerson, in.Phone, in.Email, in.Address, in.City, in.State, in.StateCode, in.Notes)
 	if err != nil {
@@ -743,13 +793,16 @@ func (s *Store) UpdateVendor(ctx context.Context, actor User, id int64, in Vendo
 	}
 	before := vendorAuditPayload(vendorAuditInput(beforeVendor), false)
 	bankChanged := bankTouched && normalizedVendorBank(*in.Bank) != normalizedVendorBank(*beforeVendor.Bank)
+	if err := vendorNameTaken(ctx, tx, in.Name, id); err != nil {
+		return err
+	}
 
 	if _, err := tx.ExecContext(ctx, `UPDATE vendors SET
-		name=?,display_name=?,vendor_type=?,status=?,categories=?,
+		name=?,name_key=?,display_name=?,vendor_type=?,status=?,categories=?,
 		gstin=?,pan=?,msme_udyam=?,tds_section=?,tds_rate=?,
 		contact_person=?,phone=?,email=?,address=?,city=?,state=?,state_code=?,notes=?,
 		updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-		in.Name, in.DisplayName, in.VendorType, in.Status, in.Categories,
+		in.Name, NameKey(in.Name), in.DisplayName, in.VendorType, in.Status, in.Categories,
 		in.GSTIN, in.PAN, in.MSMEUdyam, in.TDSSection, in.TDSRate,
 		in.ContactPerson, in.Phone, in.Email, in.Address, in.City, in.State, in.StateCode, in.Notes,
 		id); err != nil {

@@ -323,14 +323,14 @@ func (w *planWriter) resolveProject(ctx context.Context, project PlanProject) (i
 	if project.Name == "" || len([]rune(project.Name)) > maxPlanNameRunes {
 		return 0, false, fmt.Errorf("%w: project names must contain 1–120 characters", ErrValidation)
 	}
-	var exists int
-	if err := w.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects WHERE lower(trim(name))=lower(?)`, project.Name).Scan(&exists); err != nil {
+	exists, err := nameTakenTx(ctx, w.tx, project.Name, `SELECT name FROM projects`)
+	if err != nil {
 		return 0, false, err
 	}
-	if exists > 0 {
+	if exists {
 		return 0, false, fmt.Errorf("%w: project %q already exists; choose it from existing projects", ErrValidation, project.Name)
 	}
-	key := strings.ToLower(project.Name)
+	key := NameKey(project.Name)
 	if w.names[key] {
 		return 0, false, fmt.Errorf("%w: duplicate project name", ErrValidation)
 	}
@@ -416,11 +416,11 @@ func (w *planWriter) resolveHead(ctx context.Context, pid int64, projectActive b
 	if head.Name == "" || len([]rune(head.Name)) > maxPlanNameRunes {
 		return 0, false, fmt.Errorf("%w: expense head names must contain 1–120 characters", ErrValidation)
 	}
-	var exists int
-	if err := w.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM heads WHERE project_id=? AND lower(trim(name))=lower(?)`, pid, head.Name).Scan(&exists); err != nil {
+	exists, err := nameTakenTx(ctx, w.tx, head.Name, `SELECT name FROM heads WHERE project_id=?`, pid)
+	if err != nil {
 		return 0, false, err
 	}
-	if exists > 0 {
+	if exists {
 		return 0, false, fmt.Errorf("%w: head %q already exists; choose it from existing heads", ErrValidation, head.Name)
 	}
 	res, err := w.tx.ExecContext(ctx, `INSERT INTO heads(project_id,name) VALUES(?,?)`, pid, head.Name)

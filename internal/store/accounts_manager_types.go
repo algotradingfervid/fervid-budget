@@ -13,6 +13,7 @@ import (
 	"math"
 	"regexp"
 	"strconv"
+	"time"
 
 	"fervidbudget/internal/money"
 )
@@ -138,14 +139,16 @@ var (
 // ValidPeriod reports whether period is a valid period for a category's
 // period kind: "2026-10" for "month"; "FY2026-27" (a financial year) or
 // "FY2026-27-Q3" (a quarter of it) for "quarter_or_fy", where the second year
-// must follow the first.
+// must follow the first. No period starts before 2000 (R3-15), so a year
+// typed as "26" (0026) is refused rather than filed outside every
+// financial-year view.
 func ValidPeriod(kind, period string) bool {
 	switch kind {
 	case "month":
-		return monthPeriod.MatchString(period)
+		return monthPeriod.MatchString(period) && period >= minPeriodYear
 	case "quarter_or_fy":
 		m := fyPeriod.FindStringSubmatch(period)
-		if m == nil {
+		if m == nil || m[1] < minPeriodYear {
 			return false
 		}
 		start, _ := strconv.Atoi(m[1])
@@ -154,6 +157,28 @@ func ValidPeriod(kind, period string) bool {
 	}
 	return false
 }
+
+// PeriodBeyondNextFY reports whether a valid period lies after the financial
+// year that follows the one now falls in (April to March, on the app's local
+// clock): in November 2026, "2028-03" and "FY2027-28" are the latest allowed
+// (R3-15). ValidPeriod stays clock-free. Only writers apply this: a stored
+// period is shown and opened in the reports whatever its year.
+func PeriodBeyondNextFY(period string, now time.Time) bool {
+	now = now.In(time.Local)
+	next := now.Year() + 1 // the start year of the next financial year
+	if now.Month() < time.April {
+		next--
+	}
+	if m := fyPeriod.FindStringSubmatch(period); m != nil {
+		start, err := strconv.Atoi(m[1])
+		return err != nil || start > next
+	}
+	return period > fmt.Sprintf("%04d-03", next+1)
+}
+
+// minPeriodYear is the first year a statutory period may start in. The
+// patterns fix the year at four digits, so it compares as text.
+const minPeriodYear = "2000"
 
 // RequestDeductions lists a request's deduction lines in their saved order.
 func (s *Store) RequestDeductions(ctx context.Context, requestID int64) ([]Deduction, error) {

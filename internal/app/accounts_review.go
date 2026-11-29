@@ -647,6 +647,13 @@ const (
 	msgChooseDeductions = "Choose whether to deduct anything from this payment."
 )
 
+// maxDeductionLines is how many deduction lines one approval may carry
+// (R3-15), as many as a statutory request's split lines.
+const maxDeductionLines = store.MaxSplitLines
+
+// msgTooManyDeductions refuses more than maxDeductionLines lines.
+var msgTooManyDeductions = fmt.Sprintf("A payment can carry at most %d deduction lines. Combine some of them.", maxDeductionLines)
+
 // accountsApprove approves a request for payment and assigns it (POST
 // /requests/{id}/accounts-approve). A verbal-approval request is taken on its
 // verbal approval in the same step (spec §7.4).
@@ -668,9 +675,12 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 	case "none":
 		// D2: the lines stay on the form for switching back, but none is saved.
 	case "deduct":
-		if len(lines) == 0 {
+		switch {
+		case len(lines) == 0:
 			err = fmt.Errorf("%w: %s", store.ErrValidation, msgAddADeduction)
-		} else {
+		case len(lines) > maxDeductionLines:
+			err = fmt.Errorf("%w: %s", store.ErrValidation, msgTooManyDeductions)
+		default:
 			ds, err = lineDeductions(lines)
 		}
 	default:

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // migration is one upgrade step: Up moves the database to Version.
@@ -89,6 +90,9 @@ type migration struct {
 //	v34 the "hold answered" notification rule, to the Accounts group (R2 USR-06)
 //	v35 index payments(head_id, paid_on) for a head's payments over a report
 //	    period (R3 PERF-04)
+//	v36 vendors.name_key (NameKey of the name, back-filled and indexed), so
+//	    look-alike vendor names count as one; stored twins are kept and each
+//	    is listed in the audit log for the admin (R3-15)
 //	v37 the "balance closed unpaid" notification rule, to the requester and
 //	    the approver (R3 ACCOUNTS-Q3)
 //	v38 request_search, an FTS5 trigram index over what the request list
@@ -442,6 +446,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 33, Name: "request_invoice_key", Up: upInvoiceKey},
 	{Version: 34, Name: "hold_answered_notification", Up: upHoldAnsweredNotification},
 	{Version: 35, Name: "payments_head_paid_on_index", Up: upPaymentsHeadPaidOnIndex},
+	{Version: 36, Name: "vendor_name_key", Up: upVendorNameKey},
 	{Version: 37, Name: "balance_closed_notification", Up: upBalanceClosedNotification},
 	{Version: 38, Name: "request_search_index", Up: upRequestSearch},
 	{Version: 40, Name: "reminder_wait_from", Up: upReminderWait},
@@ -543,6 +548,80 @@ END;`)
 // the period.
 func upPaymentsHeadPaidOnIndex(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_payments_head_paid_on ON payments(head_id, paid_on)`)
+	return err
+}
+
+// upVendorNameKey is migration v36 (R3-15). name_key holds NameKey of the
+// vendor's name, so the name check and the duplicate-invoice guard treat
+// look-alike names (case, NBSP, repeated spaces, invisible characters, width)
+// as one vendor. The key needs Unicode normalisation, which SQL cannot do, so
+// existing rows are filled here in Go. Stored vendors whose keys collide are
+// kept as they are, never merged: each is listed once in the audit log
+// (action name_clash) for the admin to rename one. Safe to re-run.
+func upVendorNameKey(tx *sql.Tx) error {
+	if err := addColumnIfMissing(tx, "vendors", "name_key", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	type vendor struct {
+		id        int64
+		name, key string
+	}
+	rows, err := tx.Query(`SELECT id, name, name_key FROM vendors ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	var all []vendor
+	byKey := map[string][]vendor{}
+	stale := map[int64]string{}
+	for rows.Next() {
+		var v vendor
+		var stored string
+		if err := rows.Scan(&v.id, &v.name, &stored); err != nil {
+			rows.Close()
+			return err
+		}
+		v.key = NameKey(v.name)
+		if v.key != stored {
+			stale[v.id] = v.key
+		}
+		all = append(all, v)
+		byKey[v.key] = append(byKey[v.key], v)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, key := range stale {
+		if _, err := tx.Exec(`UPDATE vendors SET name_key=? WHERE id=?`, key, id); err != nil {
+			return err
+		}
+	}
+	ctx := context.Background()
+	for _, v := range all {
+		var twins []string
+		for _, other := range byKey[v.key] {
+			if other.id != v.id {
+				twins = append(twins, fmt.Sprintf("%q (vendor #%d)", other.name, other.id))
+			}
+		}
+		if len(twins) == 0 {
+			continue
+		}
+		var listed bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM audit_log WHERE entity_type='vendor' AND entity_id=? AND action='name_clash')`, v.id).Scan(&listed); err != nil {
+			return err
+		}
+		if listed {
+			continue
+		}
+		id := v.id
+		if err := recordAuditTx(ctx, tx, AuditInput{ActorName: "Fervid Budget", Action: "name_clash", EntityType: "vendor", EntityID: &id,
+			Summary: fmt.Sprintf("Vendor %q has the same name as %s once case, spacing and invisible characters are ignored. Rename all but one of them: until then each is refused when it is saved, and the duplicate-invoice check treats them as one vendor.",
+				v.name, strings.Join(twins, ", "))}); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(`CREATE INDEX IF NOT EXISTS idx_vendors_name_key ON vendors(name_key)`)
 	return err
 }
 

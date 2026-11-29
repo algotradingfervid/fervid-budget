@@ -222,6 +222,16 @@ func (a *App) vendorUpdate(w http.ResponseWriter, r *http.Request) {
 		a.renderVendorForm(w, r, http.StatusBadRequest, vendorFromInput(id, in), true, fields, msg)
 		return
 	}
+	// So is a name another vendor has, such as a stored twin (R3-15).
+	if err := a.st.CheckVendorName(r.Context(), id, in.Name); err != nil {
+		if _, ok := userError(err); !ok {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		fields, msg := vendorRefusal(err)
+		a.renderVendorForm(w, r, http.StatusBadRequest, vendorFromInput(id, in), true, fields, msg)
+		return
+	}
 	if asked, err := a.vendorDeactivationNeedsConfirm(w, r, id, in); asked || err != nil {
 		if err != nil {
 			a.respondStoreError(w, r, err)
@@ -309,6 +319,10 @@ func vendorRefusal(err error) (store.VendorFieldErrors, string) {
 	var fields store.VendorFieldErrors
 	if errors.As(err, &fields) {
 		return fields, ""
+	}
+	var taken store.VendorNameTakenError
+	if errors.As(err, &taken) {
+		return nil, taken.Message()
 	}
 	return nil, friendly(err)
 }

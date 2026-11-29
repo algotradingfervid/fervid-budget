@@ -447,10 +447,14 @@ func scanUser(scanner rowScanner) (User, error) {
 }
 
 // validateUserFields checks the email, name and users.role value ("" means
-// the default).
+// the default). The email must be one bare address (R3-15), as a vendor's
+// is: the mailer drops anything else without a word.
 func validateUserFields(email, name, role string) error {
 	if strings.TrimSpace(email) == "" || !strings.Contains(email, "@") || strings.TrimSpace(name) == "" {
 		return fmt.Errorf("%w: email and name are required", ErrValidation)
+	}
+	if !validOneEmail(email) {
+		return fmt.Errorf("%w: enter one email address, such as rani@example.com", ErrValidation)
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(name)) > MaxNameLength {
 		return NameTooLongError{Kind: "user"}

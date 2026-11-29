@@ -392,7 +392,7 @@ test.describe('documented issue regression guards', () => {
       }
     });
     expect(response.status()).toBe(400);
-    expect(await response.text()).toContain('password must be at least');
+    expect((await response.text()).toLowerCase()).toContain('password must be at least');
   });
 
   // Re-scoped by the 2026-09-27 security review. Locking the account after five
