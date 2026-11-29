@@ -1,9 +1,19 @@
 # Narrated demo videos
 
 A demo spec drives the real app in one 1280×800 window, shows a caption bar,
-speaks each caption with macOS `say` and logs when each one starts
-(`narration.ts`). `make-video.py` lays that voice under Playwright's video.
-Needs macOS (`say`, `afinfo`), python3, ffmpeg and ffprobe.
+speaks each caption with ElevenLabs text-to-speech and logs when each one
+starts (`narration.ts`). `make-video.py` lays that voice under Playwright's
+video. Needs macOS (`afinfo`), python3, ffmpeg and ffprobe.
+
+## Narration voice
+
+Each caption is sent to ElevenLabs' text-to-speech API
+(`POST /v1/text-to-speech/{voice_id}`, model `eleven_multilingual_v2`) and
+saved as `cue-NN.mp3`; `afinfo` reads its real length so the caption stays up
+until the voice ends. Set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` in the
+repo-root `.env` (gitignored, loaded by `narration.ts`) or in the environment.
+If either is missing, or ElevenLabs refuses a request, the demo stops with the
+reason; there is no offline fallback. Each recording spends API characters.
 
 ## A video for a new CR or bug
 
