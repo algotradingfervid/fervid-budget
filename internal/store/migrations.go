@@ -74,6 +74,9 @@ type migration struct {
 //	    request_splits(head_id), (project_id) for the deactivation listing
 //	v29 payment_requests.submission_key, unique per requester, so one press
 //	    of the new-request form raises one request (R2 DAT-01)
+//	v30 partial indexes for the mail worker's housekeeping and the failed
+//	    email list; the payment_settled email names the amount transferred
+//	    and the deductions (R2-16)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -407,6 +410,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 27, Name: "reraise_link", Up: upReraiseLink},
 	{Version: 28, Name: "head_project_request_indexes", Up: upHeadProjectRequestIndexes},
 	{Version: 29, Name: "request_submission_key", Up: upRequestSubmissionKey},
+	{Version: 30, Name: "mail_housekeeping", Up: upMailHousekeeping},
 }
 
 // upHeadProjectRequestIndexes is migration v28 (R2-20). Retiring a head or
