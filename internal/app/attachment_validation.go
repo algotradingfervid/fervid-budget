@@ -6,6 +6,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -18,9 +19,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/filter"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/fault"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 
 	"fervidbudget/internal/store"
 )
@@ -57,9 +62,10 @@ func (a *App) attachmentLimitMB(r *http.Request) (int64, error) {
 // MIME type. The browser's file filter and Content-Type are only hints, so the
 // extension must be .pdf, .jpg, .jpeg or .png, the file's first bytes must
 // match that type, an image must decode (at most 16 megapixels) and a PDF
-// must pass pdfcpu validation. Any failure is a validation error asking for a
-// matching file. The file is rewound before returning.
-func validatedAttachmentType(file io.ReadSeeker, filename string) (string, error) {
+// must pass pdfcpu validation within the bounds of checkPDF. Any failure is a
+// validation error asking for a matching file. The file is rewound before
+// returning.
+func validatedAttachmentType(ctx context.Context, file io.ReadSeeker, filename string) (string, error) {
 	expected := map[string]string{".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}[strings.ToLower(filepath.Ext(filename))]
 	invalid := func() (string, error) {
 		return "", fmt.Errorf("%w: attach a PDF, JPG or PNG file whose contents match its extension. Choose the attachment again after correcting it", store.ErrValidation)
@@ -95,14 +101,19 @@ func validatedAttachmentType(file io.ReadSeeker, filename string) (string, error
 		if err != nil || len(data) > 20<<20 || !bytes.HasSuffix(bytes.TrimSpace(data), []byte("%%EOF")) {
 			return invalid()
 		}
-		// Start from pdfcpu's defaults: a bare Configuration has zero resource
-		// limits and no PDF 1.5+ reader, so it refuses every real document.
-		// Relaxed, not strict: strict refuses harmless deviations common in
-		// bank and government PDFs (date formats, optional font entries).
-		conf := model.NewDefaultConfiguration()
-		conf.ValidationMode = model.ValidationRelaxed
-		conf.Offline = true
-		if err = api.Validate(bytes.NewReader(data), conf); err != nil {
+		if err = checkPDF(ctx, data); err != nil {
+			if errors.Is(err, errPDFTooComplex) {
+				return "", fmt.Errorf("%w: this PDF holds too much data to check (more than %d MiB in one part, %d MiB in all, or %d seconds of checking). Save or print it as a new PDF and attach that instead", store.ErrValidation, pdfMaxStreamBytes>>20, pdfMaxTotalBytes>>20, int(pdfCheckTime.Seconds()))
+			}
+			if errors.Is(err, errPDFTooManyPages) {
+				return "", fmt.Errorf("%w: this PDF has more than %d pages, which is more than an attachment can have. Attach only the pages that are needed", store.ErrValidation, pdfMaxPages)
+			}
+			if errors.Is(err, errPDFTooManyObjects) {
+				return "", fmt.Errorf("%w: this PDF is made of more than %d objects, far more than an invoice or statement has. Save or print only the pages that are needed as a new PDF and attach that instead", store.ErrValidation, pdfMaxObjects)
+			}
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return "", ctxErr
+			}
 			return invalid()
 		}
 	}
@@ -110,6 +121,141 @@ func validatedAttachmentType(file io.ReadSeeker, filename string) (string, error
 		return "", fmt.Errorf("rewind attachment: %w", err)
 	}
 	return actual, nil
+}
+
+// Bounds on checking one PDF (R3-11). A small file can hold streams that
+// decode to gigabytes, and pdfcpu decodes every page's content while it
+// validates, so without them one upload could use gigabytes of memory and
+// minutes of work. Real invoices and statements are far inside all four.
+const (
+	pdfMaxStreamBytes int64 = 32 << 20  // decoded bytes in any one stream
+	pdfMaxTotalBytes  int64 = 128 << 20 // decoded bytes in the whole file
+	pdfCheckTime            = 10 * time.Second
+	pdfMaxPages             = 500
+	// pdfMaxObjects bounds the cross-reference table, so a file whose page
+	// tree declares a false /Count cannot have pdfcpu validate 100,000
+	// pages. Real invoices have a few hundred objects.
+	pdfMaxObjects = 50_000
+)
+
+// errPDFTooComplex means a PDF passed the decode or time bounds above,
+// errPDFTooManyPages that it declares more than pdfMaxPages pages, and
+// errPDFTooManyObjects that it has more than pdfMaxObjects objects.
+var (
+	errPDFTooComplex     = errors.New("pdf passes the decode or time bounds")
+	errPDFTooManyPages   = errors.New("pdf has too many pages")
+	errPDFTooManyObjects = errors.New("pdf has too many objects")
+)
+
+// checkPDF validates a PDF with pdfcpu inside the bounds above. pdfcpu
+// applies the per-stream limit (Limits.MaxDecodeBytes) to every decode it
+// makes and stops when ctx ends, but its own running totals are at least
+// 1 GiB. So after pdfcpu reads the file, and before it validates, every
+// stream is decoded here under the 128 MiB total (decodePDFStreams);
+// validation then reuses that decoded data instead of decoding again.
+//
+// It returns errPDFTooComplex, errPDFTooManyPages or errPDFTooManyObjects when a bound is passed,
+// ctx's error when ctx is cancelled, and any other error for a file that is
+// not a valid PDF.
+func checkPDF(ctx context.Context, data []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, pdfCheckTime)
+	defer cancel()
+	// Start from pdfcpu's defaults: a bare Configuration has zero resource
+	// limits and no PDF 1.5+ reader, so it refuses every real document.
+	// Relaxed, not strict: strict refuses harmless deviations common in
+	// bank and government PDFs (date formats, optional font entries).
+	conf := model.NewDefaultConfiguration()
+	conf.ValidationMode = model.ValidationRelaxed
+	conf.Offline = true
+	conf.Limits.MaxDecodeBytes = pdfMaxStreamBytes
+	// The object-number list at the head of each object stream is decoded
+	// while reading, outside the total; 1 MiB holds tens of thousands of
+	// entries, where real writers put a few hundred.
+	conf.Limits.MaxObjectStreamFirst = 1 << 20
+	err := func() (err error) {
+		defer fault.Catch(&err) // pdfcpu reports some failures by panicking
+		pctx, err := api.ReadContext(ctx, bytes.NewReader(data), conf)
+		if err != nil {
+			return err
+		}
+		if len(pctx.Table) > pdfMaxObjects {
+			return errPDFTooManyObjects
+		}
+		if err := pctx.EnsurePageCount(); err != nil {
+			return err
+		}
+		if pctx.PageCount > pdfMaxPages {
+			return errPDFTooManyPages
+		}
+		if err := decodePDFStreams(ctx, pctx); err != nil {
+			return err
+		}
+		return api.ValidateContext(ctx, pctx)
+	}()
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		if errors.Is(ctxErr, context.DeadlineExceeded) {
+			return errPDFTooComplex
+		}
+		return ctxErr
+	}
+	if errors.Is(err, filter.ErrDecodeLimitExceeded) {
+		return errPDFTooComplex
+	}
+	return err
+}
+
+// decodePDFStreams decodes every stream pdfcpu read, unless it is already
+// decoded or is an image (pdfcpu never decodes an image to validate it),
+// each under pdfMaxStreamBytes and all together under pdfMaxTotalBytes. It
+// keeps each decoded stream in pctx so validation does not decode it again.
+// An object stream is decoded on a copy, only to count it: pdfcpu decodes it
+// once more, under the same per-stream limit, when it reads the objects
+// inside. Already decoded streams (cross-reference streams, which pdfcpu
+// decodes while reading) are counted too. Any decode error other than the
+// limit is left for validation, which refuses or tolerates the stream as it
+// always has.
+func decodePDFStreams(ctx context.Context, pctx *model.Context) error {
+	left := pdfMaxTotalBytes
+	decode := func(sd *types.StreamDict) error {
+		if sd.Content == nil && !sd.Image() {
+			// Never 0: pdfcpu reads a limit of 0 as its 512 MiB default.
+			err := sd.DecodeWithLimit(max(min(pdfMaxStreamBytes, left), 1))
+			if errors.Is(err, filter.ErrDecodeLimitExceeded) {
+				return errPDFTooComplex
+			}
+		}
+		left -= int64(len(sd.Content))
+		if left < 0 {
+			return errPDFTooComplex
+		}
+		return nil
+	}
+	for _, entry := range pctx.Table {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if entry == nil || entry.Free {
+			continue
+		}
+		switch o := entry.Object.(type) {
+		case types.StreamDict:
+			if err := decode(&o); err != nil {
+				return err
+			}
+			entry.Object = o
+		case types.ObjectStreamDict:
+			sd := o.StreamDict
+			sd.Content = nil
+			if err := decode(&sd); err != nil {
+				return err
+			}
+		case types.XRefStreamDict:
+			if err := decode(&o.StreamDict); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // jpegQualities are the qualities a JPEG is re-encoded at, best first.
