@@ -513,3 +513,124 @@ Against round 2 close, at 10 / 25 / 40 users:
 - event counts when two branches add notification events.
 
 **Videos:** none for round 3. The user stopped demo videos on 2026-11-30, so there are no more per-round or per-change videos. The narration pipeline was switched to ElevenLabs (fd5046a) and stays in `tests/demo/` unused. The six earlier MP4s are kept in `output/demo-videos/`.
+
+## Round 4
+
+Main at 40d7da8, after round 3. Nine fresh hunters worked without the earlier rounds' findings, and every finding was reproduced. Raw reports are in `.work/bughunt/r4/<AREA>.md`. Repro scripts are in each hunter's worktree (`.work/r4-<AREA>/`).
+
+Status: triaged; fixes running.
+
+### Triage
+
+| Area | Critical | High | Medium | Low |
+|---|---|---|---|---|
+| ACC | 0 | 1 | 1 | 1 |
+| INP | 0 | 0 | 3 | 7 |
+| DAT | 0 | 1 | 0 | 2 |
+| INT | 0 | 0 | 3 | 3 |
+| JOB | 0 | 0 | 2 | 3 |
+| USR | 0 | 0 | 3 | 8 |
+| ADM | 0 | 0 | 2 | 7 |
+| QUA | 0 | 0 | 5 | 6 |
+| PERF | 0 | 0 | 3 | 3 |
+| **Raw** | **0** | **2** | **22** | **40** |
+
+That is 64 raw findings. Two duplicates were merged, keeping the primary id:
+- ADM-07 = QUA-09: the Monthly plans badge doesn't match the months the list shows as Open.
+- INT-04 = JOB-05: the restore command on the Backups screen uses relative paths.
+
+No severity was changed, and no finding was ruled "by design".
+
+**Unique findings: 62** (0 critical, 2 high, 22 medium, 38 low).
+- Counting critical, high and medium, as the stop rule does: 24 against round 3's 37, a 35% drop.
+- The stop rule needs a drop of less than 15%, so round 5 runs.
+
+Load at hunt time, on the 150k seed with a quiet machine (load 2.8): every target was met.
+
+| Users | Page p95 | Bulk p95 |
+|---:|---:|---:|
+| 10 | 44 ms | 122 ms |
+| 25 | 39 ms | 146 ms |
+| 40 | 56 ms | 315 ms |
+
+The slow spots are a search for a common word (PERF-01), and large reads queuing on the SQLite driver's single page-cache lock (PERF-02).
+
+### Rulings
+
+- **R4-1 (DAT-01, ACC-01). Separation of duties extends to everything after payment.** R3-5 stops anyone paying a request they raised or approved. The following now apply as well:
+  - **Reassigning an approver** (`ReassignRequest`) refuses a new approver who:
+    - recorded a payment on the request;
+    - holds its reservation;
+    - checked its verbal pay-out.
+  - **Approver actions after payment** refuse an actor who recorded a payment on the request. This covers:
+    - accepting a partial payment (`AcceptPartial`);
+    - closing the balance (`CloseBalance`);
+    - recording the approval (`RecordApproval`).
+  - **Recovery events** on a recoverable (`recoveryAccessTx`) are refused for the person who raised it. For an employee advance, that person is also the payee.
+  - Refusals are shown as sentences. The reassignment picker leaves these people out.
+- **R4-2 (ACC-02). Sign-in from a known device is never locked out by other people's failures.**
+  - A successful sign-in sets a signed "known device" cookie for that account.
+  - When the global failure allowance is used up, an attempt carrying a valid known-device cookie for the email being tried still has its password checked. Every other attempt is refused as now.
+  - The global allowance counts failed attempts only.
+  - IPv6 clients are bucketed by /64.
+  - Password-reset requests have their own allowance, so login failures can't use it up.
+- **R4-3 (ADM-01). A stale form can't undo a newer change.**
+  - These forms carry the row's revision:
+    - users;
+    - roles;
+    - projects and heads (the Active flag);
+    - vendors (the status).
+  - A save from a form older than the stored row is refused with "This … changed since you opened it. Reload to see the change." The form is shown again with what the person typed.
+  - The Configuration page is out of scope.
+- **R4-4 (text and ranges).**
+  - **Names compared with `NameKey` and checked with `IsBlank`:** recoverable categories, roles, user names, and new projects and heads created in the budget planner.
+  - **`CleanLine`** cleans project names, head names and vendor display names.
+  - **Role descriptions** are capped at 500 characters.
+  - **These reasons and notes use `checkLength`**, with `MaxReasonRunes` and CRLF counted once:
+    - the partial-settlement reason;
+    - the Record-approval note;
+    - the recovery note.
+  - **Date ranges:**
+    - Budget months run from 2000-01 to five years ahead.
+    - A recoverable's expected return date runs from the request's date to five years ahead.
+- **R4-5 (INP-01, INP-02, INP-10). Uploads accept what phones and scanners produce.**
+  - Photos up to 50 megapixels are accepted.
+  - The image is rotated by its EXIF Orientation tag before re-encoding.
+  - It is scaled so its long side is at most 4096 px.
+  - Above 50 MP, the refusal says so in its own sentence.
+  - A PDF is accepted when `%%EOF` falls in its last 1 KiB.
+- **R4-6 (JOB-01, JOB-02). Mail and reminders stay usable at scale.**
+  - **Mail order.** The outbox sends password resets and urgent-request mail ahead of the rest. One pass sends at most 100 emails before it looks again for priority mail.
+  - **In-app reminders.** A new reminder to the same person for the same request replaces their unread earlier one.
+  - **Email reminders.** Each recipient gets one digest per pass, listing their requests.
+  - **Cleanup.** Read notifications older than 180 days are deleted by the daily job.
+  - **Bell count.** It stays under 20 ms for a user with 1,000 unread notifications.
+- **R4-7 (INT-02, INT-03, INT-05). Mail settings can't silently produce broken mail.**
+  - Notification links use `FERVID_BASE_URL` when it is set, as reset links do.
+  - The From header is built with `mail.Address`, so any display name is quoted correctly.
+  - Reset by email is offered only when the saved host passes the operator allowlist.
+  - The rules screen warns when it doesn't.
+- **R4-8 (PERF-01, PERF-02). Search and large reads.**
+  - A search page comes back within 300 ms alone on the 150k seed, whatever the term. Counts may be capped and shown as "1,000+".
+  - Large reads are bounded by a small semaphore, or by the pool size, so that total throughput doesn't fall as concurrency rises.
+  - Write p95 must not rise.
+- **R4-9 (lists and pages).**
+  - **Capped lists:** every list that can grow past a page gets a `LIMIT` and paging, or a cap with a stated total:
+    - the TDS/TCS drill-down, with group totals kept and lines capped at 200 plus a CSV;
+    - the notification centre;
+    - the payment picker, with takeable requests first and an "N more, search to narrow" hint.
+  - **Stale offsets** land on the last page.
+  - **Badges** equal their lists, for the Monthly plans badge and "Concerns to answer".
+  - **Exports** follow the screen they're offered on. The Approvals export carries the tab and the "routed to me" filter.
+- **R4-10 (QUA-02). Vendor totals follow `paymentRuleSQL`.** A reader whose payment rule doesn't reach every payment sees only what it does reach, as on the vendor's Payments tab.
+- **R4-11 (QUA-03). A split statutory request shows every project line, with its amount and a budget hint per head,** on the request page and on Accounts review.
+- **R4-12 (USR-03). A held request shows "On hold" wherever "Approved — awaiting payment" would appear.** This is what the manual already says.
+- **R4-13 (JOB-04). Accounts Managers aren't copied on stale-reservation reminders while a request is on hold.** This matches the Configuration note.
+- **R4-14 (JOB-03, INT-04). Backups.**
+  - The automatic daily backup takes a lock file in the backup folder.
+  - The restore command on the Backups screen uses absolute paths.
+  - `--restore` doesn't create data folders. It refuses when the target database doesn't exist.
+
+### Fixes
+
+The fixes run as one rolling wave: up to 10 tasks at a time, each in its own worktree, and the next task starts as soon as one hands in. Each task owns its files, so tasks don't collide. The lead merges each approved task into `r4/fixes`, one at a time with quick checks. The full gate runs once at the end, including a single race run. The tasks and their files are in `.work/bughunt/r4-fix-common.md`.
