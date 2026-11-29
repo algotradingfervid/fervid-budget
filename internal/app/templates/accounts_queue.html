@@ -352,10 +352,10 @@
 <div class="action-bar">
   <span class="ab-note d-only">Choose a writeoff only when the balance is no longer owed.</span>
   <span class="row-end"></span>
-  <button class="btn outline" type="button" data-open="concern-sheet">Raise a concern</button>
+  <button class="btn outline" type="button" data-open="concern-sheet" popovertarget="concern-sheet">Raise a concern</button>
   {{/* Each button opens its confirmation sheet below; nothing is posted until
        the sheet is submitted. */}}
-  <button class="btn primary" type="button" data-open="close-sheet">Accept and close</button>
+  <button class="btn primary" type="button" data-open="close-sheet" popovertarget="close-sheet">Accept and close</button>
 </div>
 
 {{if and (eq .Request2.ManagerID .User.ID) (.Perms.Can "approval" "accept_partial")}}
@@ -366,7 +366,7 @@
     <label for="continue-note">Payment plan or reason</label><textarea id="continue-note" name="note" required maxlength="2000"></textarea><button class="btn primary" type="submit">Keep balance payable</button>
   </form>
 {{end}}
-<div class="overlay" id="close-sheet" hidden>
+<div class="overlay" id="close-sheet" popover>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/accept-partial">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="sh-head">
@@ -374,7 +374,7 @@
         <h2>Accept {{money .Request2.PaidAmount}} and close?</h2>
         <p class="sh-sub">{{.Request2.Number}} · {{money (sub (approvedOf .Request2) .Request2.PaidAmount)}} will never be paid against this request</p>
       </div>
-      <button class="sh-close" type="button" data-close="close-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "close-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="compare">
@@ -391,7 +391,7 @@
   </form>
 </div>
 
-<div class="overlay" id="concern-sheet" hidden>
+<div class="overlay" id="concern-sheet" popover>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/raise-concern">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="sh-head">
@@ -399,7 +399,7 @@
         <h2>Raise a concern</h2>
         <p class="sh-sub">The request stays open as Partial — under discussion until {{.Payment.EnteredByName}} answers; your objection is recorded on the thread</p>
       </div>
-      <button class="sh-close" type="button" data-close="concern-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "concern-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="field">
@@ -483,10 +483,10 @@
 
     <div class="form-grid" style="margin-top:13px">
       {{if .Perms.Can "reservation" "reassign"}}
-      {{/* Hidden only when release is also offered. A reader who can only
-           reassign sees it from the start, so the form still works without
-           JavaScript. */}}
-      <div class="field span-6" data-when="action:reassign"{{if .Perms.Can "reservation" "release"}} hidden{{end}}>
+      {{/* Shown while "Reassign" is the chosen action. The stylesheet hides
+           it (#reservation-form :has()), not the hidden attribute, so picking
+           the radio reveals it without JavaScript too (R2-18). */}}
+      <div class="field span-6" data-when="action:reassign">
         <label for="to_user_id">Reassign to <span class="req" aria-hidden="true">*</span></label>
         {{/* aria-required, not required: a required control inside a hidden
              field makes the whole form unsubmittable in Chrome. The reassign
@@ -516,7 +516,7 @@
          hidden, so Release must come first or Enter would post a reassign
          with no target. order:2 in the flex .action-bar moves it to the right. */}}
     {{if .Perms.Can "reservation" "release"}}<button class="btn danger" type="submit" data-when="action:release" style="order:2" formaction="/requests/{{.Request2.ID}}/release">Release reservation</button>{{end}}
-    {{if .Perms.Can "reservation" "reassign"}}<button class="btn outline" type="submit" data-when="action:reassign"{{if .Perms.Can "reservation" "release"}} hidden{{end}} formaction="/requests/{{.Request2.ID}}/reassign">Reassign</button>{{end}}
+    {{if .Perms.Can "reservation" "reassign"}}<button class="btn outline" type="submit" data-when="action:reassign" formaction="/requests/{{.Request2.ID}}/reassign">Reassign</button>{{end}}
   </div>
 </form>
 

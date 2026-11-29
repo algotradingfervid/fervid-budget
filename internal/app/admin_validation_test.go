@@ -77,7 +77,7 @@ func TestInvalidNotificationRecipientsKeepDrawerAndInput(t *testing.T) {
 		res := s.postForm("/admin/notifications/events/request_submitted", form)
 		requireStatus(t, res, http.StatusBadRequest)
 		body := responseBody(t, res)
-		mustContain(t, "invalid recipients response", body, tc.label+" contains an invalid email address", tc.value, "Retain my edited subject", `id="ev-request_submitted" hidden data-reopen`)
+		mustContain(t, "invalid recipients response", body, tc.label+" contains an invalid email address", tc.value, "Retain my edited subject", `id="ev-request_submitted" data-open-on-load`)
 		after, _ := s.st.NotificationSetting(s.ctx, "request_submitted")
 		if after.SubjectTemplate != before.SubjectTemplate || after.ToRecipients != before.ToRecipients || after.CcRecipients != before.CcRecipients {
 			t.Fatal("invalid notification save changed row")

@@ -150,10 +150,20 @@
       if (sel.dataset.filled === "1") continue;
       const self = sel.getAttribute("data-self");
       const chosen = sel.getAttribute("data-chosen") || "0";
+      let found = chosen === "0";
       for (const opt of source.content.cloneNode(true).querySelectorAll("option")) {
         if (opt.value === self) continue;
-        if (opt.value === chosen) opt.selected = true;
+        if (opt.value === chosen) {
+          opt.selected = true;
+          found = true;
+        }
         sel.appendChild(opt);
+      }
+      // A saved approver who can no longer approve stays chosen, marked, so
+      // a save is refused rather than quietly clearing them.
+      if (!found) {
+        const stale = new Option(`${sel.getAttribute("data-chosen-name") || "Unknown user"} (can't approve now)`, chosen, true, true);
+        sel.appendChild(stale);
       }
       sel.dataset.filled = "1";
     }
@@ -228,6 +238,16 @@
   function closeDialog(el) {
     if (!el) return;
     el.hidden = true;
+    // A sheet the users screen served open (?edit=) leaves the address once
+    // closed, so a reload does not open it again.
+    if (el.hasAttribute("data-open-on-load")) {
+      el.removeAttribute("data-open-on-load");
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("edit")) {
+        url.searchParams.delete("edit");
+        window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+      }
+    }
     const idx = dialogIndex(el);
     if (idx === -1) return;
     const record = openDialogs.splice(idx, 1)[0];
@@ -1087,14 +1107,18 @@
     }
   }
 
-  /* A sheet the server renders hidden with data-reopen (a refused form) is
-     opened on load. The attribute is removed on first use, so a later htmx
-     swap never reopens a sheet the user has closed. */
-  function reopenRefusedSheets(root) {
-    const sheets = root.querySelectorAll ? root.querySelectorAll(".overlay[data-reopen]") : [];
-    for (const el of sheets) {
-      el.removeAttribute("data-reopen");
-      openDialog(el, null);
+  /* Without JavaScript a closed sheet is a native popover, opened and closed
+     by its buttons' popovertarget (R2-18). With it, the sheet becomes an
+     ordinary hidden overlay that openDialog and closeDialog drive, so the
+     focus trap, the inert page and the dialog stack work as before. */
+  function adoptPopoverSheets(root) {
+    for (const el of root.querySelectorAll(".overlay[popover]")) {
+      // A sheet opened natively before this script ran stays open.
+      let open = false;
+      try { open = el.matches(":popover-open"); } catch (e) { open = false; }
+      el.removeAttribute("popover");
+      el.hidden = !open;
+      if (open) openDialog(el, document.querySelector(`[data-open="${window.CSS.escape(el.id)}"]`));
     }
   }
 
@@ -1125,7 +1149,7 @@
     initDifferenceBanner(document);
     initRoleMatrix(document);
     initFollowSelects(document);
-    reopenRefusedSheets(document);
+    adoptPopoverSheets(document);
     openServedDialogs(document);
     focusErrorSummary(document);
   }
@@ -1308,6 +1332,10 @@
       else if (net <= 0) why = "Net to transfer must be more than ₹0.";
       else if (!chosen) why = "Choose who will pay it.";
       button.disabled = why !== "";
+      // Enter presses the hidden default button, which must not approve
+      // what this button would refuse.
+      const fallback = form.querySelector("[data-default-submit]");
+      if (fallback) fallback.disabled = button.disabled;
       const hint = form.querySelector("[data-approve-why]");
       if (hint) hint.textContent = why;
     }
@@ -1347,6 +1375,8 @@
   document.addEventListener("click", (event) => {
     const remove = event.target.closest("[data-ded-remove]");
     if (!remove) return;
+    // A submit button, so it works without JavaScript; here the row goes in place.
+    event.preventDefault();
     const form = remove.closest("[data-review-form]");
     const row = remove.closest(".ded-row");
     if (form.querySelectorAll(".ded-row").length > 1) {

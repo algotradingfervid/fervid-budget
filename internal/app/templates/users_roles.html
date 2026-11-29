@@ -62,7 +62,7 @@
     <h1>Users</h1>
     <p class="sub">A person can hold several roles at once.</p>
   </div>
-  <div class="pb-actions">{{if .Perms.Can "user" "create"}}<button class="btn primary" type="button" data-open="user-new">＋ Add user</button>{{end}}</div>
+  <div class="pb-actions">{{if .Perms.Can "user" "create"}}<button class="btn primary" type="button" data-open="user-new" popovertarget="user-new">＋ Add user</button>{{end}}</div>
 </section>
 
 <div class="table-wrap">
@@ -76,7 +76,9 @@
         <td data-label="Roles">{{$uid := .ID}}{{range $.AllRoles}}{{if index (index $.UserRoleIDs $uid) .ID}}<span class="pill neutral no-dot">{{.Name}}</span> {{end}}{{end}}</td>
         <td data-label="Default approver">{{if .DefaultApproverID}}{{index $.ApproverNames .DefaultApproverID}}{{else}}—{{end}}</td>
         <td class="c" data-label="Status"><span class="pill {{if .Active}}good{{else}}neutral{{end}}">{{boolText .Active}}</span></td>
-        <td class="c" data-label="">{{if $.Perms.Can "user" "edit"}}<button class="btn small outline" type="button" data-open="user-{{.ID}}">Edit</button>{{end}}</td>
+        <td class="c" data-label="">{{if $.Perms.Can "user" "edit"}}{{/* With JavaScript the button opens the sheet in place; without it, the
+             form asks the server for this page with the sheet open and its
+             approver list filled (?edit=). */}}<form method="get" action="/users"><input type="hidden" name="edit" value="{{.ID}}"><button class="btn small outline" type="submit" data-open="user-{{.ID}}">Edit</button></form>{{end}}</td>
       </tr>
       {{else}}
       <tr><td colspan="6" class="empty">No users yet.</td></tr>
@@ -85,39 +87,50 @@
   </table>
 </div>
 
-{{range .Users}}
-<div class="overlay" id="user-{{.ID}}" hidden>
+{{/* $u is what the sheet's fields show: the stored user, or, for a refused
+     save (.EditUser), what was typed, with the reason inside the sheet. */}}
+{{range .Users}}{{$editing := eq $.EditUserID .ID}}{{$back := and $editing "/users"}}
+{{$u := .}}{{$roles := index $.UserRoleIDs .ID}}{{if and $editing $.EditUser}}{{$u = $.EditUser.User}}{{$roles = $.EditUser.RoleIDs}}{{end}}
+{{$stale := and $u.DefaultApproverID (not (approverAvailable $u.DefaultApproverID $.Approvers))}}
+<div class="overlay" id="user-{{.ID}}" {{if $editing}}data-open-on-load{{else}}hidden{{end}}>
   <div class="sheet">
     <form method="post" action="/users">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       <input type="hidden" name="id" value="{{.ID}}">
       <input type="hidden" name="email" value="{{.Email}}">
-      <div class="sh-head"><div><h2>{{.Name}}</h2><p class="sh-sub">{{.Email}}</p></div><button class="sh-close" type="button" data-close="user-{{.ID}}">✕</button></div>
+      <div class="sh-head"><div><h2>{{.Name}}</h2><p class="sh-sub">{{.Email}}</p></div>{{template "sheet_close" (dict "ID" (printf "user-%d" .ID) "Href" $back)}}</div>
       <div class="sh-body stack-12">
-        <div class="field"><label for="u-name-{{.ID}}">Name</label><input id="u-name-{{.ID}}" name="name" value="{{.Name}}" required maxlength="120"></div>
+        {{if and $editing $.EditUser}}<div class="alert error" role="alert">{{sentence $.EditUser.Error}} Nothing was saved.</div>{{end}}
+        <div class="field"><label for="u-name-{{.ID}}">Name</label><input id="u-name-{{.ID}}" name="name" value="{{$u.Name}}" required maxlength="120"></div>
         <div class="field"><span class="flabel">Roles</span>
           <div class="stack-8">
-            {{$uid := .ID}}{{range $.AllRoles}}<label class="checkline"><input type="checkbox" name="role_ids" value="{{.ID}}" {{if index (index $.UserRoleIDs $uid) .ID}}checked{{end}}> {{.Name}}{{if .Description}} — {{.Description}}{{end}}</label>{{end}}
+            {{range $.AllRoles}}<label class="checkline"><input type="checkbox" name="role_ids" value="{{.ID}}" {{if index $roles .ID}}checked{{end}}> {{.Name}}{{if .Description}} — {{.Description}}{{end}}</label>{{end}}
           </div>
         </div>
         <div class="field"><label for="u-apr-{{.ID}}">Default approver for their own requests</label>
           {{/* Left empty on purpose. fervid-app.js fills it from the single
                shared option list at the foot of this page when the panel opens,
                because rendering every approver inside every user's panel grows
-               with the square of the user count. */}}
+               with the square of the user count. The one sheet the server
+               serves open (?edit=, the way in without JavaScript) is filled here.
+               A saved approver who can no longer approve is shown, marked, and
+               the store refuses it on save (data-chosen-name names them for
+               the script); it is never quietly swapped for None. */}}
           <select id="u-apr-{{.ID}}" name="default_approver_id"
-                  data-approver-select data-self="{{.ID}}" data-chosen="{{.DefaultApproverID}}">
+                  data-approver-select data-self="{{.ID}}" data-chosen="{{$u.DefaultApproverID}}"{{if $u.DefaultApproverID}} data-chosen-name="{{index $.ApproverNames $u.DefaultApproverID}}"{{end}}{{if $editing}} data-filled="1"{{end}}>
             <option value="0">None</option>
+            {{- if $editing}}{{range $.Approvers}}{{if ne .ID $u.ID}}<option value="{{.ID}}"{{if eq .ID $u.DefaultApproverID}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+            {{- if $stale}}<option value="{{$u.DefaultApproverID}}" selected>{{index $.ApproverNames $u.DefaultApproverID}} (can't approve now)</option>{{end}}{{end}}
           </select>
-          <span class="hint">Only active users with permission to approve requests are offered. Self-approval is not allowed.</span>{{if and .DefaultApproverID (not (approverAvailable .DefaultApproverID $.Approvers))}}<span class="field-error-message">The saved default approver can no longer approve requests. Choose an eligible approver before saving.</span>{{end}}
+          <span class="hint">Only active users with permission to approve requests are offered. Self-approval is not allowed.</span>{{if $stale}}<span class="field-error-message">The saved default approver can no longer approve requests. Choose a different approver, or None, before saving.</span>{{end}}
         </div>
         <div class="field">
           <label for="u-pw-{{.ID}}">Reset password</label><input id="u-pw-{{.ID}}" name="password" type="password" minlength="12" placeholder="Leave blank to keep the current one">
         </div>
         <input type="hidden" name="role" value="{{.Role}}">
-        <label class="checkline"><input type="checkbox" name="active" {{check .Active}}> Active</label>
+        <label class="checkline"><input type="checkbox" name="active" {{check $u.Active}}> Active</label>
       </div>
-      {{template "sheet_foot" (dict "ID" (printf "user-%d" .ID) "Back" "Cancel" "Tone" "primary" "Submit" "Save user")}}
+      {{template "sheet_foot" (dict "ID" (printf "user-%d" .ID) "Href" $back "Back" "Cancel" "Tone" "primary" "Submit" "Save user")}}
     </form>
   </div>
 </div>
@@ -133,11 +146,11 @@
 {{/* A refused create comes back with this sheet open (data-open-on-load),
      the reason shown inline and what was typed still in place. The password
      is the one field never echoed back into the page. */}}
-<div class="overlay" id="user-new" {{if .NewUser.Open}}data-open-on-load{{else}}hidden{{end}}>
+<div class="overlay" id="user-new" {{if .NewUser.Open}}data-open-on-load{{else}}popover{{end}}>
   <div class="sheet">
     <form class="setup-form" method="post" action="/users">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <div class="sh-head"><div><h2>Add user</h2><p class="sh-sub">They can be given more roles once they exist.</p></div><button class="sh-close" type="button" data-close="user-new">✕</button></div>
+      <div class="sh-head"><div><h2>Add user</h2><p class="sh-sub">They can be given more roles once they exist.</p></div>{{template "sheet_close" (dict "ID" "user-new" "Href" (and .NewUser.Open "/users"))}}</div>
       <div class="sh-body stack-12">
         {{if .NewUser.Error}}<div class="alert error" role="alert">{{.NewUser.Error}} The password is never kept, so enter it again.</div>{{end}}
         <div class="field"><label for="nu-email">Email</label><input id="nu-email" name="email" type="email" value="{{.NewUser.Email}}" required></div>
@@ -153,7 +166,7 @@
         <div class="field"><label for="nu-pw">Password</label><input id="nu-pw" name="password" type="password" minlength="12" required></div>
         <label class="checkline"><input type="checkbox" name="active" {{if or (not .NewUser.Open) .NewUser.Active}}checked{{end}}> Active</label>
       </div>
-      {{template "sheet_foot" (dict "ID" "user-new" "Back" "Cancel" "Tone" "primary" "Submit" "Add User")}}
+      {{template "sheet_foot" (dict "ID" "user-new" "Href" (and .NewUser.Open "/users") "Back" "Cancel" "Tone" "primary" "Submit" "Add User")}}
     </form>
   </div>
 </div>
@@ -198,8 +211,8 @@
     <p class="sub">Roles are data, not code. Create them, copy them, and set what each one may do and see.</p>
   </div>
   <div class="pb-actions">
-    {{if .Perms.Can "role" "create"}}<button class="btn outline" type="button" data-open="role-copy">Copy this role</button>
-    <button class="btn primary" type="button" data-open="role-new">＋ New role</button>{{end}}
+    {{if .Perms.Can "role" "create"}}<button class="btn outline" type="button" data-open="role-copy" popovertarget="role-copy">Copy this role</button>
+    <button class="btn primary" type="button" data-open="role-new" popovertarget="role-new">＋ New role</button>{{end}}
   </div>
 </section>
 
@@ -215,7 +228,7 @@
     <div class="card-head">
       <h2>{{.Role.Name}}</h2>
       <span class="pill good">{{$n := index .RoleUserCounts .Role.ID}}{{$n}} {{plural $n "user" "users"}}</span>
-      {{if and (not .Role.IsSystem) (.Perms.Can "role" "delete")}}<button class="btn small outline" type="button" data-open="role-delete">Delete role</button>{{end}}
+      {{if and (not .Role.IsSystem) (.Perms.Can "role" "delete")}}<button class="btn small outline" type="button" data-open="role-delete" popovertarget="role-delete">Delete role</button>{{end}}
     </div>
     <div class="card-body">
       <div class="form-grid">
@@ -280,24 +293,25 @@
 
 {{/* The sheets sit outside #role-form: HTML forbids nested forms, and the
      create/copy/delete posts must not carry the matrix. */}}
-<div class="overlay" id="role-new" {{if .NewRole.Open}}data-open-on-load{{else}}hidden{{end}}>
+{{$roleBack := and .NewRole.Open (printf "/roles?role=%d" .Role.ID)}}
+<div class="overlay" id="role-new" {{if .NewRole.Open}}data-open-on-load{{else}}popover{{end}}>
   <div class="sheet">
     <form method="post" action="/roles/new">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="selected_role_id" value="{{.Role.ID}}">
-      <div class="sh-head"><div><h2>New role</h2><p class="sh-sub">It starts with no permissions at all.</p></div><button class="sh-close" type="button" data-close="role-new">✕</button></div>
+      <div class="sh-head"><div><h2>New role</h2><p class="sh-sub">It starts with no permissions at all.</p></div>{{template "sheet_close" (dict "ID" "role-new" "Href" $roleBack)}}</div>
       <div class="sh-body stack-12">
         <div class="field">
           <label for="nr-name">Role name</label><input id="nr-name" name="name" value="{{.NewRole.Name}}" required maxlength="120" {{if .NewRole.Error}}aria-invalid="true" aria-describedby="nr-error" data-dialog-initial-focus{{end}}>{{if .NewRole.Error}}<span id="nr-error" class="field-error-message" role="alert">{{.NewRole.Error}}</span>{{end}}
         </div>
         <div class="field"><label for="nr-desc">Description</label><input id="nr-desc" name="description" value="{{.NewRole.Description}}"></div>
       </div>
-      {{template "sheet_foot" (dict "ID" "role-new" "Back" "Cancel" "Tone" "primary" "Submit" "Create role")}}
+      {{template "sheet_foot" (dict "ID" "role-new" "Href" $roleBack "Back" "Cancel" "Tone" "primary" "Submit" "Create role")}}
     </form>
   </div>
 </div>
 
-<div class="overlay" id="role-copy" hidden>
+<div class="overlay" id="role-copy" popover>
   <div class="sheet">
     <form method="post" action="/roles/{{.Role.ID}}/copy">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -306,7 +320,7 @@
           <h2>Copy {{.Role.Name}}</h2>
           <p class="sh-sub">The copy starts with the same permissions and data scope.</p>
         </div>
-        <button class="sh-close" type="button" data-close="role-copy">✕</button>
+        {{template "sheet_close" (dict "ID" "role-copy")}}
       </div>
       <div class="sh-body stack-12">
         <div class="field"><label for="cr-name">New role name</label><input id="cr-name" name="name" required maxlength="120"></div>
@@ -320,7 +334,7 @@
      holders this sheet says so and sends the reader to the Users screen
      instead of offering a Delete button that could only fail. */}}
 {{if not .Role.IsSystem}}{{$holders := index .RoleUserCounts .Role.ID}}
-<div class="overlay" id="role-delete" hidden>
+<div class="overlay" id="role-delete" popover>
   <div class="sheet">
     {{if gt $holders 0}}
     <div class="sh-head">
@@ -328,9 +342,9 @@
         <h2>Delete {{.Role.Name}}?</h2>
         <p class="sh-sub">{{$holders}} {{plural $holders "user holds" "users hold"}} this role, so it cannot be deleted yet. Remove it from {{plural $holders "that user" "those users"}} on the Users screen first; they would otherwise lose everything it grants without warning.</p>
       </div>
-      <button class="sh-close" type="button" data-close="role-delete">✕</button>
+      {{template "sheet_close" (dict "ID" "role-delete")}}
     </div>
-    <div class="sh-foot"><button class="btn outline" type="button" data-close="role-delete">Cancel</button><span class="row-end"></span><a class="btn primary" href="/users">Open Users</a></div>
+    <div class="sh-foot"><button class="btn outline" type="button" data-close="role-delete" popovertarget="role-delete" popovertargetaction="hide">Cancel</button><span class="row-end"></span><a class="btn primary" href="/users">Open Users</a></div>
     {{else}}
     <form method="post" action="/roles/{{.Role.ID}}/delete">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -339,7 +353,7 @@
           <h2>Delete {{.Role.Name}}?</h2>
           <p class="sh-sub">Nobody holds this role. Deleting it cannot be undone.</p>
         </div>
-        <button class="sh-close" type="button" data-close="role-delete">✕</button>
+        {{template "sheet_close" (dict "ID" "role-delete")}}
       </div>
       {{template "sheet_foot" (dict "ID" "role-delete" "Back" "Cancel" "Tone" "danger" "Submit" "Delete role")}}
     </form>

@@ -141,6 +141,11 @@ type PageData struct {
 	// worked out once so the button and the sheet agree with the route.
 	CanReassignApprover bool
 	NewUser             newUserForm
+	// EditUserID is the user whose edit sheet the users screen serves open,
+	// from ?edit=: the Edit button's way in without JavaScript.
+	EditUserID int64
+	// EditUser is a refused edit of that user: the reason and what was typed.
+	EditUser *editUserForm
 	// MarkUrgent is the requester's "Mark as urgent" window (verbal_mark.go);
 	// nil when the reader may not use it on this request.
 	MarkUrgent *markUrgentSheet

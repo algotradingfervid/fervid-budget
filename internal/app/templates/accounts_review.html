@@ -98,6 +98,11 @@
 <form method="post" action="/requests/{{$r.ID}}/accounts-approve" data-review-form data-gross="{{$v.Gross}}">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="revision" value="{{.RequestRevision}}">
+  {{/* The deduction buttons below are submit buttons, so the form works
+       without JavaScript (R2-18). Enter in a field presses the first submit
+       button in the form, so this hidden one, which approves, comes first.
+       fervid-app.js disables it whenever it disables Approve & assign. */}}
+  <button type="submit" hidden tabindex="-1" aria-hidden="true" data-default-submit></button>
   <div class="review-grid">
     <div class="stack-12">
       {{/* Open on desktop; fervid-app.js closes it on phones, where the
@@ -140,7 +145,8 @@
           {{/* B2: the per-line hint. The server fills it on a refusal and
                fervid-app.js keeps it live while the net is ₹0 or less. */}}
           <p class="field-error-message" role="alert" data-line-hint{{if not $v.LineError}} hidden{{end}}>{{$v.LineError}}</p>
-          <div class="row ded-add"><button class="btn small outline" type="button" hx-get="/requests/{{$r.ID}}/deductions/row" hx-target="#ded-rows" hx-swap="beforeend">＋ Add a deduction</button><span class="hint">TDS, TCS, GST or other. Amounts can't be negative.</span></div>
+          <div class="row ded-add">{{/* With JavaScript htmx fetches one row; without it the button posts
+               the form back with a row added (ded_op, R2-18). */}}<button class="btn small outline" type="submit" name="ded_op" value="add" formnovalidate hx-get="/requests/{{$r.ID}}/deductions/row" hx-target="#ded-rows" hx-swap="beforeend">＋ Add a deduction</button><span class="hint">TDS, TCS, GST or other. Amounts can't be negative.</span></div>
         </div>
       </fieldset>
     </div>
@@ -154,6 +160,9 @@
         <div data-ded-summary>{{range $v.Summary}}<div class="cmp-row ded"><span class="l">{{.Label}}</span><span class="v">− {{money .Amount}}</span></div>{{end}}</div>
         <div class="cmp-row net{{if le $v.Net 0}} is-bad{{end}}"><span class="l">Net to transfer</span><span class="v" data-net>{{money $v.Net}}</span></div>
       </div>
+      {{/* fervid-app.js keeps the net live as amounts are typed. Without it,
+           this redraws the page with the net worked out from them. */}}
+      <noscript><button class="btn small outline" type="submit" name="ded_op" value="refresh" formnovalidate>Update the net</button></noscript>
       <p class="hint" style="margin:0">The request completes at {{money $v.Approved}}. The budget counts {{money $v.Approved}}.</p>
 
       <div role="radiogroup" aria-labelledby="assign-label">
@@ -171,7 +180,7 @@
       {{if $v.Verbal}}<label class="checkline" style="padding:10px 11px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-sm)"><input type="checkbox" name="checked" required {{if $v.Checked}}checked{{end}}><span><b>I've checked this verbal approval</b> <span class="req" aria-hidden="true">*</span><br><small class="muted">{{$r.ManagerName}} will be asked to record the approval from their own login.</small></span></label>{{end}}
       <div class="action-bar review-actions">
         <button class="btn approve" type="submit" data-approve-btn>Approve &amp; assign{{if $v.FirstName}} to {{$v.FirstName}}{{end}}</button>
-        {{if and (not $v.Verbal) (.Perms.Can "accounts_review" "return")}}<button class="btn outline" type="button" data-open="send-back-sheet">Send back</button>{{end}}
+        {{if and (not $v.Verbal) (.Perms.Can "accounts_review" "return")}}<button class="btn outline" type="button" data-open="send-back-sheet" popovertarget="send-back-sheet">Send back</button>{{end}}
         <span class="ab-note" data-approve-why aria-live="polite"></span>
       </div>
     </div>
@@ -179,19 +188,20 @@
 </form>
 
 {{if and (not $v.Verbal) (.Perms.Can "accounts_review" "return")}}
-<div class="overlay" id="send-back-sheet" {{if $v.SendBack}}data-open-on-load{{else}}hidden{{end}}>
+{{$sbHref := and $v.SendBack (printf "/requests/%d/accounts-review" $r.ID)}}
+<div class="overlay" id="send-back-sheet" {{if $v.SendBack}}data-open-on-load{{else}}popover{{end}}>
   <form class="sheet" method="post" action="/requests/{{$r.ID}}/accounts-send-back">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="revision" value="{{.RequestRevision}}">
     <div class="sh-head">
       <div><h2>Send back to {{$r.ManagerName}}?</h2><p class="sh-sub">{{$r.Number}} · {{$r.Vendor}} · {{money $v.Gross}}</p></div>
-      <button class="sh-close" type="button" data-close="send-back-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "send-back-sheet" "Href" $sbHref)}}
     </div>
     <div class="sh-body stack-12">
       <div class="field"><label for="sb-comment">What needs fixing <span class="req" aria-hidden="true">*</span></label><textarea id="sb-comment" name="comment" required minlength="10"{{if $v.SendBackErr}} aria-invalid="true" aria-describedby="sb-error" data-dialog-initial-focus{{end}}>{{$v.Comment}}</textarea>{{with $v.SendBackErr}}<span class="field-error-message" id="sb-error" role="alert">{{.}}</span>{{end}}</div>
       <p class="hint" style="margin:0">It goes back to <b>Awaiting approval</b> with {{$r.ManagerName}}, and {{$r.RequesterName}} is told. The deductions entered here are cleared. The next review starts again from the vendor master.</p>
     </div>
-    {{template "sheet_foot" (dict "ID" "send-back-sheet" "Back" "Go back" "Tone" "primary" "Submit" "Send back")}}
+    {{template "sheet_foot" (dict "ID" "send-back-sheet" "Href" $sbHref "Back" "Go back" "Tone" "primary" "Submit" "Send back")}}
   </form>
 </div>
 {{end}}
@@ -207,7 +217,7 @@
   <div class="c-rate"><span class="ml" aria-hidden="true">Rate %</span><input name="ded_rate" aria-label="Rate" value="{{.Rate}}" inputmode="decimal"{{if .BadRate}} class="bad" aria-invalid="true"{{end}}></div>
   <div class="c-amt"><span class="ml" aria-hidden="true">Amount</span><span class="amt-in"><input name="ded_amount" aria-label="Amount" value="{{.Amount}}" inputmode="decimal"{{if .Bad}} class="bad" aria-invalid="true"{{end}}{{if $first}} aria-describedby="ded-error" autofocus{{end}}></span></div>
   <div class="c-note"><span class="ml" aria-hidden="true">Note</span><input name="ded_note" aria-label="Note" value="{{.Note}}" placeholder="Note (optional)"></div>
-  <div class="c-x"><button class="x" type="button" data-ded-remove aria-label="Remove this deduction">✕</button></div>
+  <div class="c-x"><button class="x" type="submit" name="ded_op" value="remove:{{$i}}" formnovalidate data-ded-remove aria-label="Remove this deduction">✕</button></div>
 </div>{{end}}{{end}}
 
 {{/* The request page's way into the review, for the Accounts Manager. */}}

@@ -22,14 +22,14 @@
      approval is to be recorded, so the bar's other actions (a partial review,
      a cancellation decision, the payment, reassigning) stay. */}}
 {{define "verbal_record_button"}}{{if and (eq .Request2.ManagerID .User.ID) .Request2.ApprovalToRecord (.Perms.Can "approval" "approve")}}
-    <button class="btn approve" type="button" data-open="record-approval-sheet">Record approval</button>
+    <button class="btn approve" type="button" data-open="record-approval-sheet" popovertarget="record-approval-sheet">Record approval</button>
 {{end}}{{end}}
 
 {{/* Record approval's confirmation sheet (mock F), outside the action bar. */}}
 {{define "verbal_record_sheet"}}
 {{$paidOn := firstPaidOn .RequestPayments}}
 {{if and (eq .Request2.ManagerID .User.ID) .Request2.ApprovalToRecord (.Perms.Can "approval" "approve")}}
-<div class="overlay" id="record-approval-sheet" hidden>
+<div class="overlay" id="record-approval-sheet" popover>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/record-approval">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="revision" value="{{.RequestRevision}}">
@@ -38,7 +38,7 @@
         <h2>Record your approval</h2>
         <p class="sh-sub">{{.Request2.Number}} · {{.Request2.Vendor}}</p>
       </div>
-      <button class="sh-close" type="button" data-close="record-approval-sheet" aria-label="Close">✕</button>
+      {{template "sheet_close" (dict "ID" "record-approval-sheet")}}
     </div>
     <div class="sh-body stack-12">
       <div class="compare">
