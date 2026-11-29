@@ -1670,8 +1670,8 @@ test.describe('G · the audit trail', () => {
   /**
    * `audit:view` is an Admin grant, and nothing else in the seed carries it.
    *
-   * `Store.Audit` still receives no viewer — the row scope is applied above it, in
-   * `auditWithinRequestScope` — so this gate is the first of the log's two
+   * The row scope is applied in SQL, from the viewer's grants and scopes that
+   * `auditLog` hands to `Store.AuditPage` (`AuditReader`), so this gate is the first of the log's two
    * defences and the only one the seeded roles ever exercise. TC-G-055 is the
    * other: what a custom role holding `audit:view` with `request=own` actually
    * gets.
@@ -3289,11 +3289,13 @@ test.describe('G · confinement', () => {
    *
    * The log withholds the ROWS rather than blanking their evidence: every
    * request change must keep a history, and a history whose before/after has
-   * been redacted is not one. `auditWithinRequestScope` drops a
+   * been redacted is not one. The log's SQL scope (`AuditReader`) drops a
    * `payment_request` row whose request the caller's scope does not reach,
-   * exactly as `loadViewableRequest` withholds the request — and touches
-   * nothing else, so a payment, budget or user row is unaffected and a caller
-   * with `request=all` sees every row.
+   * exactly as `loadViewableRequest` withholds the request. A `payment` row
+   * follows the payment's own page (ruling R3-6): it needs payment:view, a
+   * payment scope that reaches the payment and a request scope that reaches its
+   * request. Budget, user and other rows are unaffected, and a caller with
+   * request and payment scope `all` and both view grants sees every row.
    *
    * Both halves are asserted: the row is gone for the narrow caller, and every
    * other entity's rows are still there, or "scoped" would have quietly become

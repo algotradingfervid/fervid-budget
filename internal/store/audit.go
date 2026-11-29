@@ -86,7 +86,7 @@ func (s *Store) Audit(ctx context.Context, entityType string, entityID int64, li
 
 // AuditQuery is every /audit filter, all applied in SQL over the whole log.
 // From is inclusive and To exclusive; the zero time leaves that side open.
-// Limit 0 returns every matching row.
+// Limit 0 returns every matching row. Reader nil reads the whole log.
 type AuditQuery struct {
 	EntityType string
 	EntityID   int64
@@ -97,6 +97,45 @@ type AuditQuery struct {
 	To     time.Time
 	Limit  int
 	Offset int
+	Reader *AuditReader
+}
+
+// AuditReader is what one reader of the audit log may see of requests and
+// payments: their request:view and request scope, and their payment:view and
+// payment scope. Rows are hidden, not blanked: a row about a request or a
+// payment carries the whole record, so it follows that record's own page.
+//
+//   - A payment_request row needs request:view and a request scope that
+//     reaches the request (requestScopeSQL).
+//   - A payment row needs payment:view and a payment scope that reaches the
+//     payment (paymentAccessSQL) and, for a payment against a request, a
+//     request scope that reaches that request: the app's userReadsPayment.
+//   - Such a row without an id, or whose record is gone, is hidden.
+//   - Every other row (budgets, users, settings …) is shown.
+type AuditReader struct {
+	ViewerID     int64
+	RequestView  bool
+	RequestScope string
+	Payment      PaymentAccess
+}
+
+// auditReaderSQL is AuditReader's rule as a predicate over audit_log, with its
+// bound arguments. Each record is read by its primary key.
+func auditReaderSQL(rd AuditReader) (string, []any) {
+	requestRow, args := `0`, []any(nil)
+	if rd.RequestView {
+		inScope, scopeArgs := requestScopeSQL("r", rd.RequestScope, rd.ViewerID)
+		requestRow = `EXISTS(SELECT 1 FROM payment_requests r WHERE r.id=audit_log.entity_id AND ` + inScope + `)`
+		args = scopeArgs
+	}
+	payInScope, payArgs := paymentAccessSQL("py", rd.Payment)
+	reqInScope, reqArgs := requestScopeSQL("r", rd.RequestScope, rd.ViewerID)
+	paymentRow := `EXISTS(SELECT 1 FROM payments py LEFT JOIN payment_requests r ON r.id=py.request_id
+		WHERE py.id=audit_log.entity_id AND ` + payInScope + ` AND (py.request_id IS NULL OR (r.id IS NOT NULL AND ` + reqInScope + `)))`
+	args = append(append(args, payArgs...), reqArgs...)
+	return `(COALESCE(entity_type,'') NOT IN ('payment','payment_request')
+		OR (entity_type='payment_request' AND ` + requestRow + `)
+		OR (entity_type='payment' AND ` + paymentRow + `))`, args
 }
 
 // AuditPage is a window onto the matching audit rows with the total the same
@@ -111,7 +150,8 @@ type AuditPage struct {
 
 // AuditPage returns one page of the audit rows matching q, newest first, with
 // the total the filters match. Every filter is applied in SQL over the whole
-// log, so older rows are never hidden from a filter.
+// log, so older rows are never hidden from a filter. With a Limit, an Offset
+// past the last row shows the last page that has rows.
 func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) {
 	where := []string{"1=1"}
 	var args []any
@@ -141,6 +181,11 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 		where = append(where, "datetime(created_at)<datetime(?)")
 		args = append(args, q.To.UTC().Format("2006-01-02 15:04:05"))
 	}
+	if q.Reader != nil {
+		pred, predArgs := auditReaderSQL(*q.Reader)
+		where = append(where, pred)
+		args = append(args, predArgs...)
+	}
 	cond := strings.Join(where, " AND ")
 	var total int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE `+cond, args...).Scan(&total); err != nil {
@@ -148,6 +193,11 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 	}
 	if q.Offset < 0 {
 		q.Offset = 0
+	}
+	// An offset past the end (a stale or hand-edited URL) shows the last page
+	// with rows, without a second count and walk.
+	if q.Limit > 0 && total > 0 && q.Offset >= total {
+		q.Offset = (total - 1) / q.Limit * q.Limit
 	}
 	query := `SELECT id,actor_id,COALESCE(actor_name,''),action,COALESCE(entity_type,''),entity_id,COALESCE(summary,''),COALESCE(before_json,''),COALESCE(after_json,''),COALESCE(ip,''),created_at FROM audit_log WHERE ` +
 		cond + ` ORDER BY created_at DESC, id DESC`
