@@ -23,7 +23,8 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
 - **Repeated rules.** Don't rebuild a rule that already has a home:
   - The spend rule (voided, recoverable, splits) lives in `spendRowsSQL`.
   - The "can see this request" rule lives in `store.CanViewRequest` / `a.userSeesRequest`.
-  - The payment scope rule lives in one place too.
+  - The payment visibility rule (payment scope plus, for a request's payment, the request scope) lives in `paymentRuleSQL`; every payment list, the register and the audit reader use it. A copy in `VendorPayments` and the statutory register showed references to people who couldn't open the payment.
+  - Who may pay on a verbal approval lives in `store/verbal_pay.go` (`MayPayVerbal`, `MayPayVerbalOn`, `VerbalPayers`). Three copies had already drifted apart.
   - "Forget a verbal approval" clears every verbal column (verbal_*, paid_on_verbal, verbal_checked_by, approval_recorded_at) from one helper. A send-back that cleared only some of them let ₹9 lakh count as approved.
   Wrap the existing one instead.
 - **Copy paths drop fields.** A re-raise or copy rebuilt from stored columns loses anything never stored (attachments, the duplicate override reason). List every `RequestInput` field the create path reads and say where the copy gets it.
@@ -38,6 +39,8 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
 **Time, text and parsing**
 - **Dates shown, exported or used in numbers use the app's local time**, not UTC. Request numbers, CSV dates and the financial year all follow this.
 - **Don't slice strings by byte.** `s[:1]` breaks ₹ and Indian scripts. Decode runes (`utf8.DecodeRuneInString`).
+- **Keep ZWJ and ZWNJ (U+200D, U+200C) in stored text.** They shape Malayalam, Devanagari, Kannada and Urdu words. Strip other format, control and bidi characters with `store.CleanLine`, and ignore joiners only when deciding blank (`IsBlank`) or building a match key (`NameKey`). Stripping all of Cf misspelt real names in round 3.
+- **A NUL byte ends an FTS5 query string** and answers 500. Search text with NUL skips the FTS clause; the LIKE re-check keeps results exact.
 - **Unrecognised errors refuse.** Only a named, proven-safe error code (checked with `errors.As`, never by matching the text) may let an operation go ahead. A restore once proceeded on a permission error.
 - **When you normalise a key at write, normalise the stored rows too, or match exact-then-normalised at read.** Cleaning emails only at sign-in locked out stored addresses that held an invisible character.
 - **Never ignore a parse error** (`n, _ := strconv.Atoi(...)`). Bad input became 0 and was saved.
@@ -56,6 +59,8 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
 - **Prove every refusal or sanitising test.** Show it failing with the fix reverted before hand-in. A test that loops forever when reverted proves nothing; bound it.
 - **Check CSS after merging.** Resolving conflicts in `web/static/fervid-ds.css` once lost a closing `}` and broke the desktop layout. Check that `{` and `}` counts match.
 - **Migrations from parallel branches collide on version numbers.** The lead renumbers at merge, so keep each `Up` function self-contained and update the version pins in `migrations_v22_test.go` and `cr0305_migration_adversarial_test.go`.
-- **Race-suite timeouts under heavy machine load are not data races.** Check for `DATA RACE` in the log, and re-run when the load is low. The `internal/app` race run alone takes 30–38 minutes, so `make test-race` allows 45. Other projects' test runs on the same machine count as load too.
+- **Race-suite timeouts are not data races, but they leave tests unchecked.** Check for `DATA RACE` in the log, then re-run the timed-out package alone with a longer limit before you merge. After round 3, `internal/app` alone takes about 54 minutes under `-race` on a quiet machine, so `make test-race` allows 90. Timing tests (for example `TestR1VendListVendorsIsQuickOnALargeLedger`) can fail under parallel `-race`; run them alone. Other projects' test runs on the same machine count as load too.
 - **Two parallel tasks may build the same feature.** In round 2, ADMFORM and NOJS each built a "refused user edit redraws in place" with different types under one name. When a task adds a mechanism to a shared screen (users, configuration, request detail), name the owner at triage and have the other task build on it.
+- **Workers never run the full load test.** The lead runs it at round close on a quiet machine. A worker's load test skews everyone else's timings.
+- **Two notification events from parallel tasks share a sort order.** When two branches each add an event, the later migration's seed must count the earlier one's settings, and the catalogue counts in `migrations_notifications_test.go`, `events_test.go` and audit-f TC-F-010/010b/034 change together.
 - **Static files are fingerprinted at startup.** After editing anything under `web/static/`, restart the server. A browser that cached the old fingerprint keeps the old file until then.
