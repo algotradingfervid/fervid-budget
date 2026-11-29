@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"fervidbudget/internal/money"
 )
@@ -783,7 +784,7 @@ func (s *Store) RequestCancellation(ctx context.Context, actor User, id int64, r
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
 		Action: "cancel_request", EntityType: "payment_request", EntityID: &id,
-		Summary: actor.Name + " asked for cancellation of " + before.Number + ": " + reason + ". Payment frozen.",
+		Summary: actor.Name + " asked for cancellation of " + before.Number + ": " + closedSentence(reason) + " Payment frozen.",
 		Before:  before, After: after}); err != nil {
 		return err
 	}
@@ -867,7 +868,7 @@ func (s *Store) DecideCancellation(ctx context.Context, actor User, id int64, ac
 	}
 	summary := actor.Name + " cancelled " + before.Number + " at the requester's asking"
 	if !accept {
-		summary = actor.Name + " declined the cancellation of " + before.Number + ": " + note + ". Payment unfrozen."
+		summary = actor.Name + " declined the cancellation of " + before.Number + ": " + closedSentence(note) + " Payment unfrozen."
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
 		Action: action, EntityType: "payment_request", EntityID: &id,
@@ -1061,4 +1062,16 @@ func (s *Store) CloseBalance(ctx context.Context, actor User, id int64, reason s
 		return err
 	}
 	return tx.Commit()
+}
+
+// closedSentence ends a reason someone typed with a full stop, unless it
+// already ends with . ! ? or … (also inside a closing quote or bracket), so a
+// history line never reads "shipped.. Payment unfrozen." (USR-08).
+func closedSentence(s string) string {
+	s = strings.TrimSpace(s)
+	end := strings.TrimRight(s, `"'”’)]`)
+	if r, _ := utf8.DecodeLastRuneInString(end); r != utf8.RuneError && strings.ContainsRune(".!?…", r) {
+		return s
+	}
+	return s + "."
 }

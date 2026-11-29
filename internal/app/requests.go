@@ -806,6 +806,9 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 	if data.PayDeductions, err = a.requestDetailDeductions(r, req); err != nil {
 		return PageData{}, err
 	}
+	if err := a.fillRequestPage(r, req, &data); err != nil {
+		return PageData{}, err
+	}
 	if req.Status == "rejected" {
 		if data.ReraisedAs, err = a.st.ReraisedCopyID(r.Context(), req.ID); err != nil {
 			return PageData{}, err
@@ -931,6 +934,9 @@ func (a *App) requestEditData(r *http.Request, req store.Request) (PageData, err
 		return PageData{}, err
 	}
 	if data.RequestAtts, err = a.st.RequestAttachments(r.Context(), req.ID); err != nil {
+		return PageData{}, err
+	}
+	if data.DecidedBy, err = a.decidedBy(r.Context(), req); err != nil {
 		return PageData{}, err
 	}
 	return data, nil
