@@ -53,6 +53,11 @@ func (s *Store) SetAccountsReviewEnabled(ctx context.Context, actor User, on boo
 	if err != nil {
 		return err
 	}
+	// A save that leaves the switch as it was writes nothing, so the audit
+	// log shows only real changes (ADM-11).
+	if (prev == "1") == on {
+		return nil
+	}
 	value, word := "0", "off"
 	if on {
 		value, word = "1", "on"
@@ -94,6 +99,12 @@ func (s *Store) UpsertStatutoryCategory(ctx context.Context, actor User, id int6
 	if err != nil {
 		return 0, err
 	}
+	after := before
+	after.Name, after.DefaultAuthority, after.Active, after.SortOrder = name, defaultAuthority, active, sortOrder
+	// A save that changes nothing writes nothing (ADM-11).
+	if after == before {
+		return id, nil
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE statutory_categories SET name=?, default_authority=?, active=?, sort_order=? WHERE id=?`,
 		name, defaultAuthority, boolInt(active), sortOrder, id)
 	if err != nil {
@@ -102,16 +113,21 @@ func (s *Store) UpsertStatutoryCategory(ctx context.Context, actor User, id int6
 	if err := affectedOne(res); err != nil {
 		return 0, err
 	}
-	after := before
-	after.Name, after.DefaultAuthority, after.Active, after.SortOrder = name, defaultAuthority, active, sortOrder
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "update", "statutory_category", &id,
-		actor.Name+" saved statutory category "+name).withChange(before, after)); err != nil {
+		actor.Name+" saved statutory category "+name).withChange(statutoryCategoryAudit(before), statutoryCategoryAudit(after))); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
 	return id, nil
+}
+
+// statutoryCategoryAudit is a statutory category as its audit row records it,
+// with the snake_case keys the other rows use.
+func statutoryCategoryAudit(c StatutoryCategory) map[string]any {
+	return map[string]any{"id": c.ID, "code": c.Code, "name": c.Name, "period_kind": c.PeriodKind,
+		"budget_scope": c.BudgetScope, "default_authority": c.DefaultAuthority, "active": c.Active, "sort_order": c.SortOrder}
 }
 
 // reservationsHeldQ lists, through q, the requests held to pay by the users

@@ -82,7 +82,7 @@ export default page({
 
     subsection(`Paid`),
 
-    shot('accounts/queue-paid', 'The Paid tab. `Completed` closed cleanly; `Completed — partial accepted` closed with a shortfall the approver wrote off.'),
+    shot('accounts/queue-paid', 'The Paid tab. `Completed` closed cleanly; `Completed — partly paid` closed with a balance that will not be paid.'),
 
     prose(`Every row here offers **View**, which opens the request. Its payment is linked from there
        under **View the payment**.`),

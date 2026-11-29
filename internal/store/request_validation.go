@@ -476,6 +476,12 @@ func requireApproverChoice(ctx context.Context, q rowQuerier, requesterID, manag
 	return nil
 }
 
+// UrgencyMode is urgencyMode for the forms, so they offer exactly what a
+// save will ask for (INT-08).
+func (s *Store) UrgencyMode(ctx context.Context) (string, error) {
+	return urgencyMode(ctx, s.db)
+}
+
 // urgencyMode returns the configured urgency policy: "reason" (the default:
 // an urgent request must say why), "free" (no reason needed) or "disabled"
 // (nothing may be marked urgent).

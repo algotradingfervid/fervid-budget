@@ -1691,14 +1691,14 @@ test.describe('legal transitions', () => {
     // clean 'completed' — which is why the legalTransitions edge
     // partial_review → completed has no writer at all.
     expect(await statusPill(mgrA, req.id), 'accepting a partial closes it as completed_partial').toBe(
-      'Completed — partial accepted'
+      'Completed — partly paid'
     );
 
     for (const action of transitionActions) {
       refused(await action.run(req.id, req.title), `${action.key} against a completed_partial request`);
     }
-    expect(await statusPill(mgrA, req.id), 'and it is still completed — partial accepted').toBe(
-      'Completed — partial accepted'
+    expect(await statusPill(mgrA, req.id), 'and it is still completed — partly paid').toBe(
+      'Completed — partly paid'
     );
   });
 

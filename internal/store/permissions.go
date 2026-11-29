@@ -315,9 +315,10 @@ func updateRoleTx(ctx context.Context, tx *sql.Tx, actor User, id int64, name, d
 		return err
 	}
 
-	var current string
+	description = strings.TrimSpace(description)
+	var current, currentDescription string
 	var sys int
-	err := tx.QueryRowContext(ctx, `SELECT name,is_system FROM roles WHERE id=?`, id).Scan(&current, &sys)
+	err := tx.QueryRowContext(ctx, `SELECT name,COALESCE(description,''),is_system FROM roles WHERE id=?`, id).Scan(&current, &currentDescription, &sys)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -329,11 +330,17 @@ func updateRoleTx(ctx context.Context, tx *sql.Tx, actor User, id int64, name, d
 	if sys == 1 && current != name {
 		return fmt.Errorf("%w: system roles cannot be renamed", ErrForbidden)
 	}
+	// A save of the grants alone leaves the name and description as they were
+	// and writes no "Updated role" row beside the real one (ADM-11).
+	if current == name && currentDescription == description {
+		return nil
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE roles SET name=?, description=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-		name, strings.TrimSpace(description), id); err != nil {
+		name, description, id); err != nil {
 		return classify(err)
 	}
-	return recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name, Action: "update", EntityType: "role", EntityID: &id, Summary: "Updated role " + name, Before: map[string]any{"name": current}, After: map[string]any{"name": name}})
+	return recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name, Action: "update", EntityType: "role", EntityID: &id, Summary: "Updated role " + name,
+		Before: map[string]any{"name": current, "description": currentDescription}, After: map[string]any{"name": name, "description": description}})
 }
 
 // DeleteRole removes a non-system role the actor may manage. A role that is

@@ -22,7 +22,7 @@ export default page({
       [`Action`, `Use it when`, `What happens`],
       [
         [`**Keep balance payable**`, `The unpaid amount will be paid later.`, `Fill in **Payment plan or reason**, which is required. The request returns to Approved without a reservation. Accounts claims it again and records another payment under the same approval.`],
-        [`**Accept and close**`, `You accept permanently closing the unpaid balance.`, `The confirmation names the write-off. The request becomes Completed — partial accepted and cannot be paid again.`],
+        [`**Accept and close**`, `You accept permanently closing the unpaid balance.`, `The confirmation names the write-off. The request becomes Completed — partly paid and cannot be paid again.`],
         [`**Raise a concern**`, `You need Accounts to explain the short payment.`, `**What is wrong** is required; it is recorded on the thread and the accountant who recorded the payment is told. The request stays under review, its pill reading **Partial — under discussion** until they answer.`],
       ],
     ),

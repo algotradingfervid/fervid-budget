@@ -93,7 +93,15 @@ func (s *Store) createUserWithRoles(ctx context.Context, actor User, email, name
 		}
 	}
 	if actor.ID != 0 {
-		if err := recordAuditTx(ctx, tx, auditBy(actor, "create", "user", &id, "Created user "+email)); err != nil {
+		// The same fields the edit row records, so the roles granted at
+		// creation are on record (ADM-04).
+		roleIDs, err := userRoleIDs(ctx, tx, id)
+		if err != nil {
+			return 0, err
+		}
+		slices.Sort(roleIDs)
+		if err := recordAuditTx(ctx, tx, auditBy(actor, "create", "user", &id, "Created user "+email).withChange(nil,
+			map[string]any{"email": email, "name": name, "role": role, "active": active, "role_ids": roleIDs})); err != nil {
 			return 0, err
 		}
 	}

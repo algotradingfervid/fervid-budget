@@ -9,6 +9,8 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,6 +30,28 @@ type ConfigField struct {
 // ConfigOption is one choice of a "select" field.
 type ConfigOption struct{ Value, Label string }
 
+// HasOption reports whether value is one of the field's options. The screen
+// shows a stored value that is not, marked, and the save refuses it (ADM-09).
+func (f ConfigField) HasOption(value string) bool {
+	return slices.ContainsFunc(f.Options, func(o ConfigOption) bool { return o.Value == value })
+}
+
+// optionLabels lists the field's option labels for a refusal, separated by
+// semicolons because a label may hold a comma.
+func (f ConfigField) optionLabels() string {
+	labels := make([]string, len(f.Options))
+	for i, o := range f.Options {
+		labels[i] = o.Label
+	}
+	return strings.Join(labels, "; ")
+}
+
+// numberPrefixPattern is what a request-number prefix may be: up to 10 ASCII
+// letters, digits, hyphens, underscores, slashes or full stops (ADM-08).
+// Request numbers are permanent, and appear in search, CSV, email subjects
+// and file names. Blank means the default "PR".
+var numberPrefixPattern = regexp.MustCompile(`^[A-Za-z0-9._/-]{0,10}$`)
+
 // ConfigSection is one <fieldset>: a <legend>, a .form-grid of fields, and an
 // optional note underneath for the rule the fields cannot express.
 type ConfigSection struct {
@@ -41,7 +65,8 @@ type ConfigSection struct {
 // outside this table.
 var configSections = []ConfigSection{
 	{Title: "Request numbering", Fields: []ConfigField{
-		{Key: "number_prefix", Label: "Prefix", Kind: "text", Span: 4},
+		{Key: "number_prefix", Label: "Prefix", Kind: "text", Span: 4,
+			Hint: "Up to 10 letters, digits, hyphens, underscores, slashes or full stops."},
 		{Key: "number_year_mode", Label: "Year segment", Kind: "select", Span: 4, Options: []ConfigOption{
 			{Value: "calendar", Label: "Calendar year"},
 			{Value: "financial", Label: "Financial year"},
@@ -239,9 +264,10 @@ func (a *App) recoverableCategoryDelete(w http.ResponseWriter, r *http.Request) 
 // configurationSave writes only the keys declared in configSections, so a
 // hand-made POST cannot add other settings. Toggles are always written (an
 // unchecked box posts nothing, which means off); other fields only when
-// posted. A number outside its configNumberRules bounds, a payment mode the
-// app cannot record (ADM-05), or a numbering format that would repeat issued
-// request numbers (R2-6) is refused with 400 and nothing is saved; the screen
+// posted. A number outside its configNumberRules bounds, a prefix outside
+// numberPrefixPattern (ADM-08), a select value that is not one of its options
+// (ADM-09), a payment mode the app cannot record (ADM-05), or a numbering
+// format that would repeat issued request numbers (R2-6) is refused with 400 and nothing is saved; the screen
 // is shown again with what was typed.
 func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 	values := map[string]string{}
@@ -264,6 +290,20 @@ func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 		if n, err := strconv.ParseInt(raw, 10, 64); err != nil || n < rule.min || n > rule.max {
 			a.renderConfigurationTyped(w, r, http.StatusBadRequest, rule.message, values)
 			return
+		}
+	}
+	if raw, posted := values["number_prefix"]; posted && !numberPrefixPattern.MatchString(raw) {
+		a.renderConfigurationTyped(w, r, http.StatusBadRequest,
+			"Request numbering: the prefix must be at most 10 characters, using only letters A to Z, digits, hyphens, underscores, slashes and full stops.", values)
+		return
+	}
+	for _, section := range configSections {
+		for _, field := range section.Fields {
+			if raw, posted := values[field.Key]; posted && field.Kind == "select" && !field.HasOption(raw) {
+				a.renderConfigurationTyped(w, r, http.StatusBadRequest,
+					section.Title+": "+strconv.Quote(raw)+" is not one of the choices for "+field.Label+". Choose one of: "+field.optionLabels()+".", values)
+				return
+			}
 		}
 	}
 	if raw, posted := values["payment_modes"]; posted {

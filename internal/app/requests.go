@@ -639,6 +639,12 @@ func (a *App) requestFormData(r *http.Request, title string) (PageData, error) {
 	if err != nil {
 		return PageData{}, err
 	}
+	// The forms read urgency_mode as the store does: a stored value that is
+	// not an option means "reason", so the reason field a save will ask for
+	// is drawn (INT-08).
+	if settings["urgency_mode"], err = a.st.UrgencyMode(ctx); err != nil {
+		return PageData{}, err
+	}
 	cats, err := a.st.ListRecoverableCategories(ctx, true)
 	if err != nil {
 		return PageData{}, err

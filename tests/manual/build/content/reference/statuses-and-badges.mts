@@ -15,7 +15,7 @@ export default page({
 
     prose(`The **My requests** tabs group these states by whether work remains: Open contains Awaiting
        approval, Returned, Approved, Cancellation requested, With Accounts and Partial — manager
-       review. Closed contains Completed, Completed — partial accepted, Rejected, Withdrawn and
+       review. Closed contains Completed, Completed — partly paid, Rejected, Withdrawn and
        Cancelled. Open plus Closed covers All under the same filters. See [Tracking your
        requests](page:requester/tracking-your-requests#the-four-tabs).`),
 
@@ -37,7 +37,7 @@ export default page({
         [`\`processing\``, `**With Accounts — taken by** and the holder's name`, `Somebody in Accounts has claimed the request so that nobody else can pay it at the same time. The badge names them, or reads "taken by you" if it is you.`, `Accounts. The line reads "Waiting on" the holder's name followed by "(Accounts)", or "Waiting on you" if you hold it.`],
         [`\`partial_review\``, `**Partial — manager review**, or **Partial — under discussion**`, `Accounts paid less than was approved and asked the approver to decide about the rest. The approver can keep the balance payable, accept and close it, or raise a concern. While a concern is waiting for Accounts to answer, the badge reads **Partial — under discussion** instead.`, `The approver. The line names them. While a concern is open it reads "Waiting on" the approver's name "and Accounts" — or "Waiting on you and Accounts" for the approver, and "Waiting on you" for the accountant who has to answer.`],
         [`\`completed\``, `**Completed**`, `The request was paid and closed by Accounts.`, `Nobody. The line reads "Nothing pending".`],
-        [`\`completed_partial\``, `**Completed — partial accepted**`, `Less was paid than was approved and the approver accepted the shortfall, writing the balance off. Deliberately distinct from a clean completion.`, `Nobody. The line reads "Nothing pending".`],
+        [`\`completed_partial\``, `**Completed — partly paid**`, `Less was paid than was approved, and the balance will not be paid: the approver accepted the shortfall, or the approver or Accounts closed the balance with a reason. Deliberately distinct from a clean completion.`, `Nobody. The line reads "Nothing pending".`],
       ],
       `Every status the product stores, and the words it shows for each. The wording in bold is what the badge prints; where a badge has two forms, both are given.`,
     ),
@@ -75,7 +75,7 @@ export default page({
         [`Blue`, `**Awaiting approval**`, `In the pipeline and behaving normally.`],
         [`Amber`, `**Returned for correction**, **Cancellation requested**, **Partial — manager review**, **Partial — under discussion**, **On hold**`, `Something is stuck and a named person has to unstick it. **Partial — under discussion** has a dashed outline, to mark that two people are talking it over.`],
         [`Terracotta`, `**Approved — awaiting payment**, **With Accounts**`, `Live, moving, and somebody is acting on it.`],
-        [`Green`, `**Completed**, **Completed — partial accepted**`, `Finished. **Completed** is a filled green badge; **Completed — partial accepted** is drawn as a green outline on the plain background, so the two never read as the same outcome.`],
+        [`Green`, `**Completed**, **Completed — partly paid**`, `Finished. **Completed** is a filled green badge; **Completed — partly paid** is drawn as a green outline on the plain background, so the two never read as the same outcome.`],
         [`Grey and faded brick`, `**Withdrawn**, **Cancelled**, **Rejected — final**`, `Closed without payment. These are drawn quieter than the live states on purpose.`],
       ],
       `The five tones, and what each one is claiming.`,
@@ -85,7 +85,7 @@ export default page({
        product saying somebody has their hand on this request right now — either an accountant
        holding a reservation, or a question waiting on a reply.`),
 
-    shot('accounts/queue-paid', 'The Paid tab, where the two green badges sit side by side: the filled **Completed** and the outlined **Completed — partial accepted**.'),
+    shot('accounts/queue-paid', 'The Paid tab, where the two green badges sit side by side: the filled **Completed** and the outlined **Completed — partly paid**.'),
 
     section(`The other badges you will see`),
 

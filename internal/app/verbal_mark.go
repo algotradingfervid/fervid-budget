@@ -44,7 +44,7 @@ func (a *App) markUrgentSheetFor(r *http.Request, req store.Request) (*markUrgen
 	if req.RequesterID != u.ID || req.Status != "pending" || !a.auth.Can(u, "request", "edit") {
 		return nil, nil
 	}
-	mode, err := a.st.AppSetting(r.Context(), "urgency_mode")
+	mode, err := a.st.UrgencyMode(r.Context())
 	if err != nil {
 		return nil, err
 	}
