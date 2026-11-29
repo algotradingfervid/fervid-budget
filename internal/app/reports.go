@@ -168,10 +168,14 @@ type reportPage struct {
 	PrevURL, NextURL     string
 }
 
-// pageReportRows places a page of reportPageSize rows at offset, which is
-// clamped to the rows there are.
+// pageReportRows places a page of reportPageSize rows at offset. An offset
+// past the last row (a stale or hand-edited URL) shows the last page, as the
+// store's pagers do (R4-9).
 func pageReportRows(total, offset int) reportPage {
-	offset = min(max(offset, 0), max(total-1, 0))
+	offset = max(offset, 0)
+	if offset >= total {
+		offset = max(total-1, 0) / reportPageSize * reportPageSize
+	}
 	shown := min(reportPageSize, total-offset)
 	return reportPage{Offset: offset, Shown: shown, Total: total, Truncated: offset+shown < total}
 }

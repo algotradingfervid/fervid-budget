@@ -116,6 +116,12 @@ type migration struct {
 //	    person, request and event, the newest (R4-6);
 //	    and the cancellation-requested notice names the approver as the one
 //	    who decides, on a row still holding the v7 text (USR-09)
+//	v47 audit_log.created_at rewritten as "YYYY-MM-DD HH:MM:SS" where a row
+//	    spelled it otherwise; index audit_log(entity_type, created_at), so
+//	    the audit filters seek a date range and an entity type's rows newest
+//	    first, and audit_log(entity_type, entity_id, created_at), so one
+//	    record's history reads just its rows newest first; it replaces
+//	    idx_audit_entity, its prefix (R4 PERF-04)
 //	v48 the "balance kept payable" notification rule, to the requester and
 //	    the Accounts group (R4 USR-10)
 var migrations = []migration{
@@ -466,6 +472,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 42, Name: "clean_request_payees", Up: upCleanRequestPayees},
 	{Version: 44, Name: "mail_outbox_priority", Up: upMailOutboxPriority},
 	{Version: 45, Name: "notification_tidy", Up: upNotificationTidy},
+	{Version: 47, Name: "audit_filter_index", Up: upAuditFilterIndex},
 	{Version: 48, Name: "balance_payable_notification", Up: upBalancePayableNotification},
 }
 
@@ -565,6 +572,36 @@ END;`)
 func upRequestsPaidOrderIndex(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_paid_order ON payment_requests(approved_at, id) WHERE status IN ('completed','completed_partial')`)
 	return err
+}
+
+// upAuditFilterIndex is migration v47 (R4 PERF-04), safe to re-run.
+//
+// The audit filters compare created_at as stored, so a row spelled other than
+// CURRENT_TIMESTAMP's "YYYY-MM-DD HH:MM:SS" is rewritten that way first; a
+// value datetime() cannot read is left as it is. Every row the app writes
+// takes CURRENT_TIMESTAMP, so production rows are already in that form and
+// the rewrite changes nothing there: it guards rows written by hand or by a
+// tool.
+//
+// idx_audit_entity_created serves an entity type's rows newest first, and an
+// entity type over a date range. idx_audit_entity_id_created serves one
+// record's history (store.Audit, the vendor history) newest first: without
+// it SQLite prefers idx_audit_entity_created for those queries too, and walks
+// the whole entity type. idx_audit_entity (entity_type, entity_id) is a prefix
+// of the new index, so it is dropped (schema.go no longer creates it).
+func upAuditFilterIndex(tx *sql.Tx) error {
+	for _, stmt := range []string{
+		`UPDATE audit_log SET created_at=datetime(created_at)
+		WHERE datetime(created_at) IS NOT NULL AND created_at IS NOT datetime(created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_audit_entity_created ON audit_log(entity_type, created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_audit_entity_id_created ON audit_log(entity_type, entity_id, created_at)`,
+		`DROP INDEX IF EXISTS idx_audit_entity`,
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // upPaymentsHeadPaidOnIndex is migration v35, safe to re-run. A one-head
