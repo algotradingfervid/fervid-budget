@@ -91,7 +91,7 @@ type AuditQuery struct {
 	EntityType string
 	EntityID   int64
 	Action     string
-	// Actor matches a case-insensitive substring of actor_name.
+	// Actor matches a substring of actor_name, ignoring ASCII case.
 	Actor  string
 	From   time.Time
 	To     time.Time
@@ -167,8 +167,10 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 		where = append(where, "action=?")
 		args = append(args, q.Action)
 	}
-	if actor := strings.ToLower(strings.TrimSpace(q.Actor)); actor != "" {
-		where = append(where, "instr(lower(COALESCE(actor_name,'')),?)>0")
+	// SQLite's lower() folds both sides, by the same ASCII-only rule as the
+	// other searches' LIKE (QUA-05).
+	if actor := strings.TrimSpace(q.Actor); actor != "" {
+		where = append(where, "instr(lower(COALESCE(actor_name,'')),lower(?))>0")
 		args = append(args, actor)
 	}
 	// created_at is CURRENT_TIMESTAMP, i.e. UTC text; datetime() normalises it

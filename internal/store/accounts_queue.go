@@ -925,14 +925,20 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		// for every row, and the SQLite allocator's lock is shared by the
 		// whole process (R2-25).
 		//
-		// The amount is searched as it is displayed too: "7,431.00" or "₹7,431"
-		// matches the exact amount (money.ParsePaise normalises it), and a
-		// substring of the stored paise integer (743100) still matches as text.
-		amountClause := ` OR CAST(r.amount AS TEXT) LIKE ? ESCAPE '\'`
+		// The amount is searched as it is displayed too (QUA-04): the figure
+		// the row shows, which is what is left of the approved amount while
+		// the request can still be paid and the approved amount after.
+		// "7,431.00" or "₹7,431" matches it exactly (money.ParsePaise
+		// normalises it), and a substring of the paise integer (743100) still
+		// matches as text.
+		const shown = `(CASE WHEN r.status IN ('approved','processing')
+			THEN COALESCE(r.approved_amount,r.amount) - (SELECT COALESCE(SUM(py.amount),0) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL)
+			ELSE COALESCE(r.approved_amount,r.amount) END)`
+		amountClause := ` OR CAST(` + shown + ` AS TEXT) LIKE ? ESCAPE '\'`
 		needle := "%" + escapeLike(search) + "%"
 		extra := []any{needle, needle, needle, needle, needle, needle}
 		if paise, err := money.ParsePaise(search); err == nil {
-			amountClause += ` OR r.amount = ?`
+			amountClause += ` OR ` + shown + ` = ?`
 			extra = append(extra, paise)
 		}
 		from += ` LEFT JOIN projects p ON p.id=r.project_id

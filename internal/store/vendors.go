@@ -825,8 +825,11 @@ func normalizedVendorBank(v VendorBank) VendorBank {
 
 // escapeLike neutralises the wildcards in a user-supplied search term so a
 // query for "100%" is a search, not a match-everything. Mirrors ListPayments.
+// It does not change case: LIKE already ignores ASCII case, and folding only
+// the search text (Go lower-cases "É", SQLite does not) made a name typed as
+// displayed find nothing (QUA-05).
 func escapeLike(q string) string {
-	q = strings.ToLower(strings.TrimSpace(q))
+	q = strings.TrimSpace(q)
 	if q == "" {
 		return ""
 	}
