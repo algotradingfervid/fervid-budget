@@ -47,6 +47,9 @@ func (s *Store) MarkUrgent(ctx context.Context, actor User, id int64, reason str
 		return false, fmt.Errorf("%w: only a request awaiting approval can be marked urgent; this is %s", ErrValidation, statusPhrase(before.Status))
 	}
 	reason = strings.TrimSpace(reason)
+	if err := checkLength("reason it is urgent", reason, MaxReasonRunes); err != nil {
+		return false, err
+	}
 	mode, err := urgencyMode(ctx, tx)
 	if err != nil {
 		return false, err

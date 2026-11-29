@@ -110,10 +110,13 @@
       <span class="hint">{{if .RecCategory.RequiresProject}}{{.RecCategory.Name}} always belongs to a project.{{else}}Link it if the money belongs to a project. It stays out of that project's budget actuals either way.{{end}}</span>
     </div>
     {{end}}
-    {{if .RecCategory.RequiresCounterparty}}
+    {{/* A counterparty the request keeps although its category does not ask for
+         one is drawn when the store would refuse it, so it can be seen and
+         corrected (keepUnshownFields, ruling R3-12). */}}
+    {{if or .RecCategory.RequiresCounterparty .Stored.CounterpartyRefused}}
     <div class="field span-6 m-half" data-when="recoverable_category:{{.RecCategory.Code}}">
-      <label for="counterparty">Counterparty company <span class="req" aria-hidden="true">*</span></label>
-      <input id="counterparty" name="counterparty" aria-required="true" value="{{.Request2.Counterparty}}" placeholder="Company receiving the deposit" maxlength="200">
+      <label for="counterparty">Counterparty company {{if .RecCategory.RequiresCounterparty}}<span class="req" aria-hidden="true">*</span>{{else}}<span class="opt" aria-hidden="true">optional</span>{{end}}</label>
+      <input id="counterparty" name="counterparty" {{if .RecCategory.RequiresCounterparty}}aria-required="true" {{end}}value="{{.Request2.Counterparty}}" placeholder="Company receiving the deposit" maxlength="200">
     </div>
     {{end}}
     <div class="field span-12">
@@ -557,16 +560,26 @@
         <label for="needed">Needed by</label>
         <input id="needed" type="date" name="needed_by" value="{{.Request2.NeededBy}}">{{template "you_typed" (dict "Page" $ "Field" "needed_by")}}
       </div>
-      {{if ne (index .Settings "urgency_mode") "disabled"}}
+      {{$urgencyMode := index .Settings "urgency_mode"}}
+      {{if ne $urgencyMode "disabled"}}
       <div class="field span-12">
+        {{/* An unticked box posts nothing; urgent_shown tells the save that the
+             box was drawn, so a request the form drew no box for keeps its
+             stored urgency (keepUnshownFields, ruling R3-12). */}}
+        <input type="hidden" name="urgent_shown" value="1">
         <label class="checkline"><input type="checkbox" name="urgent" {{check .Request2.Urgent}}> Marked urgent</label>{{template "you_typed" (dict "Page" $ "Field" "urgent")}}
       </div>
-      {{if eq (index .Settings "urgency_mode") "reason"}}
-      <div class="field span-12" data-when="urgent:on" {{if not .Request2.Urgent}}hidden{{end}}>
-        <label for="ureason">Why is it urgent <span class="req" aria-hidden="true">*</span></label>
-        <input id="ureason" name="urgency_reason" aria-required="true" data-required-when-visible data-validation-required-message="Explain why this is urgent." value="{{.Request2.UrgencyReason}}" maxlength="2000">{{template "you_typed" (dict "Page" $ "Field" "urgency_reason")}}
-      </div>
       {{end}}
+      {{/* The reason is drawn under the "reason" policy, and whenever an urgent
+           request keeps one the store would refuse, so it can be seen and
+           corrected (ruling R3-12). */}}
+      {{if or (eq $urgencyMode "reason") (and .Request2.Urgent .Stored.UrgencyReasonRefused)}}
+      {{$required := eq $urgencyMode "reason"}}
+      <div class="field span-12" {{if ne $urgencyMode "disabled"}}data-when="urgent:on" {{if not .Request2.Urgent}}hidden{{end}}{{end}}>
+        <input type="hidden" name="urgency_reason_shown" value="1">
+        <label for="ureason">Why is it urgent {{if $required}}<span class="req" aria-hidden="true">*</span>{{else}}<span class="opt" aria-hidden="true">optional</span>{{end}}</label>
+        <input id="ureason" name="urgency_reason" {{if $required}}aria-required="true" data-required-when-visible data-validation-required-message="Explain why this is urgent." {{end}}value="{{.Request2.UrgencyReason}}" maxlength="2000">{{template "you_typed" (dict "Page" $ "Field" "urgency_reason")}}
+      </div>
       {{end}}
     </div>
   </fieldset>
@@ -639,10 +652,13 @@
           {{template "attachment_not_kept" .}}
         </div>
       </div>
-      {{if eq (index .Settings "require_attachments") "1"}}
+      {{/* Also drawn when the request keeps a reason the store would refuse, so
+           it can be seen and corrected (ruling R3-12). */}}
+      {{$docsRequired := eq (index .Settings "require_attachments") "1"}}
+      {{if or $docsRequired .Stored.AttachmentReasonRefused}}
       <div class="field span-12">
-        <label for="att-exception">If you cannot attach a document, say why <span class="req" aria-hidden="true">*</span></label>
-        <input id="att-exception" name="attachment_exception_reason" aria-required="true" value="{{.Request2.AttachmentExceptionReason}}" maxlength="2000">{{template "you_typed" (dict "Page" $ "Field" "attachment_exception_reason")}}
+        <label for="att-exception">If you cannot attach a document, say why {{if $docsRequired}}<span class="req" aria-hidden="true">*</span>{{else}}<span class="opt" aria-hidden="true">optional</span>{{end}}</label>
+        <input id="att-exception" name="attachment_exception_reason" {{if $docsRequired}}aria-required="true" {{end}}value="{{.Request2.AttachmentExceptionReason}}" maxlength="2000">{{template "you_typed" (dict "Page" $ "Field" "attachment_exception_reason")}}
       </div>
       {{end}}
     </div>
