@@ -141,7 +141,7 @@ func TestR2CapsReencodeKeepsTheSmallestWhenNoneIsSmaller(t *testing.T) {
 	if best.Len() <= len(upload) || best.Len() >= plain.Len() {
 		t.Fatalf("fixture: upload %d, default %d, best %d", len(upload), plain.Len(), best.Len())
 	}
-	content, size, err := storedContent(bytes.NewReader(upload), "image/png")
+	content, size, err := storedContent(bytes.NewReader(upload), "image/png", img)
 	if err != nil {
 		t.Fatal(err)
 	}

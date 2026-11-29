@@ -336,8 +336,11 @@ func TestSecurityCSVAndAttachmentValidationQuotaAndContainment(t *testing.T) {
 	if csvText("Ordinary vendor") != "Ordinary vendor" {
 		t.Fatal("ordinary CSV changed")
 	}
-	for _, data := range [][]byte{[]byte("%PDF-1.4\nnot a document\n%%EOF"), append([]byte(validTestPDF), []byte("<script>bad()</script>")...)} {
-		if _, err := validatedAttachmentType(context.Background(), bytes.NewReader(data), "file.pdf"); err == nil {
+	// R4-5 accepts bytes after %%EOF within the last 1 KiB (scanner padding),
+	// so the appended payload here is longer than that.
+	appended := append([]byte(validTestPDF), []byte("<script>bad()</script>"+strings.Repeat(" ", 1024)+"x")...)
+	for _, data := range [][]byte{[]byte("%PDF-1.4\nnot a document\n%%EOF"), appended} {
+		if _, _, err := validatedAttachmentType(context.Background(), bytes.NewReader(data), "file.pdf"); err == nil {
 			t.Fatal("invalid PDF accepted")
 		}
 	}
@@ -346,7 +349,11 @@ func TestSecurityCSVAndAttachmentValidationQuotaAndContainment(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload := append(append([]byte{}, encoded.Bytes()...), []byte("APPENDED-PAYLOAD")...)
-	content, _, err := storedContent(bytes.NewReader(payload), "image/png")
+	mimeType, img, err := validatedAttachmentType(context.Background(), bytes.NewReader(payload), "file.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, _, err := storedContent(bytes.NewReader(payload), mimeType, img)
 	if err != nil {
 		t.Fatal(err)
 	}
