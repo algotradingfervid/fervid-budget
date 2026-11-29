@@ -46,7 +46,8 @@ func TestSMTPMailerBuildsMessageAndUsesEnvPassword(t *testing.T) {
 		t.Fatalf("recipients = %v, want To+Cc", gotTo)
 	}
 	s := string(gotMsg)
-	for _, want := range []string{"From: Fervid <noreply@example.test>", "To: a@x.test", "Cc: b@y.test", "Subject: Hi", "Body ₹1.00", "charset=UTF-8"} {
+	// The body goes out quoted-printable (ruling R3-17): "₹" is =E2=82=B9.
+	for _, want := range []string{"From: Fervid <noreply@example.test>", "To: a@x.test", "Cc: b@y.test", "Subject: Hi", "Body =E2=82=B91.00", "charset=UTF-8"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("message missing %q:\n%s", want, s)
 		}
@@ -136,8 +137,8 @@ func TestBuildRFC822EncodesNonASCIIHeaders(t *testing.T) {
 	if a, err := mail.ParseAddress(gotFrom); err != nil || a.Name != "Fervid Bügets" || a.Address != "noreply@x.test" {
 		t.Fatalf("From %q parses to %+v (%v)", gotFrom, a, err)
 	}
-	if body != "Body ₹1.00" {
-		t.Fatalf("body = %q, want it untouched", body)
+	if body != "Body =E2=82=B91.00" { // quoted-printable (ruling R3-17)
+		t.Fatalf("body = %q, want it quoted-printable", body)
 	}
 	// ASCII headers stay exactly as they were.
 	plain := buildRFC822(Message{From: "Fervid <noreply@x.test>", To: []string{"a@x.test"}, Subject: "Hi"}, time.Now(), "<t@x.test>")

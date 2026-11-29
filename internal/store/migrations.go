@@ -92,6 +92,10 @@ type migration struct {
 //	v40 payment_requests.reminder_wait_from, so an edit, a reassignment or a
 //	    send-back restarts the reminder wait (R3 JOB-01); and the
 //	    record-approval reminder rule (R3 JOB-07)
+//	v41 mail_outbox rebuilt with a 'dropped' status, request_state,
+//	    token_hash and dropped_at, and an index on (request_id, event): stale
+//	    email is dropped unsent and Retry all queues one copy per request and
+//	    event (R3-17, MAILQ)
 //	v42 the stored payee and counterparty of every request cleaned as
 //	    CleanLine cleans new ones, so old twins that differ only in spacing
 //	    or invisible characters group together (R3-15)
@@ -435,6 +439,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 34, Name: "hold_answered_notification", Up: upHoldAnsweredNotification},
 	{Version: 35, Name: "payments_head_paid_on_index", Up: upPaymentsHeadPaidOnIndex},
 	{Version: 40, Name: "reminder_wait_from", Up: upReminderWait},
+	{Version: 41, Name: "mail_outbox_dropped", Up: upMailOutboxDropped},
 	{Version: 42, Name: "clean_request_payees", Up: upCleanRequestPayees},
 }
 
