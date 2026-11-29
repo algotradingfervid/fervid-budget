@@ -153,7 +153,7 @@ The slowest endpoints at 40 users, carried into round 2's load hunt:
 
 Main at 1fdd937, after round 1 and CR-06. Fresh hunters worked in 9 areas without seeing round 1's findings, and each reproduced every finding. The raw reports are in `.work/bughunt/r2/<AREA>.md`; repro scripts and evidence are in each hunter's worktree (`.work/r2-<AREA>/`).
 
-Status: fixing.
+Status: fixes merged (main 65484c9); round close in progress.
 
 ### Triage
 
@@ -256,3 +256,72 @@ The critical is DAT-05. If the requester edits the amount after Accounts opens t
   - Count all tabs in one pass.
 - **R2-26 (PERF-08). CSV exports stream rows to the response.**
 - **R2-27 (PERF-10). Static files get a version-stamped URL and a long max-age; HTML keeps no-store.** Responses are gzipped.
+
+### Fixes
+
+There were fifteen tasks in two waves. Each task was built test-first in its own worktree and reviewed by a fresh reviewer, with revert checks. The lead merged them one at a time after the full gate: vet, test, race, typecheck, e2e and the audit suite. Migrations from parallel branches were renumbered at merge, giving v28–v34.
+
+| Task | Findings | Merge |
+|---|---|---|
+| JOBS | JOB-01, JOB-03/INT-02, JOB-04, INT-09 | 2f92d6b |
+| VERBAL (critical) | DAT-05, DAT-02, DAT-07, DAT-04, INP-08 | b01f779 |
+| DEACT | ADM-02/DAT-08, ADM-04, ADM-07, ADM-08, ADM-10, ADM-12, ADM-13, LEAD-01, LEAD-02 | 3e857e3 (v28) |
+| QUEUE | QUA-03/USR-09, USR-11, USR-12, DAT-06, QUA-05 | b94078d |
+| REQIN | INP-03, INP-10, INP-11, INP-12, INP-13, DAT-01, DAT-03, USR-04 | 0f57c60 (v29) |
+| MAIL | QUA-01/INT-01, QUA-02, INT-04, INT-06, QUA-10, INT-08, INT-10, INT-12, JOB-02, JOB-05, USR-14 | f474efc (v30) |
+| VENDORS | QUA-04/ADM-03, USR-01, ADM-08 (UI side), the GSTIN and vendor-email checks | be4f46b |
+| ADMFORM | ADM-05, ADM-06, ADM-11, ADM-14/INT-11, INP-06 | cd81c0d |
+| RECOV | QUA-09/USR-08/PERF-05, PERF-04, PERF-11 (recoverables part) | 9b1a93a (v31) |
+| CAPS | INP-01, ADM-01/INT-05, INP-04, INP-05 | 46aec25 (v32) |
+| DUPINV | QUA-06/INP-02, QUA-07, QUA-08/PERF-01, USR-13, PERF-09 | 90a68c1 (v33) |
+| ELIGIBLE | ACC-01, ACC-02, ACC-03 | 4eb15d8 |
+| FLOW | USR-02, USR-03, USR-05, USR-06, USR-07 | b1a7823 (v34) |
+| NOJS | USR-10 | 9981942 |
+| LISTS | PERF-02, PERF-03, PERF-08, PERF-10, USR-15, QUA-12, QUA-11/INP-09 | 65484c9 |
+
+All 77 real findings were fixed. The reviewers sent 13 of the 15 tasks back at least once. Issues they caught before merge include:
+- a send-back that cleared only some verbal columns, which let ₹9 lakh count as approved;
+- a restore that went ahead on a permission error;
+- sign-in that locked out stored emails containing an invisible character, and new users that could duplicate them;
+- part headers that got round the form-size cap;
+- stale forms coming back with the old amount or a ticked verbal check, one click from a decision the user never saw;
+- a stale edit overwriting another person's change, such as a reassigned approver;
+- refusals that redrew a screen for someone without view rights;
+- a load-test seed that never wrote the new invoice key;
+- an export cut off mid-way that looked complete to clients that don't take gzip;
+- actions with no non-JS path: reservation reassign, extra deduction lines and statutory split lines.
+
+The reviewers and implementers also found and fixed:
+- an inactive requester's initials failing colour contrast;
+- a no-JS user edit that silently cleared the default approver;
+- the Mark urgent fields hidden without JavaScript.
+
+### Carried over
+- **Bulk p95 at 40 users** is 1,138 ms against a 1 s target. The two causes are the full requests CSV export (3.5 s for 150k rows, unbounded by design and streamed; it took 19 s in round 1) and the 12-month reports (1.1–1.3 s).
+- **`/months`** takes about 190 ms idle and 2 s at 40 users. A running per-month total would need a second copy of the spend rule; decide this in round 3 using these numbers.
+- **Search is still a full scan.** Request search p95 is 1.7 s at 40 users, and `/vendors` search 1.3 s. A full-text index is a design decision.
+- **Admin's empty vendor-invoice form** takes 152 ms, against 11 ms for other forms (noted by DUPINV).
+- **The logo URL inside `fervid-ds.css`** is not fingerprinted, so it is revalidated on each use.
+- **Before any deploy:** check QA and prod for names over 120 characters. Also check that production does not set `FERVID_REQUEST_LIMIT_PER_USER`, which the tests raise.
+
+### Round 2 close
+
+**Checks on main:** the last merge (65484c9) has the same tree that LISTS passed through the full gate: vet, test, race (no data race), typecheck, e2e (258 passed) and all nine audit areas green. A stress run then ran the concurrency tests three times under the race detector (`-race -count=3`, store, app and notify): all passed, with no data race.
+
+**Load** (main 65484c9, the hunt's 150k seed, quiet machine at load 3.3):
+
+| Users | Pages p50 / p95 | Writes p95 | Bulk p95 | Errors | Result |
+|---:|---|---:|---:|---:|---|
+| 10 | 8 / 95 ms | 8 ms | 125 ms | 0% | all targets met |
+| 25 | 9 / 109 ms | 9 ms | 211 ms | 0% | all targets met |
+| 40 | 19 / 251 ms | 12 ms | 1,138 ms | 0% | bulk p95 misses |
+
+Pages at 40 users now meet the target: p95 is 251 ms, against 2,499 ms at hunt time and 2,737 ms at round 1 close. Throughput is about 77 requests/s, against about 40 in round 1.
+
+**Count for the stop rule:** round 2 had 77 real findings, against 33 in round 1. Round 3 is the first round where the stop rule applies.
+
+**Lessons:** written to the repo's `CLAUDE.md`:
+- refusal sentences in audit specs;
+- the race time limit and other projects' load;
+- two tasks building the same feature;
+- static fingerprints read at startup.
