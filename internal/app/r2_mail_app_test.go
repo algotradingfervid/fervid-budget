@@ -202,7 +202,7 @@ func TestR2MailFailedEmailsCanBeRetriedAndDismissed(t *testing.T) {
 	two := r2MailFailedEmail(t, s.st, "Lost two")
 	page := s.get("/admin/notifications")
 	for _, want := range []string{
-		"2 emails could not be delivered",
+		"2 emails were not sent by the app",
 		fmt.Sprintf(`action="/admin/notifications/failed/%d/retry"`, one),
 		fmt.Sprintf(`action="/admin/notifications/failed/%d/dismiss"`, two),
 		`action="/admin/notifications/failed/all/retry"`,
@@ -217,7 +217,7 @@ func TestR2MailFailedEmailsCanBeRetriedAndDismissed(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("retry status %d, want 303", resp.StatusCode)
 	}
-	if page := s.get("/admin/notifications"); !strings.Contains(page, "1 email could not be delivered") {
+	if page := s.get("/admin/notifications"); !strings.Contains(page, "1 email was not sent by the app") {
 		t.Fatal("banner count did not drop after a retry")
 	}
 	// Refused: retrying it again (it is queued now) answers with a sentence
@@ -232,7 +232,7 @@ func TestR2MailFailedEmailsCanBeRetriedAndDismissed(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("dismiss all status %d", resp.StatusCode)
 	}
-	if page := s.get("/admin/notifications"); strings.Contains(page, "could not be delivered") {
+	if page := s.get("/admin/notifications"); strings.Contains(page, "not sent by the app") {
 		t.Fatal("banner still shown after dismiss all")
 	}
 	// A bad id or action is refused, not acted on.

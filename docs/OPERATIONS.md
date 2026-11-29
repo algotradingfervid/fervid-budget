@@ -41,11 +41,15 @@ data/backups/backup-YYYYMMDD-HHMMSS/
 
 The database copy is created with SQLite `VACUUM INTO`, which gives a consistent copy while the app is running. Attachments are copied into the same backup folder so the database rows and uploaded files travel together.
 
-The running server takes one backup a day by itself (`store.DailyBackup`, started in serve mode beside the reminder scheduler). It checks every ten minutes and, once the local clock has passed `FERVID_BACKUP_HOUR`, makes the day's backup unless one stamped after that hour already exists, so restarts and manual backups never cause a second one. Each run is logged (`daily backup created` / `daily backup failed`) and prunes with the rules below. `--backup` still makes a one-off backup and exits.
+The running server takes one backup a day by itself (`store.DailyBackup`, started in serve mode beside the reminder scheduler). It checks every ten minutes and, once the local clock has passed `FERVID_BACKUP_HOUR`, makes the day's backup unless one stamped between that hour and now already exists, so restarts and manual backups never cause a second one. Each run is logged (`daily backup created` / `daily backup failed`) and prunes with the rules below. A backup folder stamped in the future (a clock that ran ahead, or a folder copied from a host whose time is ahead) does not count as today's backup; it is logged as a warning and kept. `--backup` still makes a one-off backup and exits.
 
 ## Restore
 
 Stop the app before restoring. Then run the server binary once with `--restore <backup folder>` and the same `FERVID_*` settings as the service; it calls `store.Restore` with the configured live paths and exits. The restore refuses to start while the database is open anywhere else, such as a server still running, because that server would keep writing to the replaced file and every later write would be lost. The Backups page shows the exact command, with the running server's own binary path. The helper stages the database and attachment directory first, then swaps them into place. Any `-wal` and `-shm` files beside the live database belong to the database being replaced and are moved aside with it; otherwise SQLite would replay the old WAL — after an unclean stop, most of the live data — over the restored file.
+
+The restore refuses, before anything live is changed, a backup folder with no `attachments/` folder, or one where a stored attachment has no file in its `attachments/` copy, because restoring it would lose those files. It prints `Restore refused: ...` and exits with status 1. Copy the whole backup folder and try again.
+
+Email that was queued or being sent when the backup was taken is not sent again by itself: the restore marks it failed, so it is listed under failed emails on the Notifications screen to retry or dismiss.
 
 After restore:
 
@@ -55,4 +59,4 @@ After restore:
 
 ## Retention
 
-`store.PruneBackups` keeps every backup younger than `FERVID_BACKUP_KEEP_DAYS` plus the newest backup of each of the previous `FERVID_BACKUP_KEEP_MONTHS` calendar months, and removes the other `backup-*` folders. A backup's age is the timestamp in its folder name (a folder without one falls back to its modification time). It runs after every manual and daily backup. Periodically test restore into a temporary directory.
+`store.PruneBackups` keeps every backup younger than `FERVID_BACKUP_KEEP_DAYS` plus the newest backup of each of the previous `FERVID_BACKUP_KEEP_MONTHS` calendar months, and removes the other `backup-*` folders. A backup's age is the timestamp in its folder name (a folder without one falls back to its modification time). A backup stamped after the current time is kept, because the clock itself may be wrong (it may have jumped back), but it never counts as a month's backup; remove it by hand once the clock is confirmed right. It runs after every manual and daily backup. Periodically test restore into a temporary directory.

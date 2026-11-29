@@ -12,7 +12,7 @@ import (
 func TestR1MailRulesScreenShowsFailedEmails(t *testing.T) {
 	s := newAppTestServer(t)
 	s.loginAdmin()
-	mustNotContain(t, "rules screen with nothing failed", s.get("/admin/notifications"), "could not be delivered")
+	mustNotContain(t, "rules screen with nothing failed", s.get("/admin/notifications"), "not sent by the app")
 
 	now := time.Now().UTC()
 	for _, to := range []string{"gone@example.test", "typo@example.test"} {
@@ -28,6 +28,6 @@ func TestR1MailRulesScreenShowsFailedEmails(t *testing.T) {
 		}
 	}
 	page := s.get("/admin/notifications")
-	mustContain(t, "rules screen", page, "2 emails could not be delivered",
+	mustContain(t, "rules screen", page, "2 emails were not sent by the app",
 		"gone@example.test", "typo@example.test", "SMTP recipient refused", "PR-2026-000001 needs you")
 }
