@@ -23,7 +23,7 @@
       {{if and .Error (not .ReasonError)}}<div class="banner bad" style="margin:0" role="alert"><span class="b-ico" aria-hidden="true">!</span><div><b>Not saved</b><p>{{.Error}}</p></div></div>{{end}}
       <div class="field">
         <label for="mu-reason">Why is it urgent{{if .ReasonRequired}} <span class="req" aria-hidden="true">*</span>{{else}} <span class="opt" aria-hidden="true">optional</span>{{end}}</label>
-        <input id="mu-reason" name="urgency_reason" value="{{.Reason}}"{{if .ReasonRequired}} required{{end}}{{if .ReasonError}} aria-invalid="true" aria-describedby="mu-reason-error" data-dialog-initial-focus{{end}}>
+        <input id="mu-reason" name="urgency_reason" value="{{.Reason}}" maxlength="2000"{{if .ReasonRequired}} required{{end}}{{if .ReasonError}} aria-invalid="true" aria-describedby="mu-reason-error" data-dialog-initial-focus{{end}}>
         {{if .ReasonError}}<span id="mu-reason-error" class="field-error-message" role="alert">{{.Error}}</span>{{end}}
       </div>
       <div class="verbal-box">

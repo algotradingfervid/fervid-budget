@@ -190,8 +190,12 @@ type PageData struct {
 
 	// Payment requests. Request2 is the request a screen is about (named so
 	// it is not confused with the *http.Request every handler holds).
-	Requests   []store.Request
-	Request2   store.Request
+	Requests []store.Request
+	Request2 store.Request
+	// Stored is, on the request edit screens, the request as it is stored.
+	// A field the form keeps without drawing is drawn when its stored value
+	// would be refused, so it can be seen and corrected (ruling R3-12).
+	Stored     store.Request
 	ReraisedAs int64 // the request a rejected Request2 was re-raised as, or 0
 	Similar    []store.Request
 	Settings   map[string]string

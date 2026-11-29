@@ -642,7 +642,7 @@ func (a *App) statutoryEditData(r *http.Request, stored store.Request, in store.
 	edited := editedRequest(stored, in)
 	edited.StatutoryCategory, edited.StatutoryPeriod, edited.ChallanRef, edited.PenaltyAmount = in.StatutoryCategory, in.StatutoryPeriod, in.ChallanRef, in.PenaltyAmount
 	edited.Type, edited.Treatment = "statutory", "budget"
-	data.Request2 = edited
+	data.Request2, data.Stored = edited, stored
 	if data.RequestRevision, err = a.st.RequestEditRevision(r.Context(), stored); err != nil {
 		return PageData{}, err
 	}

@@ -415,15 +415,15 @@ var editableStatuses = map[string]bool{"returned": true, "pending": true}
 // UpdateRequest saves the requester's corrections to a pending or returned
 // request, validated exactly as a new request is.
 func (s *Store) UpdateRequest(ctx context.Context, actor User, id int64, in RequestInput) error {
-	in, categoryID, err := prepareRequestInput(ctx, s.db, actor, in, false)
-	if err != nil {
-		return err
-	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	in, categoryID, err := prepareEditInputTx(ctx, tx, actor, id, in)
+	if err != nil {
+		return err
+	}
 	if err := s.updateRequestTx(ctx, tx, actor, id, in, categoryID); err != nil {
 		return err
 	}
@@ -601,7 +601,12 @@ func changedAuditFields(beforeJSON, afterJSON string) []string {
 // attachment policy counts the request's documents: a request whose only
 // document is the one being uploaded must pass.
 func (s *Store) EditRequest(ctx context.Context, actor User, id int64, e RequestEdit) error {
-	in, categoryID, err := prepareRequestInput(ctx, s.db, actor, e.Input, false)
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	in, categoryID, err := prepareEditInputTx(ctx, tx, actor, id, e.Input)
 	if err != nil {
 		return err
 	}
@@ -610,11 +615,6 @@ func (s *Store) EditRequest(ctx context.Context, actor User, id int64, e Request
 			return err
 		}
 	}
-	tx, err := s.beginWriteTx(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	if e.Revision != "" {
 		current, err := requestInTx(ctx, tx, id)
 		if err != nil {
@@ -643,6 +643,39 @@ func (s *Store) EditRequest(ctx context.Context, actor User, id int64, e Request
 		return err
 	}
 	return tx.Commit()
+}
+
+// prepareEditInputTx validates an edit of request id as prepareRequestInput
+// validates a new request, with one difference. The urgency policy governs
+// marking a request urgent, so an edit that keeps the urgency the request
+// already has is not refused after the policy was switched to "disabled"
+// (ruling R3-12): the edit form no longer shows the urgent box then, so the
+// requester could neither see the urgency nor remove it.
+func prepareEditInputTx(ctx context.Context, tx *sql.Tx, actor User, id int64, in RequestInput) (RequestInput, any, error) {
+	stored, err := requestInTx(ctx, tx, id)
+	if err != nil {
+		return in, nil, err
+	}
+	// The urgency reason was given for the urgency, so an edit that turns
+	// urgency off clears it before anything is checked: a stored reason the
+	// text limits refuse must not block un-marking the request.
+	if stored.Urgent && !in.Urgent {
+		in.UrgencyReason = ""
+	}
+	keptUrgent := false
+	if stored.Urgent && in.Urgent {
+		mode, err := urgencyMode(ctx, tx)
+		if err != nil {
+			return in, nil, err
+		}
+		keptUrgent = mode == "disabled"
+	}
+	if keptUrgent {
+		in.Urgent = false
+	}
+	in, categoryID, err := prepareRequestInput(ctx, tx, actor, in, false)
+	in.Urgent = in.Urgent || keptUrgent
+	return in, categoryID, err
 }
 
 // updateRequestTx writes already-validated corrections inside tx. Only the
@@ -721,6 +754,27 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 		Action: "update", EntityType: "payment_request", EntityID: &id,
 		Summary: actor.Name + " edited request " + before.Number + duplicateNote(in),
 		Before:  before, After: after})
+}
+
+// The edit forms keep a stored value for a field they do not draw (ruling
+// R3-12), so a stored value the request text rules refuse would block every
+// save with nothing to correct. These report such a value, by the store's own
+// rule (validateRequestText), so the forms draw the field: shown, then refused.
+
+// CounterpartyRefused reports whether the stored counterparty would be refused.
+func (r Request) CounterpartyRefused() bool {
+	return validateRequestText(RequestInput{Counterparty: r.Counterparty}) != nil
+}
+
+// UrgencyReasonRefused reports whether the stored urgency reason would be refused.
+func (r Request) UrgencyReasonRefused() bool {
+	return validateRequestText(RequestInput{UrgencyReason: r.UrgencyReason}) != nil
+}
+
+// AttachmentReasonRefused reports whether the stored reason for having no
+// document would be refused.
+func (r Request) AttachmentReasonRefused() bool {
+	return validateRequestText(RequestInput{AttachmentExceptionReason: r.AttachmentExceptionReason}) != nil
 }
 
 // sameVendor reports whether a stored vendor (nil for none) is the vendor id
