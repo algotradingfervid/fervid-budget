@@ -1,6 +1,6 @@
 # Video 8 — Go-live check: the first request, end to end
 
-Series: *Setting up Fervid Budget for a new company* · Spec: `tests/tutorials/08-go-live-check.spec.ts`
+Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/08-go-live-check.spec.ts`
 Output: `output/tutorials/videos/08-go-live-check.*` · Target length: 5–6 minutes · Port 4228
 
 **Starting state** (`companyAfter(page, 7)`): rules, people with approvers, three projects and ten heads,
@@ -13,7 +13,7 @@ so no `afterVideo8` exists.
 Switching people: each person's scene opens on a transition card titled *Now signed in as …*; the sign-out
 and sign-in (`signIn` in `state.ts`, with `story.teamPassword` or `admin.password`) run under the card.
 
-Facts checked against the running app (port 4248, after `companyAfter(page, 7)`), not just the manual:
+Facts checked against the running app (port 4228, after `companyAfter(page, 7)`, on the DOSA build), not just the manual:
 - Vikram (Requester) sees a short menu: Home, Notifications, My requests (and *Coming soon*). **＋ New request** →
   step 1 *What are you asking to be paid?* → **Vendor invoice payment** → step 2 form.
 - Form labels: Short title (hint *What your approver will see in their approval list.*), Project, Head
@@ -35,7 +35,7 @@ Facts checked against the running app (port 4248, after `companyAfter(page, 7)`)
   chosen, *It cannot be edited or cancelled afterwards.* → **Confirm and save payment** → *Payment saved. The
   request is completed.* and *Full trail, request to payment*.
 - **Variance grid** (Priya): Cement and steel row: Budget ₹25,00,000.00, Actual ₹1,85,000.00,
-  Remaining ₹23,15,000.00, status *Under budget*. The table scrolls sideways for the status column.
+  Remaining ₹23,15,000.00, status *Under budget*.
 - **Audit log**, Entity **Payment Request**, **Filter**: Submitted (Vikram), Approved (Anita), Reserved and
   Settled (Meera). The manual: the trail cannot be edited.
 - **Backups**: **Create Backup** adds a row with *Files present · not restore-tested*. Daily automatic backup:
@@ -43,7 +43,16 @@ Facts checked against the running app (port 4248, after `companyAfter(page, 7)`)
   plus the newest copy of each of the last 12 months (`internal/config/config.go`, defaults). Copies sit on the
   same server; an off-machine copy is the operator's job (`docs/manual/admin/backups.html`).
 - The Backups screen prints the recording machine's folder paths; the spec blurs those `code` elements
-  (they would show a personal folder name, not anything Sunrise's admin would see).
+  (they would show a personal folder name, not anything Sunrise's admin would see). It also blurs the
+  restore steps' `code` names that still say *fervid* (`fervid.db`, `FERVID_DB`, `FERVID_ATTACHMENT_DIR`),
+  so the old name is never on screen.
+- The recording server takes its daily backup when it starts (it is past the backup hour and none exists
+  today), so the Backups list already has one row before *Create Backup*; the spec counts the rows first
+  and expects one more, newest at the top.
+- Accounts review is off in the story (`story.ts` `accountsReview: false`, the app's default), so Anita's
+  approval goes straight to the Accounts queue (page heading *Payment queue*). The pay screen has no
+  deductions block in this case. The variance grid's columns are now Due, Budget, Actual, Remaining ₹,
+  Used, Status, Action (no *Remaining %*); the status pill fits without scrolling sideways.
 
 ---
 
@@ -194,4 +203,5 @@ Ticks: Vikram raised the first request, with the invoice attached · Anita appro
 The payment landed on the Cement and steel budget · The audit log told the story, and backups are in place
 
 > You ran one request from start to finish, and checked the budget, the audit log and the backups.
-> That completes the series. Welcome to Fervid Budget, and thank you for watching.
+> That completes the series. Welcome to DOSA, and thank you for watching.
+> The Using DOSA day to day videos, on the same Help videos page, explain each everyday task in detail.
