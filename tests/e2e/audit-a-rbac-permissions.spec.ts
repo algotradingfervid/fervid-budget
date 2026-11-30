@@ -659,7 +659,14 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
   ]);
   matrixTest('TC-A-M63', 'report:export (statutory)', () => [
     { id: 'RT-108', method: 'GET', path: () => '/reports/statutory.csv', gate: 'report:export' },
-    { id: 'RT-109', method: 'GET', path: () => '/reports/statutory/comparison.csv', gate: 'report:export' }
+    { id: 'RT-109', method: 'GET', path: () => '/reports/statutory/comparison.csv', gate: 'report:export' },
+    // R4 PERF-03: every deduction line behind one comparison row. Like RT-108
+    // it also needs payment:view, which both report:export holders (Accounts,
+    // Admin) have, so the gate decides every cell.
+    {
+      id: 'RT-112', method: 'GET', path: () => '/reports/statutory/deductions.csv?period=2026-10&kind=tds',
+      gate: 'report:export'
+    }
   ]);
   matrixTest('TC-A-M64', 'config:edit (Accounts review switch)', () => [
     { id: 'RT-110', method: 'POST', path: () => '/configuration/accounts-review', gate: 'config:edit' }
@@ -1502,7 +1509,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
       head_id: W.headId, payment_mode: 'bank_transfer', reference_no: `UTR-${W.runId}-forged`, settlement: 'written-off'
     });
     expect(probe.status, 'settlement is an explicit disposition vocabulary checked in the store').toBe(400);
-    expect(probe.body.includes('choose how the remaining balance should be handled'), 'and named').toBe(true);
+    expect(probe.body.toLowerCase().includes('choose how the remaining balance should be handled'), 'and named').toBe(true);
   });
 
   test('TC-A-104 — an amount above the approved ceiling is refused', async () => {

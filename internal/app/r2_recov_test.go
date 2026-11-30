@@ -21,7 +21,7 @@ func TestR2RecovListIsPagedWithWholeFilterTotals(t *testing.T) {
 	var total int64
 	for i := 1; i <= n; i++ {
 		amount := int64(i) * 1000
-		seedRecoverable(t, s, headID, fmt.Sprintf("PR-2026-%06d", i), "emd", "Ridge Metro", "2027-01-31", "2026-01-05", amount)
+		seedRecoverable(t, s, headID, fmt.Sprintf("PR-2026-%06d", i), "emd", "Ridge Metro", r4TextReturnDate, "2026-01-05", amount)
 		total += amount
 	}
 	s.loginAdmin()

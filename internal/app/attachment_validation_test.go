@@ -222,7 +222,7 @@ func TestValidatedAttachmentTypeAcceptsRealWorldPDFs(t *testing.T) {
 		{"portal date with trailing quote", "1.4", "/CreationDate (D:20260727140350Z')"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			mime, err := validatedAttachmentType(context.Background(), bytes.NewReader(buildTestPDF(tc.version, tc.info)), "invoice.pdf")
+			mime, _, err := validatedAttachmentType(context.Background(), bytes.NewReader(buildTestPDF(tc.version, tc.info)), "invoice.pdf")
 			if err != nil || mime != "application/pdf" {
 				t.Fatalf("real-world PDF rejected: mime=%q err=%v", mime, err)
 			}

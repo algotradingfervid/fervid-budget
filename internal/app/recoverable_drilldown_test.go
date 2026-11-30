@@ -12,9 +12,9 @@ import (
 func TestRecoverableDashboardDrilldownsMatchOutstandingPopulation(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, h := s.seedHead("Recovery drilldown")
-	outstanding := seedRecoverable(t, s, h, "PR-DRILL-PAID", "icd", "Same Counterparty", "2027-06-01", "2026-02-01", 700000)
-	seedRecoverable(t, s, h, "PR-DRILL-UNPAID", "icd", "Same Counterparty", "2027-06-01", "", 800000)
-	recovered := seedRecoverable(t, s, h, "PR-DRILL-RECOVERED", "icd", "Same Counterparty", "2027-06-01", "2026-02-01", 300000)
+	outstanding := seedRecoverable(t, s, h, "PR-DRILL-PAID", "icd", "Same Counterparty", r4TextReturnDate, "2026-02-01", 700000)
+	seedRecoverable(t, s, h, "PR-DRILL-UNPAID", "icd", "Same Counterparty", r4TextReturnDate, "", 800000)
+	recovered := seedRecoverable(t, s, h, "PR-DRILL-RECOVERED", "icd", "Same Counterparty", r4TextReturnDate, "2026-02-01", 300000)
 	for i, item := range []struct{ id, amount int64 }{{outstanding, 200000}, {recovered, 300000}} {
 		if _, err := s.st.RecordRecovery(s.ctx, admin, item.id, store.RecoveryInput{Kind: "return", Amount: item.amount, OccurredOn: "2026-02-02", Reference: fmt.Sprintf("DRILL-%d", i), Note: "Bank return evidenced by the statement", Token: fmt.Sprintf("drilldown-recovery-token-%d", i)}); err != nil {
 			t.Fatal(err)

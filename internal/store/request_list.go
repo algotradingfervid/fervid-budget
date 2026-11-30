@@ -31,9 +31,9 @@ var requestBuckets = map[string][]string{
 // never replace it: a queue must not list a request whose detail page the same
 // person is refused.
 //
-// listing says the clause is for a list read in its order rather than for a
-// count; it changes only how a search uses request_search (see below).
-func requestWhere(opts RequestListOptions, listing bool) (string, []any) {
+// read says how a search uses request_search (see below); it changes
+// nothing else.
+func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 	var where []string
 	var args []any
 	scopeSQL, scopeArgs := requestScopeSQL("r", opts.Scope, opts.ViewerID)
@@ -106,14 +106,17 @@ func requestWhere(opts RequestListOptions, listing bool) (string, []any) {
 		// its own index, a trigram needs three characters, and FTS5 refuses a
 		// NUL, so those searches are LIKE alone.
 		//
-		// A count reads the matches straight off the index. A list instead
-		// reads its rows in list order and keeps those among the matches (the
-		// unary + stops the planner driving from the index), so a search
-		// matching most requests, such as "PR-", stops after one page rather
-		// than sorting every match.
-		if text := strings.TrimSpace(opts.Query); opts.Scope == ScopeAll && utf8.RuneCountInString(text) >= 3 && !strings.ContainsRune(text, 0) {
+		// How request_search is used is read's (searchRead). A work queue
+		// (RoutedToViewer, HeldByViewer) is always LIKE alone, like an
+		// assigned list: an approver's requests are a few thousand at most,
+		// where "invoice" matches half the company's, and reading every match
+		// off request_search for each tab cost /approvals 1.8 s (R4-8).
+		if opts.RoutedToViewer || opts.HeldByViewer {
+			read = searchLikeOnly
+		}
+		if text := strings.TrimSpace(opts.Query); opts.Scope == ScopeAll && read != searchLikeOnly && utf8.RuneCountInString(text) >= 3 && !strings.ContainsRune(text, 0) {
 			match := `r.id IN (SELECT rowid FROM request_search WHERE request_search MATCH ?)`
-			if listing {
+			if read == searchChecks {
 				match = `+` + match
 			}
 			where = append(where, match)
@@ -123,11 +126,20 @@ func requestWhere(opts RequestListOptions, listing bool) (string, []any) {
 		// string function is called on the columns: lower and substr allocate
 		// for every row, and the SQLite allocator's lock is shared by the
 		// whole process (R2-25).
+		//
+		// The requester's and vendor's names are matched once, in their own
+		// small tables, so a request is checked without first being joined to
+		// them (R4-8): a search that reads many requests no longer looks up
+		// two more rows for each. A request with a vendor is searched by the
+		// vendor's name, as COALESCE(v.name, r.vendor_payee) did, since the
+		// vendor row always exists (foreign keys) and its name is never NULL.
 		where = append(where, `(r.number LIKE ? ESCAPE '\' OR r.purpose LIKE ? ESCAPE '\'
  OR r.short_title LIKE ? ESCAPE '\' OR r.invoice_no LIKE ? ESCAPE '\'
- OR COALESCE(v.name,r.vendor_payee) LIKE ? ESCAPE '\' OR ru.name LIKE ? ESCAPE '\')`)
+ OR r.requester_id IN (SELECT id FROM users WHERE name LIKE ? ESCAPE '\')
+ OR r.vendor_id IN (SELECT id FROM vendors WHERE name LIKE ? ESCAPE '\')
+ OR (r.vendor_id IS NULL AND r.vendor_payee LIKE ? ESCAPE '\'))`)
 		needle := "%" + q + "%"
-		args = append(args, needle, needle, needle, needle, needle, needle)
+		args = append(args, needle, needle, needle, needle, needle, needle, needle)
 	}
 	clause := ""
 	if len(where) > 0 {
@@ -135,6 +147,25 @@ func requestWhere(opts RequestListOptions, listing bool) (string, []any) {
 	}
 	return clause, args
 }
+
+// searchRead is how a search uses request_search, the trigram index.
+type searchRead int
+
+const (
+	// searchDrives reads the matches straight off request_search: a count,
+	// or a page of few matches, sorted.
+	searchDrives searchRead = iota
+	// searchChecks reads rows in list order and keeps those among the
+	// matches (the unary + stops the planner driving from the index), so a
+	// search matching most requests, such as "PR-", stops after one page
+	// rather than sorting every match.
+	searchChecks
+	// searchLikeOnly reads rows off a narrow index (a tab's status or owner
+	// index) and checks each with LIKE alone: those indexes hold far fewer
+	// rows than a common word matches, and gathering every match from
+	// request_search costs more than the LIKE (R4-8, PERF-01).
+	searchLikeOnly
+)
 
 // needsMeSQL is the "Needs me" tab's predicate: requests where the viewer owes
 // the next action. That is their own returned requests; requests they must
@@ -200,7 +231,16 @@ type RequestPage struct {
 	// Truncated reports that rows matching the filter are not in Requests —
 	// either later pages, or rows the cap dropped.
 	Truncated bool
+	// Capped reports that Total is a search count cut off past
+	// SearchCountCap: the search matches more rows than that, and the screen
+	// says "1,000+".
+	Capped bool
 }
+
+// SearchCountCap is how far a search's counts go (R4-8). Counting every match
+// of a common word reads every matching request, so a search count stops one
+// past the cap and the screen shows "1,000+" for it.
+const SearchCountCap = 1000
 
 // RequestPageOptions is RequestListOptions plus the offset a paged screen needs.
 // Offset lives here rather than on RequestListOptions because every existing
@@ -213,6 +253,10 @@ type RequestPageOptions struct {
 	// the default order (urgent first, then oldest). The approver's Decided tab
 	// uses it: a history is read from the latest decision back.
 	NewestFirst bool
+	// fewMatches says the filter was counted and matches at most
+	// SearchCountCap rows, so a search reads its matches off request_search
+	// and sorts them rather than walking the list order to find them.
+	fewMatches bool
 }
 
 // ListRequestsPage returns a window onto the matching requests together with the
@@ -222,26 +266,59 @@ func (s *Store) ListRequestsPage(ctx context.Context, opts RequestPageOptions) (
 	if err != nil {
 		return RequestPage{}, err
 	}
-	return s.requestPage(ctx, opts, total)
+	return s.requestPage(ctx, opts, total, false)
 }
 
 // requestPage reads the window opts asks for, given the total the filter
-// matches.
-func (s *Store) requestPage(ctx context.Context, opts RequestPageOptions, total int) (RequestPage, error) {
-	if opts.Offset < 0 {
-		opts.Offset = 0
-	}
-	rows, err := s.listRequestRows(ctx, opts)
-	if err != nil {
-		return RequestPage{}, err
-	}
-	page := RequestPage{Requests: rows, Total: total, Offset: opts.Offset}
+// matches; capped says total is a search count cut off past SearchCountCap.
+// An offset past the end (a stale or hand-edited URL) shows the last page.
+func (s *Store) requestPage(ctx context.Context, opts RequestPageOptions, total int, capped bool) (RequestPage, error) {
+	opts.Offset = max(opts.Offset, 0)
+	limit := 0
 	if opts.Limit != RequestsUnlimited {
-		page.Limit = effectiveRequestLimit(opts.Limit)
+		limit = effectiveRequestLimit(opts.Limit)
 	}
-	page.Truncated = opts.Offset+len(rows) < total
+	// A capped count knows no last page, and an offset past the end would
+	// walk every request to find nothing. So an offset past the cap is
+	// checked by counting the matches only as far as the offset: fewer than
+	// that is the exact total, and the page lands on the real last one. Past
+	// searchPageReach not even that is done; the page lands on the last one
+	// the count reached ("Showing 801–1,000 of 1,000+").
+	if capped && limit > 0 && opts.Offset > SearchCountCap {
+		if opts.Offset >= searchPageReach {
+			opts.Offset = (SearchCountCap - 1) / limit * limit
+		} else {
+			n, err := s.countUpTo(ctx, opts.RequestListOptions, searchCountRead(opts.RequestListOptions), opts.Offset+1)
+			if err != nil {
+				return RequestPage{}, err
+			}
+			if n <= opts.Offset {
+				total, capped = n, false
+			}
+		}
+	}
+	if limit > 0 && !capped && total > 0 && opts.Offset >= total {
+		opts.Offset = (total - 1) / limit * limit
+	}
+	opts.fewMatches = !capped && total <= SearchCountCap
+	var rows []Request
+	var err error
+	// Nothing matched, so there is nothing to read: a search that matches
+	// nothing would otherwise read every request to find that out again.
+	if total > 0 || capped {
+		if rows, err = s.listRequestRows(ctx, opts); err != nil {
+			return RequestPage{}, err
+		}
+	}
+	page := RequestPage{Requests: rows, Total: total, Offset: opts.Offset, Limit: limit, Capped: capped}
+	page.Truncated = opts.Offset+len(rows) < total ||
+		(capped && len(rows) == limit && opts.Offset+limit < searchPageReach)
 	return page, nil
 }
+
+// searchPageReach is how far a capped search pages: the offsets a stale
+// check counts up to (requestPage). The export has every row.
+const searchPageReach = 10 * SearchCountCap
 
 // ListRequests returns the matching rows and nothing about what it left out. A
 // caller that renders a list, or exports one, wants ListRequestsPage instead;
@@ -264,7 +341,11 @@ func effectiveRequestLimit(limit int) int {
 // and the window starting Offset rows in, capped at the effective limit (or
 // uncapped for RequestsUnlimited).
 func requestListQuery(opts RequestPageOptions) (string, []any) {
-	clause, args := requestWhere(opts.RequestListOptions, true)
+	read := searchChecks
+	if opts.fewMatches {
+		read = searchDrives
+	}
+	clause, args := requestWhere(opts.RequestListOptions, read)
 	// Urgent first, then oldest first, so the request kept waiting longest is
 	// at the top. Timestamps are only to the second, so id breaks ties in
 	// arrival order. idx_requests_list_order (migration v23) holds exactly this
@@ -310,10 +391,10 @@ func (s *Store) listRequestRows(ctx context.Context, opts RequestPageOptions) ([
 	return out, rows.Err()
 }
 
-// CountRequests counts the requests the filter matches, ignoring Limit. Only
-// the search reads the requester's and vendor's names, so the joins are made
-// only when there is a search: without one, the count is read from the
-// payment_requests indexes alone.
+// CountRequests counts the requests the filter matches, ignoring Limit. It
+// joins nothing: the search matches names in their own tables (requestWhere),
+// and without a search the count is read from the payment_requests indexes
+// alone.
 func (s *Store) CountRequests(ctx context.Context, opts RequestListOptions) (int, error) {
 	q, args := requestCountQuery(opts)
 	var n int
@@ -323,14 +404,48 @@ func (s *Store) CountRequests(ctx context.Context, opts RequestListOptions) (int
 
 // requestCountQuery builds CountRequests' query for opts.
 func requestCountQuery(opts RequestListOptions) (string, []any) {
-	clause, args := requestWhere(opts, false)
-	q := `SELECT COUNT(*) FROM payment_requests r`
-	if escapeLike(opts.Query) != "" {
-		q += `
- JOIN users ru ON ru.id=r.requester_id
- LEFT JOIN vendors v ON v.id=r.vendor_id`
+	from, args := requestCountFrom(opts, searchDrives)
+	return `SELECT COUNT(*)` + from, args
+}
+
+// requestCountFrom is the FROM and WHERE of a count of opts' requests.
+// read is requestWhere's.
+func requestCountFrom(opts RequestListOptions, read searchRead) (string, []any) {
+	clause, args := requestWhere(opts, read)
+	return ` FROM payment_requests r` + clause, args
+}
+
+// searchCount counts opts' requests up to one past SearchCountCap, reading
+// no further. read is requestWhere's.
+func (s *Store) searchCount(ctx context.Context, opts RequestListOptions, read searchRead) (int, error) {
+	return s.countUpTo(ctx, opts, read, SearchCountCap+1)
+}
+
+// searchCountRead is how a count of opts' search reads its rows: off the
+// status or owner index with LIKE alone when the filter keeps an open status
+// or the Needs me tab, which hold few requests; otherwise off request_search.
+func searchCountRead(opts RequestListOptions) searchRead {
+	statuses := opts.Statuses
+	if len(statuses) == 0 {
+		if opts.Bucket == "needs-me" {
+			return searchLikeOnly
+		}
+		statuses = requestBuckets[opts.Bucket]
 	}
-	return q + clause, args
+	for _, st := range statuses {
+		if !slices.Contains(requestBuckets["closed"], st) {
+			return searchLikeOnly
+		}
+	}
+	return searchDrives
+}
+
+// countUpTo counts opts' requests up to most, reading no further.
+func (s *Store) countUpTo(ctx context.Context, opts RequestListOptions, read searchRead, most int) (int, error) {
+	from, args := requestCountFrom(opts, read)
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT 1`+from+` LIMIT ?)`, append(args, most)...).Scan(&n)
+	return n, err
 }
 
 // RequestTabCounts counts the requests behind each tab of the /requests list
@@ -338,34 +453,79 @@ func requestCountQuery(opts RequestListOptions) (string, []any) {
 // tab's predicate is the one requestWhere applies to that tab's list, so a
 // count always equals its list.
 //
-// A search reads every row in scope, so with one the tabs are counted in one
-// pass rather than reading the rows once per tab (R2-25). Without one, each
-// tab's count is read off an index, which on 150,000 requests is about three
-// times quicker than evaluating every tab's predicate on every row.
+// Without a search, each tab's count is read off an index, which on 150,000
+// requests is about three times quicker than evaluating every tab's
+// predicate on every row. A search's counts stop past SearchCountCap
+// (searchTabCounts), and only a few run at once (heavyRead).
 func (s *Store) RequestTabCounts(ctx context.Context, opts RequestListOptions) (map[string]int, error) {
 	if escapeLike(opts.Query) == "" {
-		counts := map[string]int{}
-		for _, tab := range []string{"open", "needs-me", "closed", "all"} {
-			counted := opts
-			counted.Bucket, counted.Status, counted.Statuses = tab, "", nil
-			n, err := s.CountRequests(ctx, counted)
-			if err != nil {
-				return nil, err
-			}
-			counts[tab] = n
-		}
-		return counts, nil
+		return s.requestTabCounts(ctx, opts)
 	}
-	q, args := requestTabCountQuery(opts)
-	var all, open, closed, needsMe int
-	if err := s.db.QueryRowContext(ctx, q, args...).Scan(&all, &open, &closed, &needsMe); err != nil {
+	release, err := s.heavyRead(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return map[string]int{"all": all, "open": open, "closed": closed, "needs-me": needsMe}, nil
+	defer release()
+	return s.searchTabCounts(ctx, opts)
 }
 
-// requestTabCountQuery builds RequestTabCounts' query: opts' filters with no
-// tab or status, and a sum per tab.
+// requestTabCounts is RequestTabCounts without a search: each tab counted in
+// full off its index.
+func (s *Store) requestTabCounts(ctx context.Context, opts RequestListOptions) (map[string]int, error) {
+	counts := map[string]int{}
+	for _, tab := range []string{"open", "needs-me", "closed", "all"} {
+		counted := opts
+		counted.Bucket, counted.Status, counted.Statuses = tab, "", nil
+		n, err := s.CountRequests(ctx, counted)
+		if err != nil {
+			return nil, err
+		}
+		counts[tab] = n
+	}
+	return counts, nil
+}
+
+// searchTabCounts is RequestTabCounts with a search (R4-8, PERF-01). Counting
+// every match of a common word reads every matching request, so the All tab
+// is counted only up to one past SearchCountCap. When the search matches no
+// more than that, the tabs are counted exactly in one pass over those few
+// matches (R2-25). Otherwise each tab is counted up to the cap on its own:
+// Open and Needs me off their own indexes with LIKE alone, since they hold far
+// fewer rows than the search matches, and Closed, which holds most requests,
+// off request_search, where it soon reaches the cap.
+func (s *Store) searchTabCounts(ctx context.Context, opts RequestListOptions) (map[string]int, error) {
+	opts.Bucket, opts.Status, opts.Statuses = "all", "", nil
+	all, err := s.searchCount(ctx, opts, searchDrives)
+	if err != nil {
+		return nil, err
+	}
+	if all == 0 {
+		return map[string]int{"all": 0, "open": 0, "closed": 0, "needs-me": 0}, nil
+	}
+	if all <= SearchCountCap {
+		q, args := requestTabCountQuery(opts)
+		var open, closed, needsMe int
+		if err := s.db.QueryRowContext(ctx, q, args...).Scan(&all, &open, &closed, &needsMe); err != nil {
+			return nil, err
+		}
+		return map[string]int{"all": all, "open": open, "closed": closed, "needs-me": needsMe}, nil
+	}
+	counts := map[string]int{"all": all}
+	for _, tab := range []struct {
+		key  string
+		read searchRead
+	}{{"open", searchLikeOnly}, {"needs-me", searchLikeOnly}, {"closed", searchDrives}} {
+		counted := opts
+		counted.Bucket = tab.key
+		if counts[tab.key], err = s.searchCount(ctx, counted, tab.read); err != nil {
+			return nil, err
+		}
+	}
+	return counts, nil
+}
+
+// requestTabCountQuery builds the one-pass count of every tab: opts' filters
+// with no tab or status, and a sum per tab.
 func requestTabCountQuery(opts RequestListOptions) (string, []any) {
 	opts.Bucket, opts.Status, opts.Statuses = "all", "", nil
 	count, whereArgs := requestCountQuery(opts)
@@ -388,29 +548,44 @@ func requestTabCountQuery(opts RequestListOptions) (string, []any) {
 // /requests tabs: the page plus RequestTabCounts. The page's total is its own
 // tab's count, so the filter is counted once rather than once more for the
 // page; only a status filter, which narrows the page but not the tabs, is
-// counted on its own.
+// counted on its own. With a search, every count stops past SearchCountCap
+// and the page says so (RequestPage.Capped).
 func (s *Store) ListRequestsWithTabCounts(ctx context.Context, opts RequestPageOptions) (RequestPage, map[string]int, error) {
-	counts, err := s.RequestTabCounts(ctx, opts.RequestListOptions)
+	searched := escapeLike(opts.Query) != ""
+	tabCounts, count := s.requestTabCounts, s.CountRequests
+	if searched {
+		release, err := s.heavyRead(ctx)
+		if err != nil {
+			return RequestPage{}, nil, err
+		}
+		defer release()
+		tabCounts = s.searchTabCounts
+		count = func(ctx context.Context, opts RequestListOptions) (int, error) {
+			return s.searchCount(ctx, opts, searchCountRead(opts))
+		}
+	}
+	counts, err := tabCounts(ctx, opts.RequestListOptions)
 	if err != nil {
 		return RequestPage{}, nil, err
 	}
 	total, ok := counts[opts.Bucket]
 	if !ok || len(opts.Statuses) > 0 || (opts.Status != "" && opts.Status != "all") {
-		if total, err = s.CountRequests(ctx, opts.RequestListOptions); err != nil {
+		if total, err = count(ctx, opts.RequestListOptions); err != nil {
 			return RequestPage{}, nil, err
 		}
 	}
-	page, err := s.requestPage(ctx, opts, total)
+	page, err := s.requestPage(ctx, opts, total, searched && total > SearchCountCap)
 	return page, counts, err
 }
 
 // EachRequest calls fn with every request the filter matches, in list order
 // and with no cap, reading them one at a time: an export streams them to the
-// response instead of holding the whole list in memory (R2-26). It stops at
-// fn's first error and returns it.
-func (s *Store) EachRequest(ctx context.Context, opts RequestListOptions, fn func(Request) error) error {
-	opts.Limit = RequestsUnlimited
-	q, args := requestListQuery(RequestPageOptions{RequestListOptions: opts})
+// response instead of holding the whole list in memory (R2-26). The order is
+// the screen's: opts.NewestFirst as the screen sets it; opts.Offset is
+// ignored. It stops at fn's first error and returns it.
+func (s *Store) EachRequest(ctx context.Context, opts RequestPageOptions, fn func(Request) error) error {
+	opts.Limit, opts.Offset = RequestsUnlimited, 0
+	q, args := requestListQuery(opts)
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return err
@@ -514,7 +689,7 @@ func duplicateInvoicesQuery(in RequestInput, excludeID int64, opts RequestListOp
 	if !ok {
 		return "", nil
 	}
-	clause, args := requestWhere(RequestListOptions{Scope: opts.Scope, ViewerID: opts.ViewerID}, false)
+	clause, args := requestWhere(RequestListOptions{Scope: opts.Scope, ViewerID: opts.ViewerID}, searchDrives)
 	return requestSelect + clause + ` AND ` + dup + ` ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
 		append(append(args, dupArgs...), duplicateInvoicesLimit)
 }

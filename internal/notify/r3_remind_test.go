@@ -90,6 +90,8 @@ func TestRemindDailyRepeatDoesNotSlipAnHour(t *testing.T) {
 	if n := inAppCount(t, st, manager, EventReminderPending); n != 1 {
 		t.Fatalf("reminders over the first 23 hourly passes = %d, want 1", n)
 	}
+	// Read, so the repeat adds a row rather than replacing an unread one (R4-6).
+	must(t, st.MarkAllNotificationsRead(ctx, manager, t0))
 	must(t, svc.RunReminders(ctx, t0.Add(24*time.Hour-200*time.Microsecond)))
 	if n := inAppCount(t, st, manager, EventReminderPending); n != 2 {
 		t.Fatalf("reminders after the 24th tick = %d, want 2", n)

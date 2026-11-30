@@ -408,7 +408,7 @@ func (s *appTestServer) seedRecoverableRequest(seq int, requesterID, managerID i
 		"number": requestNumber(seq), "status": "approved", "treatment": "recoverable", "type": "recoverable",
 		"recoverable_category": code, "recoverable_category_id": categoryIDByCode(s.t, s, code),
 		"amount": amount, "purpose": "Inter-corporate deposit", "short_title": "ICD",
-		"counterparty": counterparty, "expected_return_date": "2027-03-31", "repayment_notes": "Refundable on maturity",
+		"counterparty": counterparty, "expected_return_date": r4TextReturnDate, "repayment_notes": "Refundable on maturity",
 		"requester_id": requesterID, "manager_id": managerID,
 		"approved_amount": amount, "approved_by": managerID, "approved_at": sqlNow, "submitted_at": sqlNow,
 	})
@@ -422,7 +422,7 @@ func (s *appTestServer) seedHeadlessRecoverable(seq int, requesterID, managerID,
 		"number": requestNumber(seq), "status": "approved", "treatment": "recoverable", "type": "employee_advance",
 		"recoverable_category": "emd", "recoverable_category_id": sqlExpr("(SELECT id FROM recoverable_categories WHERE code='emd')"),
 		"project_id": projectID, "amount": amount, "purpose": "Tender deposit", "short_title": "EMD",
-		"counterparty": "Ridge Metro", "expected_return_date": "2027-03-31", "repayment_notes": "Refundable on award",
+		"counterparty": "Ridge Metro", "expected_return_date": r4TextReturnDate, "repayment_notes": "Refundable on award",
 		"requester_id": requesterID, "manager_id": managerID,
 		"approved_amount": amount, "approved_by": managerID, "approved_at": sqlNow, "submitted_at": sqlNow,
 	})
@@ -440,7 +440,9 @@ func seedRecoverable(t *testing.T, s *appTestServer, headID int64, number, code,
 		"recoverable_category": code, "recoverable_category_id": categoryIDByCode(t, s, code),
 		"head_id": headID, "amount": amount, "purpose": "Inter-corporate deposit", "counterparty": counterparty,
 		"expected_return_date": expectedReturn, "repayment_notes": "Recover on maturity",
-		"requester_id": admin.ID, "manager_id": admin.ID,
+		// Raised by a stand-in, so the administrator may record its recoveries
+		// (ruling R4-1: nobody records a recovery on a request they raised).
+		"requester_id": s.accountsR3Raiser(), "manager_id": admin.ID,
 		"approved_amount": amount, "approved_by": admin.ID, "approved_at": sqlNow, "submitted_at": sqlNow,
 	})
 	if paidOn != "" {

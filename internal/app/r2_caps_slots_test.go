@@ -12,7 +12,7 @@ import (
 )
 
 // Decoding and re-encoding run outside uploadMu, but at most two at a time
-// (decodeSlots), so at most two 16-megapixel images are in memory at once.
+// (decodeSlots), so at most two 50-megapixel images are in memory at once.
 // With both slots taken, three uploads wait rather than fail; once the slots
 // are free all three succeed.
 func TestR2CapsImageDecodesAreBoundedAndWait(t *testing.T) {

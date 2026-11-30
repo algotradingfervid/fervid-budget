@@ -44,6 +44,9 @@ type NotificationFilter struct {
 	UserID int64
 	Scope  string
 	Limit  int
+	// Offset is how many of the newest matching rows to skip. One past the
+	// end shows the last page (see ListNotificationsPage).
+	Offset int
 }
 
 // NotificationCounts are the numbers on the centre's filter strip.
@@ -75,6 +78,13 @@ func notificationKind(event string) string {
 
 // AddNotification stores a notification for in.UserID and returns its id. Kind
 // is derived from the event unless in.Kind is set.
+//
+// A reminder about a request replaces the recipient's unread reminders of the
+// same event about the same request (R4-6), in the same transaction, so a
+// request that waits for weeks leaves one unread row, not one a day. A
+// reminder they have read stays in their list. Each replaced row leaves a
+// tombstone (notification_replaced), so a link to it on a page opened earlier
+// can say it was replaced rather than answer 404.
 func (s *Store) AddNotification(ctx context.Context, in Notification) (int64, error) {
 	if in.UserID == 0 {
 		return 0, fmt.Errorf("%w: a notification needs a recipient", ErrValidation)
@@ -86,12 +96,108 @@ func (s *Store) AddNotification(ctx context.Context, in Notification) (int64, er
 	if kind == "" {
 		kind = notificationKind(in.Event)
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO notifications(user_id,event,kind,request_id,title,body,href)
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `INSERT INTO notifications(user_id,event,kind,request_id,title,body,href)
 		VALUES(?,?,?,?,?,?,?)`, in.UserID, in.Event, kind, in.RequestID, in.Title, in.Body, in.Href)
 	if err != nil {
 		return 0, classify(err)
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	// The new row is written first, so the twins deleted below are never the
+	// newest row and their ids are not handed out again.
+	if kind == "reminder" && in.RequestID != nil {
+		const twins = ` FROM notifications WHERE request_id=? AND user_id=? AND event=? AND read_at IS NULL AND id<>?`
+		args := []any{*in.RequestID, in.UserID, in.Event, id}
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO notification_replaced(id,user_id) SELECT id,user_id`+twins, args...); err != nil {
+			return 0, classify(err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE`+twins, args...); err != nil {
+			return 0, classify(err)
+		}
+	}
+	return id, tx.Commit()
+}
+
+// NotificationReplaced reports whether notification id was userID's and was
+// replaced by a newer reminder. Another user's id answers false, as does an
+// id that never existed, so the caller cannot tell them apart.
+func (s *Store) NotificationReplaced(ctx context.Context, userID, id int64) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notification_replaced WHERE id=? AND user_id=?`, id, userID).Scan(&n)
+	return n > 0, err
+}
+
+const (
+	// notificationRetention is how long a read notification is kept (R4-6).
+	// Unread ones are kept however old they are.
+	notificationRetention = 180 * 24 * time.Hour
+	// replacedRetention is how long a replaced reminder's tombstone is kept:
+	// long enough for any page that still links to it.
+	replacedRetention = 30 * 24 * time.Hour
+	// pruneBatch is how many rows one cleanup transaction deletes, so the
+	// write lock is never held for long.
+	pruneBatch = 1000
+)
+
+// pruneReadNotificationsSQL and pruneReplacedSQL delete one batch each, read
+// through idx_notifications_read_created and idx_notification_replaced_at.
+const (
+	pruneReadNotificationsSQL = `DELETE FROM notifications WHERE id IN
+		(SELECT id FROM notifications WHERE read_at IS NOT NULL AND created_at < ? LIMIT ?)`
+	pruneReplacedSQL = `DELETE FROM notification_replaced WHERE id IN
+		(SELECT id FROM notification_replaced WHERE replaced_at < ? LIMIT ?)`
+)
+
+// PruneReadNotifications deletes the read notifications created more than
+// notificationRetention before now, and the replaced-reminder tombstones
+// older than replacedRetention, pruneBatch rows per transaction, and returns
+// how many notifications it deleted. The daily cleanup job calls it. The
+// timestamps are CURRENT_TIMESTAMP text, so the cutoffs are written the same
+// way.
+func (s *Store) PruneReadNotifications(ctx context.Context, now time.Time) (int64, error) {
+	n, err := s.pruneInBatches(ctx, pruneReadNotificationsSQL, now.UTC().Add(-notificationRetention).Format(time.DateTime))
+	if err != nil {
+		return n, err
+	}
+	_, err = s.pruneInBatches(ctx, pruneReplacedSQL, now.UTC().Add(-replacedRetention).Format(time.DateTime))
+	return n, err
+}
+
+// pruneInBatches runs the one-batch delete query, each in its own write
+// transaction, until a batch deletes fewer than pruneBatch rows, and returns
+// the total deleted.
+func (s *Store) pruneInBatches(ctx context.Context, query, cutoff string) (int64, error) {
+	var total int64
+	for {
+		tx, err := s.beginWriteTx(ctx)
+		if err != nil {
+			return total, err
+		}
+		res, err := tx.ExecContext(ctx, query, cutoff, pruneBatch)
+		if err != nil {
+			tx.Rollback()
+			return total, classify(err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			tx.Rollback()
+			return total, err
+		}
+		if err := tx.Commit(); err != nil {
+			return total, err
+		}
+		total += n
+		if n < pruneBatch {
+			return total, nil
+		}
+	}
 }
 
 // notificationSelect reads the columns scanNotification expects.
@@ -108,9 +214,10 @@ type NotificationPage struct {
 	// is exactly the matching NotificationCounts field, so the number on the
 	// filter strip and the rows beneath it cannot disagree.
 	Total int
-	// Limit as it was applied.
-	Limit int
-	// Truncated reports that rows matching the filter are not in Notifications.
+	// Limit and Offset as they were applied.
+	Limit  int
+	Offset int
+	// Truncated reports that older rows matching the filter follow this page.
 	Truncated bool
 }
 
@@ -129,8 +236,10 @@ func notificationScopeWhere(scope string) string {
 }
 
 // ListNotificationsPage returns up to f.Limit notifications for the filter
-// (defaultNotificationLimit when unset), newest first, plus the total that
-// match, so the screen can say when the list is cut off.
+// (defaultNotificationLimit when unset), newest first, starting f.Offset rows
+// in, plus the total that match, so the screen can say when the list is cut
+// off. An offset at or past the end (a stale link after rows were read and
+// pruned) shows the last page rather than an empty one (QUA-06).
 func (s *Store) ListNotificationsPage(ctx context.Context, f NotificationFilter) (NotificationPage, error) {
 	visible, visibleArgs, err := s.notificationVisibility(ctx, f.UserID)
 	if err != nil {
@@ -149,10 +258,14 @@ func (s *Store) ListNotificationsPage(ctx context.Context, f NotificationFilter)
 		limit = defaultNotificationLimit
 	}
 	page.Limit = limit
+	page.Offset = max(f.Offset, 0)
+	if page.Total > 0 && page.Offset >= page.Total {
+		page.Offset = (page.Total - 1) / limit * limit
+	}
 
 	// CURRENT_TIMESTAMP is second-resolution, so a burst written in one request
 	// shares a timestamp; id is the tie-break that keeps the order stable.
-	rows, err := s.db.QueryContext(ctx, notificationSelect+where+` ORDER BY created_at DESC, id DESC LIMIT ?`, append(args, limit)...)
+	rows, err := s.db.QueryContext(ctx, notificationSelect+where+` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, append(args, limit, page.Offset)...)
 	if err != nil {
 		return NotificationPage{}, err
 	}
@@ -167,7 +280,7 @@ func (s *Store) ListNotificationsPage(ctx context.Context, f NotificationFilter)
 	if err := rows.Err(); err != nil {
 		return NotificationPage{}, err
 	}
-	page.Truncated = len(page.Notifications) < page.Total
+	page.Truncated = page.Offset+len(page.Notifications) < page.Total
 	return page, nil
 }
 

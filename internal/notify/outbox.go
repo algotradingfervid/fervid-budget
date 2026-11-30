@@ -27,6 +27,15 @@ const (
 	maxMailAttempts = 10
 	firstRetryDelay = time.Minute
 	maxRetryDelay   = time.Hour
+	// mailPassBatch is how many emails a pass claims before it looks again
+	// for mail queued since it started (ruling R4-6), so a password reset or
+	// urgent email asked for during a long burst is claimed within that many
+	// sends rather than at the end of the burst.
+	mailPassBatch = 100
+	// normalMailEvery is how often a claim takes the oldest due normal email
+	// even while priority mail waits: one claim in five (ruling R4-6), so a
+	// stream of urgent mail cannot starve the rest.
+	normalMailEvery = 5
 )
 
 // retryDelay is the wait after the failures-th failed send: one minute,
@@ -156,13 +165,17 @@ func stamp(t *time.Time) string {
 // may be: its request has left the state it was queued for (or is gone), or
 // it is a reset email whose link has expired or been replaced (ruling R3-17).
 // A reset email without a token hash cannot be checked, so it is dropped too.
-func (s *Service) staleReason(ctx context.Context, m store.OutboxMail, now time.Time) (string, error) {
+// A reminder digest is rewritten in m to list only its live requests.
+func (s *Service) staleReason(ctx context.Context, m *store.OutboxMail, now time.Time) (string, error) {
 	if m.Event == store.MailEventPasswordReset {
 		live, err := s.st.ValidPasswordReset(ctx, m.TokenHash, now)
 		if err != nil || live {
 			return "", err
 		}
 		return "Not sent: its reset link had expired or been replaced by a newer one.", nil
+	}
+	if m.Event == mailEventReminderDigest {
+		return s.digestStaleReason(ctx, m)
 	}
 	if m.RequestState == "" {
 		return "", nil
@@ -205,13 +218,17 @@ func (s *Service) QueueResetMail(ctx context.Context, tokenHash string, msg Mess
 
 // DeliverQueuedMail first queues again any email a crashed process left
 // claimed and prunes old sent and failed emails, then claims and sends every
-// queued email due at now, one at a time. An email gone stale (staleReason)
-// is dropped unsent. Each result is recorded on that email alone: dropped,
-// sent, or failed and due again after retryDelay, or failed for good after
-// maxMailAttempts. The failures are returned together once the
-// pass is over. If ctx ends mid-send, that email is released back to the
-// queue with the attempt not counted, and the pass stops; so does a failure to
-// record a result.
+// queued email due at now, one at a time, password resets and urgent mail
+// first except that every normalMailEvery-th claim takes the oldest normal
+// email (claim). Every mailPassBatch claims it looks again,
+// counting as due what was queued up to that moment, so priority mail queued
+// mid-pass is sent next (ruling R4-6). An email gone stale (staleReason) is
+// dropped unsent. Each result is recorded on that email alone: dropped, sent,
+// or failed and due again retryDelay after the failure (never earlier than
+// the pass's own clock allows), or failed for good after maxMailAttempts. The
+// failures are returned together once the pass is over. If ctx ends mid-send,
+// that email is released back to the queue with the attempt not counted, and
+// the pass stops; so does a failure to record a result.
 func (s *Service) DeliverQueuedMail(ctx context.Context, now time.Time) error {
 	// A result is recorded even when shutdown arrives just after the send, so
 	// a delivered email is not sent a second time after the restart.
@@ -223,18 +240,19 @@ func (s *Service) DeliverQueuedMail(ctx context.Context, now time.Time) error {
 	if err := s.st.PruneMail(ctx, now); err != nil {
 		failures = append(failures, err)
 	}
-	for {
-		// The claim is stamped with the real time, not the pass start: late
-		// in a long pass, the pass start would already look stale to another
-		// process's RequeueStaleMail.
-		m, ok, err := s.st.ClaimNextMail(ctx, now, time.Now().UTC())
+	due := now
+	for claims := 1; ; claims++ {
+		if claims > 1 && claims%mailPassBatch == 1 {
+			due = notBefore(time.Now().UTC(), due)
+		}
+		m, ok, err := s.claim(ctx, due, claims%normalMailEvery == 0)
 		if err != nil {
 			return errors.Join(append(failures, err)...)
 		}
 		if !ok {
 			return errors.Join(failures...)
 		}
-		reason, err := s.staleReason(ctx, m, now)
+		reason, err := s.staleReason(ctx, &m, now)
 		if err != nil { // not checked, so not sent: it waits for the next pass
 			return errors.Join(append(failures, err, s.st.ReleaseMail(record, m))...)
 		}
@@ -256,12 +274,37 @@ func (s *Service) DeliverQueuedMail(ctx context.Context, now time.Time) error {
 		}
 		attempt := m.Attempts + 1
 		giveUp := attempt >= maxMailAttempts
-		if err := s.st.MarkMailAttemptFailed(record, m, now, now.Add(retryDelay(attempt)), giveUp, sendErr.Error()); err != nil {
+		// Measured from the failure, not the pass start: a later batch of a
+		// long pass must not find it due again at once.
+		next := notBefore(time.Now().UTC(), due).Add(retryDelay(attempt))
+		if err := s.st.MarkMailAttemptFailed(record, m, now, next, giveUp, sendErr.Error()); err != nil {
 			return errors.Join(append(failures, sendErr, err)...)
 		}
 		failures = append(failures, fmt.Errorf("email %d (%s, request %d), attempt %d of %d, gave up=%v: %w",
 			m.ID, m.Event, m.RequestID, attempt, maxMailAttempts, giveUp, sendErr))
 	}
+}
+
+// claim claims the next email due at due: priority mail first, or, when
+// normal is set, the oldest normal email if one is due. The claim is stamped
+// with the real time, not the pass start: late in a long pass, the pass start
+// would already look stale to another process's RequeueStaleMail.
+func (s *Service) claim(ctx context.Context, due time.Time, normal bool) (store.OutboxMail, bool, error) {
+	if normal {
+		m, ok, err := s.st.ClaimNextNormalMail(ctx, due, time.Now().UTC())
+		if err != nil || ok {
+			return m, ok, err
+		}
+	}
+	return s.st.ClaimNextMail(ctx, due, time.Now().UTC())
+}
+
+// notBefore is t, or floor when t is earlier.
+func notBefore(t, floor time.Time) time.Time {
+	if t.Before(floor) {
+		return floor
+	}
+	return t
 }
 
 // MailWorker delivers queued email until ctx is cancelled: once at start (so

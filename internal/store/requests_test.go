@@ -319,7 +319,7 @@ func TestEmployeeAdvancePayeeIsForcedAndADepositPayeeIsFree(t *testing.T) {
 	advance, err := s.CreateRequest(ctx, req, RequestInput{
 		Treatment: "recoverable", Type: "employee_advance", ShortTitle: "Site float",
 		RecoverableCategory: "employee_advance", Amount: 2500000, Purpose: "site float",
-		AdvanceReason: "float", ExpectedReturnDate: "2027-03-31", RepaymentNotes: "against bills",
+		AdvanceReason: "float", ExpectedReturnDate: r4TextReturnDate, RepaymentNotes: "against bills",
 		ManagerID: mgr.ID, VendorID: vendorID, VendorPayee: "Somebody Else",
 	})
 	if err != nil {
@@ -337,7 +337,7 @@ func TestEmployeeAdvancePayeeIsForcedAndADepositPayeeIsFree(t *testing.T) {
 		Treatment: "recoverable", Type: "recoverable", ShortTitle: "ICD to Meridian",
 		RecoverableCategory: "icd", Counterparty: "Meridian Holdings Pvt Ltd", Amount: 100000000,
 		Purpose: "inter-corporate deposit", VendorPayee: "Meridian Holdings Pvt Ltd",
-		ExpectedReturnDate: "2027-03-31", RepaymentNotes: "returned at maturity with interest",
+		ExpectedReturnDate: r4TextReturnDate, RepaymentNotes: "returned at maturity with interest",
 		ManagerID: mgr.ID, VendorID: vendorID,
 	})
 	if err != nil {
@@ -361,7 +361,7 @@ func TestEmployeeAdvancePayeeIsForcedAndADepositPayeeIsFree(t *testing.T) {
 	if _, err := s.CreateRequest(ctx, req, RequestInput{
 		Treatment: "recoverable", Type: "employee_advance", ShortTitle: "EMD as an advance",
 		RecoverableCategory: "emd", ProjectID: 1, Amount: 25000000, Purpose: "tender",
-		AdvanceReason: "tender", ExpectedReturnDate: "2027-03-31", RepaymentNotes: "on award",
+		AdvanceReason: "tender", ExpectedReturnDate: r4TextReturnDate, RepaymentNotes: "on award",
 		ManagerID: mgr.ID,
 	}); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "Employee advance category") {
 		t.Fatalf("an EMD raised as an employee advance was not refused for its category: %v", err)
@@ -1918,7 +1918,7 @@ func TestColumnsAShapeDoesNotOwnAreCleared(t *testing.T) {
 		ShortTitle: "Switchgear", ProjectID: 1, HeadID: headID, VendorID: vendorID, Amount: 100000,
 		Purpose: "panels", InvoiceNo: "SE/1", InvoiceDate: "2026-07-18", ManagerID: mgr.ID,
 		RecoverableCategory: "emd", Counterparty: "Shadow Counterparty",
-		ExpectedReturnDate: "2027-03-31", RepaymentNotes: "Terms that do not belong here."})
+		ExpectedReturnDate: r4TextReturnDate, RepaymentNotes: "Terms that do not belong here."})
 	if err != nil {
 		t.Fatalf("CreateRequest: %v", err)
 	}

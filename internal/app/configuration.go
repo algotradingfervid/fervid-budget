@@ -238,12 +238,19 @@ func (a *App) recoverableCategorySave(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrValidation):
 		a.renderConfigurationDraft(w, r, http.StatusBadRequest, friendly(err), draft)
 		return
+	case errors.Is(err, store.ErrNotFound):
+		a.renderConfiguration(w, r, http.StatusNotFound, recoverableCategoryGone)
+		return
 	case err != nil:
 		a.respondStoreError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/configuration", http.StatusSeeOther)
 }
+
+// recoverableCategoryGone answers a save or delete of a category another
+// admin has deleted since the page was opened (ADM-08).
+const recoverableCategoryGone = "That recoverable category no longer exists. It may have been deleted by someone else."
 
 // recoverableCategoryDelete deletes a category. If requests still use it the
 // store refuses with the count, and the Configuration screen is shown again
@@ -253,6 +260,10 @@ func (a *App) recoverableCategoryDelete(w http.ResponseWriter, r *http.Request) 
 	if err := a.st.DeleteRecoverableCategory(r.Context(), auth.CurrentUser(r), pathID(r)); err != nil {
 		if errors.Is(err, store.ErrForbidden) {
 			a.renderConfiguration(w, r, storeErrorStatus(err), friendly(err))
+			return
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			a.renderConfiguration(w, r, http.StatusNotFound, recoverableCategoryGone)
 			return
 		}
 		a.respondStoreError(w, r, err)

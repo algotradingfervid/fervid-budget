@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -55,9 +56,23 @@ func TestR2JobsTwoProcessesRemindEachRequestOnce(t *testing.T) {
 	wg.Wait()
 	must(t, errors.Join(errs...))
 
-	inApp, queued, audits := r2JobsCounts(t, st1, manager, EventReminderPending)
-	if inApp != n || queued != n || audits != n {
-		t.Fatalf("want exactly %d of each (one reminder per request); got in-app=%d emails=%d audits=%d", n, inApp, queued, audits)
+	// The audits count carries the proof. A second reminder about the same
+	// request would now replace the first unread in-app row (R4-6), so the
+	// in-app count alone can no longer show a double send; every send still
+	// writes its own 'remind' history row, so a double send shows as more
+	// than n audits.
+	inApp, _, audits := r2JobsCounts(t, st1, manager, EventReminderPending)
+	if inApp != n || audits != n {
+		t.Fatalf("want exactly %d of each (one reminder per request); got in-app=%d audits=%d", n, inApp, audits)
+	}
+	// R4-6: each pass emails the approver one digest, so the emails are
+	// checked by what they list: every request exactly once across both.
+	var listed string
+	must(t, st1.DB().QueryRow(`SELECT COALESCE(GROUP_CONCAT(subject || ' ' || body, ' '),'') FROM mail_outbox`).Scan(&listed))
+	for i := 0; i < n; i++ {
+		if c := strings.Count(listed, fmt.Sprintf("PR-2026-%06d", 9000+i)); c != 1 {
+			t.Fatalf("PR-2026-%06d is listed in %d emails, want 1", 9000+i, c)
+		}
 	}
 }
 
@@ -79,6 +94,8 @@ func TestR2JobsClaimStillAllowsTheRepeatReminder(t *testing.T) {
 	if inApp, _, _ := r2JobsCounts(t, st, manager, EventReminderPending); inApp != 1 {
 		t.Fatalf("in-app reminders within the repeat wait = %d, want 1", inApp)
 	}
+	// Read, so the repeat adds a row rather than replacing an unread one (R4-6).
+	must(t, st.MarkAllNotificationsRead(ctx, manager, now))
 	must(t, svc.RunReminders(ctx, now.AddDate(0, 0, 1)))
 	if inApp, _, audits := r2JobsCounts(t, st, manager, EventReminderPending); inApp != 2 || audits != 2 {
 		t.Fatalf("after the repeat wait: in-app=%d audits=%d, want 2 and 2", inApp, audits)

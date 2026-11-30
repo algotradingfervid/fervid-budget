@@ -3,12 +3,15 @@ package app
 // Handing a pending request's approval on to a different approver.
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/notify"
+	"fervidbudget/internal/store"
 )
 
 // requestReassignApprover hands a pending request to a different approver,
@@ -18,8 +21,15 @@ import (
 // request scope. mayReassignApprover then allows only the request's own
 // approver, or a holder of user:edit rescuing a request whose approver cannot
 // act; otherwise any manager could take another manager's request and approve
-// it themselves. The store also refuses reassigning a request to yourself or
-// to its own requester. The new approver is notified.
+// it themselves. A target and a reason are required, and the store refuses
+// reassigning a request to yourself, to its own requester, or to anyone who
+// handled its payment (ruling R4-1); each refusal draws the page again with the
+// sheet open and the reason kept. The new approver is notified.
+//
+// The caller then lands on Approvals with a notice saying where the request
+// went, since an approver whose request scope is "assigned" can no longer
+// open it. Without approval:approve, Approvals is closed to them, so they go
+// back to the request.
 func (a *App) requestReassignApprover(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
 	req, ok := a.loadViewableRequest(w, r)
@@ -32,25 +42,74 @@ func (a *App) requestReassignApprover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	to := parseID(r.FormValue("manager_id"))
-	if to == 0 {
-		a.respondError(w, r, http.StatusBadRequest, "Choose the approver this request should go to.", nil)
-		return
+	var err error
+	switch {
+	case to == 0:
+		err = fmt.Errorf("%w: choose the approver this request should go to", store.ErrValidation)
+	case strings.TrimSpace(r.FormValue("reason")) == "":
+		err = fmt.Errorf("%w: give a reason for the reassignment", store.ErrValidation)
+	default:
+		// The store checks again, inside its write transaction, that the caller
+		// is still the request's approver, unless the caller holds user:edit.
+		err = a.st.ReassignRequest(r.Context(), u, req.ID, to, r.FormValue("reason"), a.auth.Can(u, "user", "edit"))
 	}
-	if strings.TrimSpace(r.FormValue("reason")) == "" {
-		a.respondError(w, r, http.StatusBadRequest, "Give a reason for the reassignment.", nil)
-		return
-	}
-	// The store checks again, inside its write transaction, that the caller is
-	// still the request's approver, unless the caller holds user:edit.
-	if err := a.st.ReassignRequest(r.Context(), u, req.ID, to, r.FormValue("reason"), a.auth.Can(u, "user", "edit")); err != nil {
-		if status, fixable := userError(err); fixable {
-			a.respondError(w, r, status, friendly(err), err)
-		} else {
+	if err != nil {
+		if !a.refuseMovedOn(w, r, err, store.ReassignableRequest) &&
+			!a.refuseDecision(w, r, err, decisionSheet{"reassign-approver-sheet", "reason", "request_detail"}) {
 			a.respondStoreError(w, r, err)
 		}
 		return
 	}
 	// Notify after the write, so the message goes to the new approver.
 	a.fire(r, notify.EventApproverReassigned, req.ID)
-	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
+	if !a.auth.Can(u, "approval", "approve") {
+		http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, fmt.Sprintf("/approvals?reassigned=%d", req.ID), http.StatusSeeOther)
+}
+
+// reassignedNotice is the Approvals notice after the reader reassigned a
+// request (?reassigned=id): which approver has it now. It is shown only to a
+// reader who reassigned it, and only while it is still with the approver they
+// chose, so the parameter tells nobody else anything and never names someone
+// it moved to later (say, by an Accounts send-back).
+func (a *App) reassignedNotice(r *http.Request) (string, error) {
+	id := parseID(r.URL.Query().Get("reassigned"))
+	if id <= 0 {
+		return "", nil
+	}
+	req, err := a.st.Request(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	to, err := a.st.ApprovalReassignedTo(r.Context(), id, auth.CurrentUser(r).ID)
+	if err != nil || to == 0 || to != req.ManagerID {
+		return "", err
+	}
+	return req.Number + " is now with " + req.ManagerName + " for approval.", nil
+}
+
+// reassignApproverChoices is who req's approval may be handed to: everyone
+// who may approve it (ListApprovers, which leaves out its requester) except
+// anyone who handled its payment (ruling R4-1), the same rules
+// store.ReassignRequest enforces.
+func (a *App) reassignApproverChoices(ctx context.Context, req store.Request) ([]store.User, error) {
+	approvers, err := a.st.ListApprovers(ctx, req.RequesterID)
+	if err != nil {
+		return nil, err
+	}
+	handlers, err := a.st.PaymentHandlers(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	choices := approvers[:0]
+	for _, p := range approvers {
+		if !handlers[p.ID] {
+			choices = append(choices, p)
+		}
+	}
+	return choices, nil
 }

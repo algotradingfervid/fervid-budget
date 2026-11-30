@@ -261,6 +261,7 @@ type PageData struct {
 	PayVerbal        store.VerbalApproval // the pay-on-verbal window's typed fields (CR-01)
 	PayVerbalChanged bool                 // the redrawn window shows a request that changed since it was opened
 	RecentPaid       []PaidRequestRow
+	PickerMore       int // matching requests the capped payment picker leaves out (R4-9)
 	Settlement       SettlementPreview
 	ReserveMine      bool
 	Holder           string
@@ -327,6 +328,9 @@ type PageData struct {
 	// MailPortText is a refused SMTP port exactly as typed, shown in place of
 	// MailCfg.SMTPPort when it was not a number.
 	MailPortText string
+	// MailWarnings are sentences about saved mail settings that send no
+	// email or broken links, shown on the rules screen (R4-7).
+	MailWarnings []string
 	NotifFields  []string
 	// FailedMailCount is how many emails the mail worker gave up on, and
 	// FailedMail the newest of them, for the rules screen.

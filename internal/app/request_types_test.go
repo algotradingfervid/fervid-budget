@@ -45,7 +45,7 @@ func TestDepositIsItsOwnTypeAndPaysTheCounterparty(t *testing.T) {
 		"type": {"recoverable"}, "treatment": {"recoverable"}, "recoverable_category": {"icd"},
 		"short_title": {"ICD to Meridian"}, "amount": {"10,00,000"}, "purpose": {"inter-corporate deposit"},
 		"counterparty": {"Meridian Holdings Pvt Ltd"}, "vendor_payee": {"Meridian Holdings Pvt Ltd"},
-		"expected_return_date": {"2027-03-31"}, "repayment_notes": {"returned at maturity with interest"},
+		"expected_return_date": {r4TextReturnDate}, "repayment_notes": {"returned at maturity with interest"},
 		"manager_id": {strconvFormat(approver)},
 	})
 	requireStatus(t, resp, http.StatusSeeOther)
@@ -75,7 +75,7 @@ func TestDepositIsItsOwnTypeAndPaysTheCounterparty(t *testing.T) {
 	refused := s.postForm("/requests", url.Values{
 		"type": {"recoverable"}, "treatment": {"recoverable"}, "recoverable_category": {"emd"},
 		"short_title": {"Ridge Metro EMD"}, "amount": {"2,50,000"}, "purpose": {"tender"},
-		"project_id": {"1"}, "expected_return_date": {"2027-03-31"}, "repayment_notes": {"on award"},
+		"project_id": {"1"}, "expected_return_date": {r4TextReturnDate}, "repayment_notes": {"on award"},
 		"manager_id": {strconvFormat(approver)},
 	})
 	requireStatus(t, refused, http.StatusBadRequest)
@@ -96,7 +96,7 @@ func TestDepositIsItsOwnTypeAndPaysTheCounterparty(t *testing.T) {
 		"type": {"employee_advance"}, "treatment": {"recoverable"}, "recoverable_category": {"icd"},
 		"short_title": {"ICD as an advance"}, "amount": {"10,00,000"}, "purpose": {"deposit"},
 		"advance_reason": {"deposit"}, "counterparty": {"Meridian Holdings Pvt Ltd"},
-		"expected_return_date": {"2027-03-31"}, "repayment_notes": {"at maturity"},
+		"expected_return_date": {r4TextReturnDate}, "repayment_notes": {"at maturity"},
 		"manager_id": {strconvFormat(approver)},
 	})
 	requireStatus(t, forged, http.StatusBadRequest)
@@ -116,7 +116,7 @@ func TestDepositPayeeIsOnTheEditFormAndSurvivesTheReturnedScreen(t *testing.T) {
 	id, err := s.st.CreateRequest(s.ctx, requester, store.RequestInput{
 		Treatment: "recoverable", Type: "recoverable", ShortTitle: "Ridge Metro EMD",
 		RecoverableCategory: "emd", ProjectID: projectID, Amount: 25000000, Purpose: "tender",
-		VendorPayee: "Ridge Metro Rail Corporation", ExpectedReturnDate: "2027-03-31",
+		VendorPayee: "Ridge Metro Rail Corporation", ExpectedReturnDate: r4TextReturnDate,
 		RepaymentNotes: "on award", ManagerID: approver,
 	})
 	if err != nil {
@@ -131,7 +131,7 @@ func TestDepositPayeeIsOnTheEditFormAndSurvivesTheReturnedScreen(t *testing.T) {
 		"type": {"recoverable"}, "treatment": {"recoverable"}, "recoverable_category": {"emd"},
 		"short_title": {"Ridge Metro EMD"}, "amount": {"2,50,000"}, "purpose": {"tender, corrected"},
 		"project_id": {strconvFormat(projectID)}, "vendor_payee": {"Ridge Metro Rail Corporation Ltd"},
-		"expected_return_date": {"2027-03-31"}, "repayment_notes": {"on award"},
+		"expected_return_date": {r4TextReturnDate}, "repayment_notes": {"on award"},
 		"manager_id": {strconvFormat(approver)},
 	})
 	requireStatus(t, resp, http.StatusSeeOther)
@@ -200,7 +200,7 @@ func seedLegacyDepositAsEmployeeAdvance(t *testing.T, s *appTestServer, seq int,
 		"number": requestNumber(seq), "status": "pending", "treatment": "recoverable", "type": "employee_advance",
 		"recoverable_category": "icd", "recoverable_category_id": categoryIDByCode(t, s, "icd"),
 		"amount": int64(100000000), "purpose": "deposit", "short_title": "ICD to Meridian", "advance_reason": "deposit",
-		"counterparty": "Meridian Holdings Pvt Ltd", "expected_return_date": "2027-03-31", "repayment_notes": "at maturity",
+		"counterparty": "Meridian Holdings Pvt Ltd", "expected_return_date": r4TextReturnDate, "repayment_notes": "at maturity",
 		"vendor_payee": requester.Name, "requester_id": requester.ID, "manager_id": approver,
 		"submitted_at": sqlNow,
 	})
@@ -238,7 +238,7 @@ func TestLegacyDepositReturnedScreenSaysWhatResubmittingDoes(t *testing.T) {
 	base := url.Values{
 		"type": {"employee_advance"}, "treatment": {"recoverable"}, "recoverable_category": {"employee_advance"},
 		"short_title": {"ICD to Meridian"}, "purpose": {"deposit"}, "advance_reason": {"deposit"},
-		"counterparty": {"Meridian Holdings Pvt Ltd"}, "expected_return_date": {"2027-03-31"},
+		"counterparty": {"Meridian Holdings Pvt Ltd"}, "expected_return_date": {r4TextReturnDate},
 		"repayment_notes": {"at maturity"}, "manager_id": {strconvFormat(approver)}, "submit_action": {"resubmit"},
 	}
 	refused := url.Values{}

@@ -179,7 +179,7 @@ func TestR2VerbalEditVoidsTheVerbalApprovalOnVendorPayeeOrUrgency(t *testing.T) 
 	t.Run("payee", func(t *testing.T) {
 		s, requester, _, _, id := staleVerbalFixture(t)
 		if _, err := s.DB().Exec(`UPDATE payment_requests SET treatment='recoverable', type='recoverable', recoverable_category='emd', head_id=NULL,
-			vendor_payee='Tender Authority', expected_return_date='2027-03-31', repayment_notes='refund after award', expense_date=NULL WHERE id=?`, id); err != nil {
+			vendor_payee='Tender Authority', expected_return_date=?, repayment_notes='refund after award', expense_date=NULL WHERE id=?`, r4TextReturnDate, id); err != nil {
 			t.Fatal(err)
 		}
 		r, err := s.Request(context.Background(), id)

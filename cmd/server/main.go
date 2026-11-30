@@ -9,8 +9,9 @@
 //	server [--seed]          serve the web app until SIGINT or SIGTERM
 //
 // --seed first creates the admin user and sample data when the database is
-// empty. While serving, three background jobs share the shutdown signal: the
-// mail worker, the hourly reminder job and the automated daily backup.
+// empty. While serving, four background jobs share the shutdown signal: the
+// mail worker, the hourly reminder job, the daily notification cleanup and the
+// automated daily backup.
 package main
 
 import (
@@ -171,7 +172,7 @@ func backupNow(logger *slog.Logger, cfg config.Config) error {
 	return nil
 }
 
-// serve runs the web server and the three background jobs until SIGINT or
+// serve runs the web server and the four background jobs until SIGINT or
 // SIGTERM, or until the server fails. Either way it then stops the jobs and
 // waits for any email, reminder or backup in flight to finish, so the
 // database is not closed underneath it.
@@ -203,6 +204,12 @@ func serve(logger *slog.Logger, cfg config.Config, db *store.Store) error {
 		notifier.MailWorker(ctx, time.Minute, func() time.Time { return time.Now().UTC() })
 	})
 
+	// Read notifications older than 180 days are deleted once a day, so the
+	// notification centre and the bell stay quick (R4-6). Unread ones stay.
+	cleanupDone := inBackground(func() {
+		notifier.NotificationCleanup(ctx, 24*time.Hour, func() time.Time { return time.Now().UTC() })
+	})
+
 	// The automated daily backup checks every ten minutes and makes one backup
 	// a day once the local clock passes FERVID_BACKUP_HOUR. It makes at most
 	// one per day, so a restart or an extra tick never makes a second one.
@@ -219,6 +226,7 @@ func serve(logger *slog.Logger, cfg config.Config, db *store.Store) error {
 	stop()
 	waitOrWarn(logger, mailDone, "mail worker did not stop in time")
 	waitOrWarn(logger, remindersDone, "reminder scheduler did not stop in time")
+	waitOrWarn(logger, cleanupDone, "notification cleanup did not stop in time")
 	waitOrWarn(logger, backupsDone, "daily backup scheduler did not stop in time")
 	if serveErr != nil {
 		return serveErr

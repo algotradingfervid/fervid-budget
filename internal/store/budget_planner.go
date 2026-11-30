@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Limits on one saved plan. maxPlanTotal keeps every amount and sum below
@@ -27,6 +28,16 @@ const (
 	maxPlanLineDescRunes   = 240
 	maxPlanTotal           = int64(900000000000000)
 )
+
+// checkBudgetMonth refuses a budget month, already a valid "YYYY-MM", before
+// January 2000 or more than five years after now (R4-4), so a slip in the
+// year cannot open a month nobody will look at. Months compare as strings.
+func checkBudgetMonth(month string, now time.Time) error {
+	if month < "2000-01" || month > now.AddDate(5, 0, 0).Format("2006-01") {
+		return fmt.Errorf("%w: choose a budget month from January 2000 to five years from now", ErrValidation)
+	}
+	return nil
+}
 
 // PlanLine is one budget line: a description and an amount in paise.
 type PlanLine struct {
@@ -160,6 +171,9 @@ func (s *Store) SaveBudgetPlan(ctx context.Context, actor User, in BudgetPlan, e
 	if !validMonth(in.Month) || len(in.Projects) == 0 || len(in.Projects) > maxPlanProjects {
 		return fmt.Errorf("%w: choose a month and add at least one project (maximum 200)", ErrValidation)
 	}
+	if err := checkBudgetMonth(in.Month, time.Now()); err != nil {
+		return err
+	}
 	// The write lock is held from BEGIN, which serialises this save against
 	// month locking, other budget edits and a duplicate submission.
 	tx, err := s.beginWriteTx(ctx)
@@ -285,7 +299,7 @@ func newPlanWriter(tx *sql.Tx, actor User, perms PermissionSet, month string, be
 // saveProject resolves one project of the plan (creating it when its ID is 0)
 // and saves each of its heads.
 func (w *planWriter) saveProject(ctx context.Context, project PlanProject) error {
-	project.Name = strings.TrimSpace(project.Name)
+	project.Name = CleanLine(project.Name)
 	if project.ID < 0 || len(project.Heads) == 0 || len(project.Heads) > maxPlanHeadsPerProject {
 		return fmt.Errorf("%w: each project needs expense heads (maximum 500)", ErrValidation)
 	}
@@ -320,7 +334,7 @@ func (w *planWriter) resolveProject(ctx context.Context, project PlanProject) (i
 	if !w.perms.Can("project", "create") {
 		return 0, false, ErrForbidden
 	}
-	if project.Name == "" || len([]rune(project.Name)) > maxPlanNameRunes {
+	if IsBlank(project.Name) || len([]rune(project.Name)) > maxPlanNameRunes {
 		return 0, false, fmt.Errorf("%w: project names must contain 1–120 characters", ErrValidation)
 	}
 	exists, err := nameTakenTx(ctx, w.tx, project.Name, `SELECT name FROM projects`)
@@ -357,7 +371,7 @@ func (w *planWriter) resolveProject(ctx context.Context, project PlanProject) (i
 // writes the head's budget amount and replaces its lines. A retired head is
 // only accepted in an edit that sends its lines back unchanged.
 func (w *planWriter) saveHead(ctx context.Context, pid int64, projectActive bool, head PlanHead) error {
-	head.Name = strings.TrimSpace(head.Name)
+	head.Name = CleanLine(head.Name)
 	if head.ID < 0 || len(head.Lines) == 0 || len(head.Lines) > maxPlanLinesPerHead {
 		return fmt.Errorf("%w: every expense head needs at least one budget line (maximum 500)", ErrValidation)
 	}
@@ -413,7 +427,7 @@ func (w *planWriter) resolveHead(ctx context.Context, pid int64, projectActive b
 	if !projectActive {
 		return 0, false, fmt.Errorf("%w: retired projects cannot receive new heads", ErrValidation)
 	}
-	if head.Name == "" || len([]rune(head.Name)) > maxPlanNameRunes {
+	if IsBlank(head.Name) || len([]rune(head.Name)) > maxPlanNameRunes {
 		return 0, false, fmt.Errorf("%w: expense head names must contain 1–120 characters", ErrValidation)
 	}
 	exists, err := nameTakenTx(ctx, w.tx, head.Name, `SELECT name FROM heads WHERE project_id=?`, pid)

@@ -791,10 +791,10 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 	if err != nil {
 		return PageData{}, err
 	}
-	// Possible new approvers: everyone who may approve except the requester,
-	// the same rule store.ReassignRequest enforces.
+	// Possible new approvers: reassignApproverChoices, the same rules
+	// store.ReassignRequest enforces.
 	if data.CanReassignApprover = a.mayReassignApprover(auth.CurrentUser(r), req); data.CanReassignApprover {
-		approvers, aerr := a.st.ListApprovers(r.Context(), req.RequesterID)
+		approvers, aerr := a.reassignApproverChoices(r.Context(), req)
 		if aerr != nil {
 			return PageData{}, aerr
 		}
@@ -1853,8 +1853,13 @@ func (a *App) approvals(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	notice, err := a.reassignedNotice(r)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.render(w, r, "approvals", PageData{Title: "Approvals", Requests: page.Requests, Page: page, Bucket: bucket,
-		Counts: counts, Query: query, VerbalPaidOn: paidOn})
+		Counts: counts, Query: query, VerbalPaidOn: paidOn, Notice: notice})
 }
 
 // knownApprovalTab reports whether key names one of approvalTabs.
@@ -1862,18 +1867,19 @@ func knownApprovalTab(key string) bool {
 	return slices.ContainsFunc(approvalTabs, func(tab approvalTab) bool { return tab.Key == key })
 }
 
-// requestsExport downloads the /requests list as requests.csv, using the same
-// filters as the screen but with no row limit: an export for reconciliation
-// must not drop rows. The rows are streamed to the response as they are read
-// (R2-26), a batch at a time. The export is audited.
+// requestsExport downloads the list the export was offered on as
+// requests.csv, using the same filters and order as that screen but with no
+// row limit: an export for reconciliation must not drop rows. The rows are
+// streamed to the response as they are read (R2-26), a batch at a time. The
+// export is audited.
 func (a *App) requestsExport(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
-	opts := a.requestListOptions(r)
+	opts, summary := a.requestExportOptions(r)
 	// Audited once the query has run (its first row, or its end with none),
 	// so an export that failed at the start logs nothing.
 	audit := sync.OnceFunc(func() {
 		a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export",
-			EntityType: "payment_request", Summary: "Exported request list"})
+			EntityType: "payment_request", Summary: summary})
 	})
 	a.streamCSV(w, r, "requests.csv",
 		append([]string{"Number", "Status", "Type", "Title", "Amount", "Approved amount", "Payee", "Requester", "Approver", "Created"}, verbalCSVHeader...),
@@ -1898,7 +1904,7 @@ func (a *App) requestsExport(w http.ResponseWriter, r *http.Request) {
 					if req.ApprovedAmount != nil {
 						approved = csvAmount(*req.ApprovedAmount)
 					}
-					if err := write(append([]string{csvText(req.Number), requestStatusText(csvText(req.Status)), typeLabel(req.Type), csvText(req.ShortTitle),
+					if err := write(append([]string{csvText(req.Number), heldStatusText(csvText(req.Status), req.OnHold), typeLabel(req.Type), csvText(req.ShortTitle),
 						csvAmount(req.Amount), approved, csvText(req.Vendor), csvText(req.RequesterName), csvText(req.ManagerName),
 						req.CreatedAt.Local().Format(time.DateOnly)}, verbalCSVCells(req, firstPaid[req.ID])...)); err != nil {
 						return err
@@ -1907,6 +1913,7 @@ func (a *App) requestsExport(w http.ResponseWriter, r *http.Request) {
 				batch = batch[:0]
 				return nil
 			}
+			// No heavy-read slot (store.heavyRead): a slow download must not hold one of the searches' slots.
 			err := a.st.EachRequest(r.Context(), opts, func(req store.Request) error {
 				audit()
 				if batch = append(batch, req); len(batch) == cap(batch) {
@@ -1920,6 +1927,37 @@ func (a *App) requestsExport(w http.ResponseWriter, r *http.Request) {
 			audit()
 			return flush()
 		})
+}
+
+// requestExportOptions is the filter and order of the screen an export was
+// offered on, and the audit summary naming it. ?approvals=<tab> is an
+// /approvals tab: requests routed to the reader in that tab's statuses, with
+// its search and order, exactly as approvals lists them (R4-9, INT-01); an
+// unknown tab is the first, as on that page. Otherwise it is the /requests
+// list (requestListOptions).
+func (a *App) requestExportOptions(r *http.Request) (store.RequestPageOptions, string) {
+	q := r.URL.Query()
+	if !q.Has("approvals") {
+		return store.RequestPageOptions{RequestListOptions: a.requestListOptions(r)}, "Exported request list"
+	}
+	tab := approvalTabs[0]
+	if i := slices.IndexFunc(approvalTabs, func(t approvalTab) bool { return t.Key == q.Get("approvals") }); i >= 0 {
+		tab = approvalTabs[i]
+	}
+	u := auth.CurrentUser(r)
+	return store.RequestPageOptions{RequestListOptions: approvalTabOptions(tab, a.auth.Scope(u, "request"), u.ID, q.Get("q")),
+		NewestFirst: tab.Key == "decided"}, "Exported approvals: " + tab.Label
+}
+
+// searchCount is a /requests count as the screen shows it: a search's counts
+// stop past store.SearchCountCap (R4-8), so one beyond it reads as the cap
+// with a plus, "1,000+", grouped as amounts are.
+func searchCount(query string, n int) string {
+	if strings.TrimSpace(query) != "" && n > store.SearchCountCap {
+		grouped := strings.TrimSuffix(strings.TrimPrefix(money.FormatPaise(int64(store.SearchCountCap)*100), "₹"), ".00")
+		return grouped + "+"
+	}
+	return strconv.Itoa(n)
 }
 
 // optionalID returns nil for an id of 0 or less, else a pointer to id.

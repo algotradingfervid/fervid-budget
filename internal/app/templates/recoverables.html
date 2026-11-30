@@ -282,6 +282,16 @@
    {{end}}
  </ol>
 </section>
+{{/* A refusal with no form to show it in, such as a recovery posted by the
+     person who raised the request (ruling R4-1), is said here. */}}
+{{if and .RecoveryError (not .CanRecordRecovery)}}
+<div id="recovery-error" class="banner warn error-summary" role="alert" tabindex="-1">
+  <div>
+    <h2>Recovery was not saved</h2>
+    <p>{{sentence .RecoveryError}}</p>
+  </div>
+</div>
+{{end}}
 {{if .CanRecordRecovery}}
 <section class="card" id="record-recovery">
  <div class="card-head"><h2>Record recovery</h2></div>
