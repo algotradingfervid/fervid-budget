@@ -431,10 +431,13 @@ func (a *App) reviewChecks(r *http.Request, u store.User, req store.Request, v *
 	}
 	if req.VendorID != nil {
 		var notes []string
-		if vendor, err := a.st.Vendor(ctx, *req.VendorID, a.auth.Permissions(u)); err == nil && vendor.Bank != nil {
-			if vendor.Bank.AccountNumber != "" || vendor.Bank.UPIID != "" {
+		if vendor, err := a.st.Vendor(ctx, *req.VendorID, a.auth.Permissions(u)); err == nil {
+			switch {
+			case vendor.Bank == nil:
+				notes = append(notes, bankHiddenNotice)
+			case vendor.Bank.AccountNumber != "" || vendor.Bank.UPIID != "":
 				notes = append(notes, "Bank details on file")
-			} else {
+			default:
 				notes = append(notes, "No bank details on file")
 			}
 		}
@@ -461,6 +464,12 @@ func (a *App) reviewChecks(r *http.Request, u store.User, req store.Request, v *
 	}
 	return nil
 }
+
+// bankHiddenNotice stands where a vendor's bank details would be for a reader
+// without vendor_bank:view (the pay screen and the Accounts-review checks), so
+// the gap is explained rather than silent. The grant's name is the one the
+// Roles screen shows.
+const bankHiddenNotice = "Bank details are hidden for your role. An administrator can grant 'Vendor bank details: View'."
 
 // typedAmount is an amount as the form shows it: "2,000", or "2,000.50".
 func typedAmount(paise int64) string {

@@ -101,7 +101,9 @@ const SEEDED_GRANTS: Record<Exclude<CallerId, 'C-anon'>, string[]> = {
     'reservation:reserve', 'reservation:release',
     'attachment:view', 'attachment:create',
     'grid:view', 'report:view', 'report:export',
-    'recoverable_report:view', 'recoverable_report:export'
+    'recoverable_report:view', 'recoverable_report:export',
+    // The vendor's payment destination on the pay screen, read only (v53).
+    'vendor_bank:view'
   ],
   // Admin holds adminGrants() — every one of the 73 canonical pairs.
   'C-adm': ['*'],

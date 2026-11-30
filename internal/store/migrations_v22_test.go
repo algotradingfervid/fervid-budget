@@ -378,6 +378,8 @@ func TestAccountsManagerRoleHasAccountsGrantsPlusReview(t *testing.T) {
 		{"request", "create_statutory"}, {"statutory_category", "view"},
 		{"request", "create"}, {"request", "edit"}, {"request", "withdraw"}, {"request", "reraise"},
 		{"payment", "pay_verbal"},
+		// Monthly plans and Budgets, read only (v53).
+		{"month", "view"}, {"budget", "view"},
 	}
 	want := map[string]bool{}
 	for _, g := range append(append([]Grant(nil), accGrants...), extras...) {

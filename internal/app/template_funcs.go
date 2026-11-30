@@ -53,6 +53,7 @@ func templateFuncs() template.FuncMap {
 		"budgetInputValue": budgetInputValue,
 		"statusFor":        statusForView,
 		"planStatusText":   planStatusText,
+		"bankHiddenNotice": func() string { return bankHiddenNotice },
 		"paymentMode":      paymentModeText,
 		"vendorType":       vendorTypeText,
 		"vendorStatus":     vendorStatusText,
