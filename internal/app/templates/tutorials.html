@@ -1,0 +1,102 @@
+{{/* "tutorials" is the Setup videos page (/help/tutorials), for every
+     signed-in user. It works without JavaScript: each video's player is a
+     section whose id is its number (#01), shown by CSS :target when a card,
+     a checklist heading or prev/next links to it. tutorials.js adds chapter
+     seeking, the current-chapter highlight, focus on the opened video and
+     the checklist ticks kept in this browser. */}}
+{{define "tutorials"}}
+{{template "top" .}}
+<section class="page-banner">
+  <div>
+    <div class="eyebrow">Help</div>
+    <h1>Setup videos</h1>
+    <p class="sub">Setting up Fervid Budget for a new company{{with .Tutorials}} · {{len .}} video{{if gt (len .) 1}}s{{end}}{{end}}</p>
+  </div>
+</section>
+{{if .Tutorials}}
+{{$count := len .Tutorials}}
+<div class="tutorials" id="tutorials">
+  <section class="card tut-intro" aria-label="About these videos">
+    <div class="card-body">
+      <p>These short videos are for the person getting Fervid Budget ready for their company: usually a project manager, a business analyst or someone in finance. No technical knowledge is needed. They follow one example company from an empty system to its first paid request.</p>
+      <p><strong>Watch them in order.</strong> Each step builds on the one before it. Pause and do each step as you go, then tick it off in the <a href="#checklist">setup checklist</a> below.</p>
+    </div>
+  </section>
+
+  {{range .Tutorials}}
+  <section class="card tut-player" id="{{.ID}}" aria-labelledby="tut-title-{{.ID}}">
+    <div class="tut-player-head">
+      <div>
+        <div class="eyebrow">Video {{.N}} of {{$count}}{{with .DurationText}} · {{.}}{{end}}</div>
+        <h2 id="tut-title-{{.ID}}" tabindex="-1">{{.Title}}</h2>
+      </div>
+      <a class="btn outline" href="#videos">← All videos</a>
+    </div>
+    {{with .Summary}}<p class="tut-summary">{{.}}</p>{{end}}
+    <div class="tut-player-grid">
+      <video controls preload="none" playsinline{{with .Poster}} poster="{{.}}"{{end}}>
+        <source src="{{.Video}}" type="video/mp4">
+        {{with .Captions}}<track kind="captions" label="English" srclang="en" src="{{.}}" default>{{end}}
+        Your browser can't play this video. <a href="{{.Video}}">Open the video file</a>.
+      </video>
+      {{if .Chapters}}<nav class="tut-chapters" aria-label="Chapters of video {{.N}}">
+        <h3>Chapters</h3>
+        <ol>{{range .Chapters}}
+          <li><button type="button" data-start="{{.Start}}"><span class="t">{{.Time}}</span><span>{{.Title}}</span></button></li>{{end}}
+        </ol>
+      </nav>{{end}}
+    </div>
+    {{if or .Bullets .Recap}}<div class="tut-learn">
+      {{with .Bullets}}<div><h3>In this video you will…</h3><ul>{{range .}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+      {{with .Recap}}<div><h3>Recap: what you'll have done</h3><ul>{{range .}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+    </div>{{end}}
+    <div class="tut-nav">
+      {{with .Prev}}<a class="btn outline" href="#{{.ID}}"><small>← Previous</small><span>{{.N}}. {{.Title}}</span></a>{{end}}
+      {{with .Next}}<a class="btn primary" href="#{{.ID}}"><small>Next →</small><span>{{.N}}. {{.Title}}</span></a>{{end}}
+    </div>
+  </section>
+  {{end}}
+
+  <section class="tut-series" id="videos" aria-labelledby="tut-videos-h">
+    <div class="section-head"><h2 id="tut-videos-h">The videos</h2><span class="muted small">Choose a video to watch it here.</span></div>
+    <ol class="tut-cards">
+      {{range .Tutorials}}
+      <li><a class="card tut-card" href="#{{.ID}}" data-id="{{.ID}}">
+        {{with .Poster}}<img src="{{.}}" alt="" loading="lazy" width="1280" height="800">{{end}}
+        <span class="tut-card-body">
+          <span class="tut-card-meta"><b>Video {{.N}}</b>{{with .DurationText}}<span>{{.}}</span>{{end}}</span>
+          <span class="tut-card-title">{{.Title}}</span>
+          {{with .Summary}}<span class="tut-card-sum">{{.}}</span>{{end}}
+        </span>
+      </a></li>
+      {{end}}
+    </ol>
+  </section>
+
+  <section class="card tut-checklist" id="checklist" aria-labelledby="tut-check-h">
+    <div class="card-head"><h2 id="tut-check-h">Your setup checklist</h2></div>
+    <div class="card-body">
+      <p class="muted">Tick each step once it's done in your own Fervid Budget. Your ticks are kept in this browser, on this computer.</p>
+      <p class="tut-progress" id="tut-progress" aria-live="polite"></p>
+      <div class="tut-check-groups">
+        {{range .Tutorials}}{{if .Checklist}}
+        <div class="tut-check-group">
+          <h3><a href="#{{.ID}}">Video {{.N}} · {{.Title}}</a></h3>
+          <ul>{{range .Checklist}}<li><label class="checkline"><input type="checkbox" data-key="{{.Key}}"> <span>{{.Text}}</span></label></li>{{end}}</ul>
+        </div>
+        {{end}}{{end}}
+      </div>
+    </div>
+  </section>
+</div>
+<script src="{{static "tutorials.js"}}" defer></script>
+{{else}}
+<section class="card">
+  <div class="empty">
+    <p><b>No setup videos yet.</b></p>
+    <p>The videos on setting up Fervid Budget have not been added to this server. Ask whoever runs Fervid Budget for your company to add them.</p>
+  </div>
+</section>
+{{end}}
+{{template "bottom" .}}
+{{end}}

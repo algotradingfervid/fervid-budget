@@ -95,15 +95,16 @@ func TestBuildShellFiltersNavByPermission(t *testing.T) {
 		{
 			name:  "data entry sees only its own screens",
 			perms: dataEntryPerms(),
-			want:  []string{"Accounts queue", "All requests", "Home", "Notifications", "Payments ledger", "Recoverables", "Reports", "Variance grid"},
+			want:  []string{"Accounts queue", "All requests", "Home", "Notifications", "Payments ledger", "Recoverables", "Reports", "Setup videos", "Variance grid"},
 		},
 		{
-			// Home and the notification centre: the two items with no Resource.
-			// The centre is ungated on purpose — every row it can return is already
-			// scoped to the signed-in user.
+			// Home, the notification centre and the setup videos: the three
+			// items with no Resource. The centre is ungated on purpose — every
+			// row it can return is already scoped to the signed-in user — and the
+			// videos are for everyone.
 			name:  "no grants leaves only ungated items",
 			perms: store.NewPermissionSet(nil, nil),
-			want:  []string{"Home", "Notifications"},
+			want:  []string{"Home", "Notifications", "Setup videos"},
 		},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -117,7 +118,7 @@ func TestBuildShellFiltersNavByPermission(t *testing.T) {
 
 func TestBuildShellKeepsComingSoonAndDropsEmptyGroups(t *testing.T) {
 	adminTitles := groupTitles(buildShell(adminPerms()))
-	wantAdmin := []string{"", "Requests", "Payments", "Budget", "Reports", "Masters", "Admin", "Coming soon"}
+	wantAdmin := []string{"", "Requests", "Payments", "Budget", "Reports", "Masters", "Admin", "Help", "Coming soon"}
 	if strings.Join(adminTitles, "|") != strings.Join(wantAdmin, "|") {
 		t.Fatalf("admin groups = %v, want %v", adminTitles, wantAdmin)
 	}
