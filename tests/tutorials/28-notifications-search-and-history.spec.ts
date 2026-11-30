@@ -79,7 +79,7 @@ defineTutorial({
     'Use DOSA on your phone, and get help when you need it'
   ],
   intro: [
-    'Welcome to the last video in Using DOSA day to day.',
+    'Welcome back to Using DOSA day to day.',
     'This one is for everyone: how to stay on top of your work, and find things fast.',
     `We follow ${anita.name}, project manager on Pune Metro, after a few busy days.`
   ],
@@ -195,7 +195,7 @@ defineTutorial({
         }),
         say('At the bottom of every request is its history and conversation.'),
         act((t) => t.ring(t.page.locator('ol.thread'), 6)),
-        say('It lists every step, who took it, and when. Everyone who can see the request sees the whole story.'),
+        say('It lists every step, who took it, and when.'),
         act(async (t) => {
           const c = t.page.locator('ol.thread li.is-comment');
           await t.moveTo(c);
@@ -243,12 +243,6 @@ defineTutorial({
           await t.ring(t.page.locator('a.req-card'), 2);
         }),
         say('All shows every request, open or closed: here, the two paid Deccan bills.'),
-        act(async (t) => {
-          const clear = t.page.getByRole('link', { name: 'Clear filters' });
-          await t.moveTo(clear);
-          await t.ring(clear);
-        }),
-        say('Clear filters takes you back to the full list.'),
         act((t) => t.unring())
       ]
     },
@@ -267,9 +261,7 @@ defineTutorial({
           'The envelope at the top shows your unread notices.'
         ),
         act((t) => t.showPanel(phoneCard(1))),
-        say('More, at the bottom right, opens the full menu, with the same badges.'),
-        act((t) => t.showPanel(phoneCard(2))),
-        say('And the Notifications page works just as it does on a computer.')
+        say('More, at the bottom right, opens the full menu, with the same badges.')
       ]
     },
     {
@@ -277,31 +269,40 @@ defineTutorial({
       before: async (t) => {
         await t.overlay({ panel: null }, 0, true);
         await t.goto('/help/tutorials');
-        // overlay.ts styles its own cards with a global .tut-card rule, which also hits this
-        // page's video cards (same class): they turn into invisible full-screen boxes. Undo it here.
-        await t.page.addStyleTag({
-          content: 'main .tut-card{position:static;inset:auto;opacity:1;transition:none;display:flex;align-items:stretch;justify-content:flex-start}'
-        });
       },
       steps: [
         act(async (t) => {
-          await expect(t.page.locator('#videos-using .tut-cards > li').first()).toBeVisible();
-          await expect(t.page.locator('#videos-setup .tut-cards > li').first()).toBeVisible();
+          await expect(t.page.locator('.tut-tabs a', { hasText: 'Day to day' })).toHaveAttribute('aria-current', 'page');
           await t.moveTo(side(t, '/help/tutorials'));
           await t.ring(side(t, '/help/tutorials'), 4);
         }),
         say('These videos live under Help, in Help videos.'),
         act(async (t) => {
-          await t.unring();
-          await t.moveTo(t.page.locator('#videos-using .tut-cards > li').first());
-          await t.ring(t.page.locator('#videos-using .tut-cards'), 6);
+          await t.moveTo(t.page.locator('.tut-tabs'));
+          await t.ring(t.page.locator('.tut-tabs'), 4);
         }),
-        say(
-          'There are two series: Using DOSA day to day, which you are watching now, and Setting up DOSA for a new company.',
-          'Choose a video to watch it right here.'
-        ),
+        say('Day to day is for everyday work. Setup is for getting DOSA ready for a new company.'),
+        act(async (t) => {
+          await t.moveTo(t.page.locator('.tut-for'));
+          await t.ring(t.page.locator('.tut-for'), 4);
+        }),
+        say('Who is it for narrows the list to your job. Anita selects Approvers.'),
+        act(async (t) => {
+          await t.unring();
+          await t.click(t.page.locator('.tut-chip', { hasText: 'Approvers' }));
+          await expect(t.page).toHaveURL(/for=approvers/);
+          await t.ring(t.page.locator('ol.tut-list'), 6);
+        }),
+        say('Now the list shows only the videos for approvers. She selects one to watch it here.'),
+        act(async (t) => {
+          await t.unring();
+          await t.click(t.page.locator('.tut-row', { hasText: 'Approving requests' }));
+          await expect(t.page).toHaveURL(/v=22/);
+          await t.ring(t.page.locator('#player video'), 4);
+        }),
+        say('The video plays on this page, with Previous and Next below it.'),
         act((t) => t.unring()),
-        say('Last, your password. Keep it to yourself, and never send it to anyone, not even to your administrator.'),
+        say('Last, your password. Keep it to yourself, and never send it to anyone.'),
         act(async (t) => {
           await t.scrollTo(t.page.locator('aside.sidebar .side-logout'), 'end');
           await t.click(t.page.locator('aside.sidebar .side-logout button'));
@@ -336,6 +337,7 @@ defineTutorial({
   ],
   outro: [
     'You saw where your work waits for you, how to follow a request’s story, and how to find any request in seconds.',
-    'That completes Using DOSA day to day. Thank you for watching.'
-  ]
+    'Next, fixing a request that was sent back to you. See you there.'
+  ],
+  next: { n: 29, title: 'Fixing a sent-back request' }
 });

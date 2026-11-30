@@ -1,6 +1,6 @@
 # Video 28: Notifications, search and history
 
-Series: *Using DOSA day to day* (video 8 of 8) · Spec: `tests/tutorials/28-notifications-search-and-history.spec.ts`
+Series: *Using DOSA day to day* (video 8 of 16; next: 29 Fixing a sent-back request) · Spec: `tests/tutorials/28-notifications-search-and-history.spec.ts`
 Output: `output/tutorials/videos/28-notifications-search-and-history.*` · Target length: 4–5½ minutes
 
 **Audience:** everyone who uses DOSA.
@@ -17,21 +17,15 @@ Anita then has 6 notices, 4 unread (1 under Mentions, 0 under Reminders); badges
 
 **Recording:** the Help videos page lists the videos in the folder `FERVID_TUTORIALS_DIR` names; the recording
 server has none unless it is set. Record with
-`FERVID_TUTORIALS_DIR=<worktree>/output/tutorials/help-preview-28 tests/tutorials/record.sh 28-notifications-search-and-history 4238`,
-that folder holding copies of the finished videos 01–08 and 21–27 (.json, .mp4, .jpg, .vtt from each video's worktree).
-Without it, the page shows *No setup videos yet*.
-
-**Engine clash (worked around in the spec, scene 6 `before`):** overlay.ts styles its own cards with a global
-`.tut-card` rule (position fixed, inset 0, opacity 0). The Help videos page uses the same class for its video cards,
-so under the overlay they become invisible full-screen boxes that swallow clicks (Log out could not be clicked).
-The spec adds `main .tut-card{position:static;…opacity:1…}` on that page only. A real fix belongs in overlay.ts
-(rename its class, for example `tut-ovcard`).
+`TUT_CURTAIN_HOLD=1.8 FERVID_TUTORIALS_DIR=<worktree>/output/tutorials/help-preview-28 tests/tutorials/record.sh 28-notifications-search-and-history 4238`,
+that folder holding a copy of `.work/phone-preview/tutorials` (finished videos with .json, .mp4, .jpg, .vtt).
+Without it, the page shows no videos.
 
 **Ending state:** Anita's comment on the JCB request; that notice read; Anita signed out.
 
 Facts checked in the running app (port 4238), as Anita (Requester + Manager):
 - Sidebar: Home, **Notifications** (badge = unread), Requests → **All requests**, **Approvals** (badge 1),
-  Budget → Variance grid, Reports, Help → **Help videos**, Coming soon. The bell is phone-only (✉ in the top bar).
+  Budget → Variance grid, Reports, Help → **Help videos** (tabs Day to day · Setup; Who is it for chips; Search titles; player at `?v=NN`), Coming soon. The bell is phone-only (✉ in the top bar).
 - Notifications page: eyebrow *Your activity*, sub-line *4 unread of 6*, **Mark all read**, tabs **All 6 · Unread 4 ·
   Mentions 1 · Reminders 0**. Unread rows are shaded. A row opens its request and is marked read.
 - Mentions holds notices waiting on your answer (returned, on hold, rejected, cancelled…); Reminders holds the
@@ -50,7 +44,7 @@ Facts checked in the running app (port 4238), as Anita (Requester + Manager):
 ---
 
 ## Title card
-> Welcome to the last video in Using DOSA day to day.
+> Welcome back to Using DOSA day to day.
 > This one is for everyone: how to stay on top of your work, and find things fast.
 > We follow Anita Desai, project manager on Pune Metro, after a few busy days.
 
@@ -84,7 +78,7 @@ Facts checked in the running app (port 4238), as Anita (Requester + Manager):
 ## Step 3: A request's history and comments
 *Scroll to History and conversation; ring it.*
 > At the bottom of every request is its history and conversation.
-> It lists every step, who took it, and when. Everyone who can see the request sees the whole story.
+> It lists every step, who took it, and when.
 *Ring Vikram's comment.* > Vikram has left a comment: diesel is extra. Anita replies with a comment of her own.
 *Type “Thanks, Vikram. Please send the diesel bill as a separate request.”, Post comment; ring it.*
 > Her comment joins the history, with her name and the time.
@@ -95,7 +89,6 @@ Facts checked in the running app (port 4238), as Anita (Requester + Manager):
 *Ring Search.* > The search box takes a request number, a vendor, a person, an invoice number, or any word from the purpose.
 *Type Deccan, Apply. Ring the tabs.* > Anita types Deccan. Nothing is open for that vendor, but Closed counts two.
 *Click All.* > All shows every request, open or closed: here, the two paid Deccan bills.
-*Ring Clear filters.* > Clear filters takes you back to the full list.
 
 ## Step 5: DOSA on your phone
 *Panel: three real phone screenshots (Home, the More menu, Notifications).*
@@ -105,15 +98,19 @@ Facts checked in the running app (port 4238), as Anita (Requester + Manager):
 > For accounts it is Pay, and for someone who only raises requests, New.
 > The envelope at the top shows your unread notices.
 *Light the More phone.* > More, at the bottom right, opens the full menu, with the same badges.
-*Light Notifications.* > And the Notifications page works just as it does on a computer.
 
 ## Step 6: Help videos and your password
-*Help videos page; ring the menu entry.*
+*Help videos page (Day to day tab open); ring the menu entry.*
 > These videos live under Help, in Help videos.
-*Ring the Using DOSA day to day cards.*
-> There are two series: Using DOSA day to day, which you are watching now, and Setting up DOSA for a new company.
-> Choose a video to watch it right here.
-> Last, your password. Keep it to yourself, and never send it to anyone, not even to your administrator.
+*Ring the tabs (Day to day 15 · Setup 8).*
+> Day to day is for everyday work. Setup is for getting DOSA ready for a new company.
+*Ring "Who is it for" (All · Requesters · Approvers · Accounts · Finance & admins).*
+> Who is it for narrows the list to your job. Anita selects Approvers.
+*Click Approvers; ring the list.*
+> Now the list shows only the videos for approvers. She selects one to watch it here.
+*Click "Approving requests" → player view (`?v=22`); ring the player.*
+> The video plays on this page, with Previous and Next below it.
+> Last, your password. Keep it to yourself, and never send it to anyone.
 *Scroll the menu; Log out; Can't sign in?* > To change it, or if you forget it, select Can't sign in on the sign-in page.
 *Ring Contact your administrator.*
 > Your administrator sets a new password for you on the Users screen, and gives it to you privately.
@@ -127,4 +124,6 @@ Facts checked in the running app (port 4238), as Anita (Requester + Manager):
 - Saw DOSA on a phone, the Help videos, and how to get a new password
 
 > You saw where your work waits for you, how to follow a request's story, and how to find any request in seconds.
-> That completes Using DOSA day to day. Thank you for watching.
+> Next, fixing a request that was sent back to you. See you there.
+
+Next: Video 9 — Fixing a sent-back request (file 29).
