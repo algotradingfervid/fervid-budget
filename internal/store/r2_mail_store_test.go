@@ -80,7 +80,7 @@ func TestR2MailFailedEmailCanBeRetriedOrDismissed(t *testing.T) {
 	if err := s.DismissFailedMail(ctx, actor, dismiss); err != nil {
 		t.Fatal(err)
 	}
-	total, _, err := s.FailedMail(ctx, 5)
+	total, _, err := s.FailedMail(ctx, nil, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestR2MailRetryAndDismissAll(t *testing.T) {
 	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM mail_outbox`).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
-	if total, _, _ := s.FailedMail(ctx, 5); total != 0 || left != 1 {
+	if total, _, _ := s.FailedMail(ctx, nil, 5); total != 0 || left != 1 {
 		t.Fatalf("after dismiss all: failed %d, rows %d, want 0 failed and the queued email kept", total, left)
 	}
 	r2MailFail(t, s, "c", now)

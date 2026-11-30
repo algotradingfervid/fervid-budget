@@ -161,7 +161,7 @@ func r3mailqFailReminders(t *testing.T, st *store.Store, days int) time.Time {
 			clock = clock.Add(2 * time.Hour)
 		}
 	}
-	if n, _, err := st.FailedMail(ctx, 10); err != nil || n != days {
+	if n, _, err := st.FailedMail(ctx, nil, 10); err != nil || n != days {
 		t.Fatalf("fixture: failed reminders = %d (%v), want %d", n, err, days)
 	}
 	return clock
@@ -203,7 +203,7 @@ func TestR3MailqRetryAllQueuesOneCopyPerRequestAndEvent(t *testing.T) {
 	if strings.Join(statuses, ",") != "dropped,dropped,sent" || !strings.Contains(reasons[0], "another copy") {
 		t.Fatalf("reminders after Retry all = %v %q, want the two older dropped as copies and the newest sent", statuses, reasons)
 	}
-	if n, _, _ := st.FailedMail(ctx, 10); n != 0 {
+	if n, _, _ := st.FailedMail(ctx, nil, 10); n != 0 {
 		t.Fatalf("failed list after Retry all = %d, want 0", n)
 	}
 }

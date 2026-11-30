@@ -132,6 +132,9 @@ type migration struct {
 //	v50 stored users whose names are one NameKey (twins an approver picker
 //	    cannot tell apart) are each listed once in the audit log for the
 //	    admin; no user row changes (R5-11, ADM-03)
+//	v51 index audit_log(actor_name, entity_type, created_at), so the audit log's actor
+//	    filter seeks the matching names' rows instead of reading the whole
+//	    log (R5 PERF-05)
 //	v52 partial index payment_requests(manager_id) over verbal pay-outs whose
 //	    approval is not yet recorded, so the Approvals "To approve" count
 //	    reads those few rows, not the approver's whole history (R5 PERF-02)
@@ -487,6 +490,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 48, Name: "balance_payable_notification", Up: upBalancePayableNotification},
 	{Version: 49, Name: "invoice_key_controls", Up: upInvoiceKeyControls},
 	{Version: 50, Name: "user_name_twins", Up: upUserNameTwins},
+	{Version: 51, Name: "audit_actor_index", Up: upAuditActorIndex},
 	{Version: 52, Name: "approval_to_record_index", Up: upApprovalToRecordIndex},
 }
 
@@ -568,6 +572,18 @@ func rekeyVendorNamesV49(tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// upAuditActorIndex is migration v51 (R5 PERF-05), safe to re-run. The audit
+// log's actor filter lists the distinct actor names that match, one index
+// seek per name, then counts and pages those names' rows through the same
+// index (store.auditActorNamesSQL); entity_type second lets the count with
+// an entity filter read the index alone. It indexes the stored actor_name,
+// not actor_id: the filter matches the name a row was written with, and
+// reminders and failed sign-ins have no actor id.
+func upAuditActorIndex(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_audit_actor_created ON audit_log(actor_name, entity_type, created_at)`)
+	return err
 }
 
 // upCleanRequestPayees is migration v42 (R3-15), safe to re-run. New requests

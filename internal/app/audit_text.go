@@ -228,7 +228,9 @@ func (a *App) requestThread(ctx context.Context, id int64) ([]store.ThreadEntry,
 	}
 	var decisions []store.AuditEntry
 	if slices.ContainsFunc(thread, func(e store.ThreadEntry) bool { return e.Action == "accounts_approve" }) {
-		audit, err := a.st.Audit(ctx, "payment_request", id, 200)
+		// The events the thread itself read, so the n-th decision here is the
+		// thread's n-th accounts_approve line however many comments there are.
+		audit, err := a.st.RequestEvents(ctx, id, store.ThreadEventsMax)
 		if err != nil {
 			return nil, err
 		}
