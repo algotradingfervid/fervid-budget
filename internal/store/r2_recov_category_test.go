@@ -66,7 +66,7 @@ func TestR2RecovIndicCategoryIsUsableOnARequest(t *testing.T) {
 	id, err := s.CreateRequest(ctx, req, RequestInput{
 		Treatment: "recoverable", Type: "recoverable", ShortTitle: "Deposit",
 		RecoverableCategory: code, Amount: 250000, Purpose: "Tender deposit",
-		VendorPayee: "Ridge Metro Rail Corporation", ExpectedReturnDate: "2027-06-30",
+		VendorPayee: "Ridge Metro Rail Corporation", ExpectedReturnDate: r4TextReturnDate,
 		RepaymentNotes: "Refund after award", ManagerID: mgr.ID,
 	})
 	if err != nil {

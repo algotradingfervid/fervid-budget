@@ -163,7 +163,7 @@ func TestR2ListsEachRequestStreamsTheWholeFilterInListOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	if err := s.EachRequest(t.Context(), opts, func(r Request) error {
+	if err := s.EachRequest(t.Context(), RequestPageOptions{RequestListOptions: opts}, func(r Request) error {
 		got = append(got, r.Number)
 		return nil
 	}); err != nil {
@@ -180,7 +180,7 @@ func TestR2ListsEachRequestStreamsTheWholeFilterInListOrder(t *testing.T) {
 	// An error from the callback stops the stream and is returned.
 	stop := fmt.Errorf("stop")
 	calls := 0
-	if err := s.EachRequest(t.Context(), opts, func(Request) error { calls++; return stop }); err != stop || calls != 1 {
+	if err := s.EachRequest(t.Context(), RequestPageOptions{RequestListOptions: opts}, func(Request) error { calls++; return stop }); err != stop || calls != 1 {
 		t.Errorf("callback error: got %v after %d calls, want stop after 1", err, calls)
 	}
 }

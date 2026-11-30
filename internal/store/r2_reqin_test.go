@@ -53,7 +53,7 @@ func TestR2ReqinRequestTextLimits(t *testing.T) {
 		{"duplicate reason over limit", func(in *RequestInput) { in.DuplicateReason = strings.Repeat("d", 2001) }, "within 2000 characters"},
 		{"payee over limit", func(in *RequestInput) {
 			in.Type, in.Treatment, in.RecoverableCategory = "recoverable", "recoverable", "other"
-			in.ExpectedReturnDate, in.RepaymentNotes, in.ExpenseDate = "2027-06-01", "Refunded on exit", ""
+			in.ExpectedReturnDate, in.RepaymentNotes, in.ExpenseDate = r4TextReturnDate, "Refunded on exit", ""
 			in.VendorPayee = strings.Repeat("v", 201)
 		}, "within 200 characters"},
 	} {

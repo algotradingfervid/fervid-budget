@@ -1,3 +1,4 @@
+import { execFileSync, spawnSync } from 'node:child_process';
 import { expect, test as base, type Page } from '@playwright/test';
 
 export const admin = {
@@ -50,6 +51,35 @@ export function today(): string {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
+ * An expected return date a year from today: inside the range the request
+ * form allows (today to five years ahead, R4-4) whenever the specs run, where
+ * a literal date would fall out of range once it passed.
+ */
+export function aYearAhead(): string {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + 1);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * Stands in for time passing: moves a request's expected return date into the
+ * past, which the request form refuses (R4-4), straight in the server's
+ * database. The database path comes from FERVID_E2E_DB, which
+ * playwright.config.ts and playwright.audit.config.ts export for their own
+ * server. This needs the `sqlite3` command line on PATH (macOS ships it).
+ */
+export function backdateExpectedReturn(id: number, date: string): void {
+  const db = process.env.FERVID_E2E_DB;
+  if (!db) throw new Error('FERVID_E2E_DB is not set: run the spec through playwright.config.ts or playwright.audit.config.ts');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`backdateExpectedReturn: ${date} is not a YYYY-MM-DD date`);
+  if (spawnSync('sqlite3', ['-version']).error) {
+    throw new Error('e2e needs the sqlite3 command line to backdate an expected return date; install sqlite3 and put it on PATH');
+  }
+  execFileSync('sqlite3', ['-cmd', '.timeout 5000', db, `UPDATE payment_requests SET expected_return_date='${date}' WHERE id=${Number(id)}`]);
 }
 
 /** The month today's payments land in, as the ledger and grid key it (YYYY-MM). */

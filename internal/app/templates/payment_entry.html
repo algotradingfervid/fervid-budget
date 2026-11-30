@@ -213,11 +213,13 @@
             <span><b>Fully settled</b><small>{{if .PayDeductions}}Completed at {{money .PayDeductions.Outcome}} ({{.PayDeductions.Breakdown}}).{{else}}The obligation is discharged. Deductions such as TDS or retention were handled outside this system.{{end}}</small></span>
             <span class="outcome good">Completed</span>
           </label>
-          <label>
+          {{/* Only for a payment short of the balance: the store refuses a
+               shortfall review of a payment that clears it (USR-07). */}}
+          {{if gt .Settlement.Difference 0}}<label>
             <input type="radio" name="settlement" value="partial" {{if eq .Settlement.Settlement "partial"}}checked{{end}}>
             <span><b>Ask manager to accept a shortfall</b><small>Pause further payment while the approver decides whether to write off the remaining balance.</small></span>
             <span class="outcome warn">Manager review</span>
-          </label>
+          </label>{{end}}
         </div>
       </div>
 
@@ -229,7 +231,7 @@
       {{$needsReason := "settlement:partial"}}{{if gt .Settlement.Difference 0}}{{$needsReason = "settlement:partial|settled"}}{{end}}
       <div class="field">
         <label for="partial_reason">Reason for any deduction or shortfall <span class="req" aria-hidden="true" data-when="{{$needsReason}}"{{if not (or (eq .Settlement.Settlement "partial") (and (eq .Settlement.Settlement "settled") (gt .Settlement.Difference 0)))}} hidden{{end}}>*</span></label>
-        <textarea id="partial_reason" name="partial_reason" aria-required="true" placeholder="Required for a short payment that closes the obligation or asks for a writeoff. Explain the deduction or agreed adjustment.">{{.Settlement.PartialReason}}</textarea>
+        <textarea id="partial_reason" name="partial_reason" aria-required="true" maxlength="2000" placeholder="Required for a short payment that closes the obligation or asks for a writeoff. Explain the deduction or agreed adjustment.">{{.Settlement.PartialReason}}</textarea>
       </div>
 
       </fieldset>
@@ -238,7 +240,7 @@
         <span class="b-ico" aria-hidden="true">i</span>
         <div>
           <b>Confirming saves the payment</b>
-          <p>It cannot be edited or cancelled afterwards.{{if not (and .PayDeductions .Settlement.Match)}} Choose an installment to keep the remaining approved balance payable.{{end}}</p>
+          <p>It cannot be edited or cancelled afterwards.{{if gt .Settlement.Difference 0}} Choose an installment to keep the remaining approved balance payable.{{end}}</p>
         </div>
       </div>
       {{end}}
@@ -322,6 +324,12 @@
       <span class="co-main"><b>No approved requests match</b><small>Clear the search, or check the queue.</small></span>
     </div>
   {{end}}
+  {{/* The list is capped (ruling R4-9): say how many more match. */}}
+  {{if gt .PickerMore 0}}
+    <div class="co" role="status">
+      <span class="co-main"><b>{{.PickerMore}} more</b><small>Search to narrow the list.</small></span>
+    </div>
+  {{end}}
 </div>
 {{end}}
 
@@ -377,7 +385,9 @@
         <td data-label="Payee">{{.Payee}}</td>
         <td class="num" data-label="Paid">{{money .Amount}}</td>
         <td data-label="Date">{{dateLong .PaidOn}}</td>
-        <td data-label="Status">{{if eq .Status "partial_review"}}<span class="pill partial">Partial — manager review</span>{{else if eq .Status "completed_partial"}}<span class="pill completed-partial">Completed — partly paid</span>{{else}}<span class="pill completed">Completed</span>{{end}}</td>
+        {{/* The request as it stands now, in the pill every other screen
+             uses; while it can still be paid, what is left to pay (USR-01). */}}
+        <td data-label="Status">{{if .Voided}}<span class="pill bad">Payment voided</span>{{else}}{{$p := statusPill .Request $.User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>{{if and (or (eq .Request.Status "approved") (eq .Request.Status "processing")) (gt (sub (approvedOf .Request) .Request.PaidAmount) 0)}}<span class="t-sub">{{money (sub (approvedOf .Request) .Request.PaidAmount)}} still to pay</span>{{end}}{{end}}</td>
       </tr>
       {{else}}<tr><td colspan="5" class="empty">You have not recorded a payment yet.</td></tr>{{end}}
     </tbody>

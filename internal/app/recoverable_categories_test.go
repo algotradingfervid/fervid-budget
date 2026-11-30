@@ -214,7 +214,7 @@ func TestEveryRecoverableCategoryMayLinkAProject(t *testing.T) {
 		"type": {"recoverable"}, "treatment": {"recoverable"}, "recoverable_category": {"icd"},
 		"short_title": {"ICD to Meridian"}, "amount": {"10,00,000"}, "purpose": {"deposit"},
 		"counterparty": {"Meridian Holdings Pvt Ltd"}, "vendor_payee": {"Meridian Holdings Pvt Ltd"},
-		"project_id": {strconvFormat(projectID)}, "expected_return_date": {"2027-03-31"}, "repayment_notes": {"at maturity"},
+		"project_id": {strconvFormat(projectID)}, "expected_return_date": {r4TextReturnDate}, "repayment_notes": {"at maturity"},
 		"manager_id": {strconvFormat(approver)},
 	})
 	requireStatus(t, resp, http.StatusSeeOther)
@@ -235,7 +235,7 @@ func TestEveryRecoverableCategoryMayLinkAProject(t *testing.T) {
 	refused := s.postForm("/requests", url.Values{
 		"type": {"recoverable"}, "treatment": {"recoverable"}, "recoverable_category": {"other"},
 		"short_title": {"Misc"}, "amount": {"1,000"}, "purpose": {"misc"}, "vendor_payee": {"Someone"},
-		"project_id": {strconvFormat(projectID)}, "expected_return_date": {"2027-03-31"}, "repayment_notes": {"n/a"},
+		"project_id": {strconvFormat(projectID)}, "expected_return_date": {r4TextReturnDate}, "repayment_notes": {"n/a"},
 		"manager_id": {strconvFormat(approver)},
 	})
 	requireStatus(t, refused, http.StatusBadRequest)
@@ -319,7 +319,7 @@ func TestRetiringTheEmployeeAdvanceCategoryIsNotMistakenForALegacyRow(t *testing
 	id, err := s.st.CreateRequest(s.ctx, requester, store.RequestInput{
 		Treatment: "recoverable", Type: "employee_advance", RecoverableCategory: "employee_advance",
 		ShortTitle: "Site cash", Amount: 500000, Purpose: "site mobilisation", AdvanceReason: "site cash",
-		ExpectedReturnDate: "2026-12-31", RepaymentNotes: "settled against bills", ManagerID: approver,
+		ExpectedReturnDate: r4TextReturnDate, RepaymentNotes: "settled against bills", ManagerID: approver,
 	})
 	if err != nil {
 		t.Fatal(err)

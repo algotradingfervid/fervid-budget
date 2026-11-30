@@ -13,7 +13,7 @@ import (
 func TestPerf2VendorListAggregatesOnceInOneStatement(t *testing.T) {
 	s := newTestStore(t)
 	for _, opt := range []VendorListOptions{{}, {Query: "works"}, {Status: "all", Limit: 2, Offset: 1}} {
-		query, args := vendorListQuery(opt, bankBlind())
+		query, args := vendorListQuery(opt, bankBlind(), nil)
 		plan := vendQueryPlan(t, s, query, args...)
 		correlated, paid := planShape(plan)
 		open := strings.Count(strings.Join(plan, "\n"), "MATERIALIZE vendor_open")

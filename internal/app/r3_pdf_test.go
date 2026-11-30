@@ -177,7 +177,7 @@ func pdfR3Check(t *testing.T, ctx context.Context, data []byte) (error, time.Dur
 	runtime.GC()
 	runtime.ReadMemStats(&before)
 	start := time.Now()
-	_, err := validatedAttachmentType(ctx, bytes.NewReader(data), "statement.pdf")
+	_, _, err := validatedAttachmentType(ctx, bytes.NewReader(data), "statement.pdf")
 	took := time.Since(start)
 	runtime.ReadMemStats(&after)
 	return err, took, after.TotalAlloc - before.TotalAlloc

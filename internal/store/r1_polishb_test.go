@@ -181,7 +181,7 @@ func TestR1PolishBDateRangeFiltersMatchSubstr(t *testing.T) {
 		}
 		// The recoverables dashboard's "paid this month".
 		asOf, _ := time.Parse("2006-01-02", m+"-10")
-		metrics, err := s.RecoverableMetrics(ctx, asOf, RecoverableViewerAll())
+		metrics, err := recovTestMetrics(s.RecoverableDashboard(ctx, asOf, RecoverableViewerAll()))
 		if err != nil {
 			t.Fatal(err)
 		}

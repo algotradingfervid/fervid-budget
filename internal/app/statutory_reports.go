@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"time"
 
@@ -71,12 +70,16 @@ type statComparisonLine struct {
 // statDrill is the drill-down under a comparison row: the deductions grouped
 // by vendor, section and project, and the total per project. Note says why
 // payments are held back when the reader's payment access does not reach
-// them all.
+// them all. A month with more groups or lines than store.DeductionDrillCap
+// shows the largest groups and says so in Capped; CSVURL downloads every
+// line, for a reader who may export them.
 type statDrill struct {
 	Title     string
 	Groups    []statDrillGroup
 	ByProject string // "Headquarters ₹75,000.00 · Ridge Metro ₹50,400.00"
 	Note      string
+	Capped    string // "Showing the 200 largest of 3669 groups." or ""
+	CSVURL    string
 }
 
 type statDrillGroup struct {
@@ -84,6 +87,8 @@ type statDrillGroup struct {
 	Payments                 int
 	Amount                   int64
 	Lines                    []store.DeductionDetailRow
+	// Unlisted is how many of the group's lines are past the cap.
+	Unlisted int
 }
 
 // The notes shown where individual payments are held back from a report
@@ -309,61 +314,53 @@ func (a *App) statComparisonLineOf(row store.ComparisonRow, from, to, today stri
 // statDrillFor groups the deductions behind comparison row c by vendor,
 // section and project. The lines are individual payments, so only those the
 // reader's payment access reaches are grouped; the row's own totals still
-// count them all.
+// count them all. The groups and their lines are capped
+// (store.DeductionDrillCap); the group and project totals are not (R4-9).
 func (a *App) statDrillFor(r *http.Request, c store.ComparisonRow) (*statDrill, error) {
 	access := a.statPaymentAccess(r)
-	lines, err := a.st.DeductionDetail(r.Context(), c.Period, c.Kind, access)
+	dd, err := a.st.DeductionDrillDown(r.Context(), c.Period, c.Kind, access)
 	if err != nil {
 		return nil, err
 	}
 	month, _ := time.Parse("2006-01", c.Period)
 	d := &statDrill{Title: strings.ToUpper(c.Kind) + " deducted in " + month.Format("January 2006") + ", by vendor and project"}
-	index := map[string]int{}
-	projects := map[string]int64{}
-	var projectOrder []string
-	var listed int64
-	for _, l := range lines {
-		listed += l.Amount
-		section := l.Section
-		if l.Rate != "" && section != "" {
-			section += " · " + l.Rate + "%"
-		} else if l.Rate != "" {
-			section = l.Rate + "%"
+	shown := 0
+	for _, g := range dd.Groups {
+		section := g.Section
+		if g.Rate != "" && section != "" {
+			section += " · " + g.Rate + "%"
+		} else if g.Rate != "" {
+			section = g.Rate + "%"
 		}
-		key := l.Vendor + "\x00" + section + "\x00" + l.Project
-		i, ok := index[key]
-		if !ok {
-			i = len(d.Groups)
-			index[key] = i
-			d.Groups = append(d.Groups, statDrillGroup{Vendor: l.Vendor, Section: section, Project: l.Project})
+		group := statDrillGroup{Vendor: g.Vendor, Section: section, Project: g.Project, Payments: g.Payments, Amount: g.Amount}
+		// The lines come group by group in the groups' order.
+		for shown < len(dd.Lines) && len(group.Lines) < g.Lines {
+			group.Lines = append(group.Lines, dd.Lines[shown])
+			shown++
 		}
-		g := &d.Groups[i]
-		if len(g.Lines) == 0 || g.Lines[len(g.Lines)-1].PaymentID != l.PaymentID {
-			g.Payments++
-		}
-		g.Amount += l.Amount
-		g.Lines = append(g.Lines, l)
-		if _, seen := projects[l.Project]; !seen {
-			projectOrder = append(projectOrder, l.Project)
-		}
-		projects[l.Project] += l.Amount
+		group.Unlisted = g.Lines - len(group.Lines)
+		d.Groups = append(d.Groups, group)
 	}
-	sort.SliceStable(d.Groups, func(i, j int) bool { return d.Groups[i].Amount > d.Groups[j].Amount })
-	sort.SliceStable(projectOrder, func(i, j int) bool { return projects[projectOrder[i]] > projects[projectOrder[j]] })
-	parts := make([]string, 0, len(projectOrder))
-	for _, p := range projectOrder {
-		name := p
+	parts := make([]string, 0, len(dd.Projects))
+	for _, p := range dd.Projects {
+		name := p.Project
 		if name == "" {
 			name = "No project"
 		}
-		parts = append(parts, name+" "+money.FormatPaise(projects[p]))
+		parts = append(parts, name+" "+money.FormatPaise(p.Amount))
 	}
 	d.ByProject = strings.Join(parts, " · ")
 	switch {
 	case !access.View:
 		d.Note = statNoPaymentAccess
-	case listed < c.Deducted:
+	case dd.Listed < c.Deducted:
 		d.Note = statOutsideScope
+	}
+	if dd.GroupCount > len(dd.Groups) {
+		d.Capped = fmt.Sprintf("Showing the %d largest of %d groups.", len(dd.Groups), dd.GroupCount)
+	}
+	if dd.LineCount > len(dd.Lines) && access.View && a.auth.Can(auth.CurrentUser(r), "report", "export") {
+		d.CSVURL = "/reports/statutory/deductions.csv?" + url.Values{"period": {c.Period}, "kind": {c.Kind}}.Encode()
 	}
 	return d, nil
 }
@@ -453,6 +450,37 @@ func (a *App) exportStatutoryComparison(w http.ResponseWriter, r *http.Request) 
 	}
 	a.sendCSV(w, r, "statutory-comparison-"+from+"-to-"+to+".csv",
 		[]string{"Period", "Kind", "Deducted", "Paid to government", "Difference"}, cells)
+}
+
+// exportStatutoryDeductions downloads every deduction line behind one
+// comparison row (?period=, ?kind=), which the drill-down caps. The export is
+// audited. Each line is an individual payment, so it needs payment:view as
+// well as report:export, and holds only the lines the reader's payment access
+// reaches (R5).
+func (a *App) exportStatutoryDeductions(w http.ResponseWriter, r *http.Request) {
+	period, kind := r.URL.Query().Get("period"), r.URL.Query().Get("kind")
+	if !store.ValidPeriod("month", period) || (kind != "tds" && kind != "tcs") {
+		a.respondError(w, r, http.StatusBadRequest, "Choose a month and TDS or TCS.", nil)
+		return
+	}
+	access := a.statPaymentAccess(r)
+	if !access.View {
+		a.respondError(w, r, http.StatusForbidden, "Exporting deduction lines needs payment access.", nil)
+		return
+	}
+	lines, err := a.st.DeductionDetail(r.Context(), period, kind, access)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	u := auth.CurrentUser(r)
+	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export", EntityType: "report", Summary: "Exported " + strings.ToUpper(kind) + " deduction lines for " + period})
+	cells := make([][]string, 0, len(lines))
+	for _, l := range lines {
+		cells = append(cells, []string{l.PaidOn, l.Vendor, l.Section, l.Rate, l.Project, l.Number, fmt.Sprint(l.PaymentID), csvAmount(l.Amount)})
+	}
+	a.sendCSV(w, r, kind+"-deductions-"+period+".csv",
+		[]string{"Paid on", "Vendor", "Section", "Rate (%)", "Project", "Request", "Payment", "Deducted"}, cells)
 }
 
 // statCategoryLabel is a category's short name: the code in capitals for

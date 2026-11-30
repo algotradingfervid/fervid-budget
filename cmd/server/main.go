@@ -4,12 +4,14 @@
 // The command does one of three things:
 //
 //	server --restore <dir>   restore the database and attachments from a backup, then exit
+//	                         (add --new-database on a new server with no database yet)
 //	server --backup          make one backup now, prune old ones, then exit
 //	server [--seed]          serve the web app until SIGINT or SIGTERM
 //
 // --seed first creates the admin user and sample data when the database is
-// empty. While serving, three background jobs share the shutdown signal: the
-// mail worker, the hourly reminder job and the automated daily backup.
+// empty. While serving, four background jobs share the shutdown signal: the
+// mail worker, the hourly reminder job, the daily notification cleanup and the
+// automated daily backup.
 package main
 
 import (
@@ -84,15 +86,16 @@ func run(logger *slog.Logger) error {
 	seed := flag.Bool("seed", false, "create admin and sample setup data if empty")
 	backup := flag.Bool("backup", false, "create a database + attachments backup and exit")
 	restore := flag.String("restore", "", "restore from a backup directory and exit; stop the app first")
+	newDatabase := flag.Bool("new-database", false, "with --restore: the server has no database yet, so create it and its folders")
 	flag.Parse()
 
 	cfg := config.Load()
-	if err := cfg.EnsureDirs(); err != nil {
-		return fail("failed to prepare application directories", err)
-	}
 
+	// A restore creates no folders: a FERVID_DB that names no database is
+	// refused (ruling R4-14), unless --new-database says it is a new server.
 	if *restore != "" {
-		if err := store.Restore(context.Background(), *restore, cfg.DBPath, cfg.AttachmentDir); err != nil {
+		opts := store.RestoreOptions{BackupPath: *restore, DBPath: cfg.DBPath, AttachmentDir: cfg.AttachmentDir, NewDatabase: *newDatabase}
+		if err := store.RestoreBackup(context.Background(), opts); err != nil {
 			var refused *store.RestoreRefusedError
 			if errors.As(err, &refused) {
 				fmt.Fprintln(os.Stderr, "Restore refused: "+refused.Reason)
@@ -104,6 +107,15 @@ func run(logger *slog.Logger) error {
 		fmt.Printf("Restored backup from %s\n", *restore)
 		fmt.Println("Email that was waiting to be sent when the backup was taken is not sent again by itself: it is listed under failed emails on the Notifications screen, to retry or dismiss.")
 		return nil
+	}
+	if *newDatabase {
+		const reason = "--new-database only works with --restore <backup folder>. Nothing was started, created or changed."
+		fmt.Fprintln(os.Stderr, "Restore refused: "+reason)
+		return fail("restore refused", errors.New(reason))
+	}
+
+	if err := cfg.EnsureDirs(); err != nil {
+		return fail("failed to prepare application directories", err)
 	}
 
 	db, err := store.Open(cfg.DBPath)
@@ -160,7 +172,7 @@ func backupNow(logger *slog.Logger, cfg config.Config) error {
 	return nil
 }
 
-// serve runs the web server and the three background jobs until SIGINT or
+// serve runs the web server and the four background jobs until SIGINT or
 // SIGTERM, or until the server fails. Either way it then stops the jobs and
 // waits for any email, reminder or backup in flight to finish, so the
 // database is not closed underneath it.
@@ -192,6 +204,12 @@ func serve(logger *slog.Logger, cfg config.Config, db *store.Store) error {
 		notifier.MailWorker(ctx, time.Minute, func() time.Time { return time.Now().UTC() })
 	})
 
+	// Read notifications older than 180 days are deleted once a day, so the
+	// notification centre and the bell stay quick (R4-6). Unread ones stay.
+	cleanupDone := inBackground(func() {
+		notifier.NotificationCleanup(ctx, 24*time.Hour, func() time.Time { return time.Now().UTC() })
+	})
+
 	// The automated daily backup checks every ten minutes and makes one backup
 	// a day once the local clock passes FERVID_BACKUP_HOUR. It makes at most
 	// one per day, so a restart or an extra tick never makes a second one.
@@ -208,6 +226,7 @@ func serve(logger *slog.Logger, cfg config.Config, db *store.Store) error {
 	stop()
 	waitOrWarn(logger, mailDone, "mail worker did not stop in time")
 	waitOrWarn(logger, remindersDone, "reminder scheduler did not stop in time")
+	waitOrWarn(logger, cleanupDone, "notification cleanup did not stop in time")
 	waitOrWarn(logger, backupsDone, "daily backup scheduler did not stop in time")
 	if serveErr != nil {
 		return serveErr

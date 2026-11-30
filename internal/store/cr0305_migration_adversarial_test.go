@@ -220,11 +220,11 @@ func advSeedV21Production(t *testing.T, s *Store) (heads []int64) {
 	// Recoverables: one with a head (pre-v8 shape), one without.
 	rec1 := row("completed", h1, requestRow{"treatment": "recoverable", "type": "recoverable", "vendor_id": nil,
 		"recoverable_category": "emd", "recoverable_category_id": recoverableCategoryID(t, s, "emd"), "counterparty": "Ridge Metro",
-		"expected_return_date": "2027-01-31", "repayment_notes": "Refund on close"})
+		"expected_return_date": r4TextReturnDate, "repayment_notes": "Refund on close"})
 	pay(h1, rec1, "2026-10-10", 2500000, "settled", false)
 	rec2 := row("completed", h1, requestRow{"treatment": "recoverable", "type": "recoverable", "vendor_id": nil, "head_id": nil, "project_id": p1,
 		"recoverable_category": "emd", "recoverable_category_id": recoverableCategoryID(t, s, "emd"), "counterparty": "Ridge Metro",
-		"expected_return_date": "2027-01-31", "repayment_notes": "Refund on close"})
+		"expected_return_date": r4TextReturnDate, "repayment_notes": "Refund on close"})
 	pay(nil, rec2, "2026-10-11", 1500000, "settled", false)
 	// Ledger payments with no request, one voided, one on a head retired later.
 	pay(h2, nil, "2026-10-12", 777700, "", false)

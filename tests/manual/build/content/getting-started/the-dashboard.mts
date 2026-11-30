@@ -105,7 +105,8 @@ export default page({
     prose(
       `A second panel, **Concerns to answer**, appears when an approver has raised a concern about a
        partial payment you recorded and still hold. It has no tile of its own. Its foot, **Open the
-       partial review tab →**, leads to that tab of the queue.`,
+       concerns waiting on you →**, leads to the queue's partial review tab narrowed to exactly
+       those requests, so its rows match the panel's count.`,
     ),
     note(
       `Each row carries the request number and title, the status, the waiting line and the amount.

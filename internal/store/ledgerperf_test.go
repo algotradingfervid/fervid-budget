@@ -74,7 +74,7 @@ func TestLedgerperfMonthQueriesUseThePaidOnIndex(t *testing.T) {
 	sql, args = shareCount(drill)
 	add("head drill-down count", 0, sql, args)
 	add("recoverables paid this month", 1, recoverablePaidInMonthSQL+recoverScope, append([]any{"2026-11-01", "2026-12-01"}, recoverArgs...))
-	add("vendor paid this year", 2, `WITH `+vendorPaidCTE+`SELECT * FROM vendor_paid`, []any{"2026-01-01", "2027-01-01", "2026-01-01", "2027-01-01"})
+	add("vendor paid this year", 2, `WITH `+vendorPaidCTE("1")+`SELECT * FROM vendor_paid`, []any{"2026-01-01", "2027-01-01", "2026-01-01", "2027-01-01"})
 	add("statutory deduction totals", 1, deductionTotalsSQL, []any{"2026-04-01", "2026-12-01"})
 	add("statutory deduction detail", 1, deductionDetailSQL("1"), []any{"tds", "2026-06-01", "2026-07-01"})
 	for _, c := range cases {

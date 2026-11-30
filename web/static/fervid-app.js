@@ -908,7 +908,22 @@ function moneyValue(value) {
     const setDisabled = (scope, off) => {
       for (const input of scope.querySelectorAll("input")) input.disabled = off;
     };
+    /* The two renderings' scope radios have their own names ("scope_x" on
+       the desktop, "m_scope_x" on the phone), so the change handler below
+       cannot keep them equal; the rendering taking over copies the scopes
+       chosen in the one it replaces, and lights the matching pill. */
     const handOver = () => {
+      const from = narrow.matches ? desktop : mobile;
+      const to = narrow.matches ? mobile : desktop;
+      for (const chosen of from.querySelectorAll('.perm-scope input[type="radio"]:checked')) {
+        const resource = chosen.name.replace(/^m_scope_/, "").replace(/^scope_/, "");
+        const name = (narrow.matches ? "m_scope_" : "scope_") + resource;
+        for (const radio of to.querySelectorAll(`input[type="radio"][name="${window.CSS.escape(name)}"]`)) {
+          radio.checked = radio.value === chosen.value;
+          const label = radio.closest("label");
+          if (label) label.classList.toggle("is-on", radio.checked);
+        }
+      }
       setDisabled(desktop, narrow.matches);
       setDisabled(mobile, !narrow.matches);
     };

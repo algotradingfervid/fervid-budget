@@ -5,8 +5,10 @@ package app
 // re-encoding, and cleanup of a staged file after a failed request.
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -26,6 +28,7 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/fault"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
+	"golang.org/x/image/draw"
 
 	"fervidbudget/internal/store"
 )
@@ -58,17 +61,34 @@ func (a *App) attachmentLimitMB(r *http.Request) (int64, error) {
 	return normalizedAttachmentLimit(raw), nil
 }
 
+// Image bounds (R4-5). Phone cameras take photos of up to 50 megapixels;
+// each is stored with its long side at most maxStoredImageSide pixels, which
+// keeps a receipt readable at a fraction of the size. Within the pixel cap,
+// an image is decoded only when estimatedDecodeBytes says decoding, scaling
+// and turning it fit in maxDecodeBytes: a progressive or CMYK JPEG, or a
+// 16-bit or interlaced PNG, needs several times the memory of a phone photo
+// of the same size.
+const (
+	maxImagePixels     = 50_000_000
+	maxDecodeBytes     = 300 << 20
+	maxStoredImageSide = 4096
+	pdfEOFSearchWindow = 1 << 10
+)
+
 // validatedAttachmentType checks an upload before it is stored and returns its
-// MIME type. The browser's file filter and Content-Type are only hints, so the
+// MIME type and, for an image, the decoded image, so it is decoded only once.
+// The browser's file filter and Content-Type are only hints, so the
 // extension must be .pdf, .jpg, .jpeg or .png, the file's first bytes must
-// match that type, an image must decode (at most 16 megapixels) and a PDF
-// must pass pdfcpu validation within the bounds of checkPDF. Any failure is a
-// validation error asking for a matching file. The file is rewound before
-// returning.
-func validatedAttachmentType(ctx context.Context, file io.ReadSeeker, filename string) (string, error) {
+// match that type, an image must decode (at most maxImagePixels, and within
+// maxDecodeBytes by its header) and a PDF must end with %%EOF in its last
+// 1 KiB, not counting trailing whitespace (R4-5), and pass pdfcpu validation
+// within the bounds of checkPDF. An image over either bound is refused with
+// its own sentence; any other failure is a validation error asking for a
+// matching file. The file is rewound before returning.
+func validatedAttachmentType(ctx context.Context, file io.ReadSeeker, filename string) (string, image.Image, error) {
 	expected := map[string]string{".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}[strings.ToLower(filepath.Ext(filename))]
-	invalid := func() (string, error) {
-		return "", fmt.Errorf("%w: attach a PDF, JPG or PNG file whose contents match its extension. Choose the attachment again after correcting it", store.ErrValidation)
+	invalid := func() (string, image.Image, error) {
+		return "", nil, fmt.Errorf("%w: attach a PDF, JPG or PNG file whose contents match its extension. Choose the attachment again after correcting it", store.ErrValidation)
 	}
 	if expected == "" {
 		return invalid()
@@ -76,51 +96,75 @@ func validatedAttachmentType(ctx context.Context, file io.ReadSeeker, filename s
 	var prefix [512]byte
 	n, err := file.Read(prefix[:])
 	if err != nil && !errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("read attachment content: %w", err)
+		return "", nil, fmt.Errorf("read attachment content: %w", err)
 	}
 	actual := http.DetectContentType(prefix[:n])
 	if actual != expected {
 		return invalid()
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return "", fmt.Errorf("rewind attachment: %w", err)
+		return "", nil, fmt.Errorf("rewind attachment: %w", err)
 	}
+	var img image.Image
 	if strings.HasPrefix(actual, "image/") {
 		cfg, _, err := image.DecodeConfig(file)
-		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 16_000_000 {
+		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 			return invalid()
 		}
-		if _, err := file.Seek(0, io.SeekStart); err != nil {
-			return "", fmt.Errorf("rewind attachment: %w", err)
+		pixels := int64(cfg.Width) * int64(cfg.Height)
+		if pixels > maxImagePixels {
+			return "", nil, fmt.Errorf("%w: this image is %d × %d pixels, which is larger than %d megapixels. Take the photo at a lower resolution, or attach a screenshot or PDF of it instead", store.ErrValidation, cfg.Width, cfg.Height, maxImagePixels/1_000_000)
 		}
-		if _, _, err = image.Decode(file); err != nil {
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return "", nil, fmt.Errorf("rewind attachment: %w", err)
+		}
+		header, err := readImageHeader(file, actual)
+		if errors.Is(err, errImageHeader) {
+			return invalid()
+		}
+		if err != nil {
+			return "", nil, fmt.Errorf("read image header: %w", err)
+		}
+		if need := estimatedDecodeBytes(header); need > maxDecodeBytes {
+			return "", nil, fmt.Errorf("%w: this image (%s of %d × %d pixels) needs about %d MiB of memory to process, more than the %d MiB an attachment may use. Save it as an ordinary JPEG or PNG, at a lower resolution if need be, or attach a PDF", store.ErrValidation, header.kind(), cfg.Width, cfg.Height, need>>20, maxDecodeBytes>>20)
+		}
+		if img, _, err = image.Decode(file); err != nil {
 			return invalid()
 		}
 	} else {
 		data, err := io.ReadAll(io.LimitReader(file, (20<<20)+1))
-		if err != nil || len(data) > 20<<20 || !bytes.HasSuffix(bytes.TrimSpace(data), []byte("%%EOF")) {
+		if err != nil || len(data) > 20<<20 || !pdfEndsWithEOF(data) {
 			return invalid()
 		}
 		if err = checkPDF(ctx, data); err != nil {
 			if errors.Is(err, errPDFTooComplex) {
-				return "", fmt.Errorf("%w: this PDF holds too much data to check (more than %d MiB in one part, %d MiB in all, or %d seconds of checking). Save or print it as a new PDF and attach that instead", store.ErrValidation, pdfMaxStreamBytes>>20, pdfMaxTotalBytes>>20, int(pdfCheckTime.Seconds()))
+				return "", nil, fmt.Errorf("%w: this PDF holds too much data to check (more than %d MiB in one part, %d MiB in all, or %d seconds of checking). Save or print it as a new PDF and attach that instead", store.ErrValidation, pdfMaxStreamBytes>>20, pdfMaxTotalBytes>>20, int(pdfCheckTime.Seconds()))
 			}
 			if errors.Is(err, errPDFTooManyPages) {
-				return "", fmt.Errorf("%w: this PDF has more than %d pages, which is more than an attachment can have. Attach only the pages that are needed", store.ErrValidation, pdfMaxPages)
+				return "", nil, fmt.Errorf("%w: this PDF has more than %d pages, which is more than an attachment can have. Attach only the pages that are needed", store.ErrValidation, pdfMaxPages)
 			}
 			if errors.Is(err, errPDFTooManyObjects) {
-				return "", fmt.Errorf("%w: this PDF is made of more than %d objects, far more than an invoice or statement has. Save or print only the pages that are needed as a new PDF and attach that instead", store.ErrValidation, pdfMaxObjects)
+				return "", nil, fmt.Errorf("%w: this PDF is made of more than %d objects, far more than an invoice or statement has. Save or print only the pages that are needed as a new PDF and attach that instead", store.ErrValidation, pdfMaxObjects)
 			}
 			if ctxErr := ctx.Err(); ctxErr != nil {
-				return "", ctxErr
+				return "", nil, ctxErr
 			}
 			return invalid()
 		}
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return "", fmt.Errorf("rewind attachment: %w", err)
+		return "", nil, fmt.Errorf("rewind attachment: %w", err)
 	}
-	return actual, nil
+	return actual, img, nil
+}
+
+// pdfEndsWithEOF reports whether %%EOF falls in the last 1 KiB of a PDF once
+// trailing whitespace is set aside. Readers look for it near the end, so
+// scanners and mail gateways that add NUL padding or a stray byte after it
+// still produce a valid PDF (R4-5).
+func pdfEndsWithEOF(data []byte) bool {
+	data = bytes.TrimRight(data, " \t\r\n\f")
+	return bytes.Contains(data[max(0, len(data)-pdfEOFSearchWindow):], []byte("%%EOF"))
 }
 
 // Bounds on checking one PDF (R3-11). A small file can hold streams that
@@ -262,17 +306,23 @@ func decodePDFStreams(ctx context.Context, pctx *model.Context) error {
 var jpegQualities = []int{90, 75, 60, 45, 30, 15, 1}
 
 // storedContent is what is stored for an upload, and its size. A PDF is
-// stored as uploaded. An image is decoded and re-encoded, so metadata and any
-// data hidden after the image never reach storage (R2-11):
+// stored as uploaded. An image is re-encoded, so metadata and any
+// data hidden after the image never reach storage (R2-11). Before it is
+// re-encoded, a JPEG is turned upright by its EXIF Orientation tag, which
+// re-encoding would drop, and an image is scaled so its long side is at most
+// maxStoredImageSide (R4-5). It is stored:
 //   - a JPEG at the first of jpegQualities whose file is no larger than the
 //     upload; when none is, the smallest result is kept;
 //   - a PNG, which is lossless, as best effort: the default encoding, or best
 //     compression when the default is larger than the upload, whichever is
 //     smaller.
 //
+// img is the image validatedAttachmentType decoded (nil for a PDF), so the
+// upload is not decoded a second time.
+//
 // Nothing here refuses a file. The caller refuses it only when the size that
 // would be stored is over the limit.
-func storedContent(in io.ReadSeeker, mimeType string) (io.Reader, int64, error) {
+func storedContent(in io.ReadSeeker, mimeType string, img image.Image) (io.Reader, int64, error) {
 	original, err := in.Seek(0, io.SeekEnd)
 	if err != nil {
 		return nil, 0, err
@@ -283,21 +333,27 @@ func storedContent(in io.ReadSeeker, mimeType string) (io.Reader, int64, error) 
 	if !strings.HasPrefix(mimeType, "image/") {
 		return in, original, nil
 	}
-	img, _, err := image.Decode(in)
-	if err != nil {
-		return nil, 0, err
+	orientation := 1
+	if mimeType == "image/jpeg" {
+		orientation = jpegOrientation(in)
+		if _, err := in.Seek(0, io.SeekStart); err != nil {
+			return nil, 0, err
+		}
 	}
+	// The encoders below capture out, not img, so the full-size decoded
+	// image can be collected while it is scaled.
+	out := orientedImage(fittedImage(img), orientation)
 	var encoders []func(io.Writer) error
 	if mimeType == "image/png" {
 		encoders = []func(io.Writer) error{
-			func(w io.Writer) error { return png.Encode(w, img) },
+			func(w io.Writer) error { return png.Encode(w, out) },
 			func(w io.Writer) error {
-				return (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(w, img)
+				return (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(w, out)
 			},
 		}
 	} else {
 		for _, quality := range jpegQualities {
-			encoders = append(encoders, func(w io.Writer) error { return jpeg.Encode(w, img, &jpeg.Options{Quality: quality}) })
+			encoders = append(encoders, func(w io.Writer) error { return jpeg.Encode(w, out, &jpeg.Options{Quality: quality}) })
 		}
 	}
 	// Try each encoding in order, stop at the first no larger than the
@@ -316,6 +372,443 @@ func storedContent(in io.ReadSeeker, mimeType string) (io.Reader, int64, error) 
 		}
 	}
 	return bytes.NewReader(smallest), int64(len(smallest)), nil
+}
+
+// fittedImage is img scaled so its long side is at most maxStoredImageSide,
+// as 8-bit RGBA, or img itself when it already fits. It takes the steps
+// scaleSteps gives. Each step is bilinear, which at an exact half is a 2×2
+// average; a kernel filter such as CatmullRom keeps a float buffer of the
+// target width times the source height (about 900 MiB for a 50-megapixel
+// photo).
+func fittedImage(img image.Image) image.Image {
+	for _, size := range scaleSteps(img.Bounds().Dx(), img.Bounds().Dy()) {
+		dst := image.NewRGBA(image.Rectangle{Max: size})
+		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
+		img = dst
+	}
+	return img
+}
+
+// scaleSteps is the size of each RGBA image fittedImage makes for a w×h
+// image: halves until the image is within twice the target, then the target,
+// whose long side is maxStoredImageSide. It is empty when the image fits.
+func scaleSteps(w, h int) []image.Point {
+	long := max(w, h)
+	if long <= maxStoredImageSide {
+		return nil
+	}
+	fit := func(side int) int { return max(1, (side*maxStoredImageSide+long/2)/long) }
+	var steps []image.Point
+	for sw, sh := w, h; max(sw, sh) > 2*maxStoredImageSide; {
+		sw, sh = (sw+1)/2, (sh+1)/2
+		steps = append(steps, image.Pt(sw, sh))
+	}
+	return append(steps, image.Pt(fit(w), fit(h)))
+}
+
+// orientedImage is img turned the way a viewer shows a photo with the given
+// EXIF Orientation (1 to 8). Orientation 1, or any value outside 1 to 8, is
+// img itself.
+func orientedImage(img image.Image, orientation int) image.Image {
+	if orientation < 2 || orientation > 8 {
+		return img
+	}
+	b := img.Bounds()
+	src, ok := img.(*image.RGBA)
+	if !ok {
+		src = image.NewRGBA(b)
+		draw.Draw(src, b, img, b.Min, draw.Src)
+	}
+	w, h := b.Dx(), b.Dy()
+	dw, dh := w, h
+	if orientation >= 5 {
+		dw, dh = h, w
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	for y := range h {
+		row := src.Pix[src.PixOffset(b.Min.X, b.Min.Y+y):]
+		for x := range w {
+			var dx, dy int
+			switch orientation {
+			case 2:
+				dx, dy = w-1-x, y
+			case 3:
+				dx, dy = w-1-x, h-1-y
+			case 4:
+				dx, dy = x, h-1-y
+			case 5:
+				dx, dy = y, x
+			case 6:
+				dx, dy = h-1-y, x
+			case 7:
+				dx, dy = h-1-y, w-1-x
+			case 8:
+				dx, dy = y, w-1-x
+			}
+			copy(dst.Pix[dst.PixOffset(dx, dy):dst.PixOffset(dx, dy)+4], row[4*x:4*x+4])
+		}
+	}
+	return dst
+}
+
+// jpegOrientation is the EXIF Orientation tag of a JPEG, or 1 (as taken)
+// when it has none or its header cannot be read.
+func jpegOrientation(r io.Reader) int {
+	header, err := readJPEGHeader(r)
+	if err != nil {
+		return 1
+	}
+	return header.orientation
+}
+
+// exifOrientation reads the Orientation tag (0x0112) from the first image
+// directory of an EXIF TIFF block, or returns 1 when there is none.
+func exifOrientation(tiff []byte) int {
+	if len(tiff) < 8 {
+		return 1
+	}
+	var order binary.ByteOrder
+	switch string(tiff[:2]) {
+	case "II":
+		order = binary.LittleEndian
+	case "MM":
+		order = binary.BigEndian
+	default:
+		return 1
+	}
+	if order.Uint16(tiff[2:]) != 42 {
+		return 1
+	}
+	off := uint64(order.Uint32(tiff[4:]))
+	if off+2 > uint64(len(tiff)) {
+		return 1
+	}
+	count := uint64(order.Uint16(tiff[off:]))
+	for i := range count {
+		e := off + 2 + 12*i
+		if e+12 > uint64(len(tiff)) {
+			return 1
+		}
+		if order.Uint16(tiff[e:]) != 0x0112 {
+			continue
+		}
+		if v := order.Uint16(tiff[e+8:]); order.Uint16(tiff[e+2:]) == 3 && v >= 1 && v <= 8 {
+			return int(v)
+		}
+		return 1
+	}
+	return 1
+}
+
+// imageHeader is what estimatedDecodeBytes needs from an image, read from
+// its header before it is decoded.
+type imageHeader struct {
+	width, height int
+	fileSize      int64
+	jpeg          bool
+	// JPEG: each component's sampling factors, in frame order; whether it is
+	// progressive; whether a three-component image is RGB (which image/jpeg
+	// converts to RGBA); and its EXIF orientation.
+	components  []jpegComponent
+	progressive bool
+	rgb         bool
+	orientation int
+	// PNG: bytes a pixel once decoded (image/png promotes grey or RGB with a
+	// tRNS chunk to NRGBA), bit depth and interlacing.
+	pixelBytes int
+	depth      int
+	interlaced bool
+}
+
+// jpegComponent is one component's horizontal and vertical sampling factors.
+type jpegComponent struct{ h, v int }
+
+// errImageHeader means an image's header could not be read.
+var errImageHeader = errors.New("image header cannot be read")
+
+// readImageHeader reads the header of a JPEG or PNG (by mimeType) from the
+// start of file, and rewinds it.
+func readImageHeader(file io.ReadSeeker, mimeType string) (imageHeader, error) {
+	size, err := file.Seek(0, io.SeekEnd)
+	if err != nil {
+		return imageHeader{}, err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return imageHeader{}, err
+	}
+	var header imageHeader
+	if mimeType == "image/jpeg" {
+		header, err = readJPEGHeader(file)
+	} else {
+		header, err = readPNGHeader(file)
+	}
+	header.fileSize = size
+	if _, serr := file.Seek(0, io.SeekStart); err == nil {
+		err = serr
+	}
+	return header, err
+}
+
+// readJPEGHeader walks a JPEG's segments up to its first scan and reads its
+// frame (SOF0, SOF1 or SOF2: the kinds image/jpeg decodes), its JFIF and
+// Adobe markers and its first EXIF orientation.
+func readJPEGHeader(r io.Reader) (imageHeader, error) {
+	header := imageHeader{jpeg: true, orientation: 1}
+	br := bufio.NewReader(r)
+	var b [2]byte
+	if _, err := io.ReadFull(br, b[:]); err != nil || b != [2]byte{0xFF, 0xD8} {
+		return header, errImageHeader
+	}
+	var ids []byte
+	jfif, adobe, transform, exif := false, false, byte(0), false
+	for {
+		if _, err := io.ReadFull(br, b[:]); err != nil || b[0] != 0xFF {
+			return header, errImageHeader
+		}
+		marker := b[1]
+		for marker == 0xFF { // fill bytes
+			m, err := br.ReadByte()
+			if err != nil {
+				return header, errImageHeader
+			}
+			marker = m
+		}
+		if marker == 0x01 || 0xD0 <= marker && marker <= 0xD7 { // no length
+			continue
+		}
+		if marker == 0xD9 { // end of image before any scan
+			return header, errImageHeader
+		}
+		if _, err := io.ReadFull(br, b[:]); err != nil {
+			return header, errImageHeader
+		}
+		n := int(binary.BigEndian.Uint16(b[:])) - 2
+		if n < 0 {
+			return header, errImageHeader
+		}
+		if marker == 0xDA { // start of scan
+			break
+		}
+		switch marker {
+		case 0xC0, 0xC1, 0xC2, 0xE0, 0xE1, 0xEE:
+		default:
+			if _, err := br.Discard(n); err != nil {
+				return header, errImageHeader
+			}
+			continue
+		}
+		seg := make([]byte, n)
+		if _, err := io.ReadFull(br, seg); err != nil {
+			return header, errImageHeader
+		}
+		switch marker {
+		case 0xC0, 0xC1, 0xC2:
+			if header.components != nil || len(seg) < 6 {
+				return header, errImageHeader
+			}
+			nc := int(seg[5])
+			if nc != 1 && nc != 3 && nc != 4 || len(seg) < 6+3*nc {
+				return header, errImageHeader
+			}
+			header.height = int(binary.BigEndian.Uint16(seg[1:]))
+			header.width = int(binary.BigEndian.Uint16(seg[3:]))
+			header.progressive = marker == 0xC2
+			for i := range nc {
+				id, h, v := seg[6+3*i], int(seg[7+3*i]>>4), int(seg[7+3*i]&0x0F)
+				if h < 1 || h > 4 || v < 1 || v > 4 {
+					return header, errImageHeader
+				}
+				if nc == 1 { // image/jpeg treats a lone component as 1×1
+					h, v = 1, 1
+				}
+				ids = append(ids, id)
+				header.components = append(header.components, jpegComponent{h, v})
+			}
+		case 0xE0:
+			jfif = jfif || bytes.HasPrefix(seg, []byte("JFIF\x00"))
+		case 0xE1:
+			if tiff, ok := bytes.CutPrefix(seg, []byte("Exif\x00\x00")); ok && !exif {
+				exif = true
+				header.orientation = exifOrientation(tiff)
+			}
+		case 0xEE:
+			if len(seg) >= 12 && bytes.HasPrefix(seg, []byte("Adobe")) {
+				adobe, transform = true, seg[11]
+			}
+		}
+	}
+	if header.components == nil {
+		return header, errImageHeader
+	}
+	// As image/jpeg's isRGB decides.
+	header.rgb = len(ids) == 3 && !jfif && (adobe && transform == 0 || string(ids) == "RGB")
+	return header, nil
+}
+
+// readPNGHeader walks a PNG's chunks up to its first IDAT and reads its IHDR
+// and whether it has a tRNS chunk. A chunk may come before IHDR; a file with
+// no IHDR before IDAT, or that ends first, cannot be read. It reads through
+// a buffer, so a file of many small chunks is not a read call per chunk.
+func readPNGHeader(r io.Reader) (imageHeader, error) {
+	header := imageHeader{orientation: 1}
+	br := bufio.NewReaderSize(r, 64<<10)
+	var b [8]byte
+	if _, err := io.ReadFull(br, b[:]); err != nil || string(b[:]) != "\x89PNG\r\n\x1a\n" {
+		return header, errImageHeader
+	}
+	var ihdr []byte
+	trns := false
+	for {
+		if _, err := io.ReadFull(br, b[:]); err != nil {
+			return header, errImageHeader
+		}
+		n := binary.BigEndian.Uint32(b[:4])
+		if n > 0x7fffffff {
+			return header, errImageHeader
+		}
+		kind := string(b[4:])
+		if kind == "IDAT" {
+			break
+		}
+		if kind == "IHDR" {
+			if ihdr != nil || n != 13 {
+				return header, errImageHeader
+			}
+			ihdr = make([]byte, 13)
+			if _, err := io.ReadFull(br, ihdr); err != nil {
+				return header, errImageHeader
+			}
+			n = 0
+		}
+		trns = trns || kind == "tRNS"
+		if _, err := br.Discard(int(n) + 4); err != nil { // data and CRC
+			return header, errImageHeader
+		}
+	}
+	if ihdr == nil || ihdr[12] > 1 {
+		return header, errImageHeader
+	}
+	header.width = int(binary.BigEndian.Uint32(ihdr[0:]))
+	header.height = int(binary.BigEndian.Uint32(ihdr[4:]))
+	header.depth, header.interlaced = int(ihdr[8]), ihdr[12] == 1
+	// The image type image/png decodes into, by colour type.
+	switch ihdr[9] {
+	case 0: // grey: Gray or Gray16, or NRGBA or NRGBA64 with tRNS
+		header.pixelBytes = 1
+		if trns {
+			header.pixelBytes = 4
+		}
+	case 3: // palette: Paletted
+		header.pixelBytes = 1
+	case 2, 4, 6: // RGB, grey with alpha, RGBA: RGBA or NRGBA
+		header.pixelBytes = 4
+	default:
+		return header, errImageHeader
+	}
+	if header.depth == 16 { // the 64-bit (or Gray16) types
+		header.pixelBytes *= 2
+	}
+	return header, nil
+}
+
+// estimatedDecodeBytes is the most memory, in bytes, that decoding, scaling
+// (fittedImage) and turning (orientedImage) an image with this header can
+// take, from how image/jpeg and image/png allocate:
+//   - JPEG: each component's plane, padded to whole MCUs (image/jpeg makes
+//     the chroma planes full size for unusual subsampling, and a fourth
+//     plane for K); for a progressive JPEG, every coefficient as an int32,
+//     4 bytes a sample, held to the end; for CMYK, YCCK or RGB, the
+//     4-byte-a-pixel image it converts into;
+//   - PNG: the decoded image at its pixel size, twice over when interlaced
+//     (each pass is decoded into an image of its own and then merged);
+//   - each RGBA image of scaleSteps; for a JPEG with an EXIF orientation,
+//     the turned copy, and the RGBA copy made first when it was not scaled;
+//   - 4 times the file for the re-encoded output's buffers, and 8 MiB for
+//     the decoders' and encoders' own buffers.
+//
+// Everything is counted as if held at once, so the estimate does not depend
+// on when the collector runs.
+func estimatedDecodeBytes(header imageHeader) int64 {
+	w, h := int64(header.width), int64(header.height)
+	var need int64
+	if header.jpeg {
+		comps := header.components
+		maxH, maxV := 1, 1
+		for _, c := range comps {
+			maxH, maxV = max(maxH, c.h), max(maxV, c.v)
+		}
+		top := jpegComponent{maxH, maxV}
+		mcus := ((w + 8*int64(maxH) - 1) / (8 * int64(maxH))) * ((h + 8*int64(maxV) - 1) / (8 * int64(maxV)))
+		samples := func(c jpegComponent) int64 { return mcus * int64(c.h*c.v) * 64 }
+		// image/jpeg's flex mode makes a 4:4:4 YCbCr at the top factors, so
+		// all three planes full size, when Cb and Cr differ, Y is not at the
+		// top factors, or the ratio is not one image.YCbCr has.
+		flex := false
+		if len(comps) >= 3 {
+			c := comps[1]
+			ratio := [2]int{maxH / c.h, maxV / c.v}
+			standard := maxH%c.h == 0 && maxV%c.v == 0 &&
+				(ratio == [2]int{1, 1} || ratio == [2]int{1, 2} || ratio == [2]int{2, 1} || ratio == [2]int{2, 2} || ratio == [2]int{4, 1} || ratio == [2]int{4, 2})
+			flex = comps[1] != comps[2] || comps[0] != top || !standard
+		}
+		for i, c := range comps {
+			if flex && i < 3 {
+				need += samples(top)
+			} else {
+				need += samples(c)
+			}
+			if header.progressive {
+				need += 4 * samples(c)
+			}
+		}
+		if len(comps) == 4 || header.rgb {
+			need += 4 * w * h
+		}
+	} else {
+		need = int64(header.pixelBytes) * w * h
+		if header.interlaced {
+			need *= 2
+		}
+	}
+	scaled := false
+	out := w * h
+	for _, size := range scaleSteps(header.width, header.height) {
+		out = int64(size.X) * int64(size.Y)
+		need += 4 * out
+		scaled = true
+	}
+	if header.orientation >= 2 && header.orientation <= 8 {
+		need += 4 * out
+		if !scaled {
+			need += 4 * out
+		}
+	}
+	return need + 4*header.fileSize + 8<<20
+}
+
+// kind names the image's format for a refusal, such as "a progressive CMYK
+// JPEG" or "an interlaced 16-bit PNG".
+func (h imageHeader) kind() string {
+	var words []string
+	if h.jpeg {
+		if h.progressive {
+			words = append(words, "progressive")
+		}
+		if len(h.components) == 4 {
+			words = append(words, "CMYK")
+		}
+		words = append(words, "JPEG")
+	} else {
+		if h.interlaced {
+			words = append(words, "interlaced")
+		}
+		words = append(words, strconv.Itoa(h.depth)+"-bit", "PNG")
+	}
+	article := "a"
+	if words[0] == "interlaced" || words[0] == "8-bit" {
+		article = "an"
+	}
+	return article + " " + strings.Join(words, " ")
 }
 
 // removeStagedAttachment deletes a file saved for a request that then

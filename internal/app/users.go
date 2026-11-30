@@ -44,14 +44,27 @@ func (a *App) users(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.EditUser.ID = editID
+	// The revision is taken from the user and roles the sheet draws, never
+	// read again, so it always describes what the sheet shows.
+	for _, u := range data.EditSheet {
+		var roleIDs []int64
+		for id := range data.UserRoleIDs[u.ID] {
+			roleIDs = append(roleIDs, id)
+		}
+		data.EditUser.Revision = store.UserRevision(u, roleIDs)
+	}
 	a.render(w, r, "users", data)
 }
 
 // editUserForm is one user's edit sheet when a save is refused: shown open
 // with the error and what was posted. As on the Add user sheet, a typed
-// password is never sent back to the page.
+// password is never sent back to the page. Revision is the user's revision
+// the sheet carries: the stored one when it opens, and the posted one when a
+// save is refused, so a sheet older than the user stays refused until it is
+// reloaded (ruling R4-3).
 type editUserForm struct {
 	ID                int64
+	Revision          string
 	Error             string
 	Name              string
 	Active            bool
@@ -82,7 +95,7 @@ func (a *App) refuseUserEdit(w http.ResponseWriter, r *http.Request, status int,
 		a.respondStoreError(w, r, err)
 		return
 	}
-	data.EditUser = editUserForm{ID: id, Error: message, Name: r.FormValue("name"), Active: r.FormValue("active") == "on",
+	data.EditUser = editUserForm{ID: id, Revision: r.FormValue("revision"), Error: message, Name: r.FormValue("name"), Active: r.FormValue("active") == "on",
 		RoleIDs: idSet(roleIDs), DefaultApproverID: parseID(r.FormValue("default_approver_id")), PasswordTyped: r.FormValue("password") != ""}
 	a.renderStatus(w, r, status, "users", data)
 }
@@ -248,6 +261,7 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 			PasswordHash:      hash,
 			RoleIDs:           roleIDs,
 			DefaultApproverID: parseID(r.FormValue("default_approver_id")),
+			Revision:          r.FormValue("revision"),
 		}
 		// A deactivation or role change that would strand work first shows a
 		// confirmation screen. It tries the save first, so a change that would

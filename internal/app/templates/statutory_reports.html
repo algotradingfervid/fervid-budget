@@ -111,7 +111,7 @@
           <td class="t-lead" data-label="Vendor">{{if .Vendor}}{{.Vendor}}{{else}}<span class="muted">No vendor</span>{{end}}</td>
           <td data-label="Section">{{if .Section}}{{.Section}}{{else}}—{{end}}</td>
           <td data-label="Project">{{if .Project}}{{.Project}}{{else}}<span class="muted">No project</span>{{end}}</td>
-          <td class="num" data-label="Payments"><details class="st-pays"><summary>{{.Payments}}</summary><ul>{{range .Lines}}<li>{{if .RequestID}}<a href="/requests/{{.RequestID}}">{{.Number}}</a>{{else}}Payment {{.PaymentID}}{{end}} · {{.PaidOn}} · {{money .Amount}}</li>{{end}}</ul></details></td>
+          <td class="num" data-label="Payments"><details class="st-pays"><summary>{{.Payments}}</summary><ul>{{range .Lines}}<li>{{if .RequestID}}<a href="/requests/{{.RequestID}}">{{.Number}}</a>{{else}}Payment {{.PaymentID}}{{end}} · {{.PaidOn}} · {{money .Amount}}</li>{{end}}{{if .Unlisted}}<li class="muted">{{.Unlisted}} more {{plural .Unlisted "line" "lines"}} not listed</li>{{end}}</ul></details></td>
           <td class="num" data-label="Deducted">{{money .Amount}}</td>
         </tr>
         {{else}}
@@ -120,6 +120,7 @@
       </tbody>
     </table>
     {{if .ByProject}}<p class="cap">By project: {{.ByProject}}. Each row opens the payments behind it.</p>{{end}}
+    {{if or .Capped .CSVURL}}<p class="cap">{{.Capped}}{{if .CSVURL}} <a href="{{.CSVURL}}">Download every line (CSV)</a>{{end}}</p>{{end}}
     {{if and .Note .Groups}}<p class="cap">{{.Note}}</p>{{end}}
   </div>
 </td></tr>

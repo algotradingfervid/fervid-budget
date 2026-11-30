@@ -308,8 +308,8 @@ func attachmentName(posted string) string {
 }
 
 // decodeSlots bounds how many uploads are type-checked and re-encoded at
-// once. Both decode the whole image, up to 16 megapixels, so at most two such
-// images are held in memory at a time across the process. An upload that
+// once. Each decodes the whole image once, up to 50 megapixels, so at most two
+// such images are held in memory at a time across the process. An upload that
 // finds both slots taken waits for one, until its request is cancelled.
 var decodeSlots = make(chan struct{}, 2)
 
@@ -323,11 +323,11 @@ func checkAndEncodeAttachment(r *http.Request, file io.ReadSeeker, filename stri
 		return "", nil, 0, r.Context().Err()
 	}
 	defer func() { <-decodeSlots }()
-	mimeType, err := validatedAttachmentType(r.Context(), file, filename)
+	mimeType, img, err := validatedAttachmentType(r.Context(), file, filename)
 	if err != nil {
 		return "", nil, 0, err
 	}
-	content, size, err := storedContent(file, mimeType)
+	content, size, err := storedContent(file, mimeType, img)
 	if err != nil {
 		return "", nil, 0, fmt.Errorf("prepare attachment: %w", err)
 	}

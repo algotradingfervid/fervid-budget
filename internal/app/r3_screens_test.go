@@ -262,7 +262,7 @@ func TestR3ScreensPartyRuleStaysOnTheRequestsOwnPayments(t *testing.T) {
 func TestR3ScreensRecoverablePageHidesAPaymentTheReaderCannotOpen(t *testing.T) {
 	s := newAppTestServer(t)
 	_, headID := s.seedHead("Recoverable payment scope")
-	reqID := seedRecoverable(t, s, headID, "PR-2026-000071", "icd", "Ridge Metro", "2027-03-31", "2026-07-02", 500000)
+	reqID := seedRecoverable(t, s, headID, "PR-2026-000071", "icd", "Ridge Metro", r4TextReturnDate, "2026-07-02", 500000)
 	if _, err := s.st.DB().Exec(`UPDATE payments SET reference_no='SCREENS-REC-REF' WHERE request_id=?`, reqID); err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +475,7 @@ func TestR3ScreensCancellationFormNamesWhereADeclineReturns(t *testing.T) {
 func TestR3ScreensRecoverablesCSVWritesStatusWords(t *testing.T) {
 	s := newAppTestServer(t)
 	_, headID := s.seedHead("Recoverable CSV")
-	seedRecoverable(t, s, headID, "PR-2026-000081", "icd", "Ridge Metro", "2027-03-31", "2026-07-02", 500000)
+	seedRecoverable(t, s, headID, "PR-2026-000081", "icd", "Ridge Metro", r4TextReturnDate, "2026-07-02", 500000)
 	s.loginAdmin()
 	csv := s.get("/recoverables/list.csv")
 	mustContain(t, "recoverables CSV", csv, ",Completed,")

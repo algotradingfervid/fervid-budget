@@ -227,6 +227,11 @@ func validateRequestText(in RequestInput) error {
 // the statutory due date, which a late payment is past (R2-8a), and a re-raise
 // (allowPassedRequiredBy) copies a date the requester cannot correct first.
 // The five-year upper bound always applies.
+//
+// A recoverable's expected return date runs from the request's date (today,
+// when it is raised or corrected) to five years from today (R4-4), so a slip
+// in the year cannot age it absurdly on the register. A re-raise copies it
+// with the same allowance as the required-by date.
 func validateRequestDates(in RequestInput, now time.Time, allowPassedRequiredBy bool) error {
 	today := now.Format("2006-01-02")
 	for _, d := range []struct{ field, label, value string }{
@@ -241,12 +246,16 @@ func validateRequestDates(in RequestInput, now time.Time, allowPassedRequiredBy 
 	if in.NeededBy != "" && (passed || in.NeededBy > now.AddDate(5, 0, 0).Format("2006-01-02")) {
 		return DateRangeError{Field: "needed_by", Msg: "the required-by date must be between today and five years from today"}
 	}
+	fiveYears := now.AddDate(5, 0, 0).Format("2006-01-02")
+	if in.ExpectedReturnDate != "" && ((in.ExpectedReturnDate < today && !allowPassedRequiredBy) || in.ExpectedReturnDate > fiveYears) {
+		return DateRangeError{Field: "expected_return", Msg: "the expected return date must be between today and five years from today"}
+	}
 	return nil
 }
 
 // DateRangeError is validateRequestDates' refusal: an ErrValidation that
-// names the form field it is about (invoice_date, expense_date or needed_by),
-// so the form can highlight it.
+// names the form field it is about (invoice_date, expense_date, needed_by or
+// expected_return), so the form can highlight it.
 type DateRangeError struct{ Field, Msg string }
 
 func (e DateRangeError) Error() string { return ErrValidation.Error() + ": " + e.Msg }

@@ -106,6 +106,8 @@ func TestAccountsR3CloseBalanceRefusals(t *testing.T) {
 		{"another manager, neither its approver nor in Accounts", withRole(t, f.s, f.admin, "mona@example.com", "Mona Manager", "Manager"), partly, "Vendor cancelled the rest", ErrForbidden},
 		{"nothing paid yet", f.manager, unpaid, "Vendor cancelled the rest", ErrValidation},
 		{"someone is paying it", f.manager, taken, "Vendor cancelled the rest", ErrValidation},
+		// Ruling R4-1: acc1 recorded its payment (fxaPayment).
+		{"the accountant who paid part of it", f.acc1, partly, "Vendor cancelled the rest", ErrDecideOwnPayment},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -117,8 +119,9 @@ func TestAccountsR3CloseBalanceRefusals(t *testing.T) {
 	if got := requestStatus(t, f.s, partly); got != "approved" {
 		t.Fatalf("a refused close moved the request to %s", got)
 	}
-	// Positive control: Accounts with payment:settle may close it.
-	if err := f.s.CloseBalance(t.Context(), f.acc1, partly, "Vendor cancelled the rest"); err != nil {
+	// Positive control: Accounts with payment:settle, other than the payer
+	// (ruling R4-1), may close it.
+	if err := f.s.CloseBalance(t.Context(), f.acc2, partly, "Vendor cancelled the rest"); err != nil {
 		t.Fatalf("Accounts closes the balance: %v", err)
 	}
 }

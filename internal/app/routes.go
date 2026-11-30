@@ -91,6 +91,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	read("GET /reports/statutory/deductions", "report", "view", a.statutoryDeductions)
 	read("GET /reports/statutory.csv", "report", "export", a.exportStatutoryRegister)
 	read("GET /reports/statutory/comparison.csv", "report", "export", a.exportStatutoryComparison)
+	read("GET /reports/statutory/deductions.csv", "report", "export", a.exportStatutoryDeductions)
 
 	// Recoverables. Recording money coming back also needs payment:create.
 	read("GET /recoverables", "recoverable_report", "view", a.recoverablesDashboard)

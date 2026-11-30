@@ -32,7 +32,8 @@ import {
   login,
   pdfUpload,
   test,
-  today
+  today,
+  aYearAhead
 } from './fixtures';
 import {
   asRole,
@@ -228,7 +229,7 @@ function validBody(w: World, type: string, extra: Record<string, string> = {}): 
     employee_advance: {
       treatment: 'recoverable',
       recoverable_category: 'employee_advance',
-      expected_return_date: '2026-12-31',
+      expected_return_date: aYearAhead(),
       repayment_notes: 'Settled against the trip bills on return.',
       advance_reason: 'Float for the Hyderabad site trip.'
     },
@@ -238,7 +239,7 @@ function validBody(w: World, type: string, extra: Record<string, string> = {}): 
       project_id: w.operationsId,
       // The deposit's payee is free text but not blank: it is who Accounts pay.
       vendor_payee: 'Ridge Metro Rail Corporation',
-      expected_return_date: '2026-12-31',
+      expected_return_date: aYearAhead(),
       repayment_notes: 'Refunded when the tender closes.'
     }
   };
@@ -470,7 +471,7 @@ it.describe('A · every type and treatment, through the real form', () => {
       await expect(page.locator('#form-fields select[name="head_id"]')).toHaveCount(0);
 
       await page.getByLabel('Short title').fill(`Trip float ${world.runId}`);
-      await page.locator('#expected-return').fill('2026-12-31');
+      await page.locator('#expected-return').fill(aYearAhead());
       await page.locator('#terms').fill('Settled against the trip bills on return.');
       await page.getByLabel('Amount').fill('30000');
       await page.getByLabel('What the money is for').fill('Float for the Hyderabad site trip.');
@@ -971,13 +972,18 @@ it.describe('B · the required, forced and optional matrix', () => {
     await expect(world.requester.page.locator('.dl')).toContainText(`15 January ${ahead.getFullYear()}`);
   });
 
-  it('TC-B-043 — an expected return date before today is accepted', async ({ world }) => {
+  it('TC-B-043 — an expected return date before today is refused, one ahead is accepted (R4-4)', async ({ world }) => {
+    expectRefused(
+      await raise(world.requester.page, validBody(world, 'recoverable', { expected_return_date: '2019-06-30' })),
+      'the expected return date must be between today and five years from today',
+      'a return date in the past'
+    );
     const id = await raiseOk(
       world.requester.page,
-      validBody(world, 'recoverable', { expected_return_date: '2019-06-30' })
+      validBody(world, 'recoverable', { expected_return_date: '2030-06-30' })
     );
     await world.requester.page.goto(`/requests/${id}`);
-    await expect(world.requester.page.locator('.dl')).toContainText('30 June 2019');
+    await expect(world.requester.page.locator('.dl')).toContainText('30 June 2030');
   });
 
   it('TC-B-044 — a purpose at length round-trips, and one over the cap is refused (R2-7)', async ({ world }) => {
@@ -1116,7 +1122,7 @@ it.describe('C · hidden is not validation — the server re-enforces every reve
       validBody(world, 'vendor_invoice', {
         treatment: 'recoverable',
         recoverable_category: 'emd',
-        expected_return_date: '2026-12-31',
+        expected_return_date: aYearAhead(),
         repayment_notes: 'Refunded on close.'
       })
     );
@@ -1129,7 +1135,7 @@ it.describe('C · hidden is not validation — the server re-enforces every reve
       validBody(world, 'vendor_advance', {
         treatment: 'recoverable',
         recoverable_category: 'emd',
-        expected_return_date: '2026-12-31',
+        expected_return_date: aYearAhead(),
         repayment_notes: 'Refunded on close.'
       })
     );
@@ -1142,7 +1148,7 @@ it.describe('C · hidden is not validation — the server re-enforces every reve
       validBody(world, 'reimbursement', {
         treatment: 'recoverable',
         recoverable_category: 'other',
-        expected_return_date: '2026-12-31',
+        expected_return_date: aYearAhead(),
         repayment_notes: 'Repaid from salary.'
       })
     );
@@ -1189,7 +1195,7 @@ it.describe('C · hidden is not validation — the server re-enforces every reve
       validBody(world, 'employee_advance', {
         treatment: 'budget',
         counterparty: 'Somebody Ltd',
-        expected_return_date: '2026-12-31',
+        expected_return_date: aYearAhead(),
         repayment_notes: 'Terms that do not belong on a budget expense.'
       })
     );

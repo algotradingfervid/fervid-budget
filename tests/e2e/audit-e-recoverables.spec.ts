@@ -9,7 +9,9 @@ import {
   settlePayment,
   capturePageErrors,
   today,
-  thisMonth
+  thisMonth,
+  aYearAhead,
+  backdateExpectedReturn
 } from './fixtures';
 import { asRole, probeGet, probePost, probeAnonymous, expectOutcome } from './audit-support';
 
@@ -328,7 +330,7 @@ test.describe('TC-E — Recoverables', () => {
         short_title: `Escrow request ${runId}`,
         purpose: 'Escrow test',
         amount: '15000',
-        expected_return_date: '2027-05-31',
+        expected_return_date: aYearAhead(),
         repayment_notes: 'Released on handover',
         manager_id: managerId
       });
@@ -406,7 +408,7 @@ test.describe('TC-E — Recoverables', () => {
         short_title: `PBG before deactivate ${runId}`,
         purpose: 'PBG test',
         amount: '10000',
-        expected_return_date: '2027-05-31',
+        expected_return_date: aYearAhead(),
         repayment_notes: 'On completion',
         manager_id: managerId
       });
@@ -431,7 +433,7 @@ test.describe('TC-E — Recoverables', () => {
         short_title: `PBG after deactivate ${runId}`,
         purpose: 'PBG test',
         amount: '10000',
-        expected_return_date: '2027-05-31',
+        expected_return_date: aYearAhead(),
         repayment_notes: 'On completion',
         manager_id: managerId
       });
@@ -492,7 +494,7 @@ test.describe('TC-E — Recoverables', () => {
           short_title: `Usage ${i} ${runId}`,
           purpose: 'usage test',
           amount: '5000',
-          expected_return_date: '2027-05-31',
+          expected_return_date: aYearAhead(),
           repayment_notes: 'n/a',
           manager_id: managerId
         });
@@ -559,7 +561,7 @@ test.describe('TC-E — Recoverables', () => {
         short_title: `Delete probe request ${runId}`,
         purpose: 'Delete probe',
         amount: '5000',
-        expected_return_date: '2027-05-31',
+        expected_return_date: aYearAhead(),
         repayment_notes: 'n/a',
         manager_id: managerId
       });
@@ -719,7 +721,7 @@ test.describe('TC-E — Recoverables', () => {
   // -------------------------------------------------------------------------
 
   test('TC-E-012 — EMD without a project is refused', async ({ adminPage, runId }) => {
-    await fillRecoverableRequestForm(adminPage, runId, { category: 'emd', expectedReturn: '2027-03-31', notes: 'Refund on award' });
+    await fillRecoverableRequestForm(adminPage, runId, { category: 'emd', expectedReturn: aYearAhead(), notes: 'Refund on award' });
     await submitAndExpectRejected(adminPage, 'this recoverable category always belongs to a project');
   });
 
@@ -727,7 +729,7 @@ test.describe('TC-E — Recoverables', () => {
     await fillRecoverableRequestForm(adminPage, runId, {
       category: 'emd',
       projectLabel: 'Operations',
-      expectedReturn: '2027-03-31',
+      expectedReturn: aYearAhead(),
       notes: 'Refund on award'
     });
     const { id } = await submitAndExpectAccepted(adminPage);
@@ -735,7 +737,7 @@ test.describe('TC-E — Recoverables', () => {
   });
 
   test('TC-E-014 — PBG without a project is refused', async ({ adminPage, runId }) => {
-    await fillRecoverableRequestForm(adminPage, runId, { category: 'pbg', expectedReturn: '2027-03-31', notes: 'On completion' });
+    await fillRecoverableRequestForm(adminPage, runId, { category: 'pbg', expectedReturn: aYearAhead(), notes: 'On completion' });
     await submitAndExpectRejected(adminPage, 'this recoverable category always belongs to a project');
   });
 
@@ -743,7 +745,7 @@ test.describe('TC-E — Recoverables', () => {
     await fillRecoverableRequestForm(adminPage, runId, {
       category: 'pbg',
       projectLabel: 'Operations',
-      expectedReturn: '2027-03-31',
+      expectedReturn: aYearAhead(),
       notes: 'On completion'
     });
     const { id } = await submitAndExpectAccepted(adminPage);
@@ -751,7 +753,7 @@ test.describe('TC-E — Recoverables', () => {
   });
 
   test('TC-E-016 — ICD without a counterparty is refused', async ({ adminPage, runId }) => {
-    await fillRecoverableRequestForm(adminPage, runId, { category: 'icd', expectedReturn: '2027-03-31', notes: 'Recover on maturity' });
+    await fillRecoverableRequestForm(adminPage, runId, { category: 'icd', expectedReturn: aYearAhead(), notes: 'Recover on maturity' });
     await submitAndExpectRejected(adminPage, 'this recoverable category needs a counterparty company');
   });
 
@@ -759,7 +761,7 @@ test.describe('TC-E — Recoverables', () => {
     await fillRecoverableRequestForm(adminPage, runId, {
       category: 'icd',
       counterparty: `Harith Infra ${runId}`,
-      expectedReturn: '2027-03-31',
+      expectedReturn: aYearAhead(),
       notes: 'Recover on maturity'
     });
     const { id } = await submitAndExpectAccepted(adminPage);
@@ -767,7 +769,7 @@ test.describe('TC-E — Recoverables', () => {
   });
 
   test('TC-E-018 — Security deposit without a counterparty is refused, like ICD', async ({ adminPage, runId }) => {
-    await fillRecoverableRequestForm(adminPage, runId, { category: 'security_deposit', expectedReturn: '2027-03-31', notes: 'On vacating' });
+    await fillRecoverableRequestForm(adminPage, runId, { category: 'security_deposit', expectedReturn: aYearAhead(), notes: 'On vacating' });
     await submitAndExpectRejected(adminPage, 'this recoverable category needs a counterparty company');
   });
 
@@ -775,7 +777,7 @@ test.describe('TC-E — Recoverables', () => {
     await fillRecoverableRequestForm(adminPage, runId, {
       category: 'security_deposit',
       counterparty: `Whitefield Estates ${runId}`,
-      expectedReturn: '2027-03-31',
+      expectedReturn: aYearAhead(),
       notes: 'On vacating'
     });
     const { id } = await submitAndExpectAccepted(adminPage);
@@ -785,7 +787,7 @@ test.describe('TC-E — Recoverables', () => {
   test('TC-E-020 — Employee advance needs neither project nor counterparty; the payee auto-records the requester', async ({ adminPage, runId }) => {
     await fillRecoverableRequestForm(adminPage, runId, {
       category: 'employee_advance',
-      expectedReturn: '2027-03-31',
+      expectedReturn: aYearAhead(),
       notes: 'Settle against expense claims'
     });
     const { id } = await submitAndExpectAccepted(adminPage);
@@ -795,7 +797,7 @@ test.describe('TC-E — Recoverables', () => {
   });
 
   test('TC-E-021 — Other needs neither project nor counterparty', async ({ adminPage, runId }) => {
-    await fillRecoverableRequestForm(adminPage, runId, { category: 'other', expectedReturn: '2027-03-31', notes: 'Misc recoverable' });
+    await fillRecoverableRequestForm(adminPage, runId, { category: 'other', expectedReturn: aYearAhead(), notes: 'Misc recoverable' });
     const { id } = await submitAndExpectAccepted(adminPage);
     expect(id).toBeGreaterThan(0);
   });
@@ -811,11 +813,11 @@ test.describe('TC-E — Recoverables', () => {
     // second createApproverUser with the same runId would collide on the unique email.
     const approverName = (await createApproverUser(adminPage, runId)).name;
 
-    await fillRecoverableRequestForm(adminPage, runId, { category: 'other', expectedReturn: '2027-03-31', notes: '', approverName });
+    await fillRecoverableRequestForm(adminPage, runId, { category: 'other', expectedReturn: aYearAhead(), notes: '', approverName });
     await submitAndExpectRejected(adminPage, 'repayment or refund terms are required for recoverables');
 
     // Whitespace-only terms count as missing and are refused the same way.
-    await fillRecoverableRequestForm(adminPage, runId, { category: 'other', expectedReturn: '2027-03-31', notes: '   ', approverName });
+    await fillRecoverableRequestForm(adminPage, runId, { category: 'other', expectedReturn: aYearAhead(), notes: '   ', approverName });
     await submitAndExpectRejected(adminPage, 'repayment or refund terms are required for recoverables');
   });
 
@@ -837,7 +839,7 @@ test.describe('TC-E — Recoverables', () => {
         short_title: `Retention combo ${runId}`,
         purpose: 'Retention held on the contract',
         amount: '250000',
-        expected_return_date: '2027-06-30',
+        expected_return_date: aYearAhead(),
         repayment_notes: 'Release at defect-liability end',
         manager_id: managerId
       };
@@ -959,7 +961,7 @@ test.describe('TC-E — Recoverables', () => {
       const { id } = await raiseAndApproveRecoverable(adminPage, runId, approver, {
         category: c.category,
         amount: '50000',
-        expectedReturn: '2027-03-31',
+        expectedReturn: aYearAhead(),
         notes: 'Refund on award',
         ...c.opts
       });
@@ -988,7 +990,7 @@ test.describe('TC-E — Recoverables', () => {
         category: 'emd',
         projectLabel: 'Operations',
         amount: '60000',
-        expectedReturn: '2027-03-31',
+        expectedReturn: aYearAhead(),
         notes: 'Refund on award'
       });
       await settlePayment(adminPage, id, { amount: '60000', paidOn: today() });
@@ -1007,7 +1009,7 @@ test.describe('TC-E — Recoverables', () => {
       category: 'emd',
       projectLabel: 'Operations',
       amount: '80000',
-      expectedReturn: '2027-03-31',
+      expectedReturn: aYearAhead(),
       notes: 'Refund on award'
     });
 
@@ -1026,7 +1028,7 @@ test.describe('TC-E — Recoverables', () => {
     const { number } = await raiseAndApproveRecoverable(adminPage, runId, approver, {
       category: 'other',
       amount: '35000',
-      expectedReturn: '2027-03-31',
+      expectedReturn: aYearAhead(),
       notes: 'Refund pending review'
     });
 
@@ -1084,12 +1086,15 @@ test.describe('TC-E — Recoverables', () => {
     const before = await dashboardMetric(adminPage, 'Past expected return');
 
     const approver = await createApproverUser(adminPage, runId);
-    const { number } = await raiseAndApproveRecoverable(adminPage, runId, approver, {
+    // The form refuses a past return date (R4-4), so the request is raised
+    // with one ahead and then aged, as time passing would.
+    const { id, number } = await raiseAndApproveRecoverable(adminPage, runId, approver, {
       category: 'other',
       amount: '12000',
-      expectedReturn: '2020-01-01', // far in the past
+      expectedReturn: aYearAhead(),
       notes: 'Ageing boundary probe'
     });
+    backdateExpectedReturn(id, '2020-01-01'); // far in the past
 
     const listBody = (await probeGet(adminPage, `/recoverables/list?q=${encodeURIComponent(number)}`)).body;
     const rowStart = listBody.indexOf('>' + number + '<');
@@ -1109,12 +1114,13 @@ test.describe('TC-E — Recoverables', () => {
     // passed reads "Awaiting payment" in the row and is not counted by the tile.
     const before = await dashboardMetric(adminPage, 'Past expected return');
     const approver = await createApproverUser(adminPage, runId);
-    await raiseAndApproveRecoverable(adminPage, runId, approver, {
+    const { id } = await raiseAndApproveRecoverable(adminPage, runId, approver, {
       category: 'other',
       amount: '13000',
-      expectedReturn: '2020-01-01',
+      expectedReturn: aYearAhead(),
       notes: 'Unpaid past-due probe'
     });
+    backdateExpectedReturn(id, '2020-01-01');
     const after = await dashboardMetric(adminPage, 'Past expected return');
     expect(after.count, 'an unpaid recoverable must never move the "Past expected return" tile').toBe(before.count);
   });
@@ -1140,7 +1146,7 @@ test.describe('TC-E — Recoverables', () => {
     const { number } = await raiseAndApproveRecoverable(adminPage, runId, approver, {
       category: 'other',
       amount: '9000',
-      expectedReturn: '2027-01-01',
+      expectedReturn: aYearAhead(),
       notes: 'Unpaid filter probe'
     });
     const body = (await probeGet(adminPage, `/recoverables/list?ageing=unpaid&q=${encodeURIComponent(number)}`)).body;
@@ -1173,21 +1179,28 @@ test.describe('TC-E — Recoverables', () => {
     await expect(adminPage.locator('.metric').filter({ has: adminPage.locator('.metric-label', { hasText: /^Outstanding$/ }) }).locator('.metric-value')).not.toBeEmpty();
   });
 
-  test('TC-E-040b — Outstanding dashboard drilldowns exclude unpaid and reconciled siblings in the same category', async ({ adminPage, runId }, testInfo) => {
+  test('TC-E-040b — Outstanding dashboard drilldowns exclude unpaid and reconciled siblings in the same category', async ({ adminPage, browser, runId }, testInfo) => {
     const approver = await createApproverUser(adminPage, runId);
     const counterparty = `Drilldown Company ${runId}`;
     const records: Array<{ id: number; number: string }> = [];
-    for (const [index, amount] of ['7000', '8000', '3000'].entries()) {
-      const record = await raiseAndApproveRecoverable(adminPage, `${runId}-${index}`, approver, {
-        category: 'icd', counterparty, amount, expectedReturn: '2027-12-31', notes: 'Same category and counterparty, distinct payout/recovery states'
-      });
-      records.push(record);
-      if (index === 1) continue;
-      await settlePayment(adminPage, record.id, { amount, paidOn: today() });
-      await adminPage.goto(`/recoverables/${record.id}`);
-      const token = await adminPage.locator('#record-recovery input[name="token"]').inputValue();
-      const result = await probePost(adminPage, `/recoverables/${record.id}/events`, { kind: 'return', amount: index === 0 ? '2000' : '3000', occurred_on: today(), reference: `DRILL-${runId}-${index}`, note: 'Bank statement confirms this return; retained for dashboard drilldown evidence.', token });
-      expect(result.status).toBe(303);
+    // The administrator raised these, so Accounts records their recoveries:
+    // nobody records a recovery on a request they raised (ruling R4-1).
+    const accounts = await asRole(adminPage, browser, runId, ['Accounts']);
+    try {
+      for (const [index, amount] of ['7000', '8000', '3000'].entries()) {
+        const record = await raiseAndApproveRecoverable(adminPage, `${runId}-${index}`, approver, {
+          category: 'icd', counterparty, amount, expectedReturn: aYearAhead(), notes: 'Same category and counterparty, distinct payout/recovery states'
+        });
+        records.push(record);
+        if (index === 1) continue;
+        await settlePayment(adminPage, record.id, { amount, paidOn: today() });
+        await accounts.page.goto(`/recoverables/${record.id}`);
+        const token = await accounts.page.locator('#record-recovery input[name="token"]').inputValue();
+        const result = await probePost(accounts.page, `/recoverables/${record.id}/events`, { kind: 'return', amount: index === 0 ? '2000' : '3000', occurred_on: today(), reference: `DRILL-${runId}-${index}`, note: 'Bank statement confirms this return; retained for dashboard drilldown evidence.', token });
+        expect(result.status).toBe(303);
+      }
+    } finally {
+      await accounts.context.close();
     }
     for (const [tag, viewport] of [['desktop', { width: 1440, height: 900 }], ['mobile', { width: 390, height: 844 }]] as const) {
       await adminPage.setViewportSize(viewport);
@@ -1240,17 +1253,18 @@ test.describe('TC-E — Recoverables', () => {
     // Paying a recoverable closes the request but keeps its category and
     // expected return date.
     const approver = await createApproverUser(adminPage, runId);
+    const expectedReturn = aYearAhead();
     const { id } = await raiseAndApproveRecoverable(adminPage, runId, approver, {
       category: 'emd',
       projectLabel: 'Operations',
       amount: '40000',
-      expectedReturn: '2027-08-31',
+      expectedReturn,
       notes: 'Refund on award'
     });
     await settlePayment(adminPage, id, { amount: '40000', paidOn: today() });
     const body = (await probeGet(adminPage, `/recoverables/${id}`)).body;
     expect(body).toContain('EMD');
-    expect(body).toContain('2027-08-31');
+    expect(body).toContain(expectedReturn);
   });
 
   test('TC-E-043 — Before settlement, the detail screen already shows category and expected return correctly', async ({
@@ -1258,17 +1272,18 @@ test.describe('TC-E — Recoverables', () => {
     runId
   }) => {
     const approver = await createApproverUser(adminPage, runId);
+    const expectedReturn = aYearAhead();
     const { id } = await raiseAndApproveRecoverable(adminPage, runId, approver, {
       category: 'icd',
       counterparty: `Beacon Infra ${runId}`,
       amount: '90000',
-      expectedReturn: '2027-09-30',
+      expectedReturn,
       notes: 'Recover on maturity'
     });
     const body = (await probeGet(adminPage, `/recoverables/${id}`)).body;
     expect(body).toContain('ICD');
     expect(body).toContain(`Beacon Infra ${runId}`);
-    expect(body).toContain('2027-09-30');
+    expect(body).toContain(expectedReturn);
     expect(body).toContain('Recover on maturity');
     expect(body, 'unpaid recoverables must say so rather than render an empty payment block').toContain('Approved but not yet paid');
   });
@@ -1289,7 +1304,7 @@ test.describe('TC-E — Recoverables', () => {
       category: 'emd',
       projectLabel: 'Operations',
       amount: '55000',
-      expectedReturn: '2027-03-31',
+      expectedReturn: aYearAhead(),
       notes: 'Refund on award'
     });
 
@@ -1307,7 +1322,7 @@ test.describe('TC-E — Recoverables', () => {
       category: 'icd',
       counterparty: `Harith Infra ${runId}`,
       amount: '30000',
-      expectedReturn: '2027-03-31',
+      expectedReturn: aYearAhead(),
       notes: 'Recover on maturity'
     });
 
@@ -1344,7 +1359,7 @@ test.describe('TC-E — Recoverables', () => {
   test('TC-E-050 — Accounts records a dated recovery, retries safely, refuses excess and retains reconciled history', async ({ adminPage, browser, runId }, testInfo) => {
     const approver = await createApproverUser(adminPage, runId);
     const { id, number } = await raiseAndApproveRecoverable(adminPage, runId, approver, {
-      category: 'other', amount: '7000', expectedReturn: '2027-03-31', notes: 'Recovery lifecycle audit'
+      category: 'other', amount: '7000', expectedReturn: aYearAhead(), notes: 'Recovery lifecycle audit'
     });
     await settlePayment(adminPage, id, { amount: '7000', paidOn: today() });
     const accounts = await asRole(adminPage, browser, runId, ['Accounts']);
@@ -1416,7 +1431,7 @@ test.describe('TC-E — Recoverables', () => {
     const { id } = await raiseAndApproveRecoverable(adminPage, runId, approver, {
       category: 'other',
       amount: '5000',
-      expectedReturn: '2027-03-31',
+      expectedReturn: aYearAhead(),
       notes: 'Permission probe'
     });
     return id;

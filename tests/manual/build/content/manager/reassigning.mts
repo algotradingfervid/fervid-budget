@@ -30,7 +30,7 @@ export default page({
       { text: 'Say why in **Why**. It is required, and everybody who can see the request will read it.' },
       {
         text: 'Select **Reassign**.',
-        note: 'You land back on the request. The **Approver** field now names somebody else.',
+        note: 'You land on **Approvals**, with a notice naming the person who has the request now — *PR-2026-000123 is now with Karthik Bose for approval.* You land there even if you can no longer open the request itself.',
       },
     ]),
 
@@ -40,7 +40,7 @@ export default page({
         {
           name: 'Send it to',
           required: true,
-          note: 'Every active person whose roles let them approve requests, in name order, minus the requester. The current approver and your own name appear in the list but cannot be chosen — a request is never handed to the person moving it.',
+          note: 'Every active person whose roles let them approve requests, in name order, minus the requester and anyone who recorded, reserved or checked a payment on it. The current approver and your own name appear in the list but cannot be chosen — a request is never handed to the person moving it.',
         },
         {
           name: 'Why',
@@ -103,6 +103,7 @@ export default page({
         ['*you cannot reassign a request to yourself*', 'You picked your own name. A request is never handed to the person moving it.'],
         ['*that person cannot approve requests — choose one of the approvers offered*', 'The chosen account is deactivated or no longer carries the approver role. Pick another, or ask an administrator.'],
         ['*a request cannot be reassigned to its own requester*', 'You picked the person who raised it. Nobody may approve their own request.'],
+        ['*That person recorded, reserved or checked a payment on this request, so they cannot be its approver. Choose someone else.*', 'The person you chose has handled this request’s money: they recorded a payment on it, hold it for payment, or checked a payment made on a verbal approval. Whoever pays a request never decides it as well. Pick somebody else.'],
       ],
     ),
     tip(
