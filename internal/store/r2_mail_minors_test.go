@@ -93,7 +93,7 @@ func TestR2MailResetEmailIsNeverRetried(t *testing.T) {
 	}
 	// Positive control: it can be dismissed.
 	must(s.DismissFailedMail(ctx, actor, reset.ID))
-	if total, _, _ := s.FailedMail(ctx, 5); total != 0 {
+	if total, _, _ := s.FailedMail(ctx, nil, 5); total != 0 {
 		t.Fatalf("failed count = %d after dismissing the reset email", total)
 	}
 }
@@ -121,7 +121,7 @@ func TestR2MailFailedMailActionsNeedNotificationEdit(t *testing.T) {
 			t.Fatalf("%s by a clerk = %v, want ErrForbidden", name, err)
 		}
 	}
-	if total, _, _ := s.FailedMail(ctx, 5); total != 1 {
+	if total, _, _ := s.FailedMail(ctx, nil, 5); total != 1 {
 		t.Fatalf("a refused action changed the failed list: %d", total)
 	}
 	// Positive control: the admin may.

@@ -233,7 +233,7 @@ func TestR3RestoreMarksQueuedAndSendingMailFailed(t *testing.T) {
 	if _, ok, err := s.ClaimNextMail(ctx, time.Now().Add(24*time.Hour), time.Now()); err != nil || ok {
 		t.Fatalf("a stale-claim requeue after the restore made mail sendable (%v, %v)", ok, err)
 	}
-	total, failed, err := s.FailedMail(ctx, 10)
+	total, failed, err := s.FailedMail(ctx, nil, 10)
 	if err != nil {
 		t.Fatal(err)
 	}

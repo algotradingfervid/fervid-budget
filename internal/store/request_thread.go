@@ -123,12 +123,55 @@ func RequestAuditNote(a AuditEntry) string {
 	return strings.TrimSpace(after.DecisionReason)
 }
 
-// RequestThread merges a request's audit trail, comments and uploaded
-// documents into one list, oldest first: the "History and conversation" panel
-// on the request page. Audit rows for comments, uploads and concerns are
-// skipped because those appear through their own, richer entries.
+// threadEventSQL picks a request's audit rows that its history shows as
+// events. The comment, attach and concern rows are left out: the comments
+// and uploads they record are drawn from their own tables, and a concern is a
+// comment row too (RaiseConcern), so keeping them would double every line.
+const threadEventSQL = `action NOT IN ('comment','attach','concern')`
+
+// ThreadEventsMax caps how many events one request's history reads.
+const ThreadEventsMax = 200
+
+// RequestEvents returns the newest limit audit rows of payment request
+// requestID that are events (threadEventSQL), newest first, ties inside one
+// second broken by id. The rows are filtered before the limit, so any number
+// of comments, uploads and concerns never crowds out an event (QUA-02).
+func (s *Store) RequestEvents(ctx context.Context, requestID int64, limit int) ([]AuditEntry, error) {
+	return s.queryAudit(ctx, auditSelectSQL+` WHERE entity_type='payment_request' AND entity_id=? AND `+threadEventSQL+`
+ ORDER BY created_at DESC, id DESC LIMIT ?`, requestID, limit)
+}
+
+// RequestTrail returns a request's audit trail for the panels that show its
+// raw rows (the reservation screens, a linked payment's full trail): its
+// newest limit events (RequestEvents) and, read apart, its newest limit
+// comment, attach and concern rows, merged newest first, ties broken by id.
+// Read apart, any number of comments never crowds out an event (QUA-02), and
+// the conversation lines still show.
+func (s *Store) RequestTrail(ctx context.Context, requestID int64, limit int) ([]AuditEntry, error) {
+	events, err := s.RequestEvents(ctx, requestID, limit)
+	if err != nil {
+		return nil, err
+	}
+	talk, err := s.queryAudit(ctx, auditSelectSQL+` WHERE entity_type='payment_request' AND entity_id=? AND NOT `+threadEventSQL+`
+ ORDER BY created_at DESC, id DESC LIMIT ?`, requestID, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := append(events, talk...)
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.After(out[j].CreatedAt)
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out, nil
+}
+
+// RequestThread merges a request's audit events (RequestEvents), comments and
+// uploaded documents into one list, oldest first: the "History and
+// conversation" panel on the request page.
 func (s *Store) RequestThread(ctx context.Context, requestID int64) ([]ThreadEntry, error) {
-	audit, err := s.Audit(ctx, "payment_request", requestID, 200)
+	audit, err := s.RequestEvents(ctx, requestID, ThreadEventsMax)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +183,7 @@ func (s *Store) RequestThread(ctx context.Context, requestID int64) ([]ThreadEnt
 	if err != nil {
 		return nil, err
 	}
-	// s.Audit returns newest first, and SQLite's CURRENT_TIMESTAMP resolves only
+	// RequestEvents returns newest first, and SQLite's CURRENT_TIMESTAMP resolves only
 	// to the second, so a whole burst of events shares one timestamp. Re-sort the
 	// trail by (created_at, id) ascending before merging: the audit id is the only
 	// strictly monotonic record of what happened first, and leaving the order to
@@ -153,14 +196,6 @@ func (s *Store) RequestThread(ctx context.Context, requestID int64) ([]ThreadEnt
 	})
 	out := make([]ThreadEntry, 0, len(audit)+len(comments)+len(atts))
 	for _, a := range audit {
-		// The comment and attach events are rendered by their own richer
-		// entries below; keeping both would double every line. A concern is the
-		// same case wearing a different verb: RaiseConcern writes a comment row
-		// and an audit row whose summary is that comment, so the manager's words
-		// would otherwise appear twice in one stream.
-		if a.Action == "comment" || a.Action == "attach" || a.Action == "concern" {
-			continue
-		}
 		var actorID int64
 		if a.ActorID != nil {
 			actorID = *a.ActorID

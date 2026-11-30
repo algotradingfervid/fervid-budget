@@ -310,7 +310,7 @@
     <p>Each was given up after several hours of retries, or held back by a restore (the reason is shown). In-app notifications were not affected. Fix the cause, then retry them; dismiss the ones that no longer matter. A password-reset email can only be dismissed: its link has expired. The newest:</p>
     {{$edit := .Perms.Can "notification" "edit"}}
     <ul>{{range .FailedMail}}
-      <li>{{.Subject}} — to {{range $i, $a := .To}}{{if $i}}, {{end}}{{$a}}{{end}}{{range .Cc}}, {{.}}{{end}} — {{.LastError}} <span class="t-sub">{{date .FailedAt}}</span>
+      <li>{{if .RequestHidden}}<i>An email about a request you cannot open</i>{{else}}{{.Subject}}{{end}} — to {{range $i, $a := .To}}{{if $i}}, {{end}}{{$a}}{{end}}{{range .Cc}}, {{.}}{{end}} — {{.LastError}} <span class="t-sub">{{date .FailedAt}}</span>
         {{if $edit}}<span>
           {{if .Retryable}}<form method="post" action="/admin/notifications/failed/{{.ID}}/retry" style="display:inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small outline" type="submit">Retry</button></form>{{end}}
           <form method="post" action="/admin/notifications/failed/{{.ID}}/dismiss" style="display:inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small outline" type="submit">Dismiss</button></form>

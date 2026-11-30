@@ -252,7 +252,7 @@ func TestR1MailFailedMailListsTheNewestWithTheirError(t *testing.T) {
 	if err := s.MarkMailAttemptFailed(ctx, m, now, now.Add(time.Minute), false, "x"); err != nil {
 		t.Fatal(err)
 	}
-	total, list, err := s.FailedMail(ctx, 2)
+	total, list, err := s.FailedMail(ctx, nil, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

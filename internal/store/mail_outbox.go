@@ -59,6 +59,9 @@ type OutboxMail struct {
 	// LastError and FailedAt are set on an email given up on (FailedMail).
 	LastError string
 	FailedAt  time.Time
+	// RequestHidden is set by FailedMail on an email about a request its
+	// reader may not see: Subject and RequestID are blanked (R5-6).
+	RequestHidden bool
 	// RequestState is the state of the request that the email asks its
 	// reader to act on, as notify wrote it when the email was queued. It is
 	// "" for an email that reports something that happened, which stays
@@ -535,14 +538,23 @@ func failedMailCount(n int64) string {
 }
 
 // FailedMail returns how many emails were given up on, and the newest limit
-// of them with their recipients and last error.
-func (s *Store) FailedMail(ctx context.Context, limit int) (int, []OutboxMail, error) {
+// of them with their recipients and last error. An email about a request
+// reader may not see (the request half of AuditReader, CanViewRequest) is
+// listed with its subject and request blanked and RequestHidden set: the
+// subject names the request, its amount and payee (R5-6). A nil reader sees
+// every request.
+func (s *Store) FailedMail(ctx context.Context, reader *AuditReader, limit int) (int, []OutboxMail, error) {
 	var total int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM mail_outbox WHERE status='failed'`).Scan(&total); err != nil {
 		return 0, nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,to_list,cc_list,subject,event,request_id,attempts,last_error,failed_at
-		FROM mail_outbox WHERE status='failed' ORDER BY failed_at DESC, id DESC LIMIT ?`, limit)
+	seen, args := `1`, []any(nil)
+	if reader != nil {
+		seen, args = requestSeenSQL(*reader, `mail_outbox.request_id`)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,to_list,cc_list,subject,event,request_id,attempts,last_error,failed_at,
+		request_id<>0 AND NOT `+seen+`
+		FROM mail_outbox WHERE status='failed' ORDER BY failed_at DESC, id DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -551,8 +563,11 @@ func (s *Store) FailedMail(ctx context.Context, limit int) (int, []OutboxMail, e
 	for rows.Next() {
 		var m OutboxMail
 		var to, cc string
-		if err := rows.Scan(&m.ID, &to, &cc, &m.Subject, &m.Event, &m.RequestID, &m.Attempts, &m.LastError, &m.FailedAt); err != nil {
+		if err := rows.Scan(&m.ID, &to, &cc, &m.Subject, &m.Event, &m.RequestID, &m.Attempts, &m.LastError, &m.FailedAt, &m.RequestHidden); err != nil {
 			return 0, nil, err
+		}
+		if m.RequestHidden {
+			m.Subject, m.RequestID = "", 0
 		}
 		m.To, m.Cc = splitAddresses(to), splitAddresses(cc)
 		out = append(out, m)

@@ -1019,7 +1019,7 @@ func (a *App) requestStale(w http.ResponseWriter, r *http.Request) {
 // recorded against it that the reader may open (canReadPayment, ruling R3-6),
 // oldest first (ties broken by id).
 func (a *App) mergedTrail(r *http.Request, requestID int64) ([]store.AuditEntry, error) {
-	entries, err := a.st.Audit(r.Context(), "payment_request", requestID, 200)
+	entries, err := a.st.RequestTrail(r.Context(), requestID, 200)
 	if err != nil {
 		return nil, err
 	}

@@ -57,7 +57,8 @@ func (in AuditInput) withChange(before, after any) AuditInput {
 const auditSelectSQL = `SELECT id,actor_id,COALESCE(actor_name,''),action,COALESCE(entity_type,''),entity_id,COALESCE(summary,''),COALESCE(before_json,''),COALESCE(after_json,''),COALESCE(ip,''),created_at FROM audit_log`
 
 // Audit returns the newest limit audit rows, optionally only for one entity
-// type (and, with entityID > 0, one row of it).
+// type (and, with entityID > 0, one row of it). Rows of one second are ordered
+// by id, so the cut at limit keeps the newest.
 func (s *Store) Audit(ctx context.Context, entityType string, entityID int64, limit int) ([]AuditEntry, error) {
 	q := auditSelectSQL
 	var args []any
@@ -69,9 +70,15 @@ func (s *Store) Audit(ctx context.Context, entityType string, entityID int64, li
 			args = append(args, entityID)
 		}
 	}
-	q += ` ORDER BY created_at DESC LIMIT ?`
+	q += ` ORDER BY created_at DESC, id DESC LIMIT ?`
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	return s.queryAudit(ctx, q, args...)
+}
+
+// queryAudit runs query, which selects auditSelectSQL's columns, and reads
+// its rows.
+func (s *Store) queryAudit(ctx context.Context, query string, args ...any) ([]AuditEntry, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -109,13 +116,19 @@ type AuditQuery struct {
 // payment carries the whole record, so it follows that record's own page.
 //
 //   - A payment_request row needs request:view and a request scope that
-//     reaches the request (requestScopeSQL).
+//     reaches the request (requestScopeSQL): CanViewRequest.
+//   - A mail_outbox row about a request's email (its before_json names a
+//     RequestID) follows the same rule for that request: it copies the
+//     email's subject and recipients, which name the request (R5-6). One
+//     about no request (a password reset, Retry all) is shown.
 //   - A payment row needs payment:view and the payment rule
 //     (paymentAccessSQL with RequestScope): a payment scope that reaches the
 //     payment and, for a payment against a request, a request scope that
 //     reaches that request: the app's userReadsPayment.
 //   - Such a row without an id, or whose record is gone, is hidden.
 //   - Every other row (budgets, users, settings …) is shown.
+//
+// The failed-mail list uses the request half too (FailedMail).
 type AuditReader struct {
 	ViewerID     int64
 	RequestView  bool
@@ -123,23 +136,39 @@ type AuditReader struct {
 	Payment      PaymentAccess
 }
 
+// requestSeenSQL is CanViewRequest as a predicate on the request whose id is
+// the SQL expression idExpr, with its bound arguments: request:view and a
+// request scope that reaches a request that exists.
+func requestSeenSQL(rd AuditReader, idExpr string) (string, []any) {
+	if !rd.RequestView {
+		return `0`, nil
+	}
+	inScope, args := requestScopeSQL("r", rd.RequestScope, rd.ViewerID)
+	return `EXISTS(SELECT 1 FROM payment_requests r WHERE r.id=` + idExpr + ` AND ` + inScope + `)`, args
+}
+
+// mailRequestSQL is the request a mail_outbox audit row's email was about:
+// its before_json RequestID, 0 for none, and NULL when before_json is not
+// JSON, so such a row matches neither "about no request" nor any request and
+// is hidden. json_extract on text that is not JSON would fail the whole
+// query; CASE never evaluates it there.
+const mailRequestSQL = `(CASE WHEN json_valid(audit_log.before_json) THEN COALESCE(json_extract(audit_log.before_json,'$.RequestID'),0) END)`
+
 // auditReaderSQL is AuditReader's rule as a predicate over audit_log, with its
 // bound arguments. Each record is read by its primary key.
 func auditReaderSQL(rd AuditReader) (string, []any) {
-	requestRow, args := `0`, []any(nil)
-	if rd.RequestView {
-		inScope, scopeArgs := requestScopeSQL("r", rd.RequestScope, rd.ViewerID)
-		requestRow = `EXISTS(SELECT 1 FROM payment_requests r WHERE r.id=audit_log.entity_id AND ` + inScope + `)`
-		args = scopeArgs
-	}
+	requestRow, args := requestSeenSQL(rd, `audit_log.entity_id`)
+	mailRow, mailArgs := requestSeenSQL(rd, mailRequestSQL)
+	args = append(args, mailArgs...)
 	// The payment rule (paymentAccessSQL), with the reader's request scope.
 	access := rd.Payment
 	access.RequestScope = rd.RequestScope
 	payInScope, payArgs := paymentAccessSQL("py", access)
 	paymentRow := `EXISTS(SELECT 1 FROM payments py WHERE py.id=audit_log.entity_id AND ` + payInScope + `)`
 	args = append(args, payArgs...)
-	return `(COALESCE(entity_type,'') NOT IN ('payment','payment_request')
+	return `(COALESCE(entity_type,'') NOT IN ('payment','payment_request','mail_outbox')
 		OR (entity_type='payment_request' AND ` + requestRow + `)
+		OR (entity_type='mail_outbox' AND (before_json IS NULL OR ` + mailRequestSQL + `=0 OR ` + mailRow + `))
 		OR (entity_type='payment' AND ` + paymentRow + `))`, args
 }
 
@@ -158,7 +187,7 @@ type AuditPage struct {
 // log, so older rows are never hidden from a filter. With a Limit, an Offset
 // past the last row shows the last page that has rows.
 func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) {
-	cond, args := auditWhere(q)
+	cond, args := auditWhere(q, true)
 	var total int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE `+cond, args...).Scan(&total); err != nil {
 		return AuditPage{}, err
@@ -171,9 +200,7 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 	if q.Limit > 0 && total > 0 && q.Offset >= total {
 		q.Offset = (total - 1) / q.Limit * q.Limit
 	}
-	query := auditSelectSQL + ` WHERE ` +
-		cond + ` ORDER BY created_at DESC, id DESC`
-	rowArgs := append([]any{}, args...)
+	query, rowArgs := auditPageSQL(q, total)
 	if q.Limit > 0 {
 		query += ` LIMIT ? OFFSET ?`
 		rowArgs = append(rowArgs, q.Limit, q.Offset)
@@ -197,9 +224,45 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 	return page, rows.Err()
 }
 
+// auditPageSQL is AuditPage's query for the rows matching q, newest first,
+// before any window, given the total q matches. An actor filter's page reads
+// its rows through idx_audit_actor_created and sorts them while they are at
+// most auditActorSortMax; SQLite would otherwise walk an entity type's whole
+// index for a rare name, because that index is already in date order. Past
+// that, the matches are dense enough that walking the log newest first fills
+// the page sooner than sorting them all.
+func auditPageSQL(q AuditQuery, total int) (string, []any) {
+	query := auditSelectSQL
+	seek := true
+	if strings.TrimSpace(q.Actor) != "" {
+		if seek = total <= auditActorSortMax; seek {
+			query += ` INDEXED BY idx_audit_actor_created`
+		}
+	}
+	cond, args := auditWhere(q, seek)
+	return query + ` WHERE ` + cond + ` ORDER BY created_at DESC, id DESC`, args
+}
+
+// auditActorSortMax is how many rows an actor filter may match for its page
+// to read them through idx_audit_actor_created and sort them. Sorting costs
+// under a microsecond a row, so 50,000 is some 40 ms (PERF-05).
+const auditActorSortMax = 50000
+
+// auditActorNamesSQL lists the distinct actor names on the log that contain
+// the bound text, ignoring ASCII case. It hops from one name to the next
+// through idx_audit_actor_created, one seek per distinct name, instead of
+// reading every row: the log holds a few hundred names and millions of rows.
+const auditActorNamesSQL = `WITH RECURSIVE actor_names(name) AS (
+	SELECT MIN(actor_name) FROM audit_log
+	UNION ALL
+	SELECT (SELECT MIN(actor_name) FROM audit_log WHERE actor_name>actor_names.name) FROM actor_names WHERE name IS NOT NULL)
+	SELECT name FROM actor_names WHERE instr(lower(name),lower(?))>0`
+
 // auditWhere is AuditPage's filter as a predicate over audit_log, with its
-// bound arguments.
-func auditWhere(q AuditQuery) (string, []any) {
+// bound arguments. With actorSeek an actor filter seeks its rows through
+// idx_audit_actor_created; without, it tests each row the plan reads, so a
+// page can walk idx_audit_created in order.
+func auditWhere(q AuditQuery, actorSeek bool) (string, []any) {
 	where := []string{"1=1"}
 	var args []any
 	if q.EntityType != "" {
@@ -214,10 +277,18 @@ func auditWhere(q AuditQuery) (string, []any) {
 		where = append(where, "action=?")
 		args = append(args, q.Action)
 	}
-	// SQLite's lower() folds both sides, by the same ASCII-only rule as the
-	// other searches' LIKE (QUA-05).
+	// The actor filter matches a substring of the stored actor_name, so a
+	// renamed person's older rows and rows without an actor id (reminders,
+	// failed sign-ins) are found by the name they were written with. SQLite's
+	// lower() folds both sides, by the same ASCII-only rule as the other
+	// searches' LIKE (QUA-05). The unary + keeps the plan off the actor index
+	// (PERF-05).
 	if actor := strings.TrimSpace(q.Actor); actor != "" {
-		where = append(where, "instr(lower(COALESCE(actor_name,'')),lower(?))>0")
+		col := "actor_name"
+		if !actorSeek {
+			col = "+actor_name"
+		}
+		where = append(where, col+" IN ("+auditActorNamesSQL+")")
 		args = append(args, actor)
 	}
 	// created_at is CURRENT_TIMESTAMP text, "YYYY-MM-DD HH:MM:SS" in UTC, and
