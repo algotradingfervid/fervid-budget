@@ -107,7 +107,7 @@
             <tr class="head {{if eq .Status "not-paid"}}unpaid{{end}}" data-project-row="{{.ProjectID}}">
               <td class="sticky project-col project-spacer" aria-hidden="true"></td>
               <td class="sticky head-col"><span class="hname">{{.Head}}</span></td>
-              <td class="c due"><span class="duepill {{dueClass .DueDay $.Month .Status}}">{{dueText .DueDay $.Month .Status}}</span><small>{{.DueDay}}</small></td>
+              <td class="c due"><span class="duepill {{dueClass .DueDay $.Month .Status}}">{{dueText .DueDay $.Month .Status}}</span>{{with trim .DueDay}}<small>{{.}}</small>{{end}}</td>
               <td class="num">{{money .Budget}}</td>
               <td class="num">{{money .Actual}}</td>
               <td class="num {{varClass .Variance}}">{{money .Variance}}</td>

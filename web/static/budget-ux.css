@@ -4,18 +4,23 @@
   and the inline budget editor (.budget-editor).
 */
 
-/* Bounded names preserve financial columns and editable field widths. */
-.matrix.grid { table-layout: fixed; min-width: 1580px; width: 100%; }
-/* Exact currency must fit its column; the surrounding card owns scrolling. */
-.matrix.grid th:nth-child(4),
-.matrix.grid th:nth-child(5),
-.matrix.grid th:nth-child(6) { width: 240px; }
-.matrix.grid .project-col { width: 110px; min-width: 110px; max-width: 110px; }
-.matrix.grid .head-col { width: 180px; min-width: 180px; max-width: 180px; left: 110px; }
-.matrix.grid .project-row .project-col { width: 290px; min-width: 290px; max-width: 290px; }
-.matrix.grid .project-title { min-width: 0; white-space: normal; overflow-wrap: anywhere; flex: 1; }
+/* Bounded names preserve financial columns and editable field widths. The
+   amount columns size to their widest amount (cells do not wrap), so exact
+   currency always fits; the surrounding card scrolls only when the content is
+   really wider than it. A fixed table width scrolled a wide desktop. */
+.matrix.grid { width: 100%; }
+.matrix.grid .project-col { width: 70px; min-width: 70px; max-width: 70px; }
+.matrix.grid .head-col { width: 140px; min-width: 140px; max-width: 140px; left: 70px; }
+.matrix.grid .project-row .project-col { width: 210px; min-width: 210px; max-width: 210px; }
 .matrix.grid .project-toggle { width: 100%; min-width: 0; }
-.matrix.grid .project-count { flex-shrink: 0; }
+/* The pinned title is exactly as wide as Project + Head, like the head rows'
+   pinned cells, so it never covers the project's totals when the card scrolls.
+   The name flows on from the chevron and wraps under it, and the head count
+   goes on its own line, so a long name gets the cell's whole width. */
+.matrix.grid .project-toggle { display: block; }
+.matrix.grid .project-toggle .chev { margin-right: 8px; }
+.matrix.grid .project-title { display: inline; font-size: 14px; white-space: normal; overflow-wrap: anywhere; }
+.matrix.grid .project-count { display: block; margin: 2px 0 0; padding-left: 24px; }
 .matrix.grid .hname { white-space: normal; overflow-wrap: anywhere; }
 .matrix.grid .num { padding-left: 8px; padding-right: 8px; }
 .grid-scope-note { font-size: 13px; line-height: 1.6; }
@@ -54,5 +59,29 @@
  .acc-head .ah-main { flex: 1 1 120px; }
 }
 
-/* A payment is evidence of activity, not proof that every payable is settled. */
-.matrix.grid .duepill.recorded { min-width: 0; max-width: 100%; white-space: normal; }
+/* The Due cell stays a table cell, so it fills its row's height and stripe.
+   As a grid box it was only as tall as its pill, which left a pale bar under
+   the pill wherever a wrapped head name made the row taller. */
+.matrix.grid td.due { display: table-cell; }
+.matrix.grid td.due small { display: block; margin-top: 2px; }
+/* Due, Remaining %, Used and Status take a share of the table, never less
+   than their widest possible content, so collapsing a project (which hides
+   rows) does not move them; the amount columns take what is left and grow to
+   fit their amounts. A Due or Status pill keeps one line while its column is
+   wide enough and otherwise wraps inside its own border: a Due pill is at
+   least 100px, so it wraps onto two lines at most before the card scrolls.
+   Amounts and headings never wrap. Narrower gutters and a shorter Used bar
+   let all ten columns fit beside the sidebar on a 1280px desktop. */
+.matrix.grid thead th:nth-child(3) { width: 11%; min-width: 112px; }
+.matrix.grid thead th:nth-child(7) { width: 8%; }
+.matrix.grid thead th:nth-child(8) { width: 10%; min-width: 102px; }
+.matrix.grid thead th:nth-child(9) { width: 13%; min-width: 114px; }
+.matrix.grid .duepill, .matrix.grid td .pill { white-space: normal; text-align: center; }
+.matrix.grid .duepill { display: inline-block; min-width: 100px; padding-left: 5px; padding-right: 5px; }
+.matrix.grid th, .matrix.grid td, .matrix.grid tr.total td { padding-left: 6px; padding-right: 6px; }
+.matrix.grid .usedcell { min-width: 76px; gap: 6px; }
+.matrix.grid .vbar { min-width: 24px; }
+.matrix.grid .pctxt { width: auto; min-width: 32px; }
+/* Total amounts at the body's size, so the total row does not widen every
+   amount column. */
+.matrix.grid tr.total td.num { font-size: 12px; }
