@@ -16,7 +16,7 @@ Facts checked against the app (not just the manual), re-checked 2026-11-30 on th
   and saving your own new password signs you out (tried on the running app), so you sign in again.
 - The password rule (12+ characters, a letter and a number) is from `docs/manual/admin/people.html`.
 - Home tiles, the **Administration** card and its five links (Configuration, Roles & permissions, Users,
-  Vendors, Setup videos), and the menu groups (Requests, Payments, Budget, Reports, Masters, Admin, Help, Coming soon) are as the running
+  Vendors, Help videos), and the menu groups (Requests, Payments, Budget, Reports, Masters, Admin, Help, Coming soon) are as the running
   app draws them for an Admin. The first menu entry under Requests is **All requests**.
 - Numbering changes affect new requests only (`docs/manual/admin/configuration.html`), which is why the
   company rules come first.
@@ -109,7 +109,7 @@ Under the transition: open Home.
 
 *Glide to and ring the Administration card.*
 > The Administration card, which only administrators see, has shortcuts to Configuration, Roles & permissions, Users, and Vendors.
-> The last one, Setup videos, brings you back to these videos.
+> The last one, Help videos, brings you back to these videos, and to short videos on everyday tasks.
 
 ## Step 5 — Finding your way: the menu
 

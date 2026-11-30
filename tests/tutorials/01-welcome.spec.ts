@@ -156,7 +156,7 @@ defineTutorial({
           await t.moveTo(card.locator('.a-head'));
           await t.ring(card, 6);
         }),
-        say('The Administration card, which only administrators see, has shortcuts to Configuration, Roles & permissions, Users, and Vendors.', 'The last one, Setup videos, brings you back to these videos.'),
+        say('The Administration card, which only administrators see, has shortcuts to Configuration, Roles & permissions, Users, and Vendors.', 'The last one, Help videos, brings you back to these videos, and to short videos on everyday tasks.'),
         act((t) => t.unring())
       ]
     },
