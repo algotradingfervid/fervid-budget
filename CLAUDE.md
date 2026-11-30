@@ -35,6 +35,8 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
 - **`OR` inside a correlated subquery, or `substr(col,…)=?`, defeats the index.** Use separate predicates, a date range (`paid_on >= ? AND paid_on < ?`), or aggregate once and join.
 - **Triggers that re-total a whole table run on every row written.** Keep running totals instead.
 - **Every list needs a `LIMIT` and paging.** One unbounded tab rendered 83 MB of HTML.
+- **A new index changes the plan of every query on that table, not just yours.** SQLite runs no ANALYZE here, so an index matching `ORDER BY created_at` beat `(entity_type, entity_id)` for every one-record audit history (0 ms became 200 ms). When you add an index, add a plan test, with the real driver, for each existing query shape on the table.
+- **Bound decode memory by estimating it from the header**, against one budget (`estimatedDecodeBytes`, `maxDecodeBytes`). Capping one format at a time missed 16-bit, CMYK, interlaced and progressive images in turn. A new probe must show estimate ≥ measured peak.
 
 **Time, text and parsing**
 - **Dates shown, exported or used in numbers use the app's local time**, not UTC. Request numbers, CSV dates and the financial year all follow this.
@@ -48,6 +50,7 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
 - **Server-rendered amounts must be right with JavaScript off.** Every net or total on a page, including a refused form shown again, must be correct before fervid-app.js runs.
 - **CSV exports start with a UTF-8 BOM.** Tests that read the header must expect it.
 
+- **Fixture dates that a date rule checks are relative to today** (`r4TextReturnDate` in Go, `aYearAhead()` in the specs). A fixed date passes today and fails when it expires. To test an overdue case, raise with a future date, then backdate it (`backdateExpectedReturn`).
 - **A statutory request's `needed_by` is a due date and may be in the past.** Don't turn a realistic fixture into a convenient one to fit a new rule; a conflict with the spec is a question for the lead.
 
 **Side effects**
@@ -59,8 +62,9 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
 - **Prove every refusal or sanitising test.** Show it failing with the fix reverted before hand-in. A test that loops forever when reverted proves nothing; bound it.
 - **Check CSS after merging.** Resolving conflicts in `web/static/fervid-ds.css` once lost a closing `}` and broke the desktop layout. Check that `{` and `}` counts match.
 - **Migrations from parallel branches collide on version numbers.** The lead renumbers at merge, so keep each `Up` function self-contained and update the version pins in `migrations_v22_test.go` and `cr0305_migration_adversarial_test.go`.
-- **Race-suite timeouts are not data races, but they leave tests unchecked.** Check for `DATA RACE` in the log, then re-run the timed-out package alone with a longer limit before you merge. After round 3, `internal/app` alone takes about 54 minutes under `-race` on a quiet machine, so `make test-race` allows 90. Timing tests (for example `TestR1VendListVendorsIsQuickOnALargeLedger`) can fail under parallel `-race`; run them alone. Other projects' test runs on the same machine count as load too.
+- **Race-suite timeouts are not data races, but they leave tests unchecked.** Check for `DATA RACE` in the log, then re-run the timed-out package alone with a longer limit before you merge. After round 4, `internal/app` alone takes about 60 minutes under `-race`, so `make test-race` allows 90. Timing tests (for example `TestR1VendListVendorsIsQuickOnALargeLedger`) can fail under parallel `-race`; run them alone. Other projects' test runs on the same machine count as load too.
 - **Two parallel tasks may build the same feature.** In round 2, ADMFORM and NOJS each built a "refused user edit redraws in place" with different types under one name. When a task adds a mechanism to a shared screen (users, configuration, request detail), name the owner at triage and have the other task build on it.
 - **Workers never run the full load test.** The lead runs it at round close on a quiet machine. A worker's load test skews everyone else's timings.
 - **Two notification events from parallel tasks share a sort order.** When two branches each add an event, the later migration's seed must count the earlier one's settings, and the catalogue counts in `migrations_notifications_test.go`, `events_test.go` and audit-f TC-F-010/010b/034 change together.
+- **Run the whole Go suite after each merge, not a `-run` subset.** In round 4, MAIL's SMTP-host allowlist broke a LOGIN test whose host was `localhost`, and the subset after the merge didn't include it. Tests that expect mail queued must save an allowlisted host (`smtp.example.test`).
 - **Static files are fingerprinted at startup.** After editing anything under `web/static/`, restart the server. A browser that cached the old fingerprint keeps the old file until then.

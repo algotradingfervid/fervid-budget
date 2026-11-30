@@ -634,3 +634,68 @@ The slow spots are a search for a common word (PERF-01), and large reads queuing
 ### Fixes
 
 The fixes run as one rolling wave: up to 10 tasks at a time, each in its own worktree, and the next task starts as soon as one hands in. Each task owns its files, so tasks don't collide. The lead merges each approved task into `r4/fixes`, one at a time with quick checks. The full gate runs once at the end, including a single race run. The tasks and their files are in `.work/bughunt/r4-fix-common.md`.
+
+All fifteen tasks merged into `r4/fixes`, which merged to main as 5190cbc. Migrations are v44, v45, v47 and v48; `migrate()` allows gaps, so 43 and 46 are unused.
+
+| Task | Findings | Merge |
+|---|---|---|
+| REQPAGE | QUA-03, DAT-02, DAT-03, USR-04, USR-08, INP-08 | 2b1e253 |
+| STALE | ADM-01, ADM-05, ADM-06 | c468d70 |
+| RECOV | PERF-06, QUA-04, INT-06 | 3ece00c |
+| LOGIN | ACC-02 | 0fe36c7, test follow-up 22e7df7 |
+| MAIL | JOB-01 (mail order), INT-02, INT-03, INT-05 | 1fad7e2 (v44) |
+| NOTIF | JOB-02, JOB-04, QUA-06, USR-09 | dd993dd (v45) |
+| SOD (high) | DAT-01, ACC-01, ACC-03, INP-04 (record-approval note), INP-05 | 3bc0d2f |
+| SEARCH | PERF-01, PERF-02, QUA-07, INT-01 | 9672359 |
+| VENDOR | QUA-01, QUA-02, ADM-02 | 0047522 |
+| PAYSCREEN | USR-01, USR-02, USR-06, USR-07, USR-10, QUA-05, INP-04 (partial reason) | ba617b8 (v48) |
+| DASH | USR-03, USR-05, QUA-08, QUA-10, USR-11 | 64df68a |
+| TEXT | ADM-03, ADM-04, ADM-08, ADM-09, INP-03, INP-06, INP-07, INP-09 | a41227a |
+| PERFQ | PERF-03, PERF-04, PERF-05, ADM-07 (= QUA-09), QUA-11 | 0d30e00 (v47) |
+| UPLOAD | INP-01, INP-02, INP-10 | 0d7548a |
+| BACKUP | JOB-03, INT-04 (= JOB-05) | 0d74c75 |
+
+Every finding was fixed; PERF-05's page size of 12 is recorded as a known limit. Issues the reviewers caught before merge include:
+- a new audit index (`entity_type, created_at`) that the planner preferred for every one-record history, walking the whole entity type: about 0 ms became 200 ms per lookup on a 600k-row log. The fix is a three-column index with a plan test for each history query shape;
+- image uploads that still decoded to 780 MiB from a 573 KiB file, through four rounds of one-cap-per-format (16-bit PNG, then CMYK, interlaced, progressive). The fix is one estimate of decode memory from the header against a 300 MiB budget, with each test probe asserting estimate ≥ measured peak;
+- a fixed interlace-byte offset that a chunk before IHDR got round;
+- the payer still offered "Close: the balance will not be paid" and still able to accept a cancellation;
+- a stale-offset search that re-counted every match instead of a bounded count;
+- audit specs and Go fixtures with fixed return dates that the new return-date range would have failed as the dates passed;
+- a dashboard count built from a copy of its list's rule.
+
+One break showed up only after merging: LOGIN's reset-throttle test saved `localhost` as the SMTP host, which MAIL's allowlist now refuses, so no mail was queued and the throttle check passed without testing anything. The quick checks after the MAIL merge ran a `-run` subset of `internal/app` that didn't include it. From then on each merge ran the whole Go suite.
+
+### Carried over
+- **Before any deploy**, in addition to round 3's list:
+  - Check the QA site's `FERVID_BACKUP_DIR` is an absolute path. Its releases each run from their own folder, so a relative path would give an old and a new process different backup folders, and the daily-backup lock couldn't stop two backups.
+  - Consider setting `GOMEMLIMIT` in production. The upload estimate bounds live memory; at the default GOGC the heap can briefly reach about twice that.
+- **Crowded-key DoS on sign-in** (a flood of failures from one network can use up the crowded known-device slots) is accepted as a known gap.
+- **`tests/dataset/plan.ts`** fills past return and needed-by dates. It isn't in any gate.
+- Wrap the other heavy pages in `heavyRead`, as search now is.
+
+### Round 4 close
+
+**Checks** on `r4/fixes` 0d74c75, the tree merged to main:
+
+| vet/test | typecheck | e2e | audit | race |
+|---|---|---|---|---|
+| ok | ok | 273 passed, 0 failed | 582 passed, 0 failed, all nine areas | ok, no data race (`internal/app` 60 min) |
+
+**Stress:** on main, the concurrency tests (claims, parallel and simultaneous writers, double submits) ran three times under the race detector (`-race -count=3`, store, app and notify): all passed, no data race.
+
+**Load** (main 5190cbc, the 150k seed, machine load 7.3 falling):
+
+| Users | Pages p50 / p95 | Writes p95 | Bulk p95 | Errors | Result |
+|---:|---|---:|---:|---:|---|
+| 10 | 10 / 46 ms | 10 ms | 142 ms | 0% | all targets met |
+| 25 | 8 / 40 ms | 9 ms | 128 ms | 0% | all targets met |
+| 40 | 9 / 47 ms | 10 ms | 187 ms | 0% | all targets met |
+
+Against round 3 close, at 10 / 25 / 40 users:
+- **Page p95** is 46 / 40 / 47 ms, against 40 / 46 / 83 ms. 40 users improved most.
+- **Bulk p95** is 142 / 128 / 187 ms, against 119 / 196 / 331 ms.
+- **Throughput at 40 users** is 86 requests/s, against 85.
+- The machine was busier than in round 3 (load 7.3 against 4.4).
+
+**Stop rule:** round 4 had no criticals, but real findings fell from 37 to 24 (−35%), more than 15%, so round 5 runs. It is the last round allowed.
