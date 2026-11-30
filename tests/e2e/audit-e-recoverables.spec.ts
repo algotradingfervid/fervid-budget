@@ -200,7 +200,7 @@ async function gridActualForHead(page: Page, month: string, headName: string): P
   await page.goto(`/grid?month=${month}`);
   const row = page.locator('tr.head').filter({ has: page.locator('.hname', { hasText: headName }) });
   await expect(row, `expected exactly one grid row for head "${headName}"`).toHaveCount(1);
-  const text = await row.locator('td.num').nth(1).innerText(); // Budget, Actual, Variance, Remaining% — Actual is index 1
+  const text = await row.locator('td.num').nth(1).innerText(); // Budget, Actual, Variance — Actual is index 1
   return parseRupees(text);
 }
 

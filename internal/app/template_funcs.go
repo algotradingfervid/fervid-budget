@@ -36,7 +36,6 @@ func templateFuncs() template.FuncMap {
 		"voided":           func(p store.Payment) bool { return p.VoidedAt != nil },
 		"usedPct":          usedPct,
 		"usedText":         usedText,
-		"remainingText":    remainingText,
 		"dueClass":         dueClass,
 		"dueText":          dueText,
 		"trim":             strings.TrimSpace,

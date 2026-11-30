@@ -365,7 +365,7 @@ func tooManyAttempts(w http.ResponseWriter) {
 }
 
 // staticAssets are the release assets publicStatic serves from web/static.
-var staticAssets = []string{"fervid-ds.css", "fervid-app.js", "fervid-logo.svg", "dosa-favicon.svg", "budget-planner.css", "budget-ux.css", "budget-planner.js", "htmx.min.js", "tutorials.js"}
+var staticAssets = []string{"fervid-ds.css", "fervid-app.js", "fervid-logo.svg", "dosa-favicon.svg", "dosa-mark-dark.svg", "budget-planner.css", "budget-ux.css", "budget-planner.js", "htmx.min.js", "tutorials.js"}
 
 // staticVersion is a release asset's content stamp: the first 12 hex digits
 // of the SHA-256 of web/static/name, or "" when the file cannot be read.

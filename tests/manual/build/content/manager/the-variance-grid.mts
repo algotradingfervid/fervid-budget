@@ -60,10 +60,9 @@ export default page({
         [`**Budget**`, `What was set for this head this month.`],
         [`**Actual**`, `What was paid against it this month.`],
         [`**Remaining ₹**`, `Budget minus actual. Shown in red once it is negative.`],
-        [`**Remaining %**`, `The same figure as a share of the budget. It reads *N/A* where no budget was set.`],
         [`**Used**`, `A bar and a percentage: actual as a share of budget.`],
       ],
-      `The columns of the grid, left to right. The screenshot is cut off at the right edge; two more columns follow.`,
+      `The first columns of the grid, left to right. Status and Action, the last two, are described below.`,
     ),
 
     prose(`The final columns remain beside the financial comparison. **Status** repeats the head's
@@ -133,7 +132,6 @@ export default page({
 
     faq([
       { q: `A head shows zero actual but I know I approved something for it.`, a: `Approval is not spend. The figure moves only when Accounts records the payment.` },
-      { q: `The Remaining % column says N/A.`, a: `No budget has been set for that head this month, so there is nothing to take a percentage of. An administrator sets budgets from [the budgets screen](page:admin/budgets).` },
       { q: `A row is marked Unbudgeted. Is that an error?`, a: `It means money was paid against a head with no budget for the month. It may be a missing budget line or a payment booked to the wrong head. Either way it is worth raising with an administrator.` },
       { q: `A colleague sees a list of recent payments under the grid and I do not.`, a: `That list needs payment access, which the approver role does not carry. See [What an approver cannot see](page:manager/limits-of-the-role).` },
     ]),

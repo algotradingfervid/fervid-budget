@@ -82,7 +82,6 @@
           <th class="num">Budget</th>
           <th class="num">Actual</th>
           <th class="num">Remaining ₹</th>
-          <th class="num">Remaining %</th>
           <th class="c">Used</th>
           <th class="c">Status</th>
           <th class="c">Action</th>
@@ -96,7 +95,6 @@
             <td class="num">{{money .Total.Budget}}</td>
             <td class="num">{{money .Total.Actual}}</td>
             <td class="num {{varClass .Total.Variance}}">{{money .Total.Variance}}</td>
-            <td class="num">{{remainingText .Total.Budget .Total.Actual}}</td>
             <td>
               {{template "usedcell" (dict "Status" (statusFor .Total.Budget .Total.Actual) "Budget" .Total.Budget "Actual" .Total.Actual)}}
             </td>
@@ -111,7 +109,6 @@
               <td class="num">{{money .Budget}}</td>
               <td class="num">{{money .Actual}}</td>
               <td class="num {{varClass .Variance}}">{{money .Variance}}</td>
-              <td class="num">{{remainingText .Budget .Actual}}</td>
               <td>
                 {{template "usedcell" (dict "Status" .Status "Budget" .Budget "Actual" .Actual)}}
               </td>
@@ -120,7 +117,7 @@
             </tr>
           {{end}}{{else}}
           <tr>
-            <td colspan="10" class="empty">{{if .Grid.Filtered}}No heads match these filters. <a href="/grid?month={{.Month}}">Clear filters</a> to show all heads for {{.Month}}.{{else}}No heads found. <a href="/heads">Add projects and heads</a> to begin.{{end}}</td>
+            <td colspan="9" class="empty">{{if .Grid.Filtered}}No heads match these filters. <a href="/grid?month={{.Month}}">Clear filters</a> to show all heads for {{.Month}}.{{else}}No heads found. <a href="/heads">Add projects and heads</a> to begin.{{end}}</td>
           </tr>
         {{end}}
       </tbody>
@@ -131,7 +128,6 @@
           <td class="num">{{money .Grid.Total.Budget}}</td>
           <td class="num">{{money .Grid.Total.Actual}}</td>
           <td class="num {{varClass .Grid.Total.Variance}}">{{money .Grid.Total.Variance}}</td>
-          <td class="num">{{remainingText .Grid.Total.Budget .Grid.Total.Actual}}</td>
           <td>
             {{template "usedcell" (dict "Status" (statusFor .Grid.Total.Budget .Grid.Total.Actual) "Budget" .Grid.Total.Budget "Actual" .Grid.Total.Actual)}}
           </td>
