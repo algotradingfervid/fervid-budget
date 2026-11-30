@@ -86,6 +86,7 @@ type PageData struct {
 	Attachments          []store.Attachment
 	MonthPlans           []store.MonthPlan
 	Audit                []store.AuditEntry
+	AuditNames           auditNames // names behind the ids in Audit's snapshots, read once per page
 	Reports              []store.ReportRow
 	ReportPage           reportPage
 	StatutoryReport      *StatutoryReportView // Reports → Statutory (CR-03/05)

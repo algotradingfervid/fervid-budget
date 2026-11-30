@@ -10,9 +10,12 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"fervidbudget/internal/money"
 	"fervidbudget/internal/store"
@@ -276,4 +279,541 @@ func bodyLines(body string) []string {
 		return nil
 	}
 	return strings.Split(body, "\n")
+}
+
+// auditField describes one key of an audit snapshot: its display Label and
+// the Kind of value it holds, which picks how the value is shown. Name is the
+// key of the same snapshot that already holds the name behind an id field
+// ("Project" beside "ProjectID"); that key is then not listed on its own.
+//
+// Kinds: "" text as stored; "money" paise as ₹; "time" a timestamp in the
+// app's local time (a zero time counts as not set); "date" a date string as
+// stored; "bool" Yes/No; "status", "type", "mode", "recoverable", "deduction"
+// and "word" the label of a request status, request type, payment mode,
+// recoverable category, deduction kind or other code; "skip" never listed;
+// "user", "project", "head", "vendor", "role" and "request" an id (or a list
+// of ids) shown as the record's name; "payment" a payment id as PAY-n.
+type auditField struct{ Key, Label, Kind, Name string }
+
+// auditNameKinds are the id kinds whose names AuditNames can look up.
+var auditNameKinds = map[string]bool{"user": true, "project": true, "head": true, "vendor": true, "role": true, "request": true}
+
+// auditCommonFields describe keys several entities share. An entity's own
+// table comes first and wins for a key both name.
+var auditCommonFields = []auditField{
+	{"name", "Name", "", ""}, {"code", "Code", "", ""}, {"description", "Description", "", ""},
+	{"amount", "Amount", "money", ""}, {"month", "Month", "", ""}, {"reason", "Reason", "", ""},
+	{"note", "Note", "", ""}, {"active", "Active", "bool", ""}, {"sort_order", "Sort order", "", ""},
+	{"status", "Status", "word", ""}, {"lines", "Budget lines", "", ""},
+	// Never listed: the row's own id and timestamps, and the snapshot format.
+	{"id", "", "skip", ""}, {"created_at", "", "skip", ""}, {"updated_at", "", "skip", ""}, {"audit_version", "", "skip", ""},
+}
+
+// auditEntityFields are each entity's own snapshot keys, in display order.
+// Keys match whatever their spelling: "ProcessingBy" and "processing_by" are
+// one key (auditKey), so a request's Go-struct snapshots and the small maps
+// some actions record share one table.
+var auditEntityFields = map[string][]auditField{
+	"payment_request": {
+		{"Number", "Request number", "", ""}, {"Status", "Status", "status", ""}, {"Type", "Type", "type", ""},
+		{"Treatment", "Treatment", "word", ""}, {"RecoverableCategory", "Recoverable category", "recoverable", ""},
+		{"ProjectID", "Project", "project", "Project"}, {"HeadID", "Head", "head", "Head"},
+		{"VendorID", "Vendor", "vendor", "Vendor"}, {"VendorPayee", "Payee", "", ""},
+		{"ShortTitle", "Short title", "", ""}, {"Amount", "Amount", "money", ""}, {"Purpose", "Purpose", "", ""},
+		{"NeededBy", "Needed by", "date", ""}, {"InvoiceNo", "Invoice number", "", ""},
+		{"InvoiceDate", "Invoice date", "date", ""}, {"ExpenseDate", "Expense date", "date", ""},
+		{"AdvanceReason", "Advance reason", "", ""}, {"Counterparty", "Counterparty", "", ""},
+		{"ExpectedReturnDate", "Expected return date", "date", ""}, {"RepaymentNotes", "Repayment notes", "", ""},
+		{"Urgent", "Urgent", "bool", ""}, {"UrgencyReason", "Urgency reason", "", ""},
+		{"AttachmentExceptionReason", "Reason for no document", "", ""},
+		{"duplicate_override_reason", "Reason for raising a possible duplicate", "", ""},
+		{"RequesterID", "Requester", "user", "RequesterName"}, {"ManagerID", "Approver", "user", "ManagerName"},
+		{"ApprovedAmount", "Approved amount", "money", ""}, {"ApprovedBy", "Approved by", "user", "ApprovedByName"},
+		{"ApprovedAt", "Approved at", "time", ""}, {"DecisionReason", "Decision note", "", ""},
+		{"CancelReason", "Cancellation reason", "", ""}, {"PreCancelStatus", "Status before cancellation", "status", ""},
+		{"OnHold", "On hold", "bool", ""}, {"HoldReason", "Hold reason", "", ""}, {"HoldAnswered", "Hold answered", "bool", ""},
+		{"ProcessingBy", "Reserved by", "user", "ProcessingByName"}, {"ProcessingAt", "Reserved at", "time", ""},
+		{"ConcernOpen", "Concern open", "bool", ""},
+		{"VerbalHow", "Verbal approval given", "word", ""}, {"VerbalOn", "Verbal approval on", "date", ""},
+		{"VerbalNote", "Verbal approval note", "", ""},
+		{"VerbalRecordedBy", "Verbal approval recorded by", "user", "VerbalRecordedByName"},
+		{"VerbalCheckedBy", "Verbal approval checked by", "user", "VerbalCheckedByName"},
+		{"PaidOnVerbal", "Paid on verbal approval", "bool", ""}, {"ApprovalRecordedAt", "Approval recorded at", "time", ""},
+		{"AccountsReviewedBy", "Approved for payment by", "user", "AccountsReviewedByName"},
+		{"AccountsReviewedAt", "Approved for payment at", "time", ""},
+		{"AssignedBy", "Assigned by", "user", "AssignedByName"}, {"AssignNote", "Note to the assignee", "", ""},
+		{"StatutoryCategory", "Statutory category", "word", ""}, {"StatutoryPeriod", "Statutory period", "", ""},
+		{"ChallanRef", "Challan reference", "", ""}, {"PenaltyAmount", "Interest or penalty", "money", ""},
+		{"PaidAmount", "Paid so far", "money", ""}, {"payment_id", "Payment", "payment", ""},
+		{"Deductions", "Deductions", "", ""}, {"Kind", "Kind", "deduction", ""}, {"Section", "Section", "", ""},
+		{"Rate", "Rate", "", ""},
+		{"outstanding", "Outstanding", "money", ""}, {"occurred_on", "Date", "date", ""}, {"reference", "Reference", "", ""},
+		{"source", "Raised again from", "", ""}, {"name", "Document", "", ""}, {"comment_id", "", "skip", ""},
+		{"reminder", "Reminder", "", ""}, {"recipients", "Recipients", "", ""}, {"emailed", "Emailed", "bool", ""},
+		{"sent_at", "Sent at", "time", ""},
+		// Joined from other records or derived when the snapshot was taken, so
+		// a change there is not a change to the request.
+		{"RecoverableCategoryID", "", "skip", ""}, {"VendorGSTIN", "", "skip", ""}, {"VendorInactive", "", "skip", ""},
+		{"RequesterInactive", "", "skip", ""}, {"ReminderLastSent", "", "skip", ""}, {"SubmittedAt", "Submitted at", "time", ""},
+	},
+	"payment": {
+		{"ProjectID", "Project", "project", "Project"}, {"HeadID", "Head", "head", "Head"},
+		{"PaidOn", "Paid on", "date", ""}, {"Amount", "Amount", "money", ""}, {"VendorPayee", "Paid to", "", ""},
+		{"PaymentMode", "Payment mode", "mode", ""}, {"InvoiceNo", "Invoice number", "", ""},
+		{"ReferenceNo", "Reference number", "", ""}, {"Remarks", "Remarks", "", ""},
+		{"EnteredBy", "Entered by", "user", "EnteredByName"}, {"UpdatedBy", "Edited by", "user", ""},
+		{"VoidedBy", "Voided by", "user", ""}, {"VoidReason", "Void reason", "", ""}, {"VoidedAt", "Voided at", "time", ""},
+		{"RequestID", "Request", "request", ""}, {"Settlement", "Settlement", "word", ""},
+		{"PartialReason", "Partial payment reason", "", ""}, {"DeductionsTotal", "Deductions", "money", ""},
+		{"name", "Document", "", ""},
+		{"Treatment", "", "skip", ""}, {"PaidOnVerbal", "", "skip", ""}, {"ApprovalRecordedAt", "", "skip", ""},
+		{"RequestFirstPaidOn", "", "skip", ""}, {"SplitTotal", "", "skip", ""},
+	},
+	"budget": {{"HeadID", "Head", "head", ""}, {"Month", "Month", "", ""}, {"Amount", "Amount", "money", ""}},
+	"budget_month": {
+		{"month", "Month", "", ""}, {"source_month", "Copied from", "", ""}, {"copied_budgets", "Budgets copied", "", ""},
+		{"locked", "Locked", "bool", ""}, {"readOnly", "Retired", "bool", ""}, {"projects", "Projects", "", ""},
+		{"heads", "Heads", "", ""}, {"revision", "", "skip", ""}, {"exists", "", "skip", ""},
+	},
+	"head":    {{"project_id", "Project", "project", ""}, {"name", "Name", "", ""}, {"due_day", "Due day", "", ""}},
+	"project": {{"name", "Name", "", ""}},
+	"user": {
+		{"name", "Name", "", ""}, {"email", "Email", "", ""}, {"role", "Role", "word", ""}, {"active", "Active", "bool", ""},
+		{"role_ids", "Roles", "role", ""}, {"default_approver_id", "Default approver", "user", ""},
+		{"password_changed", "Password changed", "bool", ""},
+	},
+	"role":                 {{"name", "Name", "", ""}, {"description", "Description", "", ""}, {"source", "Copied from", "", ""}},
+	"recoverable_category": {{"requires_project", "Needs a project", "bool", ""}, {"requires_counterparty", "Needs a counterparty", "bool", ""}},
+	"statutory_category":   {{"period_kind", "Period", "word", ""}, {"budget_scope", "Budget scope", "word", ""}, {"default_authority", "Default authority", "", ""}},
+	"notification_setting": {
+		{"email_enabled", "Email on", "bool", ""}, {"to_recipients", "To", "", ""}, {"cc_recipients", "Cc", "", ""},
+		{"include_requester", "Include the requester", "bool", ""}, {"include_manager", "Include the approver", "bool", ""},
+		{"include_accounts", "Include Accounts", "bool", ""}, {"subject_template", "Subject", "", ""}, {"body_template", "Body", "", ""},
+	},
+	"month_lock":  {{"month", "Month", "", ""}, {"reason", "Reason", "", ""}},
+	"app_setting": {{store.SettingAccountsReview, "Accounts review", "bool", ""}},
+}
+
+// auditKey is the spelling-free form of a snapshot key: lower case with no
+// underscores, so "ProcessingBy" and "processing_by" match.
+func auditKey(key string) string { return strings.ToLower(strings.ReplaceAll(key, "_", "")) }
+
+// auditFieldTable is one entity's fields by auditKey, with their order.
+type auditFieldTable struct {
+	byKey map[string]auditField
+	order map[string]int
+}
+
+// auditFieldTables index auditEntityFields (plus auditCommonFields) once.
+var auditFieldTables = func() map[string]auditFieldTable {
+	out := map[string]auditFieldTable{}
+	build := func(entity string, fields []auditField) {
+		t := auditFieldTable{byKey: map[string]auditField{}, order: map[string]int{}}
+		for _, f := range append(slices.Clone(fields), auditCommonFields...) {
+			k := auditKey(f.Key)
+			if _, dup := t.byKey[k]; !dup {
+				t.byKey[k], t.order[k] = f, len(t.order)
+			}
+		}
+		out[entity] = t
+	}
+	for entity, fields := range auditEntityFields {
+		build(entity, fields)
+	}
+	build("", nil)
+	return out
+}()
+
+// auditTable is entity's field table; an entity without one gets the common
+// fields alone.
+func auditTable(entity string) auditFieldTable {
+	if t, ok := auditFieldTables[entity]; ok {
+		return t
+	}
+	return auditFieldTables[""]
+}
+
+// auditLeaf is one listed value of a snapshot: its path (for matching the
+// same value on the other side), its label, its field, the value as decoded
+// from JSON, and the name the snapshot itself holds for an id ("" if none).
+// Nested is set inside a list, where a value missing on one side was added
+// or removed.
+type auditLeaf struct {
+	path, label string
+	field       auditField
+	value       any
+	named       string
+	nested      bool
+}
+
+// auditFlatten lists the values of one snapshot object in display order:
+// fields of the table first, then unknown keys sorted. An object inside the
+// snapshot adds its keys under its label; a list of objects adds each element
+// under its name (or description), or "<label> n" when it has neither; a
+// list of plain values stays one value.
+func auditFlatten(t auditFieldTable, obj map[string]any) []auditLeaf {
+	var out []auditLeaf
+	var walk func(path, label string, obj map[string]any, nested bool, skipKey string)
+	walk = func(path, label string, obj map[string]any, nested bool, skipKey string) {
+		keys := slices.Collect(maps.Keys(obj))
+		rank := func(k string) int {
+			if i, ok := t.order[auditKey(k)]; ok {
+				return i
+			}
+			return len(t.order)
+		}
+		slices.SortFunc(keys, func(a, b string) int { return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a, b)) })
+		// A key that holds the name behind an id field present here is
+		// shown as that field's value, not on its own.
+		consumed := map[string]bool{auditKey(skipKey): skipKey != ""}
+		for _, k := range keys {
+			if f, ok := t.byKey[auditKey(k)]; ok && f.Name != "" {
+				consumed[auditKey(f.Name)] = true
+			}
+		}
+		for _, k := range keys {
+			f, known := t.byKey[auditKey(k)]
+			if !known {
+				f = auditField{Key: k, Label: entityText(k)}
+			}
+			if f.Kind == "skip" || consumed[auditKey(k)] {
+				continue
+			}
+			p, l := path+"/"+k, f.Label
+			if label != "" {
+				l = label + " › " + f.Label
+			}
+			switch v := obj[k].(type) {
+			case map[string]any:
+				walk(p, l, v, nested, "")
+				continue
+			case []any:
+				if slices.ContainsFunc(v, func(e any) bool { _, isObj := e.(map[string]any); return isObj }) {
+					seen := map[string]int{}
+					for i, e := range v {
+						elem, _ := e.(map[string]any)
+						seg, key := auditElementName(elem)
+						elemLabel := l + " " + strconv.Itoa(i+1)
+						if seg != "" {
+							elemLabel = cmp.Or(label, f.Label) + " › " + seg
+						}
+						// Two elements of one name are told apart by count.
+						seen[seg]++
+						walk(p+"/"+seg+"#"+strconv.Itoa(seen[seg]), elemLabel, elem, true, key)
+					}
+					continue
+				}
+			}
+			leaf := auditLeaf{path: p, label: l, field: f, value: obj[k], nested: nested}
+			if f.Name != "" {
+				leaf.named, _ = obj[f.Name].(string)
+			}
+			out = append(out, leaf)
+		}
+	}
+	walk("", "", obj, false, "")
+	return out
+}
+
+// auditElementName is how a list element is named in labels: its name, else
+// its description, with the key it came from ("" when it has neither).
+func auditElementName(elem map[string]any) (name, key string) {
+	for k, v := range elem {
+		if s, ok := v.(string); ok && s != "" && (auditKey(k) == "name" || auditKey(k) == "description") {
+			if name == "" || auditKey(k) == "name" {
+				name, key = s, k
+			}
+		}
+	}
+	return name, key
+}
+
+// auditParse reads one snapshot. ok is false for text that is not a JSON
+// object; an empty or "null" snapshot is a nil map with ok true.
+func auditParse(s string) (map[string]any, bool) {
+	if !hasText(s) {
+		return nil, true
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(s), &obj); err != nil || obj == nil {
+		return nil, false
+	}
+	return obj, true
+}
+
+// auditIDs returns the ids an id value holds: one number, or a list of them.
+func auditIDs(v any) []int64 {
+	switch v := v.(type) {
+	case float64:
+		if v > 0 && v == float64(int64(v)) {
+			return []int64{int64(v)}
+		}
+	case []any:
+		var out []int64
+		for _, e := range v {
+			out = append(out, auditIDs(e)...)
+		}
+		return out
+	}
+	return nil
+}
+
+// auditNameIDs collects, by kind, the ids on these audit rows whose names the
+// snapshots do not already hold, for one AuditNames lookup per page.
+func auditNameIDs(entries []store.AuditEntry) map[string][]int64 {
+	seen := map[string]map[int64]bool{}
+	out := map[string][]int64{}
+	for _, e := range entries {
+		if auditUsesOwnHelper(e) {
+			continue
+		}
+		t := auditTable(e.EntityType)
+		for _, side := range []string{e.BeforeJSON, e.AfterJSON} {
+			obj, _ := auditParse(side)
+			for _, leaf := range auditFlatten(t, obj) {
+				kind := leaf.field.Kind
+				if !auditNameKinds[kind] || leaf.named != "" {
+					continue
+				}
+				for _, id := range auditIDs(leaf.value) {
+					if seen[kind] == nil {
+						seen[kind] = map[int64]bool{}
+					}
+					if !seen[kind][id] {
+						seen[kind][id] = true
+						out[kind] = append(out[kind], id)
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// auditNames are the names AuditNames read for one page, by kind and id.
+type auditNames map[string]map[int64]string
+
+// auditNamesFor reads the names behind the ids on one page of audit rows,
+// with one query per kind of record for the whole page.
+func (a *App) auditNamesFor(ctx context.Context, entries []store.AuditEntry) (auditNames, error) {
+	names, err := a.st.AuditNames(ctx, auditNameIDs(entries))
+	return auditNames(names), err
+}
+
+// auditEmpty reports whether a leaf holds no value: null, "", a zero time or
+// an empty list, or an id of 0 (Go's "no row"). False and 0 are values and
+// are shown, so a deactivation or an amount of ₹0 is never lost.
+func auditEmpty(leaf auditLeaf) bool {
+	switch v := leaf.value.(type) {
+	case nil:
+		return true
+	case string:
+		return v == "" || strings.HasPrefix(v, "0001-01-01")
+	case float64:
+		return v == 0 && (auditNameKinds[leaf.field.Kind] || leaf.field.Kind == "payment")
+	case []any:
+		return len(v) == 0
+	}
+	return false
+}
+
+// auditTimeLayouts are the timestamp forms snapshots hold: Go's JSON time
+// and SQLite's CURRENT_TIMESTAMP (UTC).
+var auditTimeLayouts = []string{time.RFC3339Nano, time.DateTime}
+
+// auditValue shows one snapshot value as its field's kind says.
+func auditValue(leaf auditLeaf, names auditNames) string {
+	v := leaf.value
+	if v == nil || v == "" {
+		return "Not set"
+	}
+	switch kind := leaf.field.Kind; kind {
+	case "money":
+		if f, ok := v.(float64); ok {
+			return money.FormatPaise(int64(f))
+		}
+	case "time":
+		if s, ok := v.(string); ok {
+			for _, layout := range auditTimeLayouts {
+				if t, err := time.ParseInLocation(layout, s, time.UTC); err == nil {
+					if t.Year() <= 1 {
+						return "Not set"
+					}
+					return dateText(t)
+				}
+			}
+		}
+	case "bool":
+		switch v {
+		case true, float64(1), "1", "true":
+			return "Yes"
+		case false, float64(0), "0", "false":
+			return "No"
+		}
+	case "status", "type", "mode", "recoverable", "deduction", "word":
+		if s, ok := v.(string); ok {
+			return map[string]func(string) string{
+				"status": requestStatusText, "type": typeLabel, "mode": paymentModeText,
+				"recoverable": recoverableLabel, "deduction": deductionKindText, "word": entityText,
+			}[kind](s)
+		}
+	case "payment":
+		if ids := auditIDs(v); len(ids) == 1 {
+			return "PAY-" + strconv.FormatInt(ids[0], 10)
+		}
+	default:
+		if auditNameKinds[kind] {
+			if leaf.named != "" {
+				return leaf.named
+			}
+			if ids := auditIDs(v); len(ids) > 0 {
+				shown := make([]string, len(ids))
+				for i, id := range ids {
+					shown[i] = names[kind][id]
+					if shown[i] == "" {
+						shown[i] = "#" + strconv.FormatInt(id, 10)
+					}
+				}
+				return strings.Join(shown, ", ")
+			}
+		}
+	}
+	return auditRaw(v)
+}
+
+// auditRaw shows a value with no kind: text as stored, numbers in full,
+// true/false as Yes/No, a list joined with commas, anything else as JSON.
+func auditRaw(v any) string {
+	switch v := v.(type) {
+	case nil:
+		return "Not set"
+	case string:
+		return v
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	case bool:
+		if v {
+			return "Yes"
+		}
+		return "No"
+	case []any:
+		if len(v) == 0 {
+			return "Not set"
+		}
+		parts := make([]string, len(v))
+		for i, e := range v {
+			parts[i] = auditRaw(e)
+		}
+		return strings.Join(parts, ", ")
+	}
+	out, _ := json.Marshal(v)
+	return string(out)
+}
+
+// auditUsesOwnHelper reports whether a row is worded by its entity's own
+// helper: every vendor row, and a role row that records permissions.
+func auditUsesOwnHelper(e store.AuditEntry) bool {
+	if e.EntityType == "vendor" {
+		return true
+	}
+	if e.EntityType != "role" {
+		return false
+	}
+	after, _ := auditParse(e.AfterJSON)
+	_, ok := after["permissions"]
+	return ok
+}
+
+// auditUnreadable is shown for a snapshot that is not a JSON object.
+const auditUnreadable = "These details could not be read. Technical details shows them as recorded."
+
+// auditChanges words what one audit row recorded, one line each, for the
+// audit log and a payment's own trail. Vendor and role permission rows use
+// their own helpers. Otherwise, with both snapshots, each changed value reads
+// "Label: old → new"; with only the after snapshot (a create) each value
+// that is set reads "Label: value", and with only the before snapshot (a
+// delete) each value it had. Money shows in rupees, times in local time, ids
+// as names (from the snapshot, else names), and a key no table knows as its
+// own words with its value as stored. A row without snapshots has no lines.
+func auditChanges(e store.AuditEntry, names auditNames) []string {
+	if e.EntityType == "vendor" {
+		return vendorAuditChanges(e)
+	}
+	if auditUsesOwnHelper(e) {
+		return roleAuditChanges(e)
+	}
+	before, okBefore := auditParse(e.BeforeJSON)
+	after, okAfter := auditParse(e.AfterJSON)
+	if !okBefore || !okAfter {
+		return []string{auditUnreadable}
+	}
+	if before == nil && after == nil {
+		return nil
+	}
+	t := auditTable(e.EntityType)
+	beforeLeaves, afterLeaves := auditFlatten(t, before), auditFlatten(t, after)
+	var out []string
+	if before == nil || after == nil {
+		for _, leaf := range append(beforeLeaves, afterLeaves...) {
+			if !auditEmpty(leaf) {
+				out = append(out, leaf.label+": "+auditValue(leaf, names))
+			}
+		}
+		return out
+	}
+	old := map[string]auditLeaf{}
+	for _, leaf := range beforeLeaves {
+		old[leaf.path] = leaf
+	}
+	for _, now := range afterLeaves {
+		was, had := old[now.path]
+		delete(old, now.path)
+		switch {
+		case !had && auditEmpty(now):
+		case !had && now.nested:
+			out = append(out, now.label+": Not set → "+auditValue(now, names))
+		case !had:
+			out = append(out, now.label+": "+auditValue(now, names))
+		case auditEmpty(was) && auditEmpty(now):
+			// Both not set (null beside ""): no change to show.
+		case auditRaw(was.value) != auditRaw(now.value):
+			out = append(out, now.label+": "+auditValue(was, names)+" → "+auditValue(now, names))
+		}
+	}
+	for _, was := range beforeLeaves {
+		if _, gone := old[was.path]; !gone {
+			continue
+		}
+		if auditEmpty(was) {
+			continue
+		}
+		if was.nested {
+			out = append(out, was.label+": "+auditValue(was, names)+" → Not set")
+		} else {
+			out = append(out, was.label+": "+auditValue(was, names))
+		}
+	}
+	if len(out) == 0 {
+		return []string{"No field values changed."}
+	}
+	return out
+}
+
+// auditSummary is an audit row's summary as shown. A backup row written
+// before backups were audited by file name alone names the whole server
+// path; only the file name is shown. The stored row is never changed.
+func auditSummary(e store.AuditEntry) string {
+	if rest, ok := strings.CutPrefix(e.Summary, "Created backup "); ok && e.EntityType == "backup" {
+		return "Created backup " + filepath.Base(rest)
+	}
+	return e.Summary
+}
+
+// deductionKindText names a deduction kind ("TDS"), or, for a kind that is
+// not a deduction's (a recovery's "refund"), its own words.
+func deductionKindText(kind string) string {
+	if label := store.DeductionKindLabel(kind); label != kind {
+		return label
+	}
+	return entityText(kind)
 }

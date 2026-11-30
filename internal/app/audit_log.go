@@ -39,7 +39,12 @@ func (a *App) auditLog(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	data := PageData{Title: "Audit Log", Audit: page.Entries, AuditEntity: q.EntityType, AuditAction: q.Action, AuditActor: qs.Get("actor")}
+	names, err := a.auditNamesFor(r.Context(), page.Entries)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	data := PageData{Title: "Audit Log", Audit: page.Entries, AuditNames: names, AuditEntity: q.EntityType, AuditAction: q.Action, AuditActor: qs.Get("actor")}
 	data.AuditPage, data.AuditID = page, qs.Get("id")
 	if !from.IsZero() {
 		data.AuditFrom = from.Format(time.DateOnly)

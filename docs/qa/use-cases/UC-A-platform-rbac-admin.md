@@ -2766,7 +2766,7 @@ All route registrations: `internal/app/app.go:362-524`.
 4. The system renders the banner: eyebrow **Evidence**, `<h1>Audit Log</h1>`, sub **Review who changed financial records, when, and why.**
 5. The system renders `form.toolbar` with **Entity** (*All*, *Payment*, *Budget*, *Monthly plan*, *Month lock*, *Project*, *Head*, *User*, *Report*, *Backup*), **Action** (*All*, *Created*, *Attached*, *Updated*, *Voided*, *Locked*, *Unlocked*, *Exported*, *Login*, *Failed login*, *Logout*), **Actor** (text, placeholder *Name*), then **Filter** and a **Reset** link to `/audit` (`internal/app/templates.go:3262`).
 6. The system renders `table.t-cards` with headers **When**, **Actor**, **Entity**, **Action**, **Summary**. The timestamp is localised (`internal/app/app.go:342`), the entity is title-cased with underscores replaced, and the action is a `pill` whose tone is `good` for create, `info` for update, `warn` for lock/unlock, `bad` for void and failed login, and `neutral` otherwise (`internal/app/app.go:1882-1922`).
-7. Where before/after JSON exists, the summary cell carries a `<details><summary>Before / after</summary>` with each side pretty-printed (`internal/app/templates.go:3263`).
+7. Where before/after JSON exists, the summary cell lists what changed (`auditChanges`, `internal/app/audit_text.go`) and carries a `<details><summary>Technical details</summary>` with each side pretty-printed.
 8. With no matches the table shows **No audit entries match these filters.**
 
 **Alternate flows**

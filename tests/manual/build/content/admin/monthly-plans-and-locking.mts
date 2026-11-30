@@ -131,7 +131,7 @@ export default page({
     note(
       'Both halves are recorded. [The audit trail](page:admin/the-audit-trail) carries a `Month Lock` ' +
       'entry for each, reading "Locked 2026-03: …" and "Unlocked 2026-03: …" with your reason after ' +
-      'the colon, and a **Before / after** expander beside it.',
+      'the colon, and the month and reason listed under it.',
       'The reason is the record',
     ),
 

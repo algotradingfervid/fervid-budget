@@ -125,6 +125,8 @@ func templateFuncs() template.FuncMap {
 		"trailBody":          trailBody,
 		"initials":           initials,
 		"roleAuditChanges":   roleAuditChanges,
+		"auditChanges":       auditChanges,
+		"auditSummary":       auditSummary,
 		"vendorAuditChanges": vendorAuditChanges,
 		"approverAvailable":  approverAvailable,
 
