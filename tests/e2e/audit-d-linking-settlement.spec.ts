@@ -1347,8 +1347,9 @@ test.describe('D · hold and unhold', () => {
       ).toBe(303);
       expect(await fields(), 'a hold changes no field on the request — it only pauses payment').toBe(before);
 
-      // The requester of every fixture request is the signed-in admin, so this
-      // is the person who raised it answering the question they were asked.
+      // This file's createApprovedRequest has a separate Requester session
+      // raise the request and ensureApprover's user approve it, so the admin
+      // here is a third person adding a clarification to the conversation.
       await adminPage.goto(`/requests/${request.id}`);
       await adminPage.getByLabel('Add a comment').fill(`The cost centre is Operations. ${runId}`);
       await adminPage.getByRole('button', { name: 'Post comment' }).click();

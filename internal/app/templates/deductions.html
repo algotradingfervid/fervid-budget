@@ -100,7 +100,7 @@
       {{if eq $r.Status "completed"}}
       <div class="cmp-row match"><span class="l">Settled</span><span class="v">{{money $r.PaidAmount}}</span></div>
       {{else if eq $r.Status "completed_partial"}}
-      <div class="cmp-row"><span class="l">Balance written off · shortfall accepted by {{$r.ManagerName}}</span><span class="v">{{money (sub $d.Gross $r.PaidAmount)}}</span></div>
+      <div class="cmp-row"><span class="l">Balance written off{{with $r.WrittenOffBy}} · shortfall accepted by {{.}}{{end}}</span><span class="v">{{money (sub $d.Gross $r.PaidAmount)}}</span></div>
       {{else}}
       <div class="cmp-row diff"><span class="l">Still owed to the payee{{if eq $r.Status "partial_review"}} · awaiting manager decision{{else}} · remaining approved balance{{end}}</span><span class="v">{{money (sub $d.Gross $r.PaidAmount)}}</span></div>
       {{end}}

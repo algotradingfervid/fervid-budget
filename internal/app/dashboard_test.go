@@ -42,7 +42,8 @@ func TestDashboardAreasAgreeWithTheQueuesTheyLinkTo(t *testing.T) {
 
 	// The accounts area respects the viewer's scope.
 	other := s.seedRequester("dash-other@example.test", "Other Dash", "OtherDashPass12")
-	visible := s.seedApprovedRequest(1303, other.ID, admin.ID, headID, 120000)
+	// Approved by someone else, so the admin may hold it below (ruling R5-1).
+	visible := s.seedApprovedRequest(1303, other.ID, s.accountsR3Approver(), headID, 120000)
 	s.seedProbeUser("processor@example.test", "Processor Rao", "ProcessorPass12", "Narrow processor",
 		[]store.Grant{{Resource: "payment", Action: "process"}, {Resource: "request", Action: "view"}},
 		[]store.ScopeGrant{{Resource: "request", Scope: "own"}})

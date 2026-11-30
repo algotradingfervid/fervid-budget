@@ -113,7 +113,7 @@ func TestPayOnVerbalApprovalRefusesTheApprover(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = s.PayOnVerbalApproval(ctx, manager, id, true, nil, r2VerbalRevision(t, s, id), true)
-	if !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "you are the approver") {
+	if !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "you approved this request") {
 		t.Fatalf("approver pays on their own verbal approval: err = %v, want the approver refusal", err)
 	}
 	if got := requestStatus(t, s, id); got != "pending" {

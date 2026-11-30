@@ -52,7 +52,7 @@ func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note, 
 		return ErrForbidden
 	}
 	// Whoever paid on the verbal approval never records it (ruling R4-1).
-	if err := refuseDecideOwnPaymentTx(ctx, tx, id, actor.ID); err != nil {
+	if err := refuseDecideOwnPaymentTx(ctx, tx, before, actor.ID); err != nil {
 		return err
 	}
 	if before.PaidOnVerbal && before.ApprovalRecordedAt != nil {

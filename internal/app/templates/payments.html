@@ -193,7 +193,7 @@
        so only the request status can tell "still owed" from "written off". */}}
   {{if eq .Request2.Status "completed_partial"}}
   <div class="cmp-row">
-    <span class="l">Balance written off · shortfall accepted by {{.Request2.ManagerName}}</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span>
+    <span class="l">Balance written off{{with .Request2.WrittenOffBy}} · shortfall accepted by {{.}}{{end}}</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span>
   </div>
   {{else if ne .Request2.Status "completed"}}
   <div class="cmp-row diff">

@@ -49,7 +49,7 @@
     <span class="rc-title">{{$r.ShortTitle}}</span>
     {{if $r.PaidAmount}}<span class="rc-meta">unpaid of {{money (approvedOf $r)}} approved</span>{{end}}
     <span class="rc-meta">{{template "requester_who" (dict "Req" $r "ViewerID" $.User.ID)}}{{if $r.Urgent}}<span class="pill urgent">Urgent</span> {{end}}{{with .Statutory}}<span class="pill statutory no-dot">{{.}}</span> {{end}}{{$r.Vendor}} · {{if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else if eq $r.Type "statutory"}}Outside the budget{{else}}—{{end}}</span>
-    <span class="rc-foot">{{if .Verbal}}<span class="pill verbal no-dot">Verbal approval · {{$r.ManagerName}} {{verbalHow $r.VerbalHow}}</span><span class="waiting you">You · {{.Waited}}</span>{{else}}<span class="pill review no-dot">Accounts review</span><span class="waiting you">Approved by {{$r.ManagerName}} · {{if .LongWait}}<b class="wait-long">{{.Waited}}</b>{{else}}{{.Waited}}{{end}}</span>{{end}}</span>
+    <span class="rc-foot">{{if .Verbal}}<span class="pill verbal no-dot">Verbal approval · {{$r.ManagerName}} {{verbalHow $r.VerbalHow}}</span><span class="waiting you">You · {{.Waited}}</span>{{else}}<span class="pill review no-dot">Accounts review</span><span class="waiting you">Approved by {{$r.ApprovedByName}} · {{if .LongWait}}<b class="wait-long">{{.Waited}}</b>{{else}}{{.Waited}}{{end}}</span>{{end}}</span>
   </a>
   {{else}}
   <p class="empty">Nothing is waiting for Accounts review.</p>
@@ -100,7 +100,7 @@
   <div class="rh-status">
     {{if $r.Urgent}}<span class="pill urgent">Urgent</span>{{end}}
     {{if $v.Verbal}}<span class="pill verbal no-dot">Verbal approval</span>{{else}}<span class="pill review no-dot">Accounts review</span>{{end}}
-    <span class="waiting you">Waiting on you · {{if $v.Verbal}}approved by {{$r.ManagerName}} {{verbalHow $r.VerbalHow}}{{else}}approved by {{$r.ManagerName}} {{$v.Waited}} ago{{end}}</span>
+    <span class="waiting you">Waiting on you · {{if $v.Verbal}}approved by {{$r.ManagerName}} {{verbalHow $r.VerbalHow}}{{else}}approved by {{$r.ApprovedByName}} {{$v.Waited}} ago{{end}}</span>
   </div>
 </div>
 
@@ -119,7 +119,7 @@
       <details class="card review-check" open data-collapse-phone>
         <summary class="card-head"><h2>Check before you approve</h2><span class="muted small m-only">· {{$v.CheckCount}} {{plural $v.CheckCount "check" "checks"}}{{if $v.DupChecked}}, {{if $v.Duplicates}}a possible duplicate{{else}}no duplicate{{end}}{{end}}</span></summary>
         <dl class="dl">
-          <div><dt>Approved</dt><dd>{{money $v.Approved}}{{if $r.ApprovedAt}} by {{$r.ManagerName}} · {{dayLong $r.ApprovedAt}}{{end}}<br><span class="muted small">Requested {{money $r.Amount}}</span>{{if $v.PaidEarlier}}<br><span class="muted small">{{money $v.PaidEarlier}} paid earlier · {{money $v.Gross}} unpaid</span>{{end}}</dd></div>
+          <div><dt>Approved</dt><dd>{{money $v.Approved}}{{if $r.ApprovedAt}} by {{$r.ApprovedByName}} · {{dayLong $r.ApprovedAt}}{{end}}<br><span class="muted small">Requested {{money $r.Amount}}</span>{{if $v.PaidEarlier}}<br><span class="muted small">{{money $v.PaidEarlier}} paid earlier · {{money $v.Gross}} unpaid</span>{{end}}</dd></div>
           <div><dt>Payee</dt><dd>{{$r.Vendor}}{{if $r.VendorInactive}} <span class="pill warn no-dot">Vendor inactive</span>{{end}}{{with $v.PayeeNote}}<br><span class="muted small">{{.}}</span>{{end}}</dd></div>
           {{if $r.InvoiceNo}}<div><dt>Invoice</dt><dd>{{$r.InvoiceNo}}{{if $r.InvoiceDate}} · {{dateLong $r.InvoiceDate}}{{end}}<br><span class="muted small">{{len .RequestAtts}} {{plural (len .RequestAtts) "file" "files"}} attached</span></dd></div>{{end}}
           <div><dt>Charge to</dt><dd>{{if .SplitLines}}{{template "split_lines" .SplitLines}}{{else if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else}}Outside the budget{{end}}{{with $v.BudgetLeft}}<br><span class="muted small">{{.}}</span>{{end}}</dd></div>

@@ -14,13 +14,14 @@ import (
 )
 
 // r2FlowHeld is an approved request Accounts (the admin) put on hold, raised
-// by Riya, who is signed in.
+// by Riya, who is signed in, and approved by Kavita (seedSecondApprover): its
+// approver may not hold it (ruling R5-1).
 func r2FlowHeld(t *testing.T) (*appTestServer, store.User, store.User, int64) {
 	t.Helper()
 	s := newAppTestServer(t)
 	admin, head := s.seedHead("Flow hold")
 	riya := s.seedRequester("flow-hold@example.test", "Riya Requester", "RequesterPass123")
-	id := s.seedApprovedRequest(41, riya.ID, admin.ID, head, 250000)
+	id := s.seedApprovedRequest(41, riya.ID, seedSecondApprover(t, s), head, 250000)
 	if err := s.st.HoldRequest(s.ctx, admin, id, "Please upload the stamped invoice copy."); err != nil {
 		t.Fatal(err)
 	}

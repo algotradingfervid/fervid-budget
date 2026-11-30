@@ -299,7 +299,7 @@
        keeps settlement="partial" but is written off, not still owed. */}}
   {{if eq .Request2.Status "completed_partial"}}
   <div class="cmp-row">
-    <span class="l">Balance written off · shortfall accepted by {{.Request2.ManagerName}}</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span>
+    <span class="l">Balance written off{{with .Request2.WrittenOffBy}} · shortfall accepted by {{.}}{{end}}</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span>
   </div>
   {{else if ne .Request2.Status "completed"}}
   <div class="cmp-row diff">
@@ -364,7 +364,7 @@
 {{$held := activeHold .Request2}}
 <div class="action-bar">
   {{/* The hold note joins this action bar; the screen only ever has one bar. */}}
-  {{if $held}}{{if .MayUnhold}}<span class="ab-note d-only">{{if eq .Request2.Status "approved"}}Releasing returns it to Approved — awaiting payment.{{else}}Releasing the hold lets its payment go ahead.{{end}}</span>{{else}}<span class="ab-note d-only">Only Accounts can take this off hold.</span>{{end}}{{end}}
+  {{if $held}}{{if .MayUnhold}}<span class="ab-note d-only">{{if eq .Request2.Status "approved"}}Releasing returns it to Approved — awaiting payment.{{else}}Releasing the hold lets its payment go ahead.{{end}}</span>{{else}}<span class="ab-note d-only">{{if and (.Perms.Can "payment" "hold") (.Request2.RaisedOrApprovedBy .User.ID)}}Another Accounts colleague must take this off hold, because you raised or approved it.{{else}}Only Accounts can take this off hold.{{end}}</span>{{end}}{{end}}
   <span class="row-end"></span>
   {{/* One action bar only: at phone width it sticks to the bottom of the viewport,
        so a second would sit on top of it. The payment link joins this bar. */}}
@@ -695,7 +695,7 @@
 
 <div class="req-head">
   <div class="rh-top"><span class="rh-no">{{.Request2.Number}}</span><span class="rh-amt">{{money .Request2.Amount}}</span></div>
-  <p class="rh-meta"><b>{{.Request2.ShortTitle}}</b> · approved by {{.Request2.ManagerName}}{{if .Request2.ApprovedAt}} on {{datep .Request2.ApprovedAt}}{{end}}</p>
+  <p class="rh-meta"><b>{{.Request2.ShortTitle}}</b>{{with .Request2.ApprovedByName}} · approved by {{.}}{{end}}{{if .Request2.ApprovedAt}} on {{datep .Request2.ApprovedAt}}{{end}}</p>
   <div class="rh-status">{{$p := statusPill .Request2 .User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span></div>
 </div>
 

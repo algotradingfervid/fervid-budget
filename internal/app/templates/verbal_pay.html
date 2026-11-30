@@ -129,11 +129,12 @@
 {{end}}
 
 {{/* B4: an urgent request approved in the app whose money went out earlier
-     on a verbal approval. Shown only to pay_verbal holders, and never on a
-     request already paid on a verbal approval. The fields post with the
-     payment; the store checks urgency and the grant again. */}}
+     on a verbal approval. Shown only to whoever may pay on a verbal approval
+     now (store.MayPayVerbal, ruling R5-1), and never on a request already
+     paid on a verbal approval. The fields post with the payment; the store
+     checks urgency, the rule and the verbal day again. */}}
 {{define "verbal_pay_earlier"}}
-{{if and (.Perms.Can "payment" "pay_verbal") .Request2.Urgent (not .Request2.PaidOnVerbal)}}
+{{if and .AccountsReview.MayPayVerbal .Request2.Urgent (not .Request2.PaidOnVerbal)}}
 <fieldset>
   <legend>Paid earlier on verbal approval</legend>
   <div class="form-grid">
