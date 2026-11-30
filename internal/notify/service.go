@@ -473,7 +473,7 @@ func resolveInAppUsers(event string, cfg store.NotificationSetting, req store.Re
 // the request) falls back to the whole Accounts group.
 func resolveRecipients(event string, cfg store.NotificationSetting, app store.MailSettings, v RequestView, accounts []string) (to, cc []string) {
 	who := audienceFor(event, cfg, v.Status)
-	toList := splitList(cfg.ToRecipients)
+	toList, ccList := typedRecipients(event, cfg, app, v.Status)
 	if who.requester {
 		toList = append(toList, v.RequesterEmail)
 	}
@@ -487,12 +487,27 @@ func resolveRecipients(event string, cfg store.NotificationSetting, app store.Ma
 			toList = append(toList, accounts...)
 		}
 	}
-	ccList := splitList(cfg.CcRecipients)
-	if who.copyManagement {
-		ccList = append(ccList, splitList(app.ManagementRecipients)...)
-	}
 	to = dedupe(nil, toList)
 	cc = dedupe(to, ccList)
+	return to, cc
+}
+
+// typedRecipients are the addresses an admin typed that event's email goes
+// to, on a request in status: the rule's To and Cc lists, and the management
+// list when the event copies management. They go out as typed, without a
+// visibility check; resolveRecipients adds the people the audience calls
+// for, and the mail worker's check at send time (mayStillReceive) reads the
+// same lists, so the two cannot drift apart.
+//
+// The send-time check reads the lists and the request's status as they are
+// then, not as they were at queueing; it relies on the stale-state check
+// (staleReason) having already dropped an email whose request moved to a
+// status where the event's audience, such as the management copy, differs.
+func typedRecipients(event string, cfg store.NotificationSetting, app store.MailSettings, status string) (to, cc []string) {
+	to, cc = splitList(cfg.ToRecipients), splitList(cfg.CcRecipients)
+	if audienceFor(event, cfg, status).copyManagement {
+		cc = append(cc, splitList(app.ManagementRecipients)...)
+	}
 	return to, cc
 }
 
