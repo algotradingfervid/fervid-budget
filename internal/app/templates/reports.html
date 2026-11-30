@@ -8,8 +8,12 @@
     <div class="eyebrow">Analysis</div>
     <h1>Reports</h1>
     <p class="sub muted">{{.From}} to {{.To}} · {{.Mode}} view</p>
+    <h2 class="print-heading">{{if .ReportContext}}{{.ReportContext}} · {{end}}{{.From}} to {{.To}}</h2>
   </div>
   <div class="head-actions">
+    {{/* Print or Save as PDF. fervid-app.js shows it; without JavaScript the
+         browser's own Print does the same. */}}
+    <button class="btn outline" type="button" data-print hidden>Print</button>
     {{if .Perms.Can "budget" "view"}}<a class="btn outline" href="/months">Monthly plans</a>{{end}}{{if .Perms.Can "report" "export"}}<a class="btn outline" href="/reports/ytd.csv?from={{.From}}&to={{.To}}&level={{.Mode}}">{{if or .ReportProjectID .ReportHeadID}}Export full {{.Mode}} report CSV{{else}}Export CSV{{end}}</a>{{end}}
   </div>
 </section>

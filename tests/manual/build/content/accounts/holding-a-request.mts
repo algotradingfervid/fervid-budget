@@ -46,11 +46,11 @@ export default page({
       [
         ['The status', 'Unchanged underneath — the request is still approved — but every screen shows an `On hold` badge instead, because the request cannot be paid.'],
         ['Who it waits on', 'The requester. The line beside the badge reads “Waiting on” with their name and “to clarify”.'],
-        ['The payment queue', 'The request leaves the takeable set and appears on the **On hold** tab instead.'],
+        ['The Accounts queue', 'The request leaves the takeable set and appears on the **On hold** tab instead.'],
         ['The reason', 'Quoted in a banner headed **This request is on hold**, and written into the history as a line with your name, “put the request on hold:” and the reason.'],
       ],
     ),
-    shot('accounts/queue-hold', 'The On hold tab of the payment queue. **Read reply** on a row opens the request.'),
+    shot('accounts/queue-hold', 'The On hold tab of the Accounts queue. **Read reply** on a row opens the request.'),
     note(
       `The requester answers in the conversation on the request, in the same comment box everybody
        else uses, or with a file: while the hold is on, the banner offers them **Add a document**
@@ -108,7 +108,7 @@ export default page({
       },
       {
         q: 'Does a hold stop the approver doing anything?',
-        a: `A hold is about payment: it takes the request out of the payment queue’s takeable set.
+        a: `A hold is about payment: it takes the request out of the Accounts queue’s takeable set.
             The approval has already been given by the time you can place one. The approver can
             still cancel the request outright, and the requester can still ask for it to be
             cancelled.`,

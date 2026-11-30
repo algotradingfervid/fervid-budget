@@ -242,7 +242,7 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	data := PageData{Title: "Payment queue", Linkable: set, Tab: tab, Query: query, Error: a.verbalRefusal(r)}
+	data := PageData{Title: "Accounts queue", Linkable: set, Tab: tab, Query: query, Error: a.verbalRefusal(r)}
 	if err := a.accountsQueueReview(r, &data); err != nil {
 		a.respondStoreError(w, r, err)
 		return

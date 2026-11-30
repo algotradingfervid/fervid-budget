@@ -58,7 +58,7 @@
   <p class="nav-head">Paying</p>
   <ul>
 <li><a href="../accounts/what-you-can-do.html">What the accounts role can do</a></li>
-<li><a href="../accounts/the-payment-queue.html">The payment queue</a></li>
+<li><a href="../accounts/the-accounts-queue.html">The Accounts queue</a></li>
 <li><a href="../accounts/claiming-a-request.html">Taking a request for processing</a></li>
 <li><a href="../accounts/recording-a-payment.html">Recording a payment</a></li>
 <li><a href="../accounts/paying-part-of-a-request.html">Paying part of a request</a></li>
@@ -164,7 +164,7 @@
 <tr><td>Reservation</td><td>A claim on an approved request while somebody works on it. Taking one moves the request to <code>processing</code> and stops anybody else recording a payment against it. It is the single thing standing between two accountants and a duplicate payment.</td></tr>
 <tr><td>Release</td><td>Giving a reservation up so the request returns to the open queue. It demands a written reason and a tick confirming no payment was started. There is no automatic release.</td></tr>
 <tr><td>Reassigning a reservation</td><td>Handing a claim straight to a named colleague, without the request becoming takeable in between. It needs <code>reservation:reassign</code>, which is an administrator permission.</td></tr>
-<tr><td>Stale reservation</td><td>A claim that has been open longer than the number of days set in configuration (one, unless changed) with no payment recorded; the payment queue flags it and the reminder notification about it follows the same number. Nothing is released automatically — a transfer sitting for a day may well be moving through a bank portal — the product only puts the choice in front of a person.</td></tr>
+<tr><td>Stale reservation</td><td>A claim that has been open longer than the number of days set in configuration (one, unless changed) with no payment recorded; the Accounts queue flags it and the reminder notification about it follows the same number. Nothing is released automatically — a transfer sitting for a day may well be moving through a bank portal — the product only puts the choice in front of a person.</td></tr>
 <tr><td>Settlement</td><td>The accountant’s balance decision. <strong>Fully settled</strong> closes the request; <strong>Installment — pay the balance later</strong> keeps the unpaid amount payable under the same approval; <strong>Ask manager to accept a shortfall</strong> sends the decision to the approver.</td></tr>
 <tr><td>Installment</td><td>A payment for part of the approved amount, with the rest left payable under the same approval. The request goes back to approved and can be paid again later. An installment sends no notification.</td></tr>
 <tr><td>Partial settlement</td><td>A payment recorded with a required reason and a request for the manager to decide the remaining shortfall. It differs from an installment, which directly keeps the balance payable.</td></tr>

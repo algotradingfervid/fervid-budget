@@ -22,7 +22,7 @@ requester's default approver:
 ## Facts checked (code and the running app, port 4234)
 
 - Meera (Accounts) sees **Accounts queue**, **Payments ledger** and **Variance grid** in her menu. Home has an
-  *Approved and unclaimed* card. The queue page is titled **Payment queue**; tiles *Approved, unclaimed* ·
+  *Approved and unclaimed* card. The queue page is titled **Accounts queue**; tiles *Approved, unclaimed* ·
   *Reserved by you* · *Reserved by others* · *On hold*; tabs *Approved, unclaimed* · *Urgent · verbal
   approval* · *Processing* · *On hold* · *Partial review* · *Paid*. Amounts read "remaining approved".
 - **Reservation** (`accounts_queue.html`, `payment_entry.html`, `store/accounts_queue.go`): *Take for

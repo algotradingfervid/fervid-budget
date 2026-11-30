@@ -58,7 +58,7 @@
   <p class="nav-head">Paying</p>
   <ul>
 <li><a href="../accounts/what-you-can-do.html">What the accounts role can do</a></li>
-<li><a href="../accounts/the-payment-queue.html">The payment queue</a></li>
+<li><a href="../accounts/the-accounts-queue.html">The Accounts queue</a></li>
 <li><a href="../accounts/claiming-a-request.html">Taking a request for processing</a></li>
 <li><a href="../accounts/recording-a-payment.html">Recording a payment</a></li>
 <li><a href="../accounts/paying-part-of-a-request.html">Paying part of a request</a></li>
@@ -225,10 +225,10 @@
 <h2 id="what-each-role-cannot-reach">What each role cannot reach</h2>
 <p>The sidebar is built from permissions, so it is already an honest answer to &quot;what can I get to&quot;. An entry you do not hold the permission for is not greyed out — it is simply absent, and your menu is shorter than a colleague's. Typing the address anyway gets the 403 page.</p>
 <h3 id="requester">Requester</h3>
-<p>A requester's menu has three live entries: Home, Notifications and <strong>My requests</strong>. Every other screen in the product is closed to them — the approvals queue, the payment queue, the payments ledger, the recoverables register, the variance grid, budgets, monthly plans, reports, vendors, projects, heads, and the whole of administration.</p>
+<p>A requester's menu has three live entries: Home, Notifications and <strong>My requests</strong>. Every other screen in the product is closed to them — the approvals queue, the Accounts queue, the payments ledger, the recoverables register, the variance grid, budgets, monthly plans, reports, vendors, projects, heads, and the whole of administration.</p>
 <aside class="callout callout-note"><p>Within their own requests a requester can do a great deal: raise, edit, withdraw, comment, attach documents, ask for a cancellation and re-raise a rejected request. What they cannot do is see anybody else's.</p></aside>
 <h3 id="manager">Manager</h3>
-<p>An approver adds <strong>Approvals</strong>, <strong>Variance grid</strong> and <strong>Reports</strong>. They cannot reach the payments ledger, the payment queue, the recoverables register, budgets, monthly plans, the vendor, project and head masters, or any administration screen. They can read the variance grid but not export it, and read reports but not export those either, so neither screen shows them an export button. Without <code>payment:view</code> they also do not get the list of recent payments on the variance grid. They can open and download the documents attached to a request — the Manager role holds <code>attachment:view</code> — but cannot add any.</p>
+<p>An approver adds <strong>Approvals</strong>, <strong>Variance grid</strong> and <strong>Reports</strong>. They cannot reach the payments ledger, the Accounts queue, the recoverables register, budgets, monthly plans, the vendor, project and head masters, or any administration screen. They can read the variance grid but not export it, and read reports but not export those either, so neither screen shows them an export button. Without <code>payment:view</code> they also do not get the list of recent payments on the variance grid. They can open and download the documents attached to a request — the Manager role holds <code>attachment:view</code> — but cannot add any.</p>
 <figure class="shot">
   <button class="shot-btn" type="button" data-full="../assets/shots/manager/payments-refused.png" aria-label="Enlarge: The payments ledger opened by an approver. The role holds no `payment:view`, so the address answers 403.">
     <img src="../assets/shots/manager/payments-refused.png" alt="An approver opening the payments ledger. The approver role does not carry that permission." loading="lazy" width="1440">

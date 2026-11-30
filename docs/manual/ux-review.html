@@ -58,7 +58,7 @@
   <p class="nav-head">Paying</p>
   <ul>
 <li><a href="accounts/what-you-can-do.html">What the accounts role can do</a></li>
-<li><a href="accounts/the-payment-queue.html">The payment queue</a></li>
+<li><a href="accounts/the-accounts-queue.html">The Accounts queue</a></li>
 <li><a href="accounts/claiming-a-request.html">Taking a request for processing</a></li>
 <li><a href="accounts/recording-a-payment.html">Recording a payment</a></li>
 <li><a href="accounts/paying-part-of-a-request.html">Paying part of a request</a></li>
@@ -197,7 +197,7 @@
   </header>
   <div class="body">
     <h4>What</h4><p>The Reports screen renders an Export CSV button with no permission check (templates.go:3476), while the route behind it requires report:export — a grant the approver role does not hold. The Monthly plans link immediately beside it <em>is</em> guarded, so the omission is local to this one control rather than a general convention.</p>
-<p>On the payment queue's Paid tab, rows the reader settled themselves render a Resume control (templates.go:791) pointing at the payment form. The request is no longer approved, so the form answers a conflict.</p>
+<p>On the Accounts queue's Paid tab, rows the reader settled themselves render a Resume control (templates.go:791) pointing at the payment form. The request is no longer approved, so the form answers a conflict.</p>
 <p>Accounts holds reservation:release but not reservation:reassign, so a claim held by a colleague can only be taken by an administrator — reasonable, but the queue does not say so.</p>
     <h4>Why it matters</h4><p>A control that is visible is a promise. Discovering it was never yours to press teaches people to distrust the rest of the screen, and it is a worse experience than not seeing the control at all — they have already decided to do the thing before being told no.</p>
     <h4>What to do</h4><p>Guard the Export button on report:export the way the link beside it is guarded, and render the Paid tab's control as a link to the request rather than to the payment form.</p>

@@ -110,8 +110,8 @@ export default page({
     ),
     note(
       `Each row carries the request number and title, the status, the waiting line and the amount.
-       **Open the payment queue →** at the foot leads to
-       [The payment queue](page:accounts/the-payment-queue).`,
+       **Open the Accounts queue →** at the foot leads to
+       [The Accounts queue](page:accounts/the-accounts-queue).`,
     ),
 
     section('An administrator'),

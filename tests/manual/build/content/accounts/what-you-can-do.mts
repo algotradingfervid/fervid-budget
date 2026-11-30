@@ -19,7 +19,7 @@ export default page({
     section(`The job, end to end`),
 
     steps([
-      { text: `Open [the payment queue](page:accounts/the-payment-queue) and find the request.`, note: `The queue is also the sidebar item **Accounts queue**, and its badge is the number of approved requests nobody has claimed.` },
+      { text: `Open [the Accounts queue](page:accounts/the-accounts-queue) and find the request.`, note: `The queue is also the sidebar item **Accounts queue**, and its badge is the number of approved requests nobody has claimed.` },
       { text: `Select **Take for processing**, which [claims the request](page:accounts/claiming-a-request) for you and opens the payment form.`, note: `From that moment nobody else can pay it. It shows as \`processing\` and the queue names you as the holder.` },
       { text: `[Record the payment](page:accounts/recording-a-payment) — the amount, the date, the mode and the transaction reference.` },
       { text: `Select **Payment settled →** and, on the confirmation that opens, say whether to keep an installment balance payable, settle fully, or ask the manager to accept a shortfall.`, note: `A full settlement closes the request, an installment keeps its balance payable, and a shortfall request asks the approver to decide — see [paying part of a request](page:accounts/paying-part-of-a-request).` },
@@ -31,7 +31,7 @@ export default page({
     table(
       [`You can`, `Where`, `What to read`],
       [
-        [`Work the payment queue and search it`, `Accounts queue`, `[The payment queue](page:accounts/the-payment-queue)`],
+        [`Work the Accounts queue and search it`, `Accounts queue`, `[The Accounts queue](page:accounts/the-accounts-queue)`],
         [`Claim an approved request, and hand your own claim back`, `Accounts queue, or the request`, `[Taking a request for processing](page:accounts/claiming-a-request)`],
         [`Record payments and installments against an approved request`, `The payment form`, `[Recording a payment](page:accounts/recording-a-payment)`],
         [`Settle short of the approved amount, with a reason`, `The confirmation step`, `[Paying part of a request](page:accounts/paying-part-of-a-request)`],
@@ -71,7 +71,7 @@ export default page({
 
     faq([
       { q: `Where is the button to add a payment that has no request behind it?`, a: `There is not one. Opening the payment form without naming a request shows a picker of approved requests and a note that free payment entry has been removed. Payments recorded before that change are still in the ledger as history.` },
-      { q: `A request I need to pay is not in the queue.`, a: `It is either not approved yet, on hold, or somebody has already claimed it. The tabs across the top of the queue split exactly those cases — [the payment queue](page:accounts/the-payment-queue) explains each one.` },
+      { q: `A request I need to pay is not in the queue.`, a: `It is either not approved yet, on hold, or somebody has already claimed it. The tabs across the top of the queue split exactly those cases — [the Accounts queue](page:accounts/the-accounts-queue) explains each one.` },
       { q: `I paid the vendor more than was approved.`, a: `The form refuses an amount above the approved figure and says so. Paying more is a different obligation: the request is cancelled and a new one is raised for the right amount.` },
     ]),
   ],

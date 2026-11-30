@@ -50,7 +50,7 @@ export default page({
        **Accounts review** or **With Accounts**, and the waiting line names the requester rather
        than Accounts, because it is their answer everybody is waiting for.`),
 
-    shot('accounts/queue-hold', 'The On hold tab of the payment queue. Every row shows the **On hold** badge and offers **Read reply** rather than a way to pay it.'),
+    shot('accounts/queue-hold', 'The On hold tab of the Accounts queue. Every row shows the **On hold** badge and offers **Read reply** rather than a way to pay it.'),
 
     note(`There is no \`on_hold\` status and there never was. If a screen shows **On hold**, the
        stored status behind it is \`approved\`, \`accounts_review\` or \`processing\` — which is why a held request disappears from the
@@ -61,7 +61,7 @@ export default page({
     prose(`\`processing\` is the one status the payment screens spell out differently, because the
        person holding the claim is the whole point of it. On the request, in the request list and on
        the conflict screen the badge reads **With Accounts — taken by** and the holder's name. On
-       the payment queue it reads **Reserved by you** with the time you took it, or **Reserved by**
+       the Accounts queue it reads **Reserved by you** with the time you took it, or **Reserved by**
        a colleague’s name. The queue's own tab for these requests is called **Processing**. The
        stored status is \`processing\` in every case.`),
 
@@ -133,7 +133,7 @@ export default page({
        Check the **Open** tab for those.`),
 
     faq([
-      { q: `The badge says On hold but the filter says approved. Which is right?`, a: `Both. The hold is a flag on an approved request, not a status of its own, so filtering by \`approved\` includes held requests. The payment queue keeps them on their own **On hold** tab.` },
+      { q: `The badge says On hold but the filter says approved. Which is right?`, a: `Both. The hold is a flag on an approved request, not a status of its own, so filtering by \`approved\` includes held requests. The Accounts queue keeps them on their own **On hold** tab.` },
       { q: `Why is a rejected badge fainter than the others?`, a: `Closed states are drawn deliberately quieter than live ones, so a screenful of requests reads at a glance. Only the frame is faded — the words keep their full contrast.` },
       { q: `Can I filter a list by one of these values?`, a: `Yes. The request list accepts a status filter, and the CSV export honours the same one, so the file and the screen always describe the same set. See [Tracking your requests](page:requester/tracking-your-requests).` },
       { q: `Is there a draft status?`, a: `No. Creating a request and sending it for approval are one press, so there is nothing to be a draft of. See [The request lifecycle](page:reference/request-lifecycle).` },

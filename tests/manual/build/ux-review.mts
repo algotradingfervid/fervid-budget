@@ -168,7 +168,7 @@ export const FINDINGS: Finding[] = [
       role does not hold. The Monthly plans link immediately beside it *is* guarded, so the omission
       is local to this one control rather than a general convention.
 
-      On the payment queue's Paid tab, rows the reader settled themselves render a Resume control
+      On the Accounts queue's Paid tab, rows the reader settled themselves render a Resume control
       (templates.go:791) pointing at the payment form. The request is no longer approved, so the form
       answers a conflict.
 

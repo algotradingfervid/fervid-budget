@@ -113,7 +113,7 @@ func TestMonthNormalizationAndReportRangeExport(t *testing.T) {
 	resp := s.request(http.MethodGet, "/reports/ytd.csv?from=2026-03&to=2026-05", nil, "")
 	requireStatus(t, resp, http.StatusOK)
 	csv := responseBody(t, resp)
-	if !strings.HasPrefix(csv, "\uFEFFPeriod,Project,Head,Budget,Actual,Variance,Variance %") {
+	if !strings.HasPrefix(csv, "\uFEFFPeriod,Project,Head,Budget,Actual,Remaining,Used %") {
 		t.Fatalf("report CSV has unexpected header: %s", csv)
 	}
 }

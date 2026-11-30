@@ -10,9 +10,10 @@
       <div class="eyebrow">Budget vs actuals</div>
       <h1>Variance grid</h1>
       <p class="sub muted">{{.Month}} · {{.Grid.ScopeLabel}} · {{len .Grid.Rows}} {{plural (len .Grid.Rows) "head" "heads"}} · remaining = budget - actual</p>
+      <h2 class="print-heading">{{.Month}} · {{.Grid.ScopeLabel}}</h2>
     </div>
     <div class="head-actions">
-      <span class="countpill">{{len .Grid.Projects}} {{plural (len .Grid.Projects) "project" "projects"}}</span>{{if .Grid.Locked}}<span class="pill warn">Locked</span>{{end}}
+      <button class="btn outline" type="button" data-print hidden>Print</button><span class="countpill">{{len .Grid.Projects}} {{plural (len .Grid.Projects) "project" "projects"}}</span>{{if .Grid.Locked}}<span class="pill warn">Locked</span>{{end}}
     </div>
   </div>
   <div class="metric-strip compact" id="grid-metrics">

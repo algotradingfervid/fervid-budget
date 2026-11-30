@@ -57,10 +57,10 @@ export default page({
 
     section(`Following it up`),
 
-    shot('accounts/queue-partial-review', 'The Partial review tab of the payment queue. Every row carries the Partial — manager review pill and a View button.'),
+    shot('accounts/queue-partial-review', 'The Partial review tab of the Accounts queue. Every row carries the Partial — manager review pill and a View button.'),
 
     prose(`While the approver decides, the request sits on the **Partial review** tab of [the payment
-       queue](page:accounts/the-payment-queue), its count on the tab. Each row shows the request
+       queue](page:accounts/the-accounts-queue), its count on the tab. Each row shows the request
        number with the requester and approval time beneath it, the payee, the project and head (or a
        **Recoverable** pill), the approved amount, the needed-by date and the status pill **Partial —
        manager review**, which reads **Partial — under discussion** while the approver has a

@@ -251,8 +251,8 @@ export const SITE: PageDecl[] = [
   },
   {
     section: 'accounts',
-    slug: 'the-payment-queue',
-    title: 'The payment queue',
+    slug: 'the-accounts-queue',
+    title: 'The Accounts queue',
     summary: 'Approved requests waiting to be paid, and how the tabs divide the work.',
   },
   {

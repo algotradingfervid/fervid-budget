@@ -50,7 +50,7 @@ defineTutorial({
         act(async (t) => {
           await t.unring();
           await t.click(t.page.locator('aside.sidebar a[href="/accounts-queue"]'));
-          await expect(t.page.getByRole('heading', { name: 'Payment queue' })).toBeVisible();
+          await expect(t.page.getByRole('heading', { name: 'Accounts queue' })).toBeVisible();
           await t.ring(t.page.locator('.metric-strip'), 8);
         }),
         say(

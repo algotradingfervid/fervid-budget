@@ -189,7 +189,7 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		if set.Counts.Approved > 0 {
 			areas = append(areas, WorkArea{Key: "accounts", Icon: "₹", Title: "Approved and unclaimed",
 				Count: set.Counts.Approved, Requests: set.Available,
-				FootText: "Open the payment queue →", FootHref: "/accounts-queue?tab=approved"})
+				FootText: "Open the Accounts queue →", FootHref: "/accounts-queue?tab=approved"})
 		}
 	}
 	unstaffed, err := a.unstaffedReviewCount(r, perms) // CR-03/05 warning

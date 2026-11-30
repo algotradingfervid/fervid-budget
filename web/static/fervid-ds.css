@@ -806,29 +806,6 @@ dialog::backdrop {
   gap: 8px;
 }
 
-@media print {
-  .sidebar,
-  .toolbar,
-  .btn,
-  button {
-    display: none !important;
-  }
-
-  body,
-  .main,
-  main {
-    background: #fff;
-    padding: 0;
-  }
-
-  .table-wrap,
-  .card,
-  .panel {
-    box-shadow: none;
-    border-color: #999;
-  }
-}
-
 /* ==========================================================================
    App shell (sidebar and page column) and the variance grid
    ========================================================================== */
@@ -2115,7 +2092,7 @@ td.actions-cell > span { display: flex; flex-wrap: wrap; gap: 6px; align-items: 
    own display (grid, flex, table). `display: revert` would not work: it
    resets to the browser default, so a .type-grid.m-only would become `block`.
    861px is the other side of the same 860px line, not a new breakpoint. */
-@media (min-width: 861px) {
+@media print, (min-width: 861px) {
   .m-only { display: none !important; }
 }
 
@@ -3952,7 +3929,7 @@ td .t-sub {
    chrome, tables restack into cards and controls grow to touch size.
    ========================================================================== */
 
-@media (max-width: 860px) {
+@media screen and (max-width: 860px) {
   /* There is no sidebar at this width, but the content still needs an edge:
      the column keeps a (smaller) gutter, and the two edge-to-edge bands use
      the same value as their own padding below. */
@@ -4407,7 +4384,7 @@ td .t-sub {
   }
 }
 
-@media (max-width: 560px) {
+@media screen and (max-width: 560px) {
   .toolbar > *,
   .toolbar label,
   .toolbar .btn,
@@ -4528,7 +4505,7 @@ a[href^="mailto:"] { text-decoration: underline; }
 
 /* On a short phone screen (landscape) the action bar stops sticking, so it
    cannot cover the form or the tab bar. */
-@media (max-width: 860px) and (max-height: 500px) {
+@media screen and (max-width: 860px) and (max-height: 500px) {
   .page .action-bar { position: static; box-shadow: none; backdrop-filter: none; }
 }
 
@@ -4557,7 +4534,7 @@ a[href^="mailto:"] { text-decoration: underline; }
 .ded-transfer > .dl { grid-template-columns: 1fr; border-right: 1px solid var(--line); }
 .ded-transfer > .dl > div { border-right: 0; }
 .ded-transfer-figures { padding: 12px; }
-@media (max-width: 860px) {
+@media screen and (max-width: 860px) {
   .ded-transfer { grid-template-columns: 1fr; }
   .ded-transfer > .dl { border-right: 0; border-bottom: 1px solid var(--line); }
 }
@@ -4588,7 +4565,7 @@ tr.drill > td { padding: 0 11px 12px; background: var(--surface-2); }
 .st-switch { margin: 0 0 12px; }
 .st-bar { justify-content: space-between; margin-bottom: 10px; }
 .st-hint { margin: 0 0 10px; }
-@media (max-width: 860px) {
+@media screen and (max-width: 860px) {
   /* Phones list overdue first, then due, then paid (N13). */
   table.st-register tbody tr.st-overdue { order: -2; }
   table.st-register tbody tr.st-due { order: -1; }
@@ -4619,7 +4596,7 @@ tr.drill > td { padding: 0 11px 12px; background: var(--surface-2); }
 .split-total.is-bad { background: var(--bad-soft); color: var(--bad); }
 .lockline { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: var(--r-sm); background: var(--surface-2); color: var(--ink-2); font-size: 13px; }
 .lockline b { display: block; }
-@media (max-width: 860px) {
+@media screen and (max-width: 860px) {
   .split-head { display: none; }
   .split-row { grid-template-columns: minmax(0, 1fr) 32px; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: var(--r-sm); }
   .split-row .ml { display: block; margin-bottom: 3px; color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
@@ -4665,7 +4642,7 @@ td .net-big ~ .btn { margin-top: 6px; font-family: var(--font-ui); }
 .load .bar span.hi { background: var(--warn); }
 
 /* N16: on a phone the columns stack and each deduction line is a small card. */
-@media (max-width: 860px) {
+@media screen and (max-width: 860px) {
   .review-grid { grid-template-columns: minmax(0, 1fr); }
   .ded-head { display: none; }
   .ded-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: var(--r-sm); align-items: end; }
@@ -4770,4 +4747,94 @@ td .net-big ~ .btn { margin-top: 6px; font-family: var(--font-ui); }
   .tut-player { padding: 12px; }
   .tut-player h2 { font-size: 20px; }
   .tut-nav .btn, .tut-nav .btn.primary { flex: 1 1 100%; margin-left: 0; }
+}
+
+/* Print and Save as PDF. The phone layouts are screen-only (their media
+   queries say "screen"), so a printed page is laid out as on a desktop:
+   tables stay tables, not phone cards, whatever the paper width. The
+   navigation, tabs, filters and buttons are left off; the period being
+   reported is printed as a heading (.print-heading). Last in the file, so
+   it wins over the screen rules it overrides. */
+.print-heading { display: none; }
+
+@media print {
+  .sidebar,
+  .m-topbar,
+  .tabbar,
+  .more-sheet,
+  .skip-link,
+  .tabs,
+  .segmented,
+  .toolbar,
+  .m-filters,
+  .legend,
+  .head-actions,
+  .pb-actions,
+  .btn,
+  button:not(.project-toggle) {
+    display: none !important;
+  }
+
+  .appshell {
+    display: block;
+    min-height: 0;
+  }
+
+  html,
+  body,
+  .appshell,
+  .main,
+  main,
+  .page,
+  .page-inner,
+  .gridhead,
+  .page-banner {
+    background: #fff;
+    padding: 0;
+  }
+
+  .page-inner {
+    max-width: none;
+  }
+
+  .page-inner > .page-banner,
+  .page-inner > .gridhead,
+  .page-inner > .page-banner:first-child,
+  .page-inner > .gridhead:first-child {
+    margin: 0 0 12px;
+  }
+
+  .print-heading {
+    display: block;
+    margin: 4px 0 12px;
+    font-size: 16pt;
+  }
+
+  .table-wrap,
+  .card,
+  .panel {
+    box-shadow: none;
+    border-color: #999;
+    overflow: visible;
+  }
+
+  .sticky {
+    position: static !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tfoot {
+    display: table-footer-group;
+  }
+
+  tr {
+    break-inside: avoid;
+  }
+
+  .project-toggle .chev {
+    display: none;
+  }
 }

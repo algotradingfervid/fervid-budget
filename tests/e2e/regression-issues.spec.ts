@@ -469,7 +469,7 @@ test.describe('documented issue regression guards', () => {
     await adminPage.goto('/reports/heads?from=2026-12&to=2026-01');
     await expect(adminPage.getByLabel('From')).toHaveValue('2026-01');
     await expect(adminPage.getByLabel('To')).toHaveValue('2026-12');
-    await expect(adminPage.getByText(/2026-01 to 2026-12/)).toBeVisible();
+    await expect(adminPage.locator('.page-banner .sub')).toContainText('2026-01 to 2026-12');
   });
 
   test('ISS-016 exports the selected report range', async ({ adminPage }) => {

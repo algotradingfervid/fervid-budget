@@ -2,13 +2,13 @@ import { page, prose, section, subsection, shot, note, tip, table, faq } from '.
 
 export default page({
   section: 'accounts',
-  slug: 'the-payment-queue',
-  title: 'The payment queue',
+  slug: 'the-accounts-queue',
+  title: 'The Accounts queue',
   summary: 'Approved requests waiting to be paid, and how the tabs divide the work.',
   blocks: [
-    prose(`The payment queue is the accounts team’s starting point. It is the sidebar item **Accounts
+    prose(`The Accounts queue is the accounts team’s starting point. It is the sidebar item **Accounts
        queue**, and the number on it is the count of approved requests nobody has claimed yet and
-       nobody has put on hold. The screen itself is headed **Payment queue**, and **＋ Record a
+       nobody has put on hold. The screen itself is headed **Accounts queue** too, and **＋ Record a
        payment** at the top right opens the payment picker.`),
 
     shot('accounts/queue-approved', 'The queue on its first tab. The four tiles sit above the tabs, and every row here offers **Take for processing**.'),

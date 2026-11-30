@@ -190,7 +190,7 @@ export default page({
     subsection('Requester'),
     prose(
       `A requester's menu has three live entries: Home, Notifications and **My requests**. Every other
-       screen in the product is closed to them — the approvals queue, the payment queue, the payments
+       screen in the product is closed to them — the approvals queue, the Accounts queue, the payments
        ledger, the recoverables register, the variance grid, budgets, monthly plans, reports, vendors,
        projects, heads, and the whole of administration.`,
     ),
@@ -203,7 +203,7 @@ export default page({
     subsection('Manager'),
     prose(
       `An approver adds **Approvals**, **Variance grid** and **Reports**. They cannot reach the payments
-       ledger, the payment queue, the recoverables register, budgets, monthly plans, the vendor,
+       ledger, the Accounts queue, the recoverables register, budgets, monthly plans, the vendor,
        project and head masters, or any administration screen. They can read the variance grid but not
        export it, and read reports but not export those either, so neither screen shows them an
        export button. Without \`payment:view\` they also do not get the list of recent payments on the

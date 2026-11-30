@@ -43,7 +43,8 @@ export default page({
        below the uploader: **If you cannot attach a document, say why**. Its hint says exactly what the
        rule is — *A missing document never blocks you — it asks for this instead, and your approver
        sees it* — and the placeholder shows the kind of answer wanted: *Vendor posts the invoice; it
-       arrives Monday.*`,
+       arrives Monday.* Choose a file and the field goes away, because a document needs no excuse.
+       When you edit a request that already has a document, the field is not shown.`,
     ),
     tip(
       `Submit with neither a file nor a reason and the form returns with

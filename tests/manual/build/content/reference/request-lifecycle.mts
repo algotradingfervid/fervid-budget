@@ -31,7 +31,7 @@ export default page({
         [`\`pending\``, `\`withdrawn\``, `**Withdraw**`, `The person who raised it, holding \`request:withdraw\``, `Nothing else. This is the only status a request can be withdrawn from.`],
         [`\`pending\`, \`returned\`, \`cancellation_requested\` or \`partial_review\``, `the same status`, `**Reassign approval**`, `Somebody holding \`approval:reassign\` who is either the approver the request was sent to or also holds \`user:edit\``, `A reason, and a new approver who holds \`approval:approve\` and is neither the requester nor you. Only a request waiting on its approver can be reassigned.`],
         [`\`returned\``, `\`pending\``, `**Resubmit for approval**`, `The person who raised it, holding \`request:edit\``, `The corrected request has to pass the same checks the first submission did. **Save corrections** saves without resending, and **Edit every field** opens the full form.`],
-        [`\`approved\``, `\`processing\``, `**Take for processing** on the payment queue, or **Record payment** on the request`, `Anybody holding \`reservation:reserve\``, `The request must be approved, unclaimed and not on hold. Two people pressing at once: the first one wins and the second gets a conflict screen.`],
+        [`\`approved\``, `\`processing\``, `**Take for processing** on the Accounts queue, or **Record payment** on the request`, `Anybody holding \`reservation:reserve\``, `The request must be approved, unclaimed and not on hold. Two people pressing at once: the first one wins and the second gets a conflict screen.`],
         [`\`approved\``, `\`cancellation_requested\``, `**Request cancellation**`, `The person who raised it, holding \`request:cancel\``, `A reason and no payment already recorded. Payment freezes the moment it succeeds. It is allowed while the request is on hold; the hold is suspended meanwhile.`],
         [`\`approved\``, `\`cancelled\``, `**Cancel with reason**`, `The approver the request was sent to, holding \`approval:cancel\``, `A reason and no payment already recorded. Nobody needs to have asked first.`],
         [`\`cancellation_requested\``, `\`cancelled\``, `Accept the cancellation, from **Decide the cancellation**`, `The approver the request was sent to, holding \`approval:cancel\``, `A note is optional.`],
@@ -87,7 +87,7 @@ export default page({
 
     subsection(`3. Taken for processing`),
 
-    prose(`Somebody in Accounts presses **Take for processing** from the payment queue, or **Record
+    prose(`Somebody in Accounts presses **Take for processing** from the Accounts queue, or **Record
        payment** on the request itself. That claim is the whole point of the \`processing\` status:
        while one person holds it, nobody else can record a payment against it, so the same invoice
        cannot be paid twice. The badge the requester sees changes to **With Accounts — taken by**
@@ -169,7 +169,7 @@ export default page({
 
        A reservation held longer than the number of days your administrator sets on the
        [Configuration](page:admin/configuration) screen (one, unless they changed it) is flagged as
-       stale on the payment queue, and the stale-reservation reminder goes out at the same point.
+       stale on the Accounts queue, and the stale-reservation reminder goes out at the same point.
        Nothing is released automatically when it passes: a transfer that has been open a day may
        well be moving through a bank portal. The product only puts the choice in front of a person.`),
 

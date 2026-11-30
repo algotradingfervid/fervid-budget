@@ -117,7 +117,7 @@ export default page({
       'not working hours, and a request put on hold is waiting on the requester, so its approver, ' +
       'the Accounts Managers and the accountant holding its reservation are not reminded about it. ' +
       'One reminder carries on during a hold: an approver who gave a verbal approval is still asked ' +
-      'to record it. The stale setting also decides when the payment queue ' +
+      'to record it. The stale setting also decides when the Accounts queue ' +
       'calls a reservation stale.',
       'How the counting works',
     ),

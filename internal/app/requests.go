@@ -473,7 +473,8 @@ func (a *App) showDuplicateInvoices(r *http.Request, data *PageData, in store.Re
 		return err
 	}
 	data.Similar = similar
-	if len(similar) == 0 && errors.Is(refusal, store.ErrDuplicateInvoice) {
+	data.DuplicateRefused = errors.Is(refusal, store.ErrDuplicateInvoice)
+	if len(similar) == 0 && data.DuplicateRefused {
 		data.Error = "This vendor invoice is already on a request you can't open. Check with Accounts that it is not a repeat, then give an override reason of at least 10 characters."
 	}
 	return nil

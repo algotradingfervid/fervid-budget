@@ -83,6 +83,7 @@ type PageData struct {
 	DecisionError        string              // why it was refused, said inside the reopened sheet
 	DecisionOpen         bool                // it opens on load; not after a stale refusal, so the changes are read first
 	DuplicateReason      string
+	DuplicateRefused     bool // the save was refused as a duplicate vendor invoice (showDuplicateInvoices)
 	Attachments          []store.Attachment
 	MonthPlans           []store.MonthPlan
 	Audit                []store.AuditEntry

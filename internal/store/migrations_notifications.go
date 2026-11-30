@@ -73,7 +73,7 @@ var auditNotificationSettings = []NotificationSetting{
 		SubjectTemplate: "{{number}} needs your approval — raised again after a rejection",
 		BodyTemplate:    "{{requester}} raised {{number}} again after an earlier rejection. It is {{amount}} to {{payee}}.\n\nProject: {{project}} / {{head}}\nNeeded by: {{needed_by}}\n\nOpen it: {{link}}"},
 	{Event: "request_unheld", Label: "Hold lifted", Audience: "Requester", IncludeRequester: true,
-		SubjectTemplate: "{{number}} is off hold and back in the payment queue",
+		SubjectTemplate: "{{number}} is off hold and back in the Accounts queue",
 		BodyTemplate:    "Accounts lifted the hold on {{number}}. It is queued to be paid again and nothing more is needed from you.\n\nOpen it: {{link}}"},
 	{Event: "reservation_released", Label: "Reservation released", Audience: "Requester + approver",
 		IncludeRequester: true, IncludeManager: true,
@@ -437,4 +437,19 @@ CREATE INDEX IF NOT EXISTS idx_notifications_request ON notifications(request_id
 		return err
 	}
 	return seedNotificationSettings(tx, defaultNotificationSettings, 0)
+}
+
+// v9UnheldTemplate is the request_unheld wording v9 seeded. The queue it
+// names is headed "Accounts queue" everywhere now; v55 rewrites a row still
+// holding the old text.
+var v9UnheldTemplate = map[string]templateText{
+	"request_unheld": {
+		Subject: "{{number}} is off hold and back in the payment queue",
+		Body:    "Accounts lifted the hold on {{number}}. It is queued to be paid again and nothing more is needed from you.\n\nOpen it: {{link}}"},
+}
+
+// upAccountsQueueWording is migration v55, safe to re-run: the hold-lifted
+// subject names the Accounts queue, on a row nobody has edited.
+func upAccountsQueueWording(tx *sql.Tx) error {
+	return replaceDefaultTemplates(tx, "migration v55", v9UnheldTemplate)
 }

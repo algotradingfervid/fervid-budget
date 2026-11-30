@@ -25,7 +25,7 @@ and edit them or create new ones.
 |---|---|
 | Requester | Raises payment requests, answers questions, asks to cancel. Sees only their own requests. |
 | Manager | Approves, returns, rejects and reassigns requests routed to them; decides cancellations and short payments. |
-| Accounts | Takes approved requests from the payment queue, pays them, records the payment, holds requests that need more information. |
+| Accounts | Takes approved requests from the Accounts queue, pays them, records the payment, holds requests that need more information. |
 | Admin | Everything above, plus projects, heads, budgets, month locks, vendors, users, roles, configuration, notifications, audit log and backups. |
 
 The user manual in [`docs/manual/`](docs/manual/index.html) explains every screen

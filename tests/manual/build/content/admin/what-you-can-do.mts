@@ -29,7 +29,7 @@ export default page({
        number under **Approved, unclaimed**, which is what the capture above shows.
 
        Underneath, each area lists the first four rows you can act on and links to the queue behind
-       them — in the capture, **Approved and unclaimed** with its **Open the payment queue →** link.
+       them — in the capture, **Approved and unclaimed** with its **Open the Accounts queue →** link.
        An area with nothing in it is not drawn at all; its tile still shows the zero.`,
     ),
 

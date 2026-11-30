@@ -210,7 +210,7 @@
           {{if gt .Settlement.Difference 0}}<label><input type="radio" name="settlement" value="installment" required {{if eq .Settlement.Settlement "installment"}}checked{{end}}><span><b>Installment — pay the balance later</b><small>{{money .Settlement.Difference}} remains approved on this request. Record the next payment here.</small></span><span class="outcome warn">Keep payable</span></label>{{end}}
           <label>
             <input type="radio" name="settlement" value="settled" required {{if eq .Settlement.Settlement "settled"}}checked{{end}}>
-            <span><b>Fully settled</b><small>{{if .PayDeductions}}Completed at {{money .PayDeductions.Outcome}} ({{.PayDeductions.Breakdown}}).{{else}}The obligation is discharged. Deductions such as TDS or retention were handled outside this system.{{end}}</small></span>
+            <span><b>Fully settled</b><small>{{if .PayDeductions}}Completed at {{money .PayDeductions.Outcome}} ({{.PayDeductions.Breakdown}}).{{else}}The obligation is discharged. Any deduction, such as TDS or retention, is recorded with this payment.{{end}}</small></span>
             <span class="outcome good">Completed</span>
           </label>
           {{/* Only for a payment short of the balance: the store refuses a
