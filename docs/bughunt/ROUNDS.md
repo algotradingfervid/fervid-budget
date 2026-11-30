@@ -699,3 +699,108 @@ Against round 3 close, at 10 / 25 / 40 users:
 - The machine was busier than in round 3 (load 7.3 against 4.4).
 
 **Stop rule:** round 4 had no criticals, but real findings fell from 37 to 24 (−35%), more than 15%, so round 5 runs. It is the last round allowed.
+
+## Round 5
+
+Main at 4e6e374, after round 4. Nine fresh hunters worked without the earlier rounds' findings, and every finding was reproduced. Raw reports are in `.work/bughunt/r5/<AREA>.md`.
+
+Status: triaged; fixes running. This is the last round the loop allows.
+
+### Triage
+
+| Area | Critical | High | Medium | Low |
+|---|---|---|---|---|
+| ACC | 0 | 0 | 2 | 1 |
+| INP | 0 | 0 | 3 | 3 |
+| DAT | 0 | 1 | 2 | 1 |
+| INT | 0 | 0 | 2 | 6 |
+| JOB | 0 | 1 | 1 | 3 |
+| USR | 0 | 0 | 2 | 2 |
+| ADM | 0 | 0 | 3 | 5 |
+| QUA | 0 | 1 | 2 | 2 |
+| PERF | 0 | 0 | 1 | 4 |
+| **Raw** | **0** | **3** | **18** | **27** |
+
+That is 48 raw findings. Three duplicates were merged, keeping the primary id:
+- INT-01 = INP-02: the deduction-lines CSV writes formulas unescaped.
+- INT-04 = JOB-05: a restore accepts a backup from a newer build.
+- INP-03 ⊇ ADM-05: names and descriptions keep control and bidi characters (INP-03 stays medium).
+
+No severity was changed, and no finding was ruled "by design".
+
+**Unique findings: 45** (0 critical, 3 high, 17 medium, 25 low).
+- Counting critical, high and medium: 20 against round 4's 24, a 17% drop. The stop rule would let a sixth round run, but five rounds is the maximum, so this round is the last.
+
+Load at hunt time, 40 users: page p95 51 ms, bulk p95 203 ms. PERF-01 found that `pread` per page is 60% of server CPU at 40 users.
+
+### Rulings
+
+- **R5-1 (ACC-01, DAT-01, DAT-03, DAT-04). Separation of duties, the remaining gaps.**
+  - Neither the raiser nor the approver of a request may lift Accounts' hold on it, or reassign its reservation, as the actor.
+  - "Paid earlier on verbal approval" (B4) uses `MayPayVerbal`, on the form and in the store. The verbal day must be on or before the approval day.
+  - One handler set (`paymentHandlersQ` in `store/separation.go`) is checked by close balance, accept partial, accept cancellation and record approval.
+  - A "Balance adjustment" recovery event is refused for anyone who handled the money; "Money returned" stays allowed.
+  - Screens name the person who actually made each decision, from the audit trail, not the current approver.
+- **R5-2 (DAT-02). Recovery forms carry the outstanding balance seen at form open.** A save whose balance has changed since is refused with "This recoverable changed since you opened it. Reload to see the change.", as payments already are.
+- **R5-3 (QUA-01). A payment edit on a retired head keeps the stored head**, shown and marked retired, exactly as the request edit form does. It is never silently swapped.
+- **R5-4 (JOB-01, INT-02, INT-07, QUA-03). Mail.**
+  - "Retry all" finishes in under a second at about 6,000 failed emails and never holds a long write lock (batch it).
+  - At send time, recipients are re-checked with the rule used at queueing; mail to a deactivated person is dropped with a reason.
+  - The reset email uses `FromHeader`.
+  - The per-address reset throttle is keyed on the resolved user id, or else the normalised email.
+- **R5-5 (JOB-02, JOB-03, INT-05, INT-06, INP-05 rule sheet). Notifications.**
+  - One digest per address per reminder pass, whatever the batch size.
+  - Reservations on hold are not reminded.
+  - "Goes to" is built from the rule's audience switches.
+  - `{{status}}` gives the status label, not the code.
+  - The manual says 33 events. The rule-sheet refusal is a sentence.
+- **R5-6 (QUA-02, ACC-02, PERF-05). Audit and history.**
+  - The request thread filters comment, attachment and concern rows in SQL before the limit, with an id tie-break.
+  - `mail_outbox` audit rows with a request id follow the request audit rule (`CanViewRequest`).
+  - The failed-mail list blanks the subject and request of rows the reader can't see.
+  - The actor filter uses an index (v51).
+- **R5-7 (ACC-03, INP-06). Access and paging.** Attachment download requires `CanViewRequest`. An offset past the end shows the last page, on every paged list.
+- **R5-8 (USR-01..04, PERF-02, PERF-03). Work queue.**
+  - The request page offers Record payment / Resume and Release to the holder or assignee.
+  - "Needs me" counts what "Waiting on you" shows (badge = list).
+  - The Accounts home gets "Replies to read" for answered holds.
+  - The manual describes the badges correctly.
+  - The "To approve" and urgent-review badge predicates are index-friendly.
+- **R5-9 (INT-01, PERF-04). Statutory reports.** The deductions CSV uses `csvText`. The register gets SQL paging, counts and totals, with the period filter in SQL.
+- **R5-10 (ADM-01, ADM-02, INP-03 budget lines). Budgets.**
+  - A save that changes nothing writes nothing.
+  - A retired head's budget in an unlocked future month can be set to zero; the retire confirmation mentions future budgets.
+  - Budget-line descriptions use `CleanLine`.
+- **R5-11 (ADM-03, ADM-04, ADM-06..08, INP-03, ADM-05, QUA-05). Admin.**
+  - User names that collide by `NameKey` are refused on create and rename. Migration v50 lists existing twins in its log only; it changes no row.
+  - User and role names and descriptions, recoverable categories and statutory categories use `CleanLine` (keeping ZWJ/ZWNJ).
+  - A save that changes nothing writes no audit row.
+  - Role delete refusals are sentences on the roles screen; an unknown `?role=` is 404.
+  - The admin manual matches the screens.
+  - A vendor's stored TDS section is shown and kept; a section no longer offered is shown, then refused on the next save.
+- **R5-12 (INP-01, INP-04). Text.** `CleanToken` strips Cc characters, and migration v49 back-fills `invoice_key`. `IsBlank` treats filler characters (Hangul filler, Braille blank and similar) as blank.
+- **R5-13 (INT-03, INT-04, INT-08, JOB-04). Backups.**
+  - A restore keeps the replaced database and attachments as `.restore-old-<stamp>` and prints where.
+  - A backup with a newer schema than the build is refused before anything is touched.
+  - The Backups screen shows the backup folder as an absolute path.
+  - Start-up refuses a backup folder inside the attachment folder, or the reverse.
+- **R5-14 (PERF-01). SQLite memory-maps the database** (`mmap_size` 1 GiB in the DSN). Verified at close by the load test.
+
+### Tasks
+
+| Task | Findings | Migration |
+|---|---|---|
+| SOD5 | ACC-01, DAT-01, DAT-03, DAT-04 (non-recovery) | — |
+| RECOV5 | DAT-02, DAT-04 (adjustment), INP-05 (recovery form), INP-03 (recovery reference) | — |
+| PAYEDIT | QUA-01, QUA-04 | — |
+| MAIL5 | JOB-01, INT-02, INT-07, QUA-03 | — |
+| NOTIF5 | JOB-02, JOB-03, INT-05, INT-06, INP-05 (rule sheet) | — |
+| AUDIT5 | QUA-02, ACC-02, PERF-05 | v51 |
+| WORKQ | USR-01..04, PERF-02, PERF-03 | — |
+| TEXT5 | INP-01, INP-04 | v49 |
+| ADMIN5 | ADM-03..08, INP-03 (users, roles, categories), QUA-05 | v50 |
+| BACKUP5 | INT-03, INT-04, INT-08, JOB-04 | — |
+| STATREP | INT-01, PERF-04 | — |
+| BUDGET5 | ADM-01, ADM-02, INP-03 (budget lines) | — |
+| ACCESS5 | ACC-03, INP-06 | — |
+| PERFDB | PERF-01 | — |
