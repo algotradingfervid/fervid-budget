@@ -580,7 +580,8 @@ func recoverableRowsQuery(opts RecoverableReportOptions, totals bool) (string, [
 // RecoverableReportPage is one page of RecoverableReport (opts.Limit rows from
 // opts.Offset) with the count and outstanding total of every row the filter
 // matches. The count and total come with the rows (see recoverableReportQuery);
-// only a page past the end, which has no row to carry them, counts on its own.
+// only a page past the end, which has no row to carry them, counts on its own,
+// and then the last page is read instead.
 func (s *Store) RecoverableReportPage(ctx context.Context, opts RecoverableReportOptions) (RecoverablePage, error) {
 	opts.Offset = max(opts.Offset, 0)
 	page := RecoverablePage{Offset: opts.Offset, Limit: opts.Limit}
@@ -593,6 +594,11 @@ func (s *Store) RecoverableReportPage(ctx context.Context, opts RecoverableRepor
 		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(`+recoverableAmount+`),0)`+from, args...).
 			Scan(&page.Total, &page.Outstanding); err != nil {
 			return RecoverablePage{}, err
+		}
+		// Past the end: read the last page instead (R5-7).
+		if last := PageOffset(opts.Offset, page.Total, opts.Limit); last < opts.Offset {
+			opts.Offset = last
+			return s.RecoverableReportPage(ctx, opts)
 		}
 	}
 	page.Truncated = opts.Offset+len(page.Rows) < page.Total

@@ -1004,8 +1004,8 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 	out.Limit = max(opts.Limit, 0)
 	// An offset past the end (a stale link after rows left the tab) shows the
 	// last page rather than an empty one.
-	if out.Limit > 0 && out.Total > 0 && out.Offset >= out.Total {
-		out.Offset = (out.Total - 1) / out.Limit * out.Limit
+	if out.Limit > 0 {
+		out.Offset = PageOffset(out.Offset, out.Total, out.Limit)
 	}
 	limit := out.Limit
 	if limit == 0 {

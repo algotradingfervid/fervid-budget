@@ -249,7 +249,7 @@
   <div class="file-row">
     <span class="f-ico" aria-hidden="true">{{fileKind .OriginalName}}</span>
     <span><b>{{.OriginalName}}</b><small>Invoice from the request · {{fileSize .SizeBytes}}</small></span>
-    {{if $.Perms.Can "attachment" "view"}}<span class="f-actions"><a class="btn small outline" href="/requests/{{$.Request2.ID}}/attachments/{{.ID}}">Download</a></span>{{end}}
+    {{if and ($.Perms.Can "attachment" "view") ($.Perms.Can "request" "view")}}<span class="f-actions"><a class="btn small outline" href="/requests/{{$.Request2.ID}}/attachments/{{.ID}}">Download</a></span>{{end}}
   </div>
   {{end}}
 </div>

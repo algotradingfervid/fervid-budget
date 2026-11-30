@@ -168,9 +168,7 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 	}
 	// An offset past the end (a stale or hand-edited URL) shows the last page
 	// with rows, without a second count and walk.
-	if q.Limit > 0 && total > 0 && q.Offset >= total {
-		q.Offset = (total - 1) / q.Limit * q.Limit
-	}
+	q.Offset = PageOffset(q.Offset, total, q.Limit)
 	query := auditSelectSQL + ` WHERE ` +
 		cond + ` ORDER BY created_at DESC, id DESC`
 	rowArgs := append([]any{}, args...)

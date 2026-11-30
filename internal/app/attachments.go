@@ -93,8 +93,8 @@ func (a *App) attachmentDownload(w http.ResponseWriter, r *http.Request) {
 // requestAttachmentDownload serves a request's own document (the invoice or
 // quotation it came in with). Request documents are a separate table with
 // their own ids, so this route is separate from /attachments/{id}. The
-// document must belong to the request in the path, and that request must be
-// in the caller's request scope.
+// document must belong to the request in the path, and the caller must be
+// able to view that request (store.CanViewRequest).
 func (a *App) requestAttachmentDownload(w http.ResponseWriter, r *http.Request) {
 	attachmentID := parseID(r.PathValue("attachmentID"))
 	att, err := a.st.RequestAttachmentByID(r.Context(), attachmentID)
@@ -119,8 +119,11 @@ func (a *App) requestAttachmentDownload(w http.ResponseWriter, r *http.Request) 
 		a.respondStoreError(w, r, err)
 		return
 	}
-	if !a.canSeeRequest(r, req) {
-		a.notFoundAttachment(w, r, "request out of the caller's scope", attachmentID)
+	// The request page's own rule (request:view and the scope): the route
+	// checks only attachment:view, which a role may hold without
+	// request:view (ACC-03).
+	if u := auth.CurrentUser(r); !store.CanViewRequest(a.auth.Permissions(u), u.ID, req) {
+		a.notFoundAttachment(w, r, "request out of the caller's view", attachmentID)
 		return
 	}
 	a.serveAttachmentFile(w, r, att.ID, att.StoredPath, att.OriginalName, att.MimeType)

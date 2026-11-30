@@ -64,7 +64,7 @@ func (a *App) grid(w http.ResponseWriter, r *http.Request) {
 // first, from ?offset=.
 func (a *App) monthsPageData(r *http.Request) (PageData, error) {
 	offset := max(int(parseID(r.URL.Query().Get("offset"))), 0)
-	plans, total, err := a.st.ListMonthPlans(r.Context(), offset)
+	plans, total, offset, err := a.st.ListMonthPlans(r.Context(), offset)
 	if err != nil {
 		return PageData{}, err
 	}

@@ -297,8 +297,8 @@ func (s *Store) requestPage(ctx context.Context, opts RequestPageOptions, total 
 			}
 		}
 	}
-	if limit > 0 && !capped && total > 0 && opts.Offset >= total {
-		opts.Offset = (total - 1) / limit * limit
+	if limit > 0 && !capped {
+		opts.Offset = PageOffset(opts.Offset, total, limit)
 	}
 	opts.fewMatches = !capped && total <= SearchCountCap
 	var rows []Request

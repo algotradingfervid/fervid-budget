@@ -36,14 +36,14 @@ func TestAuditscopeAuditPageClampsAnOffsetPastTheEnd(t *testing.T) {
 				c.offset, page.Offset, len(page.Entries), page.Total, page.Truncated, c.wantOffset, wantRows, total)
 		}
 	}
-	// A filter nothing matches has no last page to clamp to: it stays empty,
-	// at the offset that was asked for.
+	// A filter nothing matches has one, empty, page: an offset past it lands
+	// on offset 0 (ruling R5-7), so the screen offers no Previous link.
 	page, err := s.AuditPage(ctx, AuditQuery{Action: "no-such-action", Limit: 10, Offset: 40})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page.Total != 0 || len(page.Entries) != 0 || page.Offset != 40 || page.Truncated {
-		t.Errorf("an empty filter = offset %d, %d rows of %d, truncated %v; want offset 40 and no rows",
+	if page.Total != 0 || len(page.Entries) != 0 || page.Offset != 0 || page.Truncated {
+		t.Errorf("an empty filter = offset %d, %d rows of %d, truncated %v; want offset 0 and no rows",
 			page.Offset, len(page.Entries), page.Total, page.Truncated)
 	}
 }

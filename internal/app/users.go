@@ -128,7 +128,7 @@ const userPageSize = 100
 func (a *App) usersPageData(r *http.Request, editID int64) (PageData, error) {
 	query := strings.TrimSpace(r.FormValue("q"))
 	offset := max(int(parseID(r.FormValue("offset"))), 0)
-	users, total, err := a.st.ListUsersPage(r.Context(), store.UserListOptions{Query: query, Limit: userPageSize, Offset: offset})
+	users, total, offset, err := a.st.ListUsersPage(r.Context(), store.UserListOptions{Query: query, Limit: userPageSize, Offset: offset})
 	if err != nil {
 		return PageData{}, err
 	}

@@ -297,9 +297,7 @@ func (s *Store) ListPaymentsPage(ctx context.Context, opts PaymentListOptions) (
 	if err := s.db.QueryRowContext(ctx, count, countArgs...).Scan(&page.Total, &page.ActiveTotal); err != nil {
 		return PaymentPage{}, err
 	}
-	if opts.Offset >= page.Total && page.Total > 0 {
-		opts.Offset = (page.Total - 1) / opts.Limit * opts.Limit
-	}
+	opts.Offset = PageOffset(opts.Offset, page.Total, opts.Limit)
 	page.Offset = opts.Offset
 	var err error
 	if page.Payments, err = s.ListPayments(ctx, opts); err != nil {
