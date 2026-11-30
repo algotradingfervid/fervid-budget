@@ -50,8 +50,8 @@ export function overlayInit(consts: { flash: string }) {
 
   const css = `
   #tut-layer{position:fixed;inset:0;z-index:2147483646;pointer-events:none;font-family:"Segoe UI",system-ui,-apple-system,sans-serif}
-  .tut-card{position:fixed;inset:0;opacity:0;transition:opacity .35s ease;display:flex;align-items:center;justify-content:center}
-  .tut-card.on{opacity:1}
+  .tut-ovcard{position:fixed;inset:0;opacity:0;transition:opacity .35s ease;display:flex;align-items:center;justify-content:center}
+  .tut-ovcard.on{opacity:1}
   #tut-flash{position:fixed;inset:0;background:${consts.flash};display:none}
   #tut-caption{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);max-width:760px;width:max-content;
     background:rgba(22,20,18,.80);color:#fff;font-weight:500;font-size:15px;line-height:1.4;padding:7px 14px;border-radius:8px;
@@ -77,9 +77,9 @@ export function overlayInit(consts: { flash: string }) {
     const layer = document.createElement('div');
     layer.id = 'tut-layer';
     layer.innerHTML =
-      '<div id="tut-panel" class="tut-card"></div><div id="tut-chapter"></div>' +
+      '<div id="tut-panel" class="tut-ovcard"></div><div id="tut-chapter"></div>' +
       '<svg id="tut-cursor" viewBox="0 0 26 26"><path d="M3 2 L3 21 L8.2 16.2 L11.6 24 L15 22.5 L11.7 14.9 L18.8 14.6 Z" fill="#fff" stroke="#1b1b1b" stroke-width="1.6" stroke-linejoin="round"/></svg>' +
-      '<div id="tut-curtain" class="tut-card"></div><div id="tut-caption"></div><div id="tut-flash"></div>';
+      '<div id="tut-curtain" class="tut-ovcard"></div><div id="tut-caption"></div><div id="tut-flash"></div>';
     root.appendChild(style);
     root.appendChild(layer);
     render(true);
