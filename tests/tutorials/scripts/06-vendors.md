@@ -1,7 +1,7 @@
 # Video 6 — Vendors and their bank details
 
-Series: *Setting up Fervid Budget for a new company* · Spec: `tests/tutorials/06-vendors.spec.ts`
-Output: `output/tutorials/videos/06-vendors-and-bank-details.*` · Port 4226 · Length: 5:22
+Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/06-vendors.spec.ts`
+Output: `output/tutorials/videos/06-vendors-and-bank-details.*` · Port 4226 · Length: 5:21
 
 **Starting state:** `companyAfter(page, 5)`: rules, people, projects, heads and two months of budgets. No vendors.
 **Ending state** (what `companyAfter(page, 6)` reproduces, unchanged `afterVideo6`): the three vendors of
@@ -39,7 +39,7 @@ Facts checked against the running app (port 4226, 2026-11-30) and the code:
 Bullets: Understand why vendors are set up once, in one place · Add Sunrise Infra's three vendors, with their tax
 details · Add bank details, and see how the app guards them
 
-> Welcome back to Setting up Fervid Budget for a new company.
+> Welcome back to Setting up DOSA for a new company.
 > In this video, you add the companies Sunrise Infra pays, with their tax details and their bank details.
 
 ## Step 1 — Why vendors are set up once
