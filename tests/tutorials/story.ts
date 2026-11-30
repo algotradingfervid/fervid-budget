@@ -22,7 +22,7 @@ export const series = {
  */
 export const allSeries = {
   setup: { key: 'setup', title: series.title, first: 1, count: 8 },
-  using: { key: 'using', title: 'Using DOSA day to day', first: 21, count: 8 }
+  using: { key: 'using', title: 'Using DOSA day to day', first: 21, count: 16 }
 } as const;
 export type SeriesKey = keyof typeof allSeries;
 export type Series = (typeof allSeries)[SeriesKey];
