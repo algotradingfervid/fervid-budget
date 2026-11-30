@@ -8,7 +8,7 @@ import (
 
 func TestLoadDefaultsAndEnvironmentOverrides(t *testing.T) {
 	for _, key := range []string{
-		"FERVID_ADDR", "FERVID_DB", "FERVID_ATTACHMENT_DIR", "FERVID_BACKUP_DIR",
+		"FERVID_ADDR", "FERVID_DB", "FERVID_ATTACHMENT_DIR", "FERVID_BACKUP_DIR", "FERVID_TUTORIALS_DIR",
 		"FERVID_SESSION_KEY", "FERVID_SECURE_COOKIES", "FERVID_ADMIN_EMAIL",
 		"FERVID_ADMIN_PASSWORD", "FERVID_ADMIN_NAME", "FERVID_BACKUP_KEEP_DAYS",
 		"FERVID_BACKUP_KEEP_MONTHS", "FERVID_BACKUP_HOUR",
@@ -22,6 +22,9 @@ func TestLoadDefaultsAndEnvironmentOverrides(t *testing.T) {
 	if defaults.BackupKeepMonths != 12 || defaults.BackupHour != 2 {
 		t.Fatalf("backup retention/schedule defaults = %d months, hour %d; want 12, 2", defaults.BackupKeepMonths, defaults.BackupHour)
 	}
+	if defaults.TutorialsDir != filepath.Join("data", "tutorials") {
+		t.Fatalf("tutorials folder default = %q, want data/tutorials", defaults.TutorialsDir)
+	}
 	if len(defaults.SessionKey) != 64 {
 		t.Fatalf("generated session key length = %d, want 64", len(defaults.SessionKey))
 	}
@@ -32,7 +35,11 @@ func TestLoadDefaultsAndEnvironmentOverrides(t *testing.T) {
 	t.Setenv("FERVID_BACKUP_KEEP_DAYS", "14")
 	t.Setenv("FERVID_BACKUP_KEEP_MONTHS", "6")
 	t.Setenv("FERVID_BACKUP_HOUR", "23")
+	t.Setenv("FERVID_TUTORIALS_DIR", "/srv/videos")
 	overrides := Load()
+	if overrides.TutorialsDir != "/srv/videos" {
+		t.Fatalf("tutorials folder override = %q, want /srv/videos", overrides.TutorialsDir)
+	}
 	if overrides.BackupKeepMonths != 6 || overrides.BackupHour != 23 {
 		t.Fatalf("backup overrides were not loaded: %#v", overrides)
 	}

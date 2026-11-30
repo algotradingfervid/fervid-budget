@@ -6,8 +6,10 @@ data/*.db
 data/*.db-*
 data/attachments/*
 data/backups/*
+data/tutorials/*
 !data/attachments/.gitkeep
 !data/backups/.gitkeep
+!data/tutorials/.gitkeep
 server-linux
 node_modules/
 
