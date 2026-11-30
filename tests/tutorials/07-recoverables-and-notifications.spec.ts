@@ -25,6 +25,7 @@ const rcBlock = (t: Tut) => t.page.locator('fieldset', { has: t.page.locator('le
 const rows = (t: Tut, label: string, n = 6) => t.page.locator(`table tbody tr:nth-child(-n+${n}) td[data-label="${label}"]`);
 const sheet = (t: Tut) => t.page.locator('#ev-request_submitted');
 const field = (t: Tut, id: string) => t.page.locator(`#${id}`);
+const emailBlock = (t: Tut) => t.page.locator('fieldset', { has: t.page.locator('legend', { hasText: 'Email delivery' }) });
 
 /** Glides to a field and fills it in one go. */
 async function quick(t: Tut, id: string, value: string) {
@@ -63,8 +64,8 @@ defineTutorial({
         say('An earnest money deposit for a tender, called an EMD, comes back when the tender is decided.'),
         act((t) => t.showPanel(money(3))),
         say(
-          'Fervid Budget calls this money a recoverable, and whoever raises one picks a category from your list.',
-          'The register adds up what is still owed by category, and the category decides what extra details are asked for, such as the project.'
+          'DOSA calls this money a recoverable, and whoever raises one picks a category from your list.',
+          'The category groups the register, and decides what extra details are asked for, such as the project.'
         )
       ]
     },
@@ -87,7 +88,7 @@ defineTutorial({
           await t.ring(rcBlock(t).locator('table'), 4);
         }),
         say(
-          'Recoverable categories sit at the very bottom of Configuration.',
+          'Recoverable categories sit near the bottom of Configuration, below Save configuration.',
           'Six come with the app, from Employee advance to Other.'
         ),
         act(async (t) => {
@@ -95,7 +96,7 @@ defineTutorial({
           await t.moveTo(req.nth(1));
           await t.ring(req, 3);
         }),
-        say('Requires shows the extra details each one asks for. For example, an EMD names its project, and a security deposit names the company holding it.'),
+        say('Requires shows the extra details each one asks for, such as the project for an EMD.'),
         act((t) => t.unring())
       ]
     },
@@ -156,14 +157,7 @@ defineTutorial({
           await t.moveTo(rows(t, 'Goes to').first());
           await t.ring(rows(t, 'Goes to'), 3);
         }),
-        say('Goes to says who is told: the requester, the approver, or the accounts team.'),
-        act(async (t) => {
-          const reminder = t.page.locator('tr', { hasText: 'reminder_pending' });
-          await t.scrollTo(reminder);
-          await t.moveTo(reminder.locator('td').first());
-          await t.ring(reminder, 3);
-        }),
-        say('Reminders follow the reminder days set on Configuration.', 'Now select Edit on Request submitted.'),
+        say('Goes to says who is told: for example the requester, the approver, or the accounts team.', 'Now select Edit on Request submitted.'),
         act(async (t) => {
           await t.unring();
           const row = t.page.locator('tr', { hasText: 'request_submitted' });
@@ -203,20 +197,24 @@ defineTutorial({
       },
       steps: [
         act(async (t) => {
-          const block = t.page.locator('fieldset', { has: t.page.locator('legend', { hasText: 'Email delivery' }) });
-          await t.moveTo(block.locator('legend'));
-          await t.ring(block, 4);
+          const off = emailBlock(t).locator('.banner.warn');
+          await expect(off).toContainText('Email is off: no mail server is set up');
+          await t.moveTo(off);
+          await t.ring(off, 4);
         }),
-        say('Email needs a mail server. Your IT team will give you these details: the SMTP host, the port, and the mailbox username.'),
+        say(
+          'Email needs a mail server. Until one is set up, this notice says Email is off, and people are told in the app only.',
+          'Your IT team will give you the details: the SMTP host, the port, and the mailbox username.'
+        ),
         act(async (t) => {
           await t.unring();
-          await t.type(field(t, 'smtp_host'), notifications.smtpHost);
+          await quick(t, 'smtp_host', notifications.smtpHost);
           await t.type(field(t, 'smtp_port'), String(notifications.smtpPort));
           await quick(t, 'smtp_username', notifications.smtpUsername);
         }),
         say(
           'From name and From address are what people see in their inbox.',
-          'Base URL for links is the address of Fervid Budget, so a link in an email opens the right request.'
+          'Base URL for links is the address of DOSA, so a link in an email opens the right request.'
         ),
         act(async (t) => {
           await quick(t, 'smtp_from_name', notifications.fromName);
@@ -227,25 +225,36 @@ defineTutorial({
           'The Management copy list is copied on approvals, and on urgent requests once approved. Sunrise Infra adds its Managing Director, Rajesh Iyer.',
           'Then select Save email settings.'
         ),
-        act((t) => t.type(field(t, 'management_recipients'), notifications.managementCopy)),
+        act((t) => quick(t, 'management_recipients', notifications.managementCopy)),
         act(async (t) => {
           await t.click(t.page.getByRole('button', { name: 'Save email settings' }));
           await expect(field(t, 'smtp_host')).toHaveValue(notifications.smtpHost);
           await expect(field(t, 'management_recipients')).toHaveValue(notifications.managementCopy);
           await expect(t.page.getByRole('alert')).toHaveCount(0);
+          await expect(emailBlock(t).locator('.banner.warn')).toHaveCount(0);
+          await t.moveTo(emailBlock(t).locator('legend'));
+          await t.ring(field(t, 'smtp_host'), 4);
+        }),
+        say(
+          'The notice has gone, because whoever installed DOSA has allowed this mail server.',
+          'If yours still says Email is off after saving, the server is not allowed yet. That is normal. DOSA keeps everyone informed under Notifications until it is.'
+        ),
+        act(async (t) => {
+          await t.unring();
           const note = t.page.getByText('The SMTP password is read from');
           await t.moveTo(note);
           await t.ring(note, 6);
         }),
-        say('The mailbox password is never typed here. Whoever runs Fervid Budget keeps it safely on the server.'),
+        say('The mailbox password is never typed here. Whoever installed DOSA keeps it safely on the server.'),
         act(async (t) => {
           const test = t.page.locator('#test_to, button:text-is("Send a test email")');
           await t.moveTo(t.page.locator('#test_to'));
           await t.ring(test, 4);
         }),
         say(
-          'Send a test email sends you a message, to prove the settings work. If it fails, ask whoever runs Fervid Budget to check the server.',
-          'Once it arrives, come back and switch on email for the events that matter most, such as Request submitted.'
+          'Send a test email proves the settings work. If it fails, ask whoever installed DOSA to check the mail server.',
+          'Any email that cannot be sent is listed at the top of this page, ready to retry.',
+          'Once a test email arrives, come back and switch on email for the events that matter most, such as Request submitted.'
         ),
         act((t) => t.unring())
       ]
