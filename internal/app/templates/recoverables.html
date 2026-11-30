@@ -299,20 +299,20 @@
    <div id="recovery-error" class="banner warn error-summary" role="alert" tabindex="-1">
      <div>
        <h2>Recovery was not saved</h2>
-       <p>{{.RecoveryError}}</p>
+       <p>{{sentence .RecoveryError}}</p>
        <a href="#recovery-amount">Review the recovery details</a>
      </div>
    </div>
  {{end}}
  <form method="post" action="/recoverables/{{.Request2.ID}}/events" class="stack-12" data-confirm="Record this recovery permanently? Check the amount, date, and evidence before continuing.">
-  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="token" value="{{.RecoveryInput.Token}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="token" value="{{.RecoveryInput.Token}}"><input type="hidden" name="expected_outstanding" value="{{.Recoverable.Amount}}">
   <div class="form-grid">
    <div class="field span-6">
      <label for="recovery-kind">Recovery type</label><select id="recovery-kind" name="kind" required>
        <option value="">Choose a type</option>
        <option value="return" {{select .RecoveryInput.Kind "return"}}>Money returned</option>
        <option value="expense" {{select .RecoveryInput.Kind "expense"}}>Expense reconciled</option>
-       <option value="adjustment" {{select .RecoveryInput.Kind "adjustment"}}>Balance adjustment</option>
+       {{if .CanAdjustRecovery}}<option value="adjustment" {{select .RecoveryInput.Kind "adjustment"}}>Balance adjustment</option>{{else}}<option value="adjustment" disabled>Balance adjustment (someone who did not handle this payment records it)</option>{{end}}
      </select>
    </div>
    <div class="field span-6">

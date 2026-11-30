@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -191,15 +192,25 @@ func (a *App) recoverableDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 // recordRecovery records money coming back (or otherwise reconciled) against a
-// recoverable. A refused entry shows the detail page again with the message
-// and status 422; success returns to the history section with a notice.
+// recoverable. The form carries the outstanding balance it showed, so a save
+// after the balance changed is refused (ruling R5-2). A refused entry shows
+// the detail page again with the message and status 422; success returns to
+// the history section with a notice.
 func (a *App) recordRecovery(w http.ResponseWriter, r *http.Request) {
 	in := store.RecoveryInput{Kind: r.FormValue("kind"), AmountText: r.FormValue("amount"), OccurredOn: r.FormValue("occurred_on"), Reference: r.FormValue("reference"), Note: r.FormValue("note"), Token: r.FormValue("token")}
 	id := pathID(r)
 	amount, err := money.ParsePaise(in.AmountText)
 	if err != nil {
 		err = fmt.Errorf("%w: enter a positive recovery amount with up to two decimal places", store.ErrValidation)
-	} else {
+	}
+	if raw := r.FormValue("expected_outstanding"); raw != "" {
+		value, parseErr := strconv.ParseInt(raw, 10, 64)
+		if parseErr != nil && err == nil {
+			err = fmt.Errorf("%w: the form has expired; reload and try again", store.ErrValidation)
+		}
+		in.ExpectedOutstanding = &value
+	}
+	if err == nil {
 		in.Amount = amount
 		_, err = a.st.RecordRecovery(r.Context(), auth.CurrentUser(r), id, in)
 	}
@@ -267,12 +278,23 @@ func (a *App) renderRecoverableDetail(w http.ResponseWriter, r *http.Request, in
 	if input.OccurredOn == "" {
 		input.OccurredOn = time.Now().Format(time.DateOnly)
 	}
+	canRecord := a.auth.Can(u, "payment", "create") && row.Amount > 0 && req.RequesterID != u.ID
+	// Whoever handled the money may not adjust the balance (ruling R5-1).
+	canAdjust := false
+	if canRecord {
+		handlers, err := a.st.PaymentHandlers(r.Context(), req)
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		canAdjust = !handlers[u.ID]
+	}
 	notice := ""
 	if r.URL.Query().Get("saved") == "1" {
 		notice = "Recovery recorded. The outstanding balance and dated history have been updated."
 	}
 	a.renderStatus(w, r, status, "recoverable_detail", PageData{
-		RecoveryEvents: events, RecoveryInput: input, RecoveryError: recoveryError, CanRecordRecovery: a.auth.Can(u, "payment", "create") && row.Amount > 0 && req.RequesterID != u.ID, Notice: notice,
+		RecoveryEvents: events, RecoveryInput: input, RecoveryError: recoveryError, CanRecordRecovery: canRecord, CanAdjustRecovery: canAdjust, Notice: notice,
 		Title: "Recoverable " + req.Number, Request2: req, Recoverable: row,
 		RecPayment: pay, HasPayment: payErr == nil, PaymentAccess: a.readablePayments(r, req, pay), Thread: thread,
 	})

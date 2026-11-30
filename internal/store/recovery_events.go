@@ -1,8 +1,8 @@
 // recovery_events.go records money coming back on a recoverable: a refund, an
 // expense reconciled against an advance, or a balance adjustment. Events are
 // append-only (database triggers refuse UPDATE and DELETE), can never exceed
-// what is outstanding, and a resubmitted form cannot record the same event
-// twice.
+// what is outstanding, a resubmitted form cannot record the same event twice,
+// and a form opened on a balance that has since changed is refused.
 package store
 
 import (
@@ -27,6 +27,11 @@ type RecoveryInput struct {
 	Reference  string
 	Note       string
 	Token      string
+	// ExpectedOutstanding is the outstanding balance, in paise, the form
+	// showed when it opened. A save is refused when the balance has changed
+	// since (ruling R5-2). Nil is a caller that drew no form and is not
+	// checked; the recovery form always posts it.
+	ExpectedOutstanding *int64
 }
 
 // RecoveryEvent is one recorded recovery on a request.
@@ -80,28 +85,36 @@ func upRecoveryEvents(tx *sql.Tx) error {
 // recoverable requests, and a hidden row must look exactly like a missing one.
 // It is ErrForbidden only when the actor can see the request but lacks the
 // recoverable_report:view grant, or payment:create for a write. A write by the
-// person who raised the request is ErrRecoverOwn (ruling R4-1).
-func recoveryAccessTx(ctx context.Context, tx *sql.Tx, actorID, requestID int64, write bool) error {
+// person who raised the request is ErrRecoverOwn (ruling R4-1). It returns
+// the request as read in tx.
+func recoveryAccessTx(ctx context.Context, tx *sql.Tx, actorID, requestID int64, write bool) (Request, error) {
 	req, ps, err := requestVisibleTx(ctx, tx, actorID, requestID)
 	if err != nil {
-		return err
+		return Request{}, err
 	}
 	if req.Treatment != "recoverable" {
-		return ErrNotFound
+		return Request{}, ErrNotFound
 	}
 	if !ps.Can("recoverable_report", "view") || (write && !ps.Can("payment", "create")) {
-		return ErrForbidden
+		return Request{}, ErrForbidden
 	}
 	if write && req.RequesterID == actorID {
-		return ErrRecoverOwn
+		return Request{}, ErrRecoverOwn
 	}
-	return nil
+	return req, nil
 }
 
 // ErrRecoverOwn refuses a recovery recorded by the person who raised the
 // recoverable (ruling R4-1). For an employee advance that person was paid it,
 // so someone else must confirm the money came back or was spent.
 var ErrRecoverOwn = fmt.Errorf("%w: you raised this request, so someone else must record its recoveries", ErrValidation)
+
+// ErrAdjustHandledMoney refuses a balance adjustment by someone who handled
+// the recoverable's money (ruling R5-1): who recorded one of its payments,
+// holds its reservation or checked its verbal pay-out. An adjustment writes
+// money off the books, so someone else must make it; money returned stays
+// open to them.
+var ErrAdjustHandledMoney = fmt.Errorf("%w: you recorded, reserved or checked a payment on this request, so someone else must record a balance adjustment. You can still record money returned", ErrValidation)
 
 // validRecoveryDate reports whether value is a real YYYY-MM-DD date no later
 // than now's calendar day. now is the caller's local time, so a day that has
@@ -119,10 +132,13 @@ func validRecoveryDate(value string, now time.Time) bool {
 // a valid token). Then, inside one write transaction: the actor must still be
 // allowed to record recoveries on this request; a token already used returns
 // the first event's id if it is the same entry and is refused if it differs;
-// the month must not be locked; and the amount must fit the balance (see
-// checkRecoveryBalanceTx). The event and its audit row are written together.
+// a new balance adjustment is refused for anyone who handled the money
+// (paymentHandlersQ, ruling R5-1); the month must not be locked; the balance
+// must still be the one the form showed (ruling R5-2); and the amount must
+// fit the balance (see checkRecoveryBalanceTx). The event and its audit row
+// are written together.
 func (s *Store) RecordRecovery(ctx context.Context, actor User, requestID int64, in RecoveryInput) (int64, error) {
-	in.Reference, in.Note, in.Token = strings.TrimSpace(in.Reference), strings.TrimSpace(in.Note), strings.TrimSpace(in.Token)
+	in.Reference, in.Note, in.Token = CleanLine(in.Reference), strings.TrimSpace(in.Note), strings.TrimSpace(in.Token)
 	if in.Kind != "return" && in.Kind != "expense" && in.Kind != "adjustment" {
 		return 0, fmt.Errorf("%w: choose a recovery type", ErrValidation)
 	}
@@ -151,7 +167,8 @@ func (s *Store) RecordRecovery(ctx context.Context, actor User, requestID int64,
 		return 0, err
 	}
 	defer tx.Rollback()
-	if err := recoveryAccessTx(ctx, tx, actor.ID, requestID, true); err != nil {
+	req, err := recoveryAccessTx(ctx, tx, actor.ID, requestID, true)
+	if err != nil {
 		return 0, err
 	}
 	var e RecoveryEvent
@@ -173,12 +190,23 @@ func (s *Store) RecordRecovery(ctx context.Context, actor User, requestID int64,
 	if !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
 	}
+	// After the replay check: a saved adjustment's retry returns it even if
+	// its recorder has since handled the money.
+	if in.Kind == "adjustment" {
+		handlers, err := paymentHandlersQ(ctx, tx, req)
+		if err != nil {
+			return 0, err
+		}
+		if handlers[actor.ID] {
+			return 0, ErrAdjustHandledMoney
+		}
+	}
 	if locked, err := isLocked(ctx, tx, in.OccurredOn[:7]); err != nil {
 		return 0, err
 	} else if locked {
 		return 0, ErrLockedMonth
 	}
-	outstanding, err := checkRecoveryBalanceTx(ctx, tx, requestID, in.Amount, in.OccurredOn)
+	outstanding, err := checkRecoveryBalanceTx(ctx, tx, requestID, in.Amount, in.OccurredOn, in.ExpectedOutstanding)
 	if err != nil {
 		return 0, err
 	}
@@ -203,9 +231,11 @@ func (s *Store) RecordRecovery(ctx context.Context, actor User, requestID int64,
 // would take more back than was paid out: more than the balance outstanding
 // now, dated before the first payment, more than was outstanding on its date
 // (so a backdated event cannot use an installment paid later), or pushing the
-// running balance of any later recorded event below zero. It returns the
-// balance outstanding before this recovery.
-func checkRecoveryBalanceTx(ctx context.Context, tx *sql.Tx, requestID, amount int64, occurredOn string) (int64, error) {
+// running balance of any later recorded event below zero. A form that showed
+// a balance other than the one outstanding now (expected, when not nil) is
+// refused first as stale, before any of those. It returns the balance
+// outstanding before this recovery.
+func checkRecoveryBalanceTx(ctx context.Context, tx *sql.Tx, requestID, amount int64, occurredOn string, expected *int64) (int64, error) {
 	var paid, recovered int64
 	var firstPaid string
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0),COALESCE(MIN(paid_on),'') FROM payments WHERE request_id=? AND voided_at IS NULL`, requestID).Scan(&paid, &firstPaid); err != nil {
@@ -213,6 +243,9 @@ func checkRecoveryBalanceTx(ctx context.Context, tx *sql.Tx, requestID, amount i
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM recovery_events WHERE request_id=?`, requestID).Scan(&recovered); err != nil {
 		return 0, err
+	}
+	if expected != nil && *expected != paid-recovered {
+		return 0, StaleRevisionError{Msg: "this recoverable changed since you opened it. Reload to see the change"}
 	}
 	if paid <= 0 || amount > paid-recovered {
 		return 0, fmt.Errorf("%w: recovery cannot exceed the outstanding balance", ErrValidation)
@@ -251,7 +284,7 @@ func (s *Store) RecoveryEvents(ctx context.Context, actor User, requestID int64)
 		return nil, err
 	}
 	defer tx.Rollback()
-	if err := recoveryAccessTx(ctx, tx, actor.ID, requestID, false); err != nil {
+	if _, err := recoveryAccessTx(ctx, tx, actor.ID, requestID, false); err != nil {
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id,request_id,kind,amount,occurred_on,reference,note,actor_id,actor_name,created_at FROM recovery_events WHERE request_id=? ORDER BY occurred_on,id`, requestID)
