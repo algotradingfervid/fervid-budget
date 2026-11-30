@@ -44,6 +44,15 @@ func TestBackupRestoreCommandKeepsAttachmentDownloadWorking(t *testing.T) {
 	cfg := source.cfg
 	cfg.DBPath = filepath.Join(destination, "fervid.db")
 	cfg.AttachmentDir = filepath.Join(destination, "attachments")
+	// The restore replaces an existing database: it refuses a target with
+	// none (ruling R4-14), so the staging server has one.
+	stage, err := store.Open(cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = stage.Close(); err != nil {
+		t.Fatal(err)
+	}
 	// The command runs the server's own binary (ruling R2-24), so build one
 	// to stand in for the deployed release.
 	r2JobsBuildServer(t)

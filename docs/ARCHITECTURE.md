@@ -47,7 +47,7 @@ by calling a store method from a new handler.
 
 | Command | Does |
 |---|---|
-| `server --restore <dir>` | Restore database and attachments from a backup folder, then exit |
+| `server --restore <dir>` | Restore database and attachments from a backup folder over the existing database, then exit (`--new-database` on a new server with none) |
 | `server --backup` | Make one backup, prune old ones, then exit |
 | `server [--seed]` | Serve until SIGINT/SIGTERM. `--seed` first creates the admin and sample data on an empty database |
 
