@@ -106,6 +106,18 @@ export default page({
         note: '**Cancel** goes back to the heads screen and changes nothing.',
       },
     ]),
+    prose(
+      'The same page opens when the head has budgets in future months, even with no unfinished ' +
+      'requests. It lists each future month with its amount and gives the total, for example "This ' +
+      'head has budgets in 1 future month, ₹12,90,000.00 in all: 2026-12 ₹12,90,000.00.", and ' +
+      'explains that "They stay in those months\' totals until you release them: set each to ₹0 on ' +
+      'the Budgets screen." A locked future month is not listed but counted apart, because its ' +
+      'budget can\'t be changed until the month is unlocked. Tick ' +
+      '**I understand these budgets stay until I release them** and select **Deactivate anyway**. ' +
+      'When requests are open too, the page lists them as above and adds the future-budget ' +
+      'sentence after the payment warning. Retiring a project warns the same way about the ' +
+      'future budgets of its heads.',
+    ),
     fields([
       {
         name: 'New requests and payments',
@@ -115,7 +127,7 @@ export default page({
       {
         name: 'Budgets',
         required: false,
-        note: 'A retired head keeps its row on [Budgets](page:admin/budgets) for any month in which it has a budget figure or a payment. It carries a `Retired` pill and its budget box is disabled, with the hint "Retired: kept for history, not editable."',
+        note: 'A retired head keeps its row on [Budgets](page:admin/budgets) for any month in which it has a budget figure or a payment. It carries a `Retired` pill and its budget box is disabled. In a past month or this month the hint reads "Retired: kept for history, not editable." In a future month that is not locked, a head with a budget instead shows **Release this budget (set to ₹0)**: tick it and select **Save Budgets** to take the budget to ₹0, so it no longer counts in that month\'s total. Nothing else about the budget can change.',
       },
       {
         name: 'The variance grid',

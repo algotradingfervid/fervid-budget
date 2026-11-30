@@ -133,7 +133,7 @@ func (a *App) budgetsPageData(ctx context.Context, month string) (PageData, erro
 	if err != nil {
 		return PageData{}, err
 	}
-	return PageData{Title: "Budgets", Month: month, Grid: grid, Heads: heads, BudgetLineHeads: lineHeads}, nil
+	return PageData{Title: "Budgets", Month: month, Grid: grid, Heads: heads, BudgetLineHeads: lineHeads, BudgetReleasable: a.st.IsFutureMonth(month)}, nil
 }
 
 // budgets shows the budgets screen for the month in ?month= (default: now).

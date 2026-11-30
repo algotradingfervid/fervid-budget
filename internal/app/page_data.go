@@ -126,6 +126,7 @@ type PageData struct {
 	BudgetErrors         map[int64]string
 	BudgetSaved          int
 	BudgetSaveFailed     bool
+	BudgetReleasable     bool // a future month: a retired head's budget may be released to ₹0
 	ReportProjectID      int64
 	ReportHeadID         int64
 	ReportBack           string

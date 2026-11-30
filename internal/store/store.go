@@ -35,6 +35,8 @@ type Store struct {
 	createLimit atomic.Int64
 	// heavyReads holds a token for each large read running (see heavyRead).
 	heavyReads chan struct{}
+	// now is the store's clock (time.Now); tests set it to cross a month.
+	now func() time.Time
 }
 
 // heavyReadSlots is how many large reads may run at once (R4-8, PERF-02).
@@ -117,7 +119,7 @@ func Open(path string) (*Store, error) {
 			return nil, err
 		}
 	}
-	s := &Store{db: db, heavyReads: make(chan struct{}, heavyReadSlots)}
+	s := &Store{db: db, heavyReads: make(chan struct{}, heavyReadSlots), now: time.Now}
 	s.createLimit.Store(requestCreateLimit)
 	return s, nil
 }

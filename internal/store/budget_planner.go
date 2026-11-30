@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -215,6 +214,10 @@ func (s *Store) SaveBudgetPlan(ctx context.Context, actor User, in BudgetPlan, e
 	if err != nil {
 		return err
 	}
+	if edit && after.Revision == before.Revision {
+		// An edit that changes nothing writes nothing (R5-10).
+		return nil
+	}
 	action := "create"
 	if edit {
 		action = "update"
@@ -394,7 +397,7 @@ func (w *planWriter) saveHead(ctx context.Context, pid int64, projectActive bool
 	var amount int64
 	for i := range head.Lines {
 		l := &head.Lines[i]
-		l.Description = strings.TrimSpace(l.Description)
+		l.Description = CleanLine(l.Description)
 		w.lineCount++
 		if IsBlank(l.Description) || len([]rune(l.Description)) > maxPlanLineDescRunes || l.Amount < 0 || l.Amount > maxPlanTotal || amount > maxPlanTotal-l.Amount || w.total > maxPlanTotal-l.Amount || w.lineCount > maxPlanLines {
 			return fmt.Errorf("%w: each line needs a description (up to 240 characters) and a non-negative amount; the plan may contain up to 5,000 lines", ErrValidation)
