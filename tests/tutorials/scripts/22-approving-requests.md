@@ -1,0 +1,163 @@
+# Video 22 — Approving requests
+
+Series: *Using DOSA day to day* (shown as Video 2 of 8) · Spec: `tests/tutorials/22-approving-requests.spec.ts`
+Output: `output/tutorials/videos/22-approving-requests.*` · Target length: 4–5 minutes · Port 4232
+
+Audience: managers who approve their team's requests.
+
+**Starting state** (`companyAfter(page, 8)` then `afterState22` in `state-22.ts`): the story company as the
+setup series left it (there is no `afterVideo8`, so this is the end of video 7: no request yet). Off camera:
+- Vikram Singh (approver Anita Desai) raises three vendor invoice payments on Pune Metro Package 4, each
+  with a PDF attached (the company rules require one):
+  1. *JCB hire for P-15 excavation*, Equipment hire, Sahyadri Earthmovers, ₹72,000 (to approve);
+  2. *TMT steel bars for pier P-16*, Cement and steel, Deccan Cement and Steel Traders, ₹8,40,000, with
+     *Deccan quotation DCST-2026-1204.pdf* attached (to send back);
+  3. *Generator hire for night pour*, Equipment hire, Sahyadri, ₹38,000, marked urgent.
+- Meera Nair (Accounts) pays request 3 on Anita's verbal approval (Accounts queue → *Urgent · verbal
+  approval* → *Pay on verbal approval*; How *Phone call*, today, a note, *I've checked this verbal
+  approval*), then records the payment in full by NEFT (*Payment settled* → *Confirm and save payment*).
+
+**Ending state:** request 1 approved (waiting on Accounts), request 2 returned to Vikram with a reason,
+request 3 completed with Anita's approval recorded. Anita's queue is empty. No later video depends on it.
+
+## Facts checked in the running app (port 4232, 30 Nov 2026)
+
+- Anita's home (Manager · Requester): tiles *Needs my action* (→ `/requests?bucket=needs-me`), *My open
+  requests*, *Awaiting my approval* (→ `/approvals`), *Cancellation requests*, *Partial payments to review*,
+  *Variance grid*; areas *Needs your action* and *Awaiting your approval*. The menu shows *Approvals* with a
+  count badge.
+- *Needs my action* opens All requests on the **Needs me** tab. It holds her own returned requests, requests
+  she must decide, and verbal pay-outs waiting for her to record her approval (`needsMeSQL` in
+  `internal/store/request_list.go`).
+- **Approvals** (*Manager queue*, heading *Waiting on you*): tabs *To approve*, *Cancellations*, *Partial
+  review*, *Decided*; urgent first; hint *Every approval is a decision made after opening the request. There
+  is no bulk approval, by design.* The paid-on-verbal request shows as a card with *Paid · approval to be
+  recorded* and a **Record approval** button.
+- Request page: *Details* (Amount, Project, Head, Vendor, GSTIN, Invoice number, Invoice date, Requested by,
+  Approver, Urgency, Purpose); *Attachments* with **Download**; action bar **Reject**, **Return for
+  correction**, **Approve ₹72,000.00**, **Reassign approval**.
+- **The request page does not show the budget left** for a vendor invoice (only split statutory lines and
+  Accounts review carry the head hint, `headBudgetHint` in `internal/app/request_page.go`). A Manager may open
+  the **Variance grid**, so the video checks the head there: Equipment hire budget ₹6,00,000.00, actual
+  ₹38,000.00 (the verbal pay-out), remaining ₹5,62,000.00.
+- Approve sheet: *Approve ₹72,000.00?*, *Amount approved*, *You may approve a smaller amount than was asked
+  for.*, Note *optional* (*Recorded in the history and visible to everyone.*), *Accounts will be able to
+  reserve this immediately. Vikram Singh can no longer edit it.*, **Approve request** → back to Approvals.
+- Return sheet: *Return for correction*, *Vikram Singh can edit and resubmit. The number and history stay.*,
+  *What needs correcting* (*Be specific — this is the whole message they get.*), **Return request** → back to
+  Approvals. Reject sheet (not opened): *Rejection is final and read-only. Vikram Singh would have to raise a
+  new request.*
+- Verbal approval (`internal/store/verbal_pay.go`, templates `verbal_mark.html`, `verbal_pay.html`,
+  `verbal_record.html`): only an **urgent** request **awaiting approval** can be paid on a verbal approval;
+  the requester can record it (*Record verbal approval*: How — phone, in person, message — and Date), or
+  Accounts enters it when paying; the payer needs the pay-on-verbal-approval permission (with Accounts review
+  on, only an Accounts Manager), ticks *I've checked this verbal approval*, and may not pay a request they
+  raised or approve. The approver then sees a banner *Paid ₹38,000.00 on … on your verbal approval* /
+  *Meera Nair recorded that you approved by phone on …* / *Record your approval to complete the request.*
+  **Record approval** opens *Record your approval*: Verbal approval (recorded by Meera Nair), Paid by Meera
+  Nair, *You approve (requested amount)* ₹38,000.00, Note optional, *Nothing is paid again.* After saving:
+  *Completed*, *Nothing pending*.
+
+---
+
+## Title card (narrated)
+
+Bullets: Find what is waiting for you, and check a request before deciding · Approve a request, or send it
+back with a clear reason · Record an approval you gave by phone
+
+> Welcome to Using DOSA day to day.
+> This video is for managers: the people who approve their team's requests.
+> You will find what is waiting for you, check a request, approve it, send one back, and record an approval you gave by phone.
+
+## Step 1 — Signing in as Anita Desai, the approver
+
+> Anita Desai manages the Pune Metro project, and approves Vikram Singh's requests. She signs in with her email and password.
+
+*Type email and password, Login; ring the Awaiting my approval tile (3).*
+> Her home screen shows what is waiting. Awaiting my approval counts the requests she has to decide: three today.
+
+*Ring Approvals in the menu (badge 3).*
+> The same number shows next to Approvals in the menu, so she sees it on every page.
+
+*Ring the Needs my action tile.*
+> Needs my action is wider. It also counts her own requests that were sent back to her.
+
+*Click it; ring the Needs me tab.*
+> It opens the Needs me view of All requests: everything waiting on her, in one list.
+
+## Step 2 — The approvals queue
+
+> To decide, she opens Approvals.
+
+*Click Approvals; ring the urgent card.*
+> Urgent requests come first, marked in red. We will come back to this one.
+
+*Ring the excavator card.*
+> Each card shows the number, the amount, who raised it, and the project and head it is charged to.
+
+*Ring the no-bulk hint.*
+> There is no approving in bulk. Every decision is made after opening the request.
+
+## Step 3 — Check the request before deciding
+
+*Open the excavator request; ring Details.*
+> She opens Vikram Singh's request for ₹72,000, to hire an excavator. The details show the amount, the project and head, the vendor, the invoice, and the purpose.
+
+*Scroll to Attachments; ring the file.*
+> Under Attachments is the invoice he attached. Download opens it, so she can check that it matches the amount.
+
+> Before saying yes, she checks how much is left on the Equipment hire budget this month. The Variance grid shows it.
+
+*Click Variance grid; ring the Equipment hire row.*
+> Equipment hire has ₹6,00,000 this month, and ₹38,000 is already paid. That leaves ₹5,62,000, so ₹72,000 fits.
+
+*Browser back to the request.*
+
+## Step 4 — Approving
+
+> All in order, so she selects Approve.
+
+*Click Approve ₹72,000.00; ring Amount approved.*
+> The amount is already filled in. She may approve a smaller amount, but never more than was asked for. A note is optional. It goes on the request's history.
+
+*Approve request → Approvals (2 cards); ring the menu badge.*
+> Accounts can now take it for payment, and Vikram Singh can no longer change it. Her queue is down to two.
+
+## Step 5 — Sending a request back
+
+*Open the steel request; ring the attached quotation.*
+> Next, steel bars for ₹8,40,000. But the file attached is a quotation, not the invoice.
+
+*Ring Reject.*
+> This is easy to fix, so she does not reject it. Rejecting is final: Vikram Singh would have to raise a new request.
+
+*Return for correction; ring the text box.*
+> She selects Return for correction, and writes exactly what to fix. This is the whole message he gets.
+
+*Type the reason; Return request → Approvals (1 card).*
+> He can correct it and send it again. It keeps its number and its history.
+
+## Step 6 — Recording an approval you gave by phone
+
+*Ring the urgent card's Paid · approval to be recorded.*
+> The last card is different. It says Paid, approval to be recorded.
+> Sometimes a request is urgent and you are away. You can give your go-ahead by phone, in person, or by message. The person who raised it, or accounts, notes how and when you said yes. Accounts then checks it, and can pay before you approve in the app. Only an urgent request can be paid this way.
+
+*Click Record approval on the card → request page; ring the banner.*
+> The banner says what happened: Meera Nair noted that Anita Desai approved by phone, checked it, and paid ₹38,000.
+
+*Record approval → sheet; ring the comparison.*
+> Record approval shows the phone approval, the payment, and the amount she approves. Nothing is paid again.
+
+*Type the note; Record approval; ring the request head (Completed, Nothing pending).*
+> The request is now complete, and her approval is on its history.
+
+*Approvals: no cards; ring To approve 0.*
+> Her queue is clear.
+
+## Closing card (narrated)
+
+> In this video, you found what was waiting for you, checked a request, approved it, sent one back, and recorded an approval you gave by phone.
+> Open every request before you decide, and when something can be fixed, send it back with a clear reason.
+
+Next: video 23, *Accounts review* (shown on the card as Video 3).
