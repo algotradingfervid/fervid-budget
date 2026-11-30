@@ -502,7 +502,7 @@ func TestShellIsBuiltFromPermissionsAndSkippedForHTMXFragments(t *testing.T) {
 	// was removed by ruling R2-13 and the unshown my payments with it) plus
 	// the unread bell count and the three work-queue counts (approvals,
 	// Accounts review and the accounts queue).
-	mustContain(t, "admin shell", adminShell, "chrome=app", "active=payments", "fab=Approve", "groups=8", "badges=5", "title=Payments", "item=Payments ledger", "item=Users", "item=Audit log", "item=Notifications")
+	mustContain(t, "admin shell", adminShell, "chrome=app", "active=payments", "fab=Approve", "groups=9", "badges=5", "title=Payments", "item=Payments ledger", "item=Users", "item=Audit log", "item=Notifications")
 
 	entryShell := renderAs(t, handler, manager, entry, "/payments", nil)
 	mustContain(t, "data_entry shell", entryShell, "chrome=app", "active=payments", "fab=Pay", "item=Payments ledger", "item=Variance grid")

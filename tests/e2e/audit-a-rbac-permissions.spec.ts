@@ -804,23 +804,28 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     }
   });
 
-  test('TC-A-64 — a role-less user is offered nothing but the two ungated screens, and refused every other', async () => {
+  test('TC-A-64 — a role-less user is offered nothing but the three ungated screens, and refused every other', async () => {
     const none = W.callers['C-none'];
     await none.page.goto('/');
-    // Two, not one. `navItemVisible` shows an item with no Resource to everyone,
-    // and the Notifications entry has none — every row that screen can return
-    // is already scoped to the signed-in user by the store, which is why its
-    // route needs no verb either. The rule this case pins: the sidebar offers
-    // exactly the screens the route layer will open, and both of these are
+    // Three, not one. `navItemVisible` shows an item with no Resource to
+    // everyone. The Notifications entry has none — every row that screen can
+    // return is already scoped to the signed-in user by the store, which is why
+    // its route needs no verb either — and neither do the setup videos, which
+    // are help for everyone. The rule this case pins: the sidebar offers
+    // exactly the screens the route layer will open, and all three are
     // RequireLogin-only screens asserted as reachable in the second loop below.
     await expect(
       none.page.locator('.sidebar .side-nav a:not(.soon)'),
-      'a role-less user is offered only the screens that need no verb: Home and Notifications'
-    ).toHaveCount(2);
+      'a role-less user is offered only the screens that need no verb: Home, Notifications and Setup videos'
+    ).toHaveCount(3);
     await expect(none.page.locator('.sidebar a[href="/"]'), 'the first is Home').toHaveCount(1);
     await expect(
       none.page.locator('.sidebar a[href="/notifications"]'),
       'the second is the notification centre, which is scoped to the reader by the store'
+    ).toHaveCount(1);
+    await expect(
+      none.page.locator('.sidebar a[href="/help/tutorials"]'),
+      'the third is the setup videos, which are help for everyone'
     ).toHaveCount(1);
 
     for (const path of ['/requests', '/payments', '/users', '/roles', '/configuration', '/audit', '/approvals',
@@ -829,8 +834,8 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
       const probe = await probeGet(none.page, path);
       expect.soft(probe.status, `${path} must refuse a signed-in user holding no grant at all`).toBe(403);
     }
-    // The three the design deliberately leaves open to any session.
-    for (const path of ['/', '/dashboard', '/notifications']) {
+    // The four the design deliberately leaves open to any session.
+    for (const path of ['/', '/dashboard', '/notifications', '/help/tutorials']) {
       const probe = await probeGet(none.page, path);
       expect.soft(probe.status, `${path} is RequireLogin only, so a role-less user still reaches it`).toBe(200);
     }

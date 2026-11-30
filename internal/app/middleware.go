@@ -53,6 +53,10 @@ func (w *observedResponse) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// Unwrap lets http.NewResponseController reach the connection beneath, for
+// a handler that sets its own write deadline (tutorialMedia).
+func (w *observedResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 // httpObservability gives every request an id (returned in X-Request-ID and
 // shown on error pages), logs one "http request completed" line per request,
 // and turns a panic into the generic error page instead of a dropped

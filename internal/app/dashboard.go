@@ -222,6 +222,9 @@ func (a *App) adminLinks(u store.User) []NavLink {
 		{"role", "view", NavLink{"Roles & permissions", "Who can do what", "/roles"}},
 		{"user", "view", NavLink{"Users", "People and their default approvers", "/users"}},
 		{"vendor", "view", NavLink{"Vendors", "The vendor master", "/vendors"}},
+		// Every signed-in user may watch the videos (the sidebar's Help group);
+		// they are listed here too for whoever sets the company up.
+		{"config", "view", NavLink{"Setup videos", "Setting up Fervid Budget, step by step", "/help/tutorials"}},
 	} {
 		if a.auth.Can(u, candidate.Resource, candidate.Action) {
 			links = append(links, candidate.Link)

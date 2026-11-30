@@ -30,6 +30,12 @@ type Config struct {
 	// BackupDir holds manual and automated backups (FERVID_BACKUP_DIR,
 	// default data/backups).
 	BackupDir string
+	// TutorialsDir holds the setup videos shown on /help/tutorials: each
+	// NN-slug.mp4 with its .vtt captions, .jpg poster and .json details
+	// (FERVID_TUTORIALS_DIR, default data/tutorials). The server only reads
+	// it; scripts/ops/sync-tutorials.sh fills it, and a missing folder shows
+	// an empty page.
+	TutorialsDir string
 	// SessionKey signs session cookies and CSRF tokens (FERVID_SESSION_KEY).
 	// When it is unset a random key is made at start-up, so every restart
 	// signs all users out; production must set it.
@@ -98,6 +104,7 @@ func Load() Config {
 		DBPath:               env("FERVID_DB", filepath.Join("data", "fervid.db")),
 		AttachmentDir:        env("FERVID_ATTACHMENT_DIR", filepath.Join("data", "attachments")),
 		BackupDir:            env("FERVID_BACKUP_DIR", filepath.Join("data", "backups")),
+		TutorialsDir:         env("FERVID_TUTORIALS_DIR", filepath.Join("data", "tutorials")),
 		SessionKey:           env("FERVID_SESSION_KEY", randomHex(32)),
 		SecureCookies:        envBool("FERVID_SECURE_COOKIES", true),
 		AdminEmail:           env("FERVID_ADMIN_EMAIL", "admin@fervid.local"),

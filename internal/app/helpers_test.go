@@ -35,7 +35,9 @@ type appTestServer struct {
 	client *http.Client
 }
 
-func newAppTestServer(t *testing.T) *appTestServer {
+// newAppTestServer starts the app on a fresh database. Each option may adjust
+// the configuration before the server is built.
+func newAppTestServer(t *testing.T, options ...func(*config.Config)) *appTestServer {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := config.Config{
@@ -48,6 +50,9 @@ func newAppTestServer(t *testing.T) *appTestServer {
 		AdminPassword:    testAdminPassword,
 		BackupKeepDays:   1,
 		SMTPAllowedHosts: []string{"smtp.example.test"},
+	}
+	for _, option := range options {
+		option(&cfg)
 	}
 	if err := cfg.EnsureDirs(); err != nil {
 		t.Fatal(err)

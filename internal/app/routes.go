@@ -107,6 +107,11 @@ func (a *App) routes(mux *http.ServeMux) {
 	signedInForm("POST /notifications/read", a.notificationsMarkAllRead)
 	signedIn("GET /notifications/{id}/open", a.notificationOpen)
 
+	// Setup videos: for every signed-in user. The media route serves only
+	// allowlisted file names from the tutorials folder (tutorials.go).
+	signedIn("GET /help/tutorials", a.tutorialsPage)
+	signedIn("GET /help/tutorials/media/{name}", a.tutorialMedia)
+
 	// The admin screen for notification rules and email settings.
 	read("GET /admin/notifications", "notification", "view", a.adminNotifications)
 	write("POST /admin/notifications/smtp", "notification", "edit", a.adminNotificationsSMTP)

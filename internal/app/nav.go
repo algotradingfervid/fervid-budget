@@ -100,6 +100,10 @@ var navSpec = []NavGroup{
 		{Key: "audit", Label: "Audit log", Href: "/audit", Icon: "◎", Resource: "audit", Action: "view"},
 		{Key: "backups", Label: "Backups", Href: "/backups", Icon: "⇪", Resource: "backup", Action: "view"},
 	}},
+	// The setup videos, for everyone: no permission, like Home.
+	{Title: "Help", Items: []NavItem{
+		{Key: "tutorials", Label: "Setup videos", Href: "/help/tutorials", Icon: "▶"},
+	}},
 	{Title: "Coming soon", Items: []NavItem{
 		{Key: "invoices", Label: "Invoices", Icon: "▧", Soon: true},
 		{Key: "receipts", Label: "Payments received", Icon: "↧", Soon: true},

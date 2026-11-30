@@ -365,7 +365,7 @@ func tooManyAttempts(w http.ResponseWriter) {
 }
 
 // staticAssets are the release assets publicStatic serves from web/static.
-var staticAssets = []string{"fervid-ds.css", "fervid-app.js", "fervid-logo.svg", "budget-planner.css", "budget-ux.css", "budget-planner.js", "htmx.min.js"}
+var staticAssets = []string{"fervid-ds.css", "fervid-app.js", "fervid-logo.svg", "budget-planner.css", "budget-ux.css", "budget-planner.js", "htmx.min.js", "tutorials.js"}
 
 // staticVersion is a release asset's content stamp: the first 12 hex digits
 // of the SHA-256 of web/static/name, or "" when the file cannot be read.
@@ -535,6 +535,12 @@ func (g *gzipResponse) Write(p []byte) (int, error) {
 	}
 	return g.ResponseWriter.Write(p)
 }
+
+// Unwrap lets http.NewResponseController reach the connection beneath, for
+// a handler that sets its own write deadline (tutorialMedia). gzipResponse
+// has no Flush of its own, so a controller Flush would skip the gzip buffer:
+// only flush a response that is not compressed.
+func (g *gzipResponse) Unwrap() http.ResponseWriter { return g.ResponseWriter }
 
 // close finishes the compressed body, if there is one, and returns the writer
 // to the pool.
