@@ -41,7 +41,9 @@ FFMPEG = "/opt/homebrew/bin/ffmpeg" if os.path.exists("/opt/homebrew/bin/ffmpeg"
 FFPROBE = "/opt/homebrew/bin/ffprobe" if os.path.exists("/opt/homebrew/bin/ffprobe") else shutil.which("ffprobe")
 FPS = 25
 RATE = 44100
-SERIES = "Setting up Fervid Budget for a new company"
+# Keep in step with `allSeries` in story.ts. Used when timeline.json predates the
+# series field: then the number decides (1-19 setup, 21-39 using).
+SERIES = {"setup": "Setting up DOSA for a new company", "using": "Using DOSA day to day"}
 
 LOUDNESS = {"I": -16.0, "TP": -2.0, "LRA": 11.0}
 PRE_FILTERS = "highpass=f=80,acompressor=threshold=0.125:ratio=2.5:attack=15:release=250:makeup=1.6"
@@ -180,8 +182,12 @@ def main():
     duration = float(run([FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(mp4)]).stdout)
     rel = lambda t: round(t - t_zero, 3)
     chapters = [{"title": "Introduction" if s["n"] == 0 else s["title"], "start": max(0.0, rel(s["start"]))} for s in tl["scenes"]]
+    key = tl.get("series") or ("setup" if 1 <= tl["number"] <= 19 else "using" if 21 <= tl["number"] <= 39 else None)
+    if key not in SERIES:
+        sys.exit(f"video {tl['number']} is in no series (timeline.json series: {tl.get('series')!r})")
     meta = {
-        "series": SERIES,
+        "series": key,
+        "seriesTitle": tl.get("seriesTitle") or SERIES[key],
         "number": tl["number"],
         "slug": slug,
         "title": tl["title"],

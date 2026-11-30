@@ -2,7 +2,7 @@
 """Build the tutorial hub page: output/tutorials/index.html.
 
 Reads every output/tutorials/videos/*.json (written by make-tutorial.py) and the
-series list in tests/tutorials/story.ts, and writes one self-contained HTML page
+setup series list (videos 1-19) in tests/tutorials/story.ts, and writes one self-contained HTML page
 with inline CSS and JS. All links are relative, so the page works opened from
 disk (file://) and when output/tutorials/ is zipped and shared.
 
@@ -23,7 +23,7 @@ STORY = ROOT / "tests" / "tutorials" / "story.ts"
 OUT_DIR = ROOT / "output" / "tutorials"
 VIDEOS = OUT_DIR / "videos"
 
-SERIES_TITLE = "Setting up Fervid Budget for a new company"
+SERIES_TITLE = "Setting up DOSA for a new company"
 
 # Used only if story.ts cannot be read; keep in step with `videos` there.
 FALLBACK_SERIES = [
@@ -80,6 +80,7 @@ def read_series():
     found = re.findall(
         r"\{\s*n:\s*(\d+),\s*slug:\s*'([^']+)',\s*title:\s*'((?:[^'\\]|\\.)*)'", text)
     series = [(int(n), slug, title.replace("\\'", "'")) for n, slug, title in found]
+    series = [v for v in series if v[0] <= 19]  # the hub lists the setup series only
     if len(series) != 8:
         print(f"make-hub: found {len(series)} videos in story.ts, using the built-in list",
               file=sys.stderr)
@@ -220,8 +221,8 @@ PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fervid Budget setup videos</title>
-<meta name="description" content="__SERIES__: eight short videos for the people setting up Fervid Budget.">
+<title>DOSA setup videos</title>
+<meta name="description" content="__SERIES__: eight short videos for the people setting up DOSA.">
 <style>
 :root {
   color-scheme: light;
@@ -366,15 +367,15 @@ footer { padding: 24px 0 48px; color: var(--muted); font-size: 14px; border-top:
 <a class="skip" href="#series">Skip to the videos</a>
 <div class="wrap">
   <header class="hero">
-    <p class="kicker">Fervid Budget &middot; Video guide</p>
+    <p class="kicker">DOSA &middot; Video guide</p>
     <h1>__SERIES__</h1>
     <hr class="rule">
-    <p class="intro">These short videos are for the person getting Fervid Budget ready for their company: usually a project manager, a business analyst or someone in finance. You don't need any technical knowledge. We follow one example company, Sunrise Infra Projects Pvt Ltd, from an empty system to its first paid request.</p>
+    <p class="intro">These short videos are for the person getting DOSA ready for their company: usually a project manager, a business analyst or someone in finance. You don't need any technical knowledge. We follow one example company, Sunrise Infra Projects Pvt Ltd, from an empty system to its first paid request.</p>
     <p class="intro"><strong>Please watch the videos in order.</strong> Each step builds on the one before it.</p>
     <aside class="before" aria-labelledby="before-h">
       <h2 id="before-h">Before you start</h2>
       <ul>
-        <li>You need two things from whoever installed Fervid Budget for you: <strong>the web address</strong> and <strong>the first administrator password</strong>.</li>
+        <li>You need two things from whoever installed DOSA for you: <strong>the web address</strong> and <strong>the first administrator password</strong>.</li>
         <li>Set aside <strong>about an hour</strong>. The setup is eight short videos, three to six minutes each, and you can pause and do each step as you go.</li>
         <li>Tick off each step in the <a href="#checklist">setup checklist</a> at the bottom of this page as you finish it.</li>
       </ul>
@@ -394,13 +395,13 @@ footer { padding: 24px 0 48px; color: var(--muted); font-size: 14px; border-top:
 
   <section id="checklist" aria-labelledby="checklist-h">
     <h2 id="checklist-h">Your setup checklist</h2>
-    <p class="sub">Tick each step once it's done in your own Fervid Budget. Your ticks are kept in this browser, on this computer.</p>
+    <p class="sub">Tick each step once it's done in your own DOSA. Your ticks are kept in this browser, on this computer.</p>
     <p class="progress" id="progress" aria-live="polite"></p>
     <ul class="checklist">__CHECKLIST__
     </ul>
   </section>
 
-  <footer>Fervid Budget &middot; __SERIES__. The example company and people in these videos are made up.</footer>
+  <footer>DOSA &middot; __SERIES__. The example company and people in these videos are made up.</footer>
 </div>
 
 <script id="data" type="application/json">__DATA__</script>

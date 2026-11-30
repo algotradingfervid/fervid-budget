@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { overlayInit, FLASH_BG, type Card, type OverlayState } from './overlay';
-import { titleCard, transitionCard, closingCard } from './cards';
+import { titleCard, transitionCard, closingCard, shownNumber } from './cards';
+import { seriesFor, type SeriesKey } from './story';
 import { REPO, synthesizeAll, type Clip } from './voice';
 
 /**
@@ -44,7 +45,10 @@ export type Scene = {
 };
 
 export type TutorialDef = {
+  /** The file number (01–08 setup, 21–28 using). On screen it is shown as its place in the series. */
   number: number;
+  /** Which series the video belongs to. Default: by number, 1–19 'setup', 21–39 'using'. */
+  series?: SeriesKey;
   slug: string;
   title: string;
   /** One or two sentences for the hub page. */
@@ -220,7 +224,7 @@ export class Tut {
   // ------------------------------------------------------------ structure
 
   private async transition(label: string, title: string, before?: () => Promise<void>) {
-    const n = this.def.number;
+    const n = shownNumber(seriesFor(this.def.number, this.def.series), this.def.number);
     await this.waitUntil(this.lastSpeechEnd + PRE_ROLL);
     const start = this.now();
     await this.overlay({ curtain: transitionCard(n, label, title), caption: null });
@@ -242,8 +246,9 @@ export class Tut {
 
   async run() {
     const d = this.def;
+    const s = seriesFor(d.number, d.series);
     // Sync flash: make-tutorial.py finds it in the video and lines the audio up on it.
-    await this.overlay({ panel: titleCard(d.number, d.title, d.bullets), flash: true, chapter: null, caption: null }, 0, true);
+    await this.overlay({ panel: titleCard(s, d.number, d.title, d.bullets), flash: true, chapter: null, caption: null }, 0, true);
     this.t0 = performance.now();
     this.log.flash.on = 0;
     await this.pause(FLASH);
@@ -258,7 +263,7 @@ export class Tut {
       this.scene = i + 1;
       const label = `Step ${this.scene}`;
       const start = await this.transition(label, scene.title, async () => {
-        await this.overlay({ panel: null, caption: null, chapter: `Video ${d.number} · Step ${this.scene} — ${scene.title}` }, 0, true);
+        await this.overlay({ panel: null, caption: null, chapter: `Video ${shownNumber(s, d.number)} · Step ${this.scene} — ${scene.title}` }, 0, true);
         if (scene.before) await scene.before(this);
       });
       this.log.scenes.push({ n: this.scene, title: scene.title, start });
@@ -274,7 +279,7 @@ export class Tut {
     }
 
     const start = await this.transition('Recap', 'What you did, and what comes next', async () => {
-      await this.overlay({ panel: closingCard(d.number, d.recap, d.next), chapter: null, caption: null }, 0, true);
+      await this.overlay({ panel: closingCard(s, d.number, d.recap, d.next), chapter: null, caption: null }, 0, true);
     });
     this.log.scenes.push({ n: d.scenes.length + 1, title: 'Recap', start });
     await this.speak(d.outro);
@@ -297,6 +302,7 @@ export const runDir = (slug: string) => path.join(REPO, 'output/tutorials/runs',
 export function defineTutorial(def: TutorialDef) {
   test(`${String(def.number).padStart(2, '0')} · ${def.title}`, async ({ browser, baseURL }) => {
     test.setTimeout(20 * 60_000);
+    const series = seriesFor(def.number, def.series); // fails before any paid narration
     const dir = runDir(def.slug);
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
@@ -339,6 +345,7 @@ export function defineTutorial(def: TutorialDef) {
       path.join(dir, 'timeline.json'),
       JSON.stringify(
         {
+          series: series.key, seriesTitle: series.title,
           number: def.number, slug: def.slug, title: def.title, summary: def.summary, bullets: def.bullets,
           recap: def.recap, next: def.next ?? null, sentenceGap: SENTENCE_GAP, beatGap: BEAT_GAP, ...tut.log
         },

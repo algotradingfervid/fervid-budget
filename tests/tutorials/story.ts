@@ -1,6 +1,6 @@
 /**
  * The one story the whole series tells: Sunrise Infra Projects Pvt Ltd, from
- * an empty Fervid Budget to its first paid request. Every video, on camera or
+ * an empty DOSA to its first paid request. Every video, on camera or
  * off (state.ts), uses these names and figures, so the company looks the same
  * from video 1 to video 8. Change a value here, never in a spec.
  *
@@ -10,10 +10,29 @@
  */
 
 export const series = {
-  title: 'Setting up Fervid Budget for a new company',
+  title: 'Setting up DOSA for a new company',
   company: 'Sunrise Infra Projects Pvt Ltd',
   companyShort: 'Sunrise Infra'
 };
+
+/**
+ * The video series. A spec picks one with `series` in defineTutorial; without
+ * it, the number decides: 1–19 setup, 21–39 using. `first` and `count` give
+ * the "Video 1 of 8" numbering on screen (video 21 is shown as video 1).
+ */
+export const allSeries = {
+  setup: { key: 'setup', title: series.title, first: 1, count: 8 },
+  using: { key: 'using', title: 'Using DOSA day to day', first: 21, count: 8 }
+} as const;
+export type SeriesKey = keyof typeof allSeries;
+export type Series = (typeof allSeries)[SeriesKey];
+
+export function seriesFor(n: number, key?: SeriesKey): Series {
+  if (key) return allSeries[key];
+  if (n >= 1 && n <= 19) return allSeries.setup;
+  if (n >= 21 && n <= 39) return allSeries.using;
+  throw new Error(`story: video ${n} is in no series; pass series: 'setup' | 'using'`);
+}
 
 /** The eight videos, in order. `slug` names the output files. */
 export const videos = [
@@ -236,7 +255,7 @@ export const notifications = {
   smtpHost: 'smtp.sunriseinfra.example',
   smtpPort: 587,
   smtpUsername: 'budget@sunriseinfra.example',
-  fromName: 'Sunrise Infra — Fervid Budget',
+  fromName: 'Sunrise Infra — DOSA',
   fromAddress: 'budget@sunriseinfra.example',
   baseUrl: 'https://budget.sunriseinfra.example',
   managementCopy: 'rajesh.iyer@sunriseinfra.example'

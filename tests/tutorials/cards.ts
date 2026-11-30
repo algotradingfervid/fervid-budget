@@ -1,5 +1,5 @@
 import { TRANSITION_BG, type Card } from './overlay';
-import { series } from './story';
+import { series as story, type Series } from './story';
 
 /**
  * The full-screen cards, as HTML strings for the overlay (overlay.ts). Same
@@ -22,23 +22,26 @@ const frame = (inner: string, width = 860) =>
 const eyebrow = (s: string) =>
   `<div style="font-weight:700;font-size:13px;line-height:1;letter-spacing:.14em;text-transform:uppercase;color:${RUST};margin-bottom:14px">${esc(s)}</div>`;
 
+/** A video's number as the viewer sees it: its place in its series (video 21 is 1 of 8). */
+export const shownNumber = (s: Series, n: number) => n - s.first + 1;
+
 /** Opening card: series, video number and title, and what the viewer will learn. */
-export function titleCard(n: number, title: string, bullets: string[]): Card {
+export function titleCard(s: Series, n: number, title: string, bullets: string[]): Card {
   const items = bullets
     .map((b) => `<li style="margin:0 0 10px;padding-left:28px;position:relative"><span style="position:absolute;left:0;top:1px;color:${RUST};font-weight:700">✓</span>${esc(b)}</li>`)
     .join('');
   const html = frame(`
-    ${eyebrow(series.title)}
-    <div style="font-weight:600;font-size:18px;line-height:1.2;color:${MUTED};margin-bottom:6px">Video ${n} of 8</div>
+    ${eyebrow(s.title)}
+    <div style="font-weight:600;font-size:18px;line-height:1.2;color:${MUTED};margin-bottom:6px">Video ${shownNumber(s, n)} of ${s.count}</div>
     <div style="font:700 46px/1.12 ${SERIF};margin-bottom:30px">${esc(title)}</div>
     <div style="height:3px;width:72px;background:${RUST};margin-bottom:26px"></div>
     <div style="font-weight:600;font-size:15px;line-height:1;color:${MUTED};margin-bottom:14px">In this video you will</div>
     <ul style="list-style:none;margin:0;padding:0;font-weight:500;font-size:20px;line-height:1.4">${items}</ul>
-    <div style="margin-top:34px;font-weight:500;font-size:14px;line-height:1;color:${MUTED}">Fervid Budget · ${esc(series.company)}</div>`);
+    <div style="margin-top:34px;font-weight:500;font-size:14px;line-height:1;color:${MUTED}">DOSA · ${esc(story.company)}</div>`);
   return { html, bg: CREAM, shown: true };
 }
 
-/** The card between two scenes. No narration plays while it is up. */
+/** The card between two scenes (n as shown on screen). No narration plays while it is up. */
 export function transitionCard(n: number, label: string, title: string): Card {
   const html = `<div style="text-align:center;color:#fff;font-family:inherit">
     <div style="font-weight:600;font-size:14px;line-height:1;letter-spacing:.16em;text-transform:uppercase;color:#f0a13c;margin-bottom:18px">Video ${n} · ${esc(label)}</div>
@@ -74,16 +77,16 @@ export function listCard(o: { eyebrow: string; heading: string; items: ListItem[
 }
 
 /** Closing card: what was done, and what comes next. */
-export function closingCard(n: number, recap: string[], next?: { n: number; title: string }): Card {
+export function closingCard(s: Series, n: number, recap: string[], next?: { n: number; title: string }): Card {
   const items = recap
     .map((b) => `<li style="margin:0 0 10px;padding-left:28px;position:relative"><span style="position:absolute;left:0;top:1px;color:${RUST};font-weight:700">✓</span>${esc(b)}</li>`)
     .join('');
   const nextLine = next
     ? `<div style="margin-top:30px;padding:16px 20px;border-radius:12px;background:#fff;border:1px solid #e4d9cc;font-weight:600;font-size:19px;line-height:1.35">
-        <span style="color:${RUST}">Next:</span> Video ${next.n} — ${esc(next.title)}</div>`
-    : `<div style="margin-top:30px;font-weight:600;font-size:19px;line-height:1.35;color:${RUST}">That completes the series.</div>`;
+        <span style="color:${RUST}">Next:</span> Video ${shownNumber(s, next.n)} — ${esc(next.title)}</div>`
+    : `<div style="margin-top:30px;font-weight:600;font-size:19px;line-height:1.35;color:${RUST}">That completes the series: ${esc(s.title)}.</div>`;
   const html = frame(`
-    ${eyebrow(`Video ${n} · Recap`)}
+    ${eyebrow(`${s.title} · Video ${shownNumber(s, n)} · Recap`)}
     <div style="font:700 40px/1.15 ${SERIF};margin-bottom:24px">What you did in this video</div>
     <ul style="list-style:none;margin:0;padding:0;font-weight:500;font-size:20px;line-height:1.4">${items}</ul>
     ${nextLine}`);

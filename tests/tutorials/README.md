@@ -1,8 +1,9 @@
-# Tutorial videos: *Setting up Fervid Budget for a new company*
+# Tutorial videos: *Setting up DOSA for a new company* and *Using DOSA day to day*
 
-Eight narrated videos for project managers and business analysts who set up Fervid Budget
-for a new company. They follow one fictional company, **Sunrise Infra Projects Pvt Ltd**, from
-an empty system to its first paid request. This folder holds the shared pipeline and one spec per
+Two series of narrated videos. *Setting up DOSA for a new company* (videos 01–08) is for project
+managers and business analysts who set up DOSA for a new company. *Using DOSA day to day*
+(videos 21–28) is for the people who use it once it is set up. The setup series follows one fictional
+company, **Sunrise Infra Projects Pvt Ltd**, from an empty system to its first paid request. This folder holds the shared pipeline and one spec per
 video; the finished files go to `output/tutorials/videos/`.
 
 | File | What it is |
@@ -35,6 +36,10 @@ video; the finished files go to `output/tutorials/videos/`.
      part of it; the page is left signed in as Priya). Record your on-camera sign-in with
      `admin.password` (video 1 changed it from `firstPassword`).
    - `startUrl` is the page under the title card (default `/login`).
+   - `series: 'setup' | 'using'` puts the video in a series (`allSeries` in `story.ts`). Without it the
+     number decides: 1–19 `setup`, 21–39 `using`. The series title goes on the title card, the recap
+     card and into the video's JSON (`"series"`: the key, `"seriesTitle"`: the title). On screen a
+     video is numbered by its place in its series: video 21 is shown as *Video 1 of 8*.
    - Each scene: `title`, optional `before` (runs under the transition card: navigate, swap cards),
      and `steps` alternating `say('sentence', 'sentence')` and `act(async (t) => …)`.
    - In `act`, use `t.click`, `t.type`, `t.select`, `t.moveTo`, `t.scrollTo`, `t.ring` / `t.unring`,

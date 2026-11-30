@@ -100,6 +100,7 @@ const WORDS: [RegExp, string][] = [
   [/\bPvt Ltd\b/g, 'Private Limited'],
   [/\bFY\b/g, 'financial year'],
   [/\bSIP\b/g, 'S. I. P.'],
+  [/\bDOSA\b/g, 'dosa'], // the product: said as the word (like the food), not spelt out
   [/\b00001\b/g, 'zero zero zero zero one'],
   [/ & /g, ' and '],
   [/\+ New request/g, 'New request'],
