@@ -878,3 +878,7 @@ On `r5/fixes` at db795d5, logs in `.work/bughunt/r5-gate/`:
 **The loop ends here:** five rounds is the maximum. Real findings by round: 33, 45, 37, 24, 20. Page p95 at 40 users: 2,737, 251, 83, 47, 29 ms.
 
 **Production note:** after round 5, the user chose to run the app without email, alongside their email-based approvals, until switch-over. A follow-up change makes the app queue no email while no mail server is set up.
+
+**Re-timed after the close** (150k seed, store level, 5 warm runs; machine load 5–8; details in `.work/retime/`):
+- **Search for a common word** ("requester", 142k trigram matches): median 279–293 ms, against round 4's 0.7–1.1 s for "Invoice"/"PR". "Invoice" now takes 137 ms and "PR" 4 ms. Each of a page's three statements rebuilds the full match list before its LIMIT, so a commoner word could pass 300 ms. A shared match list is the next step if it matters.
+- **Reminder pass** (4,285 due): median 3.7 s, about the same as earlier rounds. 73% of CPU is SQLite locking from many small per-request transactions in `deliver`; grouping them would be the next step. It runs hourly, so this is not urgent.
