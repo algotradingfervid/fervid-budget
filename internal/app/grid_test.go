@@ -25,7 +25,9 @@ func TestRecoverablePaymentStaysOffTheGridAndIsNamedNotSlashed(t *testing.T) {
 	projectID := projectOf(t, s, headID)
 	s.loginAdmin()
 	month := currentMonthForTest()
-	_, budgetPay := s.settleOneRequest(1, headID, 400000, "4000.00", "settled", month+"-02")
+	// Pay on the 1st: the only day of the month that is never after today, so
+	// the no-future-date rule accepts it on every day the test runs.
+	_, budgetPay := s.settleOneRequest(1, headID, 400000, "4000.00", "settled", month+"-01")
 
 	reqID := s.seedHeadlessRecoverable(2, s.accountsR3Raiser(), s.accountsR3Approver(), projectID, 25000000)
 	picker := s.get("/payments/new")
@@ -51,7 +53,7 @@ func TestRecoverablePaymentStaysOffTheGridAndIsNamedNotSlashed(t *testing.T) {
 	}
 
 	form := url.Values{
-		"request_id": {strconvFormat(reqID)}, "paid_on": {month + "-03"}, "amount": {"250000.00"},
+		"request_id": {strconvFormat(reqID)}, "paid_on": {month + "-01"}, "amount": {"250000.00"},
 		"vendor_payee": {"Ridge Metro"}, "settlement": {"settled"}, "reference_no": {"UTR123"},
 	}
 	requireStatus(t, s.postPayment(form), http.StatusSeeOther)
@@ -90,7 +92,8 @@ func TestGridHidesThePaymentsPanelRatherThanClaimingItIsEmpty(t *testing.T) {
 	_, headID := s.seedHead("GridPanel")
 	s.loginAdmin()
 	month := currentMonthForTest()
-	s.settleOneRequest(1, headID, 400000, "4000.00", "settled", month+"-02")
+	// The 1st is never after today, so the payment is accepted on any day.
+	s.settleOneRequest(1, headID, 400000, "4000.00", "settled", month+"-01")
 
 	s.seedProbeUser("gridonly@example.test", "Grid Only", "GridOnlyPass1", "grid-only",
 		[]store.Grant{{Resource: "grid", Action: "view"}}, nil)
