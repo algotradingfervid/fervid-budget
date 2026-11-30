@@ -895,7 +895,7 @@ func TestAdvStatutoryPeriodsInReports(t *testing.T) {
 		}
 	}
 	reg := func(from, to string) []int64 {
-		rows, err := p.s.StatutoryRegister(ctx, from, to, "income_tax", 0, allPayments)
+		rows, err := statrepRows(ctx, p.s, StatutoryRegisterOptions{From: from, To: to, Category: "income_tax", Access: allPayments})
 		if err != nil {
 			t.Fatal(err)
 		}

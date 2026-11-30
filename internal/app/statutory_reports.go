@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"fervidbudget/internal/auth"
@@ -29,12 +30,14 @@ type StatutoryReportView struct {
 	MonthlyURL, ProjectsURL, HeadsURL     string
 
 	// The register. Total, PenaltyTotal and ShownLabel cover every request
-	// that matches the filters; Rows only those the reader's payment access
-	// reaches, and RowNote says why any are held back.
+	// that matches the filters; Rows one page of those the reader's payment
+	// access reaches, and RowNote says why any are held back. PrevURL and
+	// NextURL are the pages either side, "" when there is none.
 	Rows                []statRegisterLine
 	Total, PenaltyTotal int64
-	ShownLabel          string // "4 shown", or "1 of 4 shown"
+	ShownLabel          string // "4 shown", "1 of 4 shown" or "101–200 of 2243 shown"
 	RowNote             string
+	PrevURL, NextURL    string
 	DueMonthLabel       string // "Due in November"
 	DueCount            int
 	DueAmount           int64
@@ -159,13 +162,13 @@ func (a *App) statutoryReport(w http.ResponseWriter, r *http.Request) {
 			a.respondStoreError(w, r, err)
 			return
 		}
-		err = a.fillStatRegister(r, &v)
 		if v.Category != "" {
 			q.Set("category", v.Category)
 		}
 		if v.Status != "" {
 			q.Set("status", v.Status)
 		}
+		err = a.fillStatRegister(r, &v, q)
 	} else {
 		err = a.fillStatComparison(r, &v, r.URL.Query().Get("open"))
 	}
@@ -184,68 +187,72 @@ func (a *App) statutoryReport(w http.ResponseWriter, r *http.Request) {
 	a.render(w, r, "statutory_report", PageData{Title: "Reports", StatutoryReport: &v})
 }
 
-// fillStatRegister loads the register rows for the filters and the tiles,
-// which always cover every live statutory request: due this month, overdue,
-// and paid late and penalties this financial year. The totals and tiles count
-// every request; only the rows the reader's payment access reaches are drawn.
-func (a *App) fillStatRegister(r *http.Request, v *StatutoryReportView) error {
+// statRegisterPageSize is how many register rows one screen shows.
+const statRegisterPageSize = 100
+
+// fillStatRegister loads one page of the register rows for the filters, with
+// links to the pages either side built on q, and the tiles, which always
+// cover every live statutory request: due this month, overdue, and paid late
+// and penalties this financial year. The count, totals and tiles come from
+// SQL over every request; only the rows the reader's payment access reaches
+// are drawn (R5-9).
+func (a *App) fillStatRegister(r *http.Request, v *StatutoryReportView, q url.Values) error {
 	access := a.statPaymentAccess(r)
-	rows, err := a.st.StatutoryRegister(r.Context(), v.From, v.To, v.Category, 0, access)
+	page, err := a.st.StatutoryRegister(r.Context(), store.StatutoryRegisterOptions{From: v.From, To: v.To, Category: v.Category,
+		State: v.Status, Access: access, Limit: statRegisterPageSize, Offset: int(parseID(r.URL.Query().Get("offset")))})
 	if err != nil {
 		return err
 	}
-	matched := 0
-	for _, row := range rows {
-		if v.Status != "" && row.State != v.Status {
-			continue
-		}
-		matched++
-		v.Total += row.Amount
-		v.PenaltyTotal += row.Penalty
-		if row.Listed {
-			v.Rows = append(v.Rows, statRegisterLineOf(row))
-		}
+	for _, row := range page.Rows {
+		v.Rows = append(v.Rows, statRegisterLineOf(row))
 	}
-	v.ShownLabel = fmt.Sprintf("%d shown", len(v.Rows))
-	if len(v.Rows) < matched {
-		v.ShownLabel = fmt.Sprintf("%d of %d shown", len(v.Rows), matched)
+	v.Total, v.PenaltyTotal = page.Amount, page.Penalty
+	shown := fmt.Sprint(len(v.Rows))
+	if page.Offset > 0 || page.Truncated {
+		shown = fmt.Sprintf("%d–%d", page.Offset+1, page.Offset+len(v.Rows))
+	}
+	v.ShownLabel = shown + " shown"
+	if len(v.Rows) < page.Matched {
+		v.ShownLabel = fmt.Sprintf("%s of %d shown", shown, page.Matched)
 	}
 	switch {
 	case !access.View:
 		v.RowNote = statNoPaymentAccess
-	case len(v.Rows) < matched:
+	case page.Listed < page.Matched:
 		v.RowNote = statOutsideScope
+	}
+	pageURL := func(offset int) string {
+		at := url.Values{"view": {"register"}}
+		for k, vals := range q {
+			at[k] = vals
+		}
+		if offset > 0 {
+			at.Set("offset", fmt.Sprint(offset))
+		}
+		return "/reports/statutory?" + at.Encode()
+	}
+	if page.Offset > 0 {
+		v.PrevURL = pageURL(max(page.Offset-statRegisterPageSize, 0))
+	}
+	if page.Truncated {
+		v.NextURL = pageURL(page.Offset + len(page.Rows))
 	}
 
 	// The tiles are aggregates only, so they need no payment access.
-	all, err := a.st.StatutoryRegister(r.Context(), "", "", "", 0, store.PaymentAccess{})
+	now := time.Now()
+	fyStart, _ := statReportDefaultRange(now)
+	tiles, err := a.st.StatutoryTiles(r.Context(), now, fyStart)
 	if err != nil {
 		return err
 	}
-	now := time.Now()
-	month := now.Format("2006-01")
-	fyStart, _ := statReportDefaultRange(now)
 	v.DueMonthLabel = "Due in " + now.Format("January")
-	for _, row := range all {
-		switch {
-		case row.State == "due" && strings.HasPrefix(row.DueOn, month):
-			v.DueCount++
-			v.DueAmount += row.Amount
-		case row.State == "overdue":
-			v.OverdueCount++
-			if v.OverdueFoot == "" {
-				v.OverdueFoot = statCategoryLabel(row) + " · " + statPeriodLabel(row.Period)
-			}
-		}
-		if row.PaidOn >= fyStart {
-			if row.State == "paid_late" {
-				v.LateCount++
-				if v.LateFoot == "" {
-					v.LateFoot = statCategoryLabel(row) + " · " + statPeriodLabel(row.Period)
-				}
-			}
-			v.Penalties += row.Penalty
-		}
+	v.DueCount, v.DueAmount = tiles.DueCount, tiles.DueAmount
+	v.OverdueCount, v.LateCount, v.Penalties = tiles.OverdueCount, tiles.LateCount, tiles.Penalties
+	if tiles.OverdueCount > 0 {
+		v.OverdueFoot = statCategoryLabel(tiles.FirstOverdue) + " · " + statPeriodLabel(tiles.FirstOverdue.Period)
+	}
+	if tiles.LateCount > 0 {
+		v.LateFoot = statCategoryLabel(tiles.FirstLate) + " · " + statPeriodLabel(tiles.FirstLate.Period)
 	}
 	return nil
 }
@@ -398,7 +405,8 @@ func (a *App) statutoryDeductions(w http.ResponseWriter, r *http.Request) {
 // exportStatutoryRegister downloads the register for the page's filters. The
 // export is audited. Every line of it is an individual statutory payment, so
 // it needs payment:view as well as report:export, and holds only the rows the
-// reader's payment data scope reaches (R5).
+// reader's payment data scope reaches (R5). The rows are streamed to the
+// response as they are read (R2-26).
 func (a *App) exportStatutoryRegister(w http.ResponseWriter, r *http.Request) {
 	access := a.statPaymentAccess(r)
 	if !access.View {
@@ -407,27 +415,30 @@ func (a *App) exportStatutoryRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	from, to := statReportRange(r)
 	category, status := r.URL.Query().Get("category"), r.URL.Query().Get("status")
-	rows, err := a.st.StatutoryRegister(r.Context(), from, to, category, 0, access)
-	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
-	}
 	u := auth.CurrentUser(r)
-	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export", EntityType: "report", Summary: "Exported statutory register " + from + " to " + to})
-	cells := make([][]string, 0, len(rows))
-	for _, row := range rows {
-		if !row.Listed || (status != "" && row.State != status) {
-			continue
-		}
-		projects := row.Projects
-		if projects == "" {
-			projects = "Outside budget"
-		}
-		cells = append(cells, []string{csvText(statCategoryLabel(row)), csvText(row.Period), csvText(projects), csvText(row.Authority),
-			csvText(row.DueOn), csvText(row.PaidOn), csvText(row.Reference), csvAmount(row.Amount), csvAmount(row.Penalty), statStates[row.State][0]})
-	}
-	a.sendCSV(w, r, "statutory-register-"+from+"-to-"+to+".csv",
-		[]string{"Category", "Period", "Projects", "Authority", "Due", "Paid", "Reference", "Amount", "Interest & penalty", "Status"}, cells)
+	// Audited once the query has run (its first row, or its end with none),
+	// so an export that failed at the start logs nothing.
+	audit := sync.OnceFunc(func() {
+		a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export", EntityType: "report", Summary: "Exported statutory register " + from + " to " + to})
+	})
+	a.streamCSV(w, r, "statutory-register-"+from+"-to-"+to+".csv",
+		[]string{"Category", "Period", "Projects", "Authority", "Due", "Paid", "Reference", "Amount", "Interest & penalty", "Status"},
+		func(write func([]string) error) error {
+			err := a.st.EachStatutoryRow(r.Context(), store.StatutoryRegisterOptions{From: from, To: to, Category: category, State: status, Access: access},
+				func(row store.StatutoryRow) error {
+					audit()
+					projects := row.Projects
+					if projects == "" {
+						projects = "Outside budget"
+					}
+					return write([]string{csvText(statCategoryLabel(row)), csvText(row.Period), csvText(projects), csvText(row.Authority),
+						csvText(row.DueOn), csvText(row.PaidOn), csvText(row.Reference), csvAmount(row.Amount), csvAmount(row.Penalty), statStates[row.State][0]})
+				})
+			if err == nil {
+				audit()
+			}
+			return err
+		})
 }
 
 // exportStatutoryComparison downloads the TDS/TCS comparison for the range.
@@ -477,7 +488,8 @@ func (a *App) exportStatutoryDeductions(w http.ResponseWriter, r *http.Request) 
 	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export", EntityType: "report", Summary: "Exported " + strings.ToUpper(kind) + " deduction lines for " + period})
 	cells := make([][]string, 0, len(lines))
 	for _, l := range lines {
-		cells = append(cells, []string{l.PaidOn, l.Vendor, l.Section, l.Rate, l.Project, l.Number, fmt.Sprint(l.PaymentID), csvAmount(l.Amount)})
+		cells = append(cells, []string{csvText(l.PaidOn), csvText(l.Vendor), csvText(l.Section), csvText(l.Rate), csvText(l.Project), csvText(l.Number),
+			fmt.Sprint(l.PaymentID), csvAmount(l.Amount)})
 	}
 	a.sendCSV(w, r, kind+"-deductions-"+period+".csv",
 		[]string{"Paid on", "Vendor", "Section", "Rate (%)", "Project", "Request", "Payment", "Deducted"}, cells)
