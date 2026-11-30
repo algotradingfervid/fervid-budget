@@ -258,10 +258,7 @@ func (s *Store) ListNotificationsPage(ctx context.Context, f NotificationFilter)
 		limit = defaultNotificationLimit
 	}
 	page.Limit = limit
-	page.Offset = max(f.Offset, 0)
-	if page.Total > 0 && page.Offset >= page.Total {
-		page.Offset = (page.Total - 1) / limit * limit
-	}
+	page.Offset = PageOffset(f.Offset, page.Total, limit)
 
 	// CURRENT_TIMESTAMP is second-resolution, so a burst written in one request
 	// shares a timestamp; id is the tie-break that keeps the order stable.

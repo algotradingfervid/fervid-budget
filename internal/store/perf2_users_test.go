@@ -21,7 +21,7 @@ func TestPerf2ListUsersPagePagesAndCountsTheWholeFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, total, err := s.ListUsersPage(ctx, UserListOptions{Limit: 3})
+	page, total, _, err := s.ListUsersPage(ctx, UserListOptions{Limit: 3})
 	if err != nil || total != all || len(page) != 3 {
 		t.Fatalf("unfiltered: %d rows of %d, %v; want 3 of %d", len(page), total, err, all)
 	}
@@ -33,11 +33,11 @@ func TestPerf2ListUsersPagePagesAndCountsTheWholeFilter(t *testing.T) {
 	}{
 		{UserListOptions{Query: "PAGE USER", Limit: 3}, 7, "Page User 0", 3},             // name, any case
 		{UserListOptions{Query: "perf2-page", Limit: 3, Offset: 6}, 7, "Page User 6", 1}, // email, last page
-		{UserListOptions{Query: "page user", Limit: 3, Offset: 9}, 7, "", 0},             // past the end
+		{UserListOptions{Query: "page user", Limit: 3, Offset: 9}, 7, "Page User 6", 1},  // past the end: the last page (R5-7)
 		{UserListOptions{Query: "%"}, 1, "Fifty%Off", 1},                                 // a literal %
 		{UserListOptions{Query: "nobody"}, 0, "", 0},
 	} {
-		page, total, err := s.ListUsersPage(ctx, c.opt)
+		page, total, _, err := s.ListUsersPage(ctx, c.opt)
 		if err != nil || total != c.total || len(page) != c.rows || (c.rows > 0 && page[0].Name != c.first) {
 			t.Errorf("%+v: %d rows of %d (%v), %v; want %d of %d starting %q", c.opt, len(page), total, page, err, c.rows, c.total, c.first)
 		}

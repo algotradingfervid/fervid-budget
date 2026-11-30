@@ -61,8 +61,8 @@ func (a *App) vendorsList(w http.ResponseWriter, r *http.Request) {
 		VendorStats:      stats,
 		VendorCategories: categories,
 		VendorTotals:     totals,
-		Page: store.RequestPage{Offset: opt.Offset, Limit: opt.Limit, Total: totals.Count,
-			Truncated: opt.Offset+len(vendors) < totals.Count},
+		Page: store.RequestPage{Offset: totals.Offset, Limit: opt.Limit, Total: totals.Count,
+			Truncated: totals.Offset+len(vendors) < totals.Count},
 		Query:          opt.Query,
 		Status:         opt.Status,
 		VendorType:     opt.VendorType,
@@ -480,6 +480,14 @@ func (a *App) vendorRelated(w http.ResponseWriter, r *http.Request) {
 		// The same matching and payment rules as the list's "Paid this
 		// year" (R1-11, R4-10).
 		data.Payments, err = a.st.VendorPayments(r.Context(), v, perms.Scope("payment"), perms.Scope("request"), u.ID, 51, offset)
+		if err == nil && len(data.Payments) == 0 && offset > 0 {
+			// Past the end: count the tab and read its last page (R5-7).
+			var n int
+			if n, err = a.st.VendorPaymentCount(r.Context(), v, perms.Scope("payment"), perms.Scope("request"), u.ID); err == nil {
+				data.Page.Offset = store.PageOffset(offset, n, 50)
+				data.Payments, err = a.st.VendorPayments(r.Context(), v, perms.Scope("payment"), perms.Scope("request"), u.ID, 51, data.Page.Offset)
+			}
+		}
 		if len(data.Payments) > 50 {
 			data.Page.Truncated = true
 			data.Payments = data.Payments[:50]

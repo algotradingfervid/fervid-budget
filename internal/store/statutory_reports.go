@@ -186,11 +186,7 @@ func (s *Store) StatutoryRegister(ctx context.Context, opts StatutoryRegisterOpt
 	if err := s.db.QueryRowContext(ctx, q, args...).Scan(&page.Matched, &page.Listed, &page.Amount, &page.Penalty); err != nil {
 		return page, err
 	}
-	if opts.Limit <= 0 || page.Listed == 0 {
-		opts.Offset = 0
-	} else if opts.Offset >= page.Listed {
-		opts.Offset = (page.Listed - 1) / opts.Limit * opts.Limit
-	}
+	opts.Offset = PageOffset(opts.Offset, page.Listed, opts.Limit)
 	page.Offset = opts.Offset
 	err := s.statutoryRows(ctx, opts, today, func(batch []StatutoryRow) error {
 		page.Rows = append(page.Rows, batch...)

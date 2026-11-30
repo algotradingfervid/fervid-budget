@@ -288,8 +288,12 @@ func (s *Store) ListVendors(ctx context.Context, opt VendorListOptions, perms Pe
 // VendorListPage is ListVendors' page and VendorListTotals' footer from one
 // statement, so the year's payments are totalled once per view (PERF-06).
 // Each row carries the footer as window totals over the whole filter; a page
-// past the end has no row to carry them, so they are counted separately.
+// past the end has no row to carry them, so they are counted separately, and
+// the last page is read instead.
 func (s *Store) VendorListPage(ctx context.Context, opt VendorListOptions, perms PermissionSet) ([]Vendor, VendorListTotals, error) {
+	if opt.Limit <= 0 {
+		opt.Limit = vendorListDefaultLimit
+	}
 	withBank := canSeeBank(perms)
 	totals := VendorListTotals{}
 	totals.PaidVisible, totals.RequestsVisible = canSeeVendorTotals(perms)
@@ -317,7 +321,13 @@ func (s *Store) VendorListPage(ctx context.Context, opt VendorListOptions, perms
 	}
 	if len(out) == 0 && opt.Offset > 0 {
 		totals, err = s.vendorListTotals(ctx, opt, perms, inCategory)
+		// Past the end: read the last page instead (R5-7).
+		if last := PageOffset(opt.Offset, totals.Count, opt.Limit); err == nil && last < opt.Offset {
+			opt.Offset = last
+			return s.VendorListPage(ctx, opt, perms)
+		}
 	}
+	totals.Offset = max(opt.Offset, 0)
 	return out, totals, err
 }
 
@@ -336,6 +346,9 @@ func canSeeVendorTotals(perms PermissionSet) (paid, requests bool) {
 // rather than one page. A total the reader may not see is zero and marked not
 // visible, as on each row.
 type VendorListTotals struct {
+	// Offset is where the page of rows starts: the offset asked for, or the
+	// last page's when that was past the end (R5-7).
+	Offset          int
 	Count           int
 	PaidThisYear    int64
 	OpenRequests    int
@@ -365,13 +378,16 @@ func (s *Store) vendorListTotals(ctx context.Context, opt VendorListOptions, per
 	return out, err
 }
 
+// vendorListDefaultLimit is the page size of a vendor list read with no Limit.
+const vendorListDefaultLimit = 300
+
 // vendorListQuery builds VendorListPage's SQL and its arguments: the filter,
 // in name order, one page of it, each row followed by the count, paid and
 // open-request totals of the whole filter. inCategory is vendorsInCategory's
 // answer for opt.Category.
 func vendorListQuery(opt VendorListOptions, perms PermissionSet, inCategory []int64) (string, []any) {
 	if opt.Limit <= 0 {
-		opt.Limit = 300
+		opt.Limit = vendorListDefaultLimit
 	}
 	query, args := vendorListFilter(opt, perms, inCategory)
 	return `SELECT *, COUNT(*) OVER (), SUM(paid_this_year) OVER (), SUM(open_requests) OVER () FROM (` + query + `)
@@ -1043,10 +1059,7 @@ func escapeLike(q string) string {
 // ruling R3-6 (paymentRuleSQL): the payment data scope and, for a payment
 // against a request, the request data scope.
 func (s *Store) VendorPayments(ctx context.Context, v Vendor, scope, requestScope string, viewerID int64, limit, offset int) ([]Payment, error) {
-	where := `(py.vendor_id = ? OR (py.vendor_id IS NULL AND ` + paymentPayeeKey + ` = ` + vendorNameKey("?") + `))`
-	inScope, scopeArgs := paymentRuleSQL("py", scope, requestScope, viewerID)
-	where += ` AND ` + inScope
-	args := append([]any{v.ID, v.Name}, scopeArgs...)
+	where, args := vendorPaymentsWhere(v, scope, requestScope, viewerID)
 	args = append(args, limit, max(offset, 0))
 	rows, err := s.db.QueryContext(ctx, paymentSelect+` WHERE `+where+` ORDER BY py.paid_on DESC, py.created_at DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
@@ -1062,4 +1075,23 @@ func (s *Store) VendorPayments(ctx context.Context, v Vendor, scope, requestScop
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// VendorPaymentCount counts every payment VendorPayments lists for v, ignoring
+// limit and offset. The tab reads it only for an offset past the end, to find
+// the last page (R5-7).
+func (s *Store) VendorPaymentCount(ctx context.Context, v Vendor, scope, requestScope string, viewerID int64) (int, error) {
+	where, args := vendorPaymentsWhere(v, scope, requestScope, viewerID)
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) `+paymentFrom+` WHERE `+where, args...).Scan(&n)
+	return n, err
+}
+
+// vendorPaymentsWhere is the predicate over payments py of what vendor v's
+// Payments tab lists, and its arguments: v's payments by the shared payee
+// rule, within the payment rule (paymentRuleSQL).
+func vendorPaymentsWhere(v Vendor, scope, requestScope string, viewerID int64) (string, []any) {
+	where := `(py.vendor_id = ? OR (py.vendor_id IS NULL AND ` + paymentPayeeKey + ` = ` + vendorNameKey("?") + `))`
+	inScope, scopeArgs := paymentRuleSQL("py", scope, requestScope, viewerID)
+	return where + ` AND ` + inScope, append([]any{v.ID, v.Name}, scopeArgs...)
 }

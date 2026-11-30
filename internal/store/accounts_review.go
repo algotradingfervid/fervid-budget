@@ -495,6 +495,7 @@ func (s *Store) AccountsReviewList(ctx context.Context, opts AccountsReviewOptio
 		return out, err
 	}
 	out.PartPaid = partPaid == 1
+	out.Offset = PageOffset(out.Offset, out.Total, out.Limit) // past the end: the last page (R5-7)
 	// The wait runs from the approval, or from submission for a verbal one.
 	var approvedAt, submittedAt sql.NullTime
 	err := s.db.QueryRowContext(ctx, `SELECT r.number, r.approved_at, r.submitted_at`+from+where+

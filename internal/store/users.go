@@ -556,33 +556,34 @@ type UserListOptions struct {
 }
 
 // ListUsersPage returns one page of the users opt matches, ordered by name,
-// and how many users match in all, counted over the whole filter (PERF-08).
-func (s *Store) ListUsersPage(ctx context.Context, opt UserListOptions) ([]User, int, error) {
+// how many users match in all, counted over the whole filter (PERF-08), and
+// the offset the page starts at: the last page's when opt.Offset is past the
+// end (R5-7).
+func (s *Store) ListUsersPage(ctx context.Context, opt UserListOptions) (users []User, total, offset int, err error) {
 	where, args := ``, []any{}
 	if q := escapeLike(opt.Query); q != "" {
 		where = ` WHERE name LIKE ? ESCAPE '\' OR email LIKE ? ESCAPE '\'`
 		args = append(args, "%"+q+"%", "%"+q+"%")
 	}
-	var total int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`+where, args...).Scan(&total); err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	if opt.Limit <= 0 {
 		opt.Limit = 100
 	}
+	offset = PageOffset(opt.Offset, total, opt.Limit)
 	rows, err := s.db.QueryContext(ctx, `SELECT id,email,name,password_hash,role,active,created_at,updated_at,default_approver_id,session_version
-		FROM users`+where+` ORDER BY name, id LIMIT ? OFFSET ?`, append(args, opt.Limit, max(opt.Offset, 0))...)
+		FROM users`+where+` ORDER BY name, id LIMIT ? OFFSET ?`, append(args, opt.Limit, offset)...)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	defer rows.Close()
-	var out []User
 	for rows.Next() {
 		u, err := scanUser(rows)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, 0, err
 		}
-		out = append(out, u)
+		users = append(users, u)
 	}
-	return out, total, rows.Err()
+	return users, total, offset, rows.Err()
 }

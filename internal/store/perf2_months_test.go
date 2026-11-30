@@ -30,7 +30,7 @@ func TestPerf2MonthPlansPageMatchesGridAndOldMonths(t *testing.T) {
 	}
 	var listed []string
 	for offset := 0; offset < len(want); offset += MonthPlanPageSize {
-		plans, total, err := s.ListMonthPlans(ctx, offset)
+		plans, total, _, err := s.ListMonthPlans(ctx, offset)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,9 +51,11 @@ func TestPerf2MonthPlansPageMatchesGridAndOldMonths(t *testing.T) {
 	if strings.Join(listed, " ") != strings.Join(want, " ") {
 		t.Fatalf("pages list\n%v\nwant\n%v", listed, want)
 	}
-	// Past the end: no plans, the total still right.
-	if plans, total, err := s.ListMonthPlans(ctx, len(want)); err != nil || len(plans) != 0 || total != len(want) {
-		t.Fatalf("past the end: %d plans, total %d, %v", len(plans), total, err)
+	// Past the end: the last page (ruling R5-7), the total still right.
+	lastPage := (len(want) - 1) / MonthPlanPageSize * MonthPlanPageSize
+	if plans, total, _, err := s.ListMonthPlans(ctx, len(want)); err != nil || len(plans) != len(want)-lastPage || total != len(want) ||
+		plans[0].Month != want[lastPage] {
+		t.Fatalf("past the end: %d plans, total %d, %v; want the last page's %d from %s", len(plans), total, err, len(want)-lastPage, want[lastPage])
 	}
 }
 

@@ -332,7 +332,7 @@ func TestR2DeactPlannedMonths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plans, _, err := s.ListMonthPlans(ctx, 0)
+	plans, _, _, err := s.ListMonthPlans(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

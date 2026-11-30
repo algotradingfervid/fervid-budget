@@ -320,29 +320,31 @@ const openMonthsCountSQL = `SELECT COUNT(*) FROM budget_months bm LEFT JOIN mont
 // count are the ones Grid shows for the month, worked out in one grouped query
 // from the same spend rule (spendRowsSQL) and the same row rule (gridRowRule),
 // over the page's months only, so a view's cost does not grow with all of
-// history (PERF-07). LockOnly marks a month listed by its lock alone.
-func (s *Store) ListMonthPlans(ctx context.Context, offset int) ([]MonthPlan, int, error) {
+// history (PERF-07). LockOnly marks a month listed by its lock alone. It also
+// returns the offset the page starts at: the last page's when offset is past
+// the end (R5-7).
+func (s *Store) ListMonthPlans(ctx context.Context, offset int) ([]MonthPlan, int, int, error) {
 	var months []string
 	rows, err := s.db.QueryContext(ctx, plannedMonthsSQL+`
 		SELECT month FROM planned UNION SELECT month FROM month_locks ORDER BY 1 DESC`)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	for rows.Next() {
 		var m string
 		if err := rows.Scan(&m); err != nil {
 			rows.Close()
-			return nil, 0, err
+			return nil, 0, 0, err
 		}
 		months = append(months, m)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
-	offset = max(offset, 0)
+	offset = PageOffset(offset, len(months), MonthPlanPageSize) // past the end: the last page (R5-7)
 	if offset >= len(months) {
-		return nil, len(months), nil
+		return nil, len(months), offset, nil
 	}
 	page := months[offset:min(offset+MonthPlanPageSize, len(months))]
 	// The page is a run of consecutive listed months, so it is every listed
@@ -351,7 +353,7 @@ func (s *Store) ListMonthPlans(ctx context.Context, offset int) ([]MonthPlan, in
 	from, _ := monthBounds(first)
 	_, to := monthBounds(last)
 	plans, err := s.monthPlans(ctx, first, last, from, to)
-	return plans, len(months), err
+	return plans, len(months), offset, err
 }
 
 // monthPlansSQL is monthPlans' query. Its arguments are the payment range
