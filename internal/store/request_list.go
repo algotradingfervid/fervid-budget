@@ -37,10 +37,26 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 	var where []string
 	var args []any
 	scopeSQL, scopeArgs := requestScopeSQL("r", opts.Scope, opts.ViewerID)
+	// toRecord is the approver's "To approve" filter. OrApprovalToRecord
+	// without RoutedToViewer keeps its wider meaning (any approver's verbal
+	// pay-outs still to record) and its plain OR below.
+	toRecord := len(opts.Statuses) > 0 && opts.OrApprovalToRecord && opts.RoutedToViewer
+	if toRecord || (len(opts.Statuses) == 0 && opts.Bucket == "needs-me") {
+		// The "To approve" filter and the Needs me tab name the viewer in
+		// each of their branches, so each branch reads its own narrow index
+		// (PERF-02). The unary + here (and on the approver below) keeps
+		// SQLite from walking every request routed to or raised by the viewer
+		// through the scope's index instead.
+		scopeSQL = `+(` + scopeSQL + `)`
+	}
 	where = append(where, scopeSQL)
 	args = append(args, scopeArgs...)
 	if opts.RoutedToViewer {
-		where = append(where, `r.manager_id=?`)
+		if toRecord {
+			where = append(where, `+r.manager_id=?`)
+		} else {
+			where = append(where, `r.manager_id=?`)
+		}
 		args = append(args, opts.ViewerID)
 	}
 	if opts.HeldByViewer {
@@ -54,6 +70,16 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 		return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 	}
 	switch {
+	case toRecord:
+		// The viewer's requests in Statuses, off idx_requests_manager, or
+		// their verbal pay-outs still to record (approvalToRecordSQL).
+		approvalToRecord, recordArgs := approvalToRecordSQL(opts.ViewerID)
+		where = append(where, `((r.manager_id=? AND r.status IN (`+placeholders(len(opts.Statuses))+`)) OR `+approvalToRecord+`)`)
+		args = append(args, opts.ViewerID)
+		for _, st := range opts.Statuses {
+			args = append(args, st)
+		}
+		args = append(args, recordArgs...)
 	case len(opts.Statuses) > 0 && opts.OrApprovalToRecord:
 		where = append(where, `(r.status IN (`+placeholders(len(opts.Statuses))+`) OR (r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'))`)
 		for _, st := range opts.Statuses {
@@ -168,21 +194,34 @@ const (
 )
 
 // needsMeSQL is the "Needs me" tab's predicate: requests where the viewer owes
-// the next action. That is their own returned requests; requests they must
-// decide as approver (including partial reviews); and partial reviews they
-// hold as the accountant while a concern is waiting for their answer.
+// the next action, which are exactly the rows whose waiting line tells them
+// "Waiting on you" (waitingOn in internal/app, ruling R5-8).
 func needsMeSQL(viewerID int64) (string, []any) {
 	// Their own returned requests, and their own requests on hold until they
 	// answer Accounts; requests they must decide as approver (including
-	// partial reviews); partial reviews they hold as the accountant while a
-	// concern waits for their answer; and verbal pay-outs waiting for them to
-	// record their approval.
+	// partial reviews); reservations they hold, taken or assigned, and not on
+	// hold; partial reviews they hold as the accountant while a concern waits
+	// for their answer; and verbal pay-outs waiting for them to record their
+	// approval.
+	approvalToRecord, recordArgs := approvalToRecordSQL(viewerID)
 	return `((r.requester_id=? AND r.status='returned')
  OR (r.requester_id=? AND ` + heldSQL + ` AND NOT ` + holdAnsweredSQL + `)
  OR (r.manager_id=? AND r.status IN ('pending','cancellation_requested','partial_review'))
+ OR (r.processing_by=? AND r.status='processing' AND r.on_hold=0)
  OR (r.processing_by=? AND r.status='partial_review' AND r.concern_open=1)
- OR (r.manager_id=? AND r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'))`,
-		[]any{viewerID, viewerID, viewerID, viewerID, viewerID}
+ OR ` + approvalToRecord + `)`,
+		append([]any{viewerID, viewerID, viewerID, viewerID, viewerID}, recordArgs...)
+}
+
+// approvalToRecordSQL is the requests routed to approver whose money went out
+// on a verbal approval they have not yet recorded (Request.ApprovalToRecord).
+// They sit in any status, including completed, so the approver's status index
+// cannot narrow them; the subquery reads them off the partial index
+// idx_requests_approval_to_record, which holds only these rows, rather than
+// every request ever routed to the approver (PERF-02, ruling R5-8).
+func approvalToRecordSQL(approver int64) (string, []any) {
+	return `r.id IN (SELECT a.id FROM payment_requests a WHERE a.manager_id=? AND a.paid_on_verbal=1 AND a.approval_recorded_at IS NULL AND a.status<>'cancelled')`,
+		[]any{approver}
 }
 
 // statusFilterSQL is the predicate keeping requests in one of statuses, with

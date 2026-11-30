@@ -124,6 +124,9 @@ type migration struct {
 //	    idx_audit_entity, its prefix (R4 PERF-04)
 //	v48 the "balance kept payable" notification rule, to the requester and
 //	    the Accounts group (R4 USR-10)
+//	v52 partial index payment_requests(manager_id) over verbal pay-outs whose
+//	    approval is not yet recorded, so the Approvals "To approve" count
+//	    reads those few rows, not the approver's whole history (R5 PERF-02)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -474,6 +477,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 45, Name: "notification_tidy", Up: upNotificationTidy},
 	{Version: 47, Name: "audit_filter_index", Up: upAuditFilterIndex},
 	{Version: 48, Name: "balance_payable_notification", Up: upBalancePayableNotification},
+	{Version: 52, Name: "approval_to_record_index", Up: upApprovalToRecordIndex},
 }
 
 // upCleanRequestPayees is migration v42 (R3-15), safe to re-run. New requests
@@ -571,6 +575,16 @@ END;`)
 // cannot use it.
 func upRequestsPaidOrderIndex(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_paid_order ON payment_requests(approved_at, id) WHERE status IN ('completed','completed_partial')`)
+	return err
+}
+
+// upApprovalToRecordIndex is migration v52 (R5 PERF-02), safe to re-run. The
+// index holds only requests paid on a verbal approval still to be recorded, so
+// only a query whose WHERE states that same condition can use it
+// (approvalToRecordSQL); no other query on the table can change plan.
+func upApprovalToRecordIndex(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_approval_to_record ON payment_requests(manager_id)
+		WHERE paid_on_verbal=1 AND approval_recorded_at IS NULL`)
 	return err
 }
 

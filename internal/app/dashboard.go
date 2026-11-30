@@ -123,6 +123,26 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if perms.Can("payment", "process") {
+		// A held request the requester has answered waits on Accounts to read
+		// the reply before it can be paid (USR-03). The count and rows are the
+		// hold tab's query narrowed to the answered holds, whose number the
+		// tab's own tile shows as "N replied".
+		replies, err := a.st.LinkablePaymentRequests(r.Context(), store.LinkableOptions{
+			Scope: scope, ViewerID: u.ID, Status: "hold", HoldReplied: true, NoCounts: true, Limit: dashboardRows,
+		})
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		counts["replies"] = replies.Total
+		if replies.Total > 0 {
+			areas = append(areas, WorkArea{Key: "replies", Icon: "↩", Title: "Replies to read", Count: replies.Total,
+				Requests: append(replies.Available, replies.Unavailable...),
+				FootText: "Open the holds →", FootHref: "/accounts-queue?tab=hold"})
+		}
+	}
+
 	if perms.Can("accounts_review", "approve") {
 		// What waits for the Accounts Manager (CR-03/05): the review list's
 		// own first rows and count, which the nav badge equals.
