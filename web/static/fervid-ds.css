@@ -4682,9 +4682,10 @@ td .net-big ~ .btn { margin-top: 6px; font-family: var(--font-ui); }
 /* A queue card's note from the Accounts Manager. */
 .req-card .rc-note { color: var(--ink-2); }
 
-/* Setup videos (/help/tutorials). Each player is a section shown only while
+/* Help videos (/help/tutorials). Each player is a section shown only while
    the address names it (#01), so the page works without JavaScript. */
 .tutorials { display: grid; gap: 18px; padding-bottom: 24px; }
+.tut-intro { margin-bottom: 14px; }
 .tut-intro p { margin: 0; line-height: 1.6; }
 .tut-intro p + p { margin-top: 8px; }
 .tut-player:not(:target) { display: none; }

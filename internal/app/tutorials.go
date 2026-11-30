@@ -1,11 +1,16 @@
 package app
 
-// The Setup videos page (/help/tutorials) and its media. The videos live in a
+// The Help videos page (/help/tutorials) and its media. The videos live in a
 // folder on disk (FERVID_TUTORIALS_DIR), never in the binary or in git:
 // scripts/ops/sync-tutorials.sh copies them to the server. Each video is four
 // files sharing one name, NN-slug: the .mp4, its .vtt captions, a .jpg poster
 // and a .json with its title, summary, bullets, recap, duration and chapters.
 // Any signed-in user may watch them; no permission is needed.
+//
+// The page shows two series (tutorialSeriesOf): "Using DOSA day to day"
+// (videos 21-39) and "Setting up DOSA for a new company" (01-19). A .json
+// may name its series ("series": "using" or "setup"); without one, the
+// number decides, and 20 or 40 and above count as setup.
 
 import (
 	"cmp"
@@ -61,6 +66,27 @@ const tutorialMaxSeconds = 24 * 60 * 60
 // slow line, or one paused while the browser is still reading it.
 const tutorialMediaDeadline = 30 * time.Minute
 
+// tutorialSeriesList is the page's series, in the order shown.
+var tutorialSeriesList = []struct{ Key, Title string }{
+	{"using", "Using DOSA day to day"},
+	{"setup", "Setting up DOSA for a new company"},
+}
+
+// tutorialSeriesOf is the series a video belongs to: the one its .json
+// names, else "using" for 21-39 and "setup" for every other number. Only
+// "using" and "setup" name a series. Any other value counts as none: the
+// videos made before the two series carry a free-text title there
+// ("Setting up Fervid Budget for a new company").
+func tutorialSeriesOf(n int, declared string) string {
+	switch {
+	case declared == "using" || declared == "setup":
+		return declared
+	case n >= 21 && n <= 39:
+		return "using"
+	}
+	return "setup"
+}
+
 // tutorialChecklist is the setup checklist under the videos: what the viewer
 // does in their own Fervid Budget after each video, by video number. It
 // follows tests/tutorials/make-hub.py.
@@ -84,11 +110,21 @@ var tutorialChecklist = map[int][]string{
 		"Pay it, and see it counted against the budget"},
 }
 
+// TutorialSeries is one series of videos, in file-name order.
+type TutorialSeries struct {
+	Key, Title string
+	Videos     []Tutorial
+}
+
 // Tutorial is one video as the page shows it.
 type Tutorial struct {
 	// ID is the two-digit number ("01"), also the page anchor (#01).
-	ID                      string
-	N                       int
+	ID string
+	N  int
+	// Series is "using" or "setup"; Pos is the video's place in it (from 1)
+	// and Of the number of videos in it, as shown ("Video 2 of 5").
+	Series                  string
+	Pos, Of                 int
 	Title, Summary          string
 	DurationText            string
 	Bullets, Recap          []string
@@ -109,15 +145,17 @@ type TutorialChapter struct {
 // remembered ticks.
 type TutorialCheck struct{ Key, Text string }
 
-// TutorialLink is the previous or next video.
+// TutorialLink is the previous or next video in the same series; Pos is
+// its place in that series.
 type TutorialLink struct {
 	ID, Title string
-	N         int
+	Pos       int
 }
 
 // tutorialDetails is the part of a video's .json the page reads.
 type tutorialDetails struct {
 	Title    string                   `json:"title"`
+	Series   string                   `json:"series"`
 	Summary  string                   `json:"summary"`
 	Bullets  []string                 `json:"bullets"`
 	Recap    []string                 `json:"recap"`
@@ -131,20 +169,20 @@ type tutorialDetailsChapter struct {
 	Start float64 `json:"start"`
 }
 
-// tutorialsPage lists the setup videos. A missing or empty folder shows an
+// tutorialsPage lists the help videos by series. A missing or empty folder shows an
 // empty state; a folder that cannot be read for any other reason is refused.
 func (a *App) tutorialsPage(w http.ResponseWriter, r *http.Request) {
-	videos, err := a.loadTutorials(r)
+	series, err := a.loadTutorials(r)
 	if err != nil {
-		a.respondError(w, r, http.StatusInternalServerError, "The setup videos could not be read.", err)
+		a.respondError(w, r, http.StatusInternalServerError, "The help videos could not be read.", err)
 		return
 	}
-	a.render(w, r, "tutorials", PageData{Title: "Setup videos", Tutorials: videos})
+	a.render(w, r, "tutorials", PageData{Title: "Help videos", Tutorials: series})
 }
 
 // warnIfTutorialsDirUnusable logs, at start-up, a tutorials folder that
 // FERVID_TUTORIALS_DIR names but that is missing or unreadable: the page then
-// shows only "No setup videos yet", with nothing to say the setting is wrong.
+// shows only "No help videos yet", with nothing to say the setting is wrong.
 // The default folder (variable unset) is not warned about: a server with no
 // videos is normal.
 func (a *App) warnIfTutorialsDirUnusable() {
@@ -165,15 +203,17 @@ func (a *App) warnIfTutorialsDirUnusable() {
 		root.Close()
 	}
 	if err != nil {
-		a.log.Warn("setup videos folder cannot be read, so the Setup videos page will show none",
+		a.log.Warn("setup videos folder cannot be read, so the Help videos page will show none",
 			"FERVID_TUTORIALS_DIR", dir, "error", err)
 	}
 }
 
 // loadTutorials reads the details of every video in the tutorials folder,
-// sorted by file name. A details file that cannot be read or parsed, or whose
-// .mp4 is missing, is skipped and logged.
-func (a *App) loadTutorials(r *http.Request) ([]Tutorial, error) {
+// sorted by file name, and groups them into the series that have videos, in
+// tutorialSeriesList order. Previous and next stay within a series. A
+// details file that cannot be read or parsed, or whose .mp4 is missing, is
+// skipped and logged.
+func (a *App) loadTutorials(r *http.Request) ([]TutorialSeries, error) {
 	if a.cfg.TutorialsDir == "" {
 		return nil, nil
 	}
@@ -226,15 +266,31 @@ func (a *App) loadTutorials(r *http.Request) ([]Tutorial, error) {
 		seen[video.ID] = true
 		videos = append(videos, video)
 	}
-	for i := range videos {
-		if i > 0 {
-			videos[i].Prev = &TutorialLink{ID: videos[i-1].ID, N: videos[i-1].N, Title: videos[i-1].Title}
+	var series []TutorialSeries
+	for _, s := range tutorialSeriesList {
+		group := TutorialSeries{Key: s.Key, Title: s.Title}
+		for _, video := range videos {
+			if video.Series == s.Key {
+				group.Videos = append(group.Videos, video)
+			}
 		}
-		if i+1 < len(videos) {
-			videos[i].Next = &TutorialLink{ID: videos[i+1].ID, N: videos[i+1].N, Title: videos[i+1].Title}
+		list := group.Videos
+		for i := range list {
+			list[i].Pos, list[i].Of = i+1, len(list)
+		}
+		for i := range list {
+			if i > 0 {
+				list[i].Prev = &TutorialLink{ID: list[i-1].ID, Pos: list[i-1].Pos, Title: list[i-1].Title}
+			}
+			if i+1 < len(list) {
+				list[i].Next = &TutorialLink{ID: list[i+1].ID, Pos: list[i+1].Pos, Title: list[i+1].Title}
+			}
+		}
+		if len(list) > 0 {
+			series = append(series, group)
 		}
 	}
-	return videos, nil
+	return series, nil
 }
 
 // readTutorial reads and checks one details file (name matches
@@ -258,11 +314,12 @@ func readTutorial(root *os.Root, name string) (Tutorial, error) {
 	if title == "" {
 		return Tutorial{}, errors.New("it has no title")
 	}
+	series := tutorialSeriesOf(n, details.Series)
 	if !isRegularFile(root, stem+".mp4") {
 		return Tutorial{}, errors.New("its .mp4 is missing")
 	}
 	video := Tutorial{
-		ID: id, N: n, Title: title, Summary: store.CleanLine(details.Summary),
+		ID: id, N: n, Series: series, Title: title, Summary: store.CleanLine(details.Summary),
 		Bullets: capList(details.Bullets), Recap: capList(details.Recap),
 		Video: tutorialMediaURL(stem + ".mp4"),
 	}
