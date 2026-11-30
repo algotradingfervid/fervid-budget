@@ -129,7 +129,7 @@ func TestTutorialsPageListsVideosAndChapters(t *testing.T) {
 	requireStatus(t, resp, http.StatusOK)
 	body := responseBody(t, resp)
 	mustContain(t, "setup videos page", body,
-		"<h1>Setup videos</h1>",
+		"<h1>Help videos</h1>",
 		"Welcome and first sign-in", "Company rules",
 		"How the first administrator signs in.",
 		"Introduction", "The home screen", "Request numbering",
@@ -144,11 +144,11 @@ func TestTutorialsPageListsVideosAndChapters(t *testing.T) {
 	)
 	// The page's script is a versioned release asset, never inline.
 	mustContain(t, "setup videos page", body, `src="/static/tutorials.js`)
-	if strings.Contains(body, "No setup videos yet") {
+	if strings.Contains(body, "No help videos yet") {
 		t.Fatal("a folder with videos showed the empty state")
 	}
 	// The sidebar links to the page and marks it as the current one.
-	mustContain(t, "setup videos page", body, `href="/help/tutorials"`, "Setup videos")
+	mustContain(t, "setup videos page", body, `href="/help/tutorials"`, "Help videos")
 }
 
 func TestTutorialsPageEmptyStateForMissingOrEmptyFolder(t *testing.T) {
@@ -163,7 +163,7 @@ func TestTutorialsPageEmptyStateForMissingOrEmptyFolder(t *testing.T) {
 			resp := s.request(http.MethodGet, "/help/tutorials", nil, "")
 			requireStatus(t, resp, http.StatusOK)
 			body := responseBody(t, resp)
-			mustContain(t, "empty setup videos page", body, "<h1>Setup videos</h1>", "No setup videos yet")
+			mustContain(t, "empty setup videos page", body, "<h1>Help videos</h1>", "No help videos yet")
 			mustNotContain(t, "empty setup videos page", body, "<video")
 		})
 	}
@@ -360,19 +360,19 @@ func TestTutorialsNavLinkForEverySignedInUser(t *testing.T) {
 		found := false
 		for _, group := range buildShell(perms) {
 			for _, item := range group.Items {
-				if item.Href == "/help/tutorials" && item.Label == "Setup videos" {
+				if item.Href == "/help/tutorials" && item.Label == "Help videos" {
 					found = true
 				}
 			}
 		}
 		if !found {
-			t.Fatalf("Setup videos missing from the sidebar for %v", perms)
+			t.Fatalf("Help videos missing from the sidebar for %v", perms)
 		}
 	}
 	// The Administration area on the admin's Home links to the videos too.
 	s := newAppTestServer(t)
 	s.loginAdmin()
-	mustContain(t, "admin home", s.get("/"), `href="/help/tutorials"><span class="al-main"><b>Setup videos</b>`)
+	mustContain(t, "admin home", s.get("/"), `href="/help/tutorials"><span class="al-main"><b>Help videos</b>`)
 	if got := activeNavKey("/help/tutorials"); got != "tutorials" {
 		t.Fatalf("active nav key = %q, want tutorials", got)
 	}
@@ -425,7 +425,7 @@ func TestTutorialsChaptersSortedClampedAndCleaned(t *testing.T) {
 }
 
 // When FERVID_TUTORIALS_DIR names a folder that is missing or cannot be read,
-// the page shows only "No setup videos yet", so start-up says why in the log
+// the page shows only "No help videos yet", so start-up says why in the log
 // (MINOR 1). A usable folder is not warned about, and neither is the default
 // (data/tutorials, used when the variable is unset) even when it is missing.
 func TestTutorialsStartupWarnsAboutAnUnusableFolder(t *testing.T) {
@@ -609,4 +609,155 @@ func (l *tutorialsLockedLog) String() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.buf.String()
+}
+
+// tutorialsSeriesPlayer is the HTML of one video's player section.
+func tutorialsSeriesPlayer(t *testing.T, body, id string) string {
+	t.Helper()
+	start := strings.Index(body, `<section class="card tut-player" id="`+id+`"`)
+	if start < 0 {
+		t.Fatalf("no player for video %s", id)
+	}
+	end := strings.Index(body[start:], "</section>")
+	return body[start : start+end]
+}
+
+// tutorialsSeriesCards is the card ids of one series' section, in order.
+func tutorialsSeriesCards(body, key string) []string {
+	start := strings.Index(body, `<section class="tut-series" id="videos-`+key+`"`)
+	if start < 0 {
+		return nil
+	}
+	section := body[start:]
+	section = section[:strings.Index(section, "</section>")]
+	var ids []string
+	for _, part := range strings.Split(section, `data-id="`)[1:] {
+		ids = append(ids, part[:2])
+	}
+	return ids
+}
+
+// Videos are grouped into "Using DOSA day to day" (21-39) and "Setting up
+// DOSA for a new company" (the rest), unless the .json names the series. The
+// using series comes first; previous and next stay within a series; the
+// setup checklist belongs to the setup series only.
+func TestTutorialsSeriesGrouping(t *testing.T) {
+	dir := tutorialsFixture(t) // 01 and 02: setup by number
+	for stem, meta := range map[string]map[string]any{
+		"03-raise-a-request": {"title": "Raise a request", "series": "using"}, // named: using, though 03
+		"20-between":         {"title": "Between the ranges", "series": "using"},
+		"21-approve":         {"title": "Approve a request"},                      // using by number
+		"22-pay":             {"title": "Pay a request"},                          // using by number
+		"23-setup-extra":     {"title": "An extra setup step", "series": "setup"}, // named: setup, though 23
+		"40-beyond":          {"title": "Beyond the ranges"},                      // setup by default
+		// Any other value counts as none, like the free-text title the
+		// first videos carry: 24 is using by number, 04 setup by number.
+		"24-unknown-series": {"title": "Unknown series", "series": "daily"},
+		"04-older-video":    {"title": "An older video", "series": "Setting up Fervid Budget for a new company"},
+	} {
+		tutorialsWriteVideo(t, dir, stem, meta)
+	}
+	s := tutorialsServer(t, dir)
+	resp := s.request(http.MethodGet, "/help/tutorials", nil, "")
+	requireStatus(t, resp, http.StatusOK)
+	body := responseBody(t, resp)
+
+	using := strings.Index(body, `<h2 id="tut-series-using">Using DOSA day to day</h2>`)
+	setup := strings.Index(body, `<h2 id="tut-series-setup">Setting up DOSA for a new company</h2>`)
+	if using < 0 || setup < 0 || using > setup {
+		t.Fatalf("series headings: using at %d, setup at %d; want both, using first", using, setup)
+	}
+	if got, want := strings.Join(tutorialsSeriesCards(body, "using"), ","), "03,20,21,22,24"; got != want {
+		t.Errorf("using series cards = %s, want %s", got, want)
+	}
+	if got, want := strings.Join(tutorialsSeriesCards(body, "setup"), ","), "01,02,04,23,40"; got != want {
+		t.Errorf("setup series cards = %s, want %s", got, want)
+	}
+
+	// Previous and next never cross from one series to the other.
+	for id, want := range map[string][2]string{ // [prev, next]; "" is none
+		"03": {"", "20"}, "22": {"21", "24"}, "24": {"22", ""},
+		"01": {"", "02"}, "02": {"01", "04"}, "04": {"02", "23"}, "40": {"23", ""},
+	} {
+		player := tutorialsSeriesPlayer(t, body, id)
+		for i, label := range []string{"← Previous", "Next →"} {
+			link := ""
+			if at := strings.Index(player, "<small>"+label+"</small>"); at >= 0 {
+				before := player[:at]
+				link = before[strings.LastIndex(before, `href="#`)+len(`href="#`):][:2]
+			}
+			if link != want[i] {
+				t.Errorf("video %s %s = %q, want %q", id, label, link, want[i])
+			}
+		}
+	}
+	// A number outside its series' range keeps its own number (03, 20, 23,
+	// 40), and Of counts up to the highest.
+	mustContain(t, "video 03 player", tutorialsSeriesPlayer(t, body, "03"), `Using DOSA day to day · <span class="nowrap">Video 3 of 20</span>`, `href="#videos-using"`)
+	mustContain(t, "video 22 player", tutorialsSeriesPlayer(t, body, "22"), `Using DOSA day to day · <span class="nowrap">Video 2 of 20</span>`)
+	mustContain(t, "video 40 player", tutorialsSeriesPlayer(t, body, "40"), `Setting up DOSA for a new company · <span class="nowrap">Video 40 of 40</span>`, `href="#videos-setup"`)
+
+	// Video 03 has checklist steps by number, but it is in the using series.
+	mustContain(t, "setup checklist", body, `data-key="01-1"`, `data-key="02-1"`, `data-key="04-1"`)
+	mustNotContain(t, "setup checklist", body, `data-key="03-1"`)
+}
+
+// A series with no videos has no heading, and with no setup videos there is
+// no setup checklist.
+func TestTutorialsSeriesOnlyUsing(t *testing.T) {
+	dir := t.TempDir()
+	tutorialsWriteVideo(t, dir, "21-approve", map[string]any{"title": "Approve a request"})
+	s := tutorialsServer(t, dir)
+	resp := s.request(http.MethodGet, "/help/tutorials", nil, "")
+	requireStatus(t, resp, http.StatusOK)
+	body := responseBody(t, resp)
+	mustContain(t, "help videos page", body, "Using DOSA day to day", "Approve a request")
+	mustNotContain(t, "help videos page", body, "Setting up DOSA for a new company", `id="checklist"`, "No help videos yet")
+	mustContain(t, "help videos page", body, "1 video · choose it to watch it here.")
+	// One page layout wrapper only, not a second grid nested in it.
+	if n := strings.Count(body, `class="tutorials"`); n != 1 {
+		t.Errorf(`class="tutorials" appears %d times, want 1`, n)
+	}
+}
+
+// A video's place is counted from its series' first number (01 and 21 are
+// video 1), as the recording shows it, even when some videos are missing
+// from the folder. Players and cards name the series.
+func TestTutorialsPositionFollowsTheNumber(t *testing.T) {
+	dir := t.TempDir()
+	for stem, title := range map[string]string{
+		"21-raise": "Raise a request", "24-pay": "Pay a request",
+		"01-welcome": "Welcome", "02-rules": "Company rules", "05-budgets": "Budgets",
+	} {
+		tutorialsWriteVideo(t, dir, stem, map[string]any{"title": title})
+	}
+	s := tutorialsServer(t, dir)
+	resp := s.request(http.MethodGet, "/help/tutorials", nil, "")
+	requireStatus(t, resp, http.StatusOK)
+	body := responseBody(t, resp)
+	for id, want := range map[string]string{
+		"21": `Using DOSA day to day · <span class="nowrap">Video 1 of 4</span>`,
+		"24": `Using DOSA day to day · <span class="nowrap">Video 4 of 4</span>`,
+		"01": `Setting up DOSA for a new company · <span class="nowrap">Video 1 of 5</span>`,
+		"05": `Setting up DOSA for a new company · <span class="nowrap">Video 5 of 5</span>`,
+	} {
+		mustContain(t, "video "+id+" player", tutorialsSeriesPlayer(t, body, id), want)
+	}
+	mustContain(t, "video 21 player", tutorialsSeriesPlayer(t, body, "21"), "<span>4. Pay a request</span>")
+	mustContain(t, "video cards", body, "<b>Day to day · Video 4</b>", "<b>Setup · Video 5</b>")
+	mustNotContain(t, "video cards", body, `Using DOSA day to day · <span class="nowrap">Video 2 `, "<b>Day to day · Video 2</b>")
+}
+
+// Setup videos without checklist steps (here 10 and 40) give no checklist
+// and no link to one, rather than "0 of 0 steps done".
+func TestTutorialsNoChecklistWithoutSteps(t *testing.T) {
+	dir := t.TempDir()
+	tutorialsWriteVideo(t, dir, "10-extra", map[string]any{"title": "An extra step"})
+	tutorialsWriteVideo(t, dir, "40-beyond", map[string]any{"title": "Beyond the ranges"})
+	s := tutorialsServer(t, dir)
+	resp := s.request(http.MethodGet, "/help/tutorials", nil, "")
+	requireStatus(t, resp, http.StatusOK)
+	body := responseBody(t, resp)
+	mustContain(t, "help videos page", body, "Setting up DOSA for a new company", "An extra step")
+	mustNotContain(t, "help videos page", body, `id="checklist"`, `href="#checklist"`, `id="tut-progress"`)
 }
