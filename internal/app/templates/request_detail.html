@@ -431,6 +431,18 @@
   {{if and (not $held) (eq .Request2.Status "approved") (not .Request2.ProcessingBy) (.Perms.Can "reservation" "reserve") (not (.Request2.RaisedOrApprovedBy .User.ID))}}
     <form method="post" action="/requests/{{.Request2.ID}}/record-payment"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">Record payment</button></form>
   {{end}}
+  {{/* The reader holds the reservation, taken or assigned to them (USR-01):
+       the queue's Resume and Release, here too. A stale one goes to the
+       stale-reservation screen first, which needs payment:process (its
+       route's gate); without it a stale one is not offered. A hold pauses
+       both until it is lifted. */}}
+  {{if and (not $held) (eq .Request2.Status "processing") .Request2.ProcessingBy (eq (deref .Request2.ProcessingBy) .User.ID)}}
+    {{if .Perms.Can "reservation" "release"}}<a class="btn outline" href="/requests/{{.Request2.ID}}/reservation">Release reservation</a>{{end}}
+    {{if .Perms.Can "payment" "create"}}
+      {{if not (stale .Request2.ProcessingAt .Reminders)}}<a class="btn primary" href="/payments/new?request={{.Request2.ID}}">Record payment</a>
+      {{else if .Perms.Can "payment" "process"}}<a class="btn primary" href="/requests/{{.Request2.ID}}/reservation/stale">Record payment</a>{{end}}
+    {{end}}
+  {{end}}
   {{/* Hands the approval to a different approver, with a reason and a history
        entry: the recovery path for a request routed to somebody who cannot
        decide it, such as a deactivated approver or one who lost approval:approve.

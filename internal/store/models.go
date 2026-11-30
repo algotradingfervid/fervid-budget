@@ -702,7 +702,9 @@ type RequestListOptions struct {
 	Bucket       string   // "" | "open" | "closed" | "needs-me" | "all"
 	// OrApprovalToRecord widens Statuses to also match requests paid on a
 	// verbal approval the approver has not yet recorded, whatever their
-	// status: the approvals queue's "To approve" tab.
+	// status. With RoutedToViewer (the approvals queue's "To approve" tab) that
+	// is the viewer's own, read off idx_requests_approval_to_record; without
+	// it, any approver's.
 	OrApprovalToRecord bool
 	// ConcernOpen narrows to partial reviews whose concern Accounts has not
 	// yet answered — the accountant's "concerns to answer" list.
@@ -730,6 +732,9 @@ type LinkableOptions struct {
 	// ConcernsMine narrows the partial_review tab to the partial reviews the
 	// viewer holds with a concern open: the dashboard's "Concerns to answer".
 	ConcernsMine bool
+	// HoldReplied narrows the hold tab to the holds the requester has
+	// answered (Request.HoldAnswered): the dashboard's "Replies to read".
+	HoldReplied bool
 }
 
 // LinkableCounts feeds the queue's .segmented tabs and .metric-strip. It is

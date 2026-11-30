@@ -24,7 +24,8 @@ type SplitLine struct {
 
 // fillRequestPage adds to data what the request page shows beyond the row
 // and its history: the split lines, who sent it back or raised its concern,
-// and, for the approve sheet's hint, whether Accounts review is on (USR-04).
+// for the approve sheet's hint, whether Accounts review is on (USR-04), and,
+// for a reservation the reader holds, the stale-reservation rule.
 func (a *App) fillRequestPage(r *http.Request, req store.Request, data *PageData) error {
 	var err error
 	if data.SplitLines, err = a.splitLines(r, req); err != nil {
@@ -35,6 +36,13 @@ func (a *App) fillRequestPage(r *http.Request, req store.Request, data *PageData
 	}
 	if req.Status == "pending" {
 		data.AccountsReview.Enabled = a.reviewEnabled(r)
+	}
+	// The holder's Record payment goes to the stale-reservation screen once
+	// the reservation is stale, as the queue's Resume does (USR-01).
+	if heldByCaller(req, auth.CurrentUser(r).ID) {
+		if data.Reminders, err = a.st.ReminderThresholds(r.Context()); err != nil {
+			return err
+		}
 	}
 	return nil
 }

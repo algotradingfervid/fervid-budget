@@ -155,8 +155,11 @@ func badgeFingerprint(specs []badgeSpec) string {
 // accountsReviewWaitingSQL is what waits for the Accounts Manager: requests in
 // Accounts review, and pending urgent requests whose approver gave a verbal
 // approval (spec §7.4). AccountsReviewList lists it and AccountsReviewBadge
-// counts it; idx_requests_status answers both of its terms.
-const accountsReviewWaitingSQL = `(r.status='accounts_review' OR (r.status='pending' AND r.urgent=1 AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>''))`
+// counts it. The status test comes first and on its own, so
+// idx_requests_status narrows it to the two open statuses; as an OR of the two
+// terms SQLite read every urgent request ever raised off
+// idx_requests_list_order (PERF-03, ruling R5-8).
+const accountsReviewWaitingSQL = `(r.status IN ('accounts_review','pending') AND (r.status='accounts_review' OR (r.urgent=1 AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>'')))`
 
 // AccountsReviewBadge counts the Accounts review list for viewerID: the rows
 // of AccountsReviewList (its Total) for the viewer's request scope. Like the

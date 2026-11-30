@@ -918,6 +918,9 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		// from sitting in this tab for ever, being offered a reply that can
 		// change nothing.
 		q += heldSQL
+		if opts.HoldReplied {
+			q += ` AND ` + holdAnsweredSQL
+		}
 	case "partial_review":
 		q += `r.status='partial_review'`
 		if opts.ConcernsMine {
