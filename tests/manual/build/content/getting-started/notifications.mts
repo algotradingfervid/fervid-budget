@@ -45,6 +45,7 @@ export default page({
         ['The mark on the left', 'A small glyph for the kind of notification this is — see the tabs below.'],
         ['The heading, in bold', 'What happened, with the request number and usually the amount and payee. "PR-2026-000576 has been paid — ₹1,000.00 to Nandini Chopra".'],
         ['The line beneath', 'The same event in a full sentence, with whatever context matters — the project and head, when the money is needed by, the reason the approver gave.'],
+        ['The button at the foot', 'Where the row goes: "Open request →" for a row about one request. The emailed copy of the message carries the request\'s web address; the row leaves it out, because the row itself opens the request.'],
         ['The timestamp on the right', 'When it happened, to the minute. The list is newest first.'],
       ],
     ),

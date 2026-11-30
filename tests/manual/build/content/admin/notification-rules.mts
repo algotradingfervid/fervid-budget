@@ -165,7 +165,7 @@ export default page({
         [`\`{{paid_on}}\``, `The date of the most recent payment recorded against it.`],
         [`\`{{bank_amount}}\``, `The part of the amount paid that was transferred to the bank.`],
         [`\`{{deductions}}\``, `What was withheld from the payment, by kind, such as \`₹2,000.00 TDS + ₹500.00 GST\`, or \`none\`.`],
-        [`\`{{link}}\``, `A link straight to the request, built from the Base URL above.`],
+        [`\`{{link}}\``, `A link straight to the request, built from the Base URL above. Only the email shows it: the in-app row leaves the address out, because the row itself opens the request. A line that is just the address, or a label such as "Open it:" and the address, is dropped there; an address in the middle of a sentence reads "this request".`],
       ],
     ),
 

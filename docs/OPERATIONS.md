@@ -68,6 +68,59 @@ The database copy is created with SQLite `VACUUM INTO`, which gives a consistent
 
 The running server takes one backup a day by itself (`store.DailyBackup`, started in serve mode beside the reminder scheduler). It checks every ten minutes and, once the local clock has passed `FERVID_BACKUP_HOUR`, makes the day's backup unless one stamped between that hour and now already exists, so restarts and manual backups never cause a second one. The check and the backup run under a lock on `.daily-backup.lock` in the backup folder, so two server processes on one backup folder (an old and a new release overlapping during a swap) make one backup between them; the other logs `daily backup skipped: another process is making it` and finds the finished backup on its next tick. The lock is an `flock` that the system releases when its holder exits, however it exits, so the file left behind by a crashed server never blocks backups; leave it in place. Keep the backup folder on a local disk, where `flock` is honoured. Each run is logged (`daily backup created` / `daily backup failed`) and prunes with the rules below. A backup folder stamped in the future (a clock that ran ahead, or a folder copied from a host whose time is ahead) does not count as today's backup; it is logged as a warning and kept. `--backup` still makes a one-off backup and exits.
 
+## Copying a backup off the server
+
+The app has no download button for backups: a backup is the whole database and every attachment, so it leaves the server only through the operator. Backups that stay on the application server are lost with it, so take a copy off it regularly.
+
+**What is in it.** `fervid.db` holds every user's password hash, vendors' bank account details and all request and payment history; `attachments/` holds every uploaded bill and receipt. Treat a copy like the live database: store it encrypted (an encrypted disk or volume, or encrypted with `age`/`gpg` as below), never in plain form on a laptop, shared drive or email, and delete copies you no longer need.
+
+**Where they are.** Each server keeps its backups in its own folder, owned by the service account with mode `0700`, so reading them needs `sudo` on the server:
+
+- Production (`fervid-budget.service`, runs as `fervid`): `/opt/fervid-budget/data/backups/`
+- QA (`fervid-budget-qa.service`, runs as `fervid-qa`): `/opt/fervid-budget-qa/data/backups/`
+
+Below, `<user>@<host>` is an admin account on that server with `sudo`; the examples use the production folder, so use the QA one for QA. Find the newest backup (names sort by time):
+
+```sh
+ssh <user>@<host> 'sudo ls -1 /opt/fervid-budget/data/backups | grep "^backup-" | tail -n 1'
+# e.g. backup-20261201-020004
+```
+
+Copy it, encrypted before it touches your disk (`age` here; `gpg --encrypt -r <key>` works the same way):
+
+```sh
+B=backup-20261201-020004
+ssh <user>@<host> "sudo tar -C /opt/fervid-budget/data/backups -czf - $B" \
+  | age -r <age-public-key> > "$B.tar.gz.age"
+# later: age -d -i <key-file> "$B.tar.gz.age" | tar -xzf -
+```
+
+Or, into a folder that is already on an encrypted volume, with `rsync` (needs `rsync` on both ends and `sudo` allowed for it on the server):
+
+```sh
+rsync -a --rsync-path="sudo rsync" \
+  <user>@<host>:/opt/fervid-budget/data/backups/$B/ /Volumes/<encrypted-volume>/$B/
+```
+
+`scp` cannot read the folder as an ordinary user; use one of the two above. Copy the whole folder: a restore refuses a folder whose `attachments/` is missing or incomplete. Check the copy has `fervid.db`, `attachments/` and `manifest.json`.
+
+**Recommended: a nightly encrypted off-site copy.** Rather than relying on someone remembering, have the server push each night's backup to storage elsewhere (another provider's object storage, or a second server), encrypted on the server before it leaves. Outline with `restic` (encrypts and de-duplicates by default; `rclone` with a `crypt` remote is the alternative):
+
+1. Install `restic` on the server. Create a repository on the off-site storage (`restic -r <repo> init`, for example `s3:<endpoint>/<bucket>/fervid-prod` or `sftp:<user>@<backup-host>:/srv/fervid-prod`). Keep its password in a root-owned file, mode `0600` (for example `/etc/fervid-restic.pass`), and keep a second copy of that password offline: without it the copies cannot be read.
+2. Add a root systemd timer that runs after the daily backup (it starts at `FERVID_BACKUP_HOUR`, default 02:00; run the copy at about 03:30). It backs up the newest `backup-*` folder and applies the same retention as the server:
+
+   ```sh
+   B=$(ls -1d /opt/fervid-budget/data/backups/backup-* | tail -n 1)
+   restic -r <repo> --password-file /etc/fervid-restic.pass backup "$B"
+   restic -r <repo> --password-file /etc/fervid-restic.pass forget --keep-daily 30 --keep-monthly 12 --prune
+   ```
+
+   With `rclone`, the equivalent is `rclone copy "$B" <crypt-remote>:fervid-prod/$(basename "$B")` against a `crypt` remote, plus a periodic `rclone delete --min-age 30d` (keep monthly copies by hand or with a second remote).
+3. Have the timer's failure reach someone (for example `OnFailure=` to a unit that alerts), and check its log weekly.
+4. Once a month, restore the latest copy to a scratch folder (`restic restore latest --target <dir>`) and do the test restore described under Retention. A copy that has never been restored is not yet a backup.
+
+Do the same for QA with its own folder and its own repository, if QA data needs keeping.
+
 ## Restore
 
 Stop the app before restoring. Then run the server binary once with `--restore <backup folder>` and the same `FERVID_*` settings as the service; it calls `store.Restore` with the configured live paths and exits. The restore refuses to start while the database is open anywhere else, such as a server still running, because that server would keep writing to the replaced file and every later write would be lost. The Backups page shows the exact command, with the running server's own binary path and absolute database, attachment and backup paths, so it works from any folder. The restore creates no folders and refuses (`Restore refused: there is no database at ...`) when `FERVID_DB` names no database: a relative path read from the wrong folder would otherwise restore beside it and leave the live database as it was. On a new server with no database yet, add `--new-database`: the restore then creates the database and attachment folders, and it refuses if a database is already there. The helper stages the database and attachment directory first, then swaps them into place. Any `-wal` and `-shm` files beside the live database belong to the database being replaced and are moved aside with it; otherwise SQLite would replay the old WAL — after an unclean stop, most of the live data — over the restored file.

@@ -11,10 +11,11 @@ import (
 	"fervidbudget/internal/store"
 )
 
-// A notification body keeps its line breaks and shows the request link as a
-// link, not as flattened text. The row itself is the <a> that opens the
-// request, so the link is drawn as link text inside it (a nested <a> is not
-// valid HTML), and everything else in the body stays escaped.
+// A notification body keeps its line breaks and escapes its text, but does
+// not show the request's web address: the whole row is already the link that
+// opens the request, so the "Open it: https://…" line the email needs is
+// dropped and a visible "Open request →" stands in for it. It is a span, not
+// an <a>: links cannot nest.
 func TestNotificationCentreRendersBodyLinesAndLink(t *testing.T) {
 	s := newAppTestServer(t)
 	admin := s.admin()
@@ -25,25 +26,43 @@ func TestNotificationCentreRendersBodyLinesAndLink(t *testing.T) {
 	}
 	s.loginAdmin()
 	body := s.get("/notifications")
-	want := `<p>Rhea raised PR-2026-000005 &lt;b&gt;now&lt;/b&gt;.<br><br>Project: Ops / Rent<br><br>Open it: <span class="n-link">https://budget.test/requests/5</span>.</p>`
+	want := `<p>Rhea raised PR-2026-000005 &lt;b&gt;now&lt;/b&gt;.<br><br>Project: Ops / Rent</p><span class="n-open btn small outline">Open request →</span>`
 	if !strings.Contains(body, want) {
-		t.Fatalf("notification body not rendered with its lines and link; want %s", want)
+		t.Fatalf("notification body not rendered with its lines and open button; want %s", want)
+	}
+	if strings.Contains(body, "budget.test/requests/5") {
+		t.Fatal("the notification centre still shows the request's web address")
 	}
 }
 
-func TestNotifBodyOnlyLinksTheRowsOwnTarget(t *testing.T) {
-	cases := []struct{ body, href, want string }{
-		{"Open it: /requests/1", "/requests/1", `Open it: <span class="n-link">/requests/1</span>`},
+func TestNotifBodyOnlyHidesTheRowsOwnTarget(t *testing.T) {
+	cases := []struct{ name, body, href, want string }{
+		{"full address on an Open it line", "Rhea raised PR-1.\n\nOpen it: https://budget.test/requests/1", "/requests/1", `Rhea raised PR-1.`},
+		{"stored short path", "Rhea raised PR-1.\n\nOpen it: /requests/1", "/requests/1", `Rhea raised PR-1.`},
+		{"address alone on its line", "Approved.\nhttps://budget.test/requests/1\n\n", "/requests/1", `Approved.`},
+		{"dropped line in the middle", "a\n\nOpen it: /requests/1\n\nb", "/requests/1", `a<br><br>b`},
+		{"mid-sentence address", "See https://budget.test/requests/1 for details.", "/requests/1", `See this request for details.`},
+		{"mid-sentence short path", "Check /requests/1, then reply.", "/requests/1", `Check this request, then reply.`},
+		{"request list target", "Your requests: /requests", "/requests", ``},
+		{"request list mid-sentence", "Go to /requests now.", "/requests", `Go to your requests now.`},
 		// /requests/10 is a different request: no partial match.
-		{"See /requests/10", "/requests/1", `See /requests/10`},
-		// A URL that is not where the row goes stays text, because the row's
-		// own <a> would take a click on it somewhere else.
-		{"Policy: https://intranet.test/p", "/requests/1", `Policy: https://intranet.test/p`},
-		{"a\r\nb", "/requests/1", `a<br>b`},
+		{"different request", "See /requests/10", "/requests/1", `See /requests/10`},
+		// An address that is not where the row goes stays as plain text.
+		{"unrelated address", "Policy: https://intranet.test/p", "/requests/1", `Policy: https://intranet.test/p`},
+		{"escaped", "<i>x</i> https://budget.test/requests/1 & y", "/requests/1", `&lt;i&gt;x&lt;/i&gt; this request &amp; y`},
+		{"line breaks", "a\r\nb", "/requests/1", `a<br>b`},
 	}
 	for _, tc := range cases {
 		if got := string(notifBody(tc.body, tc.href)); got != tc.want {
-			t.Fatalf("notifBody(%q) = %q, want %q", tc.body, got, tc.want)
+			t.Errorf("%s: notifBody(%q) = %q, want %q", tc.name, tc.body, got, tc.want)
+		}
+	}
+}
+
+func TestNotifOpenLabelNamesTheTarget(t *testing.T) {
+	for href, want := range map[string]string{"/requests/7": "Open request →", "/requests": "Open requests →", "/elsewhere": "Open →", "": ""} {
+		if got := notifOpenLabel(href); got != want {
+			t.Errorf("notifOpenLabel(%q) = %q, want %q", href, got, want)
 		}
 	}
 }

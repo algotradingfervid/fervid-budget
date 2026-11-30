@@ -132,8 +132,10 @@
 </ol>
 <p>The operator command runs the installed server binary's <code>--restore</code> with explicit database and attachment destinations. It is run on the server, as the account the application runs as, with the application stopped; the restore refuses to start while the database is in use. Do not substitute guessed production paths.</p>
 <h2 id="copies-and-retention">Copies and retention</h2>
-<p>The copy contains sensitive records regardless of the in-app viewer's permissions. Control access to the backup folder. The normal backup destination is on the same server, so an off-machine copy remains an operator responsibility.</p>
+<p>The copy contains sensitive records regardless of the in-app viewer's permissions, including every user's password hash and vendors' bank details. Control access to the backup folder. The normal backup destination is on the same server, so an off-machine copy remains an operator responsibility.</p>
 <p>The server also makes one automatic backup a day; the hour and how long copies are kept are configured on the server, not on this screen. Old copies are removed when they fall outside that retention window — including straight after somebody selects <strong>Create Backup</strong>. An entry disappearing this way does not mean somebody changed the underlying financial record.</p>
+<h2 id="getting-a-copy">Getting a copy</h2>
+<p>There is no download button, and the screen says so: &quot;To get a copy, ask the operator: there is no download here, because a backup holds password hashes and bank details.&quot; Ask the operator named on the screen. They copy the backup folder off the server and keep it encrypted, following &quot;Copying a backup off the server&quot; in the operations guide (<code>docs/OPERATIONS.md</code>). The guide also recommends a nightly encrypted copy to storage away from the server, so that a lost server does not take its backups with it. Never keep or send an unencrypted copy.</p>
 <nav class="pager" aria-label="Within this section"><a class="pager-prev" href="../admin/the-audit-trail.html"><span>Previous</span>The audit trail</a></nav>
 </div>
 </main>

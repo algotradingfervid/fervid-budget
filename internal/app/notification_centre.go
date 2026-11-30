@@ -32,27 +32,91 @@ func notifGlyph(kind string) string {
 }
 
 // notifBody renders a notification's stored plain-text body as HTML. The text
-// is escaped, line breaks become <br>, and a URL equal to the row's own link
-// (relative, or absolute ending in it) is styled as link text. It cannot be a
-// real <a>: the whole row is already the link that opens it, and links cannot
-// nest. Any other URL stays plain text.
+// is escaped and line breaks become <br>. The body is shared with the email,
+// which needs the request's web address ("Open it: https://…/requests/5"); in
+// the centre the whole row is already the link to it, so that address is
+// removed, whether full or the short path stored rows may hold. A line left
+// empty, or left as just a label ending ":", is dropped with the blank lines
+// it leaves behind; an address in the middle of a sentence (an admin-edited
+// template) becomes the target's noun ("this request"). Any other address
+// stays plain text: the row's own <a> would take a click on it elsewhere.
 func notifBody(body, href string) template.HTML {
-	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
-	for i, line := range lines {
+	noun := notifTargetNoun(href)
+	var out []string
+	dropped := false
+	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
 		words := strings.Split(line, " ")
+		var rest []string
+		found := false
 		for j, w := range words {
 			core := strings.TrimRight(w, ".,;:)!?")
-			if href != "" && (core == href || (strings.HasSuffix(core, href) &&
-				(strings.HasPrefix(core, "https://") || strings.HasPrefix(core, "http://")))) {
-				words[j] = `<span class="n-link">` + template.HTMLEscapeString(core) + `</span>` +
-					template.HTMLEscapeString(w[len(core):])
+			if notifIsTarget(core, href) {
+				found = true
+				words[j] = noun + w[len(core):]
 				continue
 			}
+			rest = append(rest, w)
+		}
+		if found {
+			left := strings.TrimRight(strings.TrimSpace(strings.Join(rest, " ")), ".,;!?) ")
+			if left == "" || strings.HasSuffix(left, ":") {
+				dropped = true
+				continue
+			}
+		}
+		// A dropped line leaves the paragraph break on either side of it;
+		// keep one.
+		if dropped && strings.TrimSpace(line) == "" && len(out) > 0 && out[len(out)-1] == "" {
+			continue
+		}
+		dropped = false
+		for j, w := range words {
 			words[j] = template.HTMLEscapeString(w)
 		}
-		lines[i] = strings.Join(words, " ")
+		out = append(out, strings.Join(words, " "))
 	}
-	return template.HTML(strings.Join(lines, "<br>"))
+	for len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
+		out = out[:len(out)-1]
+	}
+	return template.HTML(strings.Join(out, "<br>"))
+}
+
+// notifIsTarget reports whether word is the row's own link: the short path
+// itself, or an absolute web address ending in it.
+func notifIsTarget(word, href string) bool {
+	if href == "" {
+		return false
+	}
+	return word == href || (strings.HasSuffix(word, href) &&
+		(strings.HasPrefix(word, "https://") || strings.HasPrefix(word, "http://")))
+}
+
+// notifTargetNoun names where a notification row goes, for an address in the
+// middle of a sentence.
+func notifTargetNoun(href string) string {
+	switch {
+	case strings.HasPrefix(href, "/requests/"):
+		return "this request"
+	case href == "/requests":
+		return "your requests"
+	default:
+		return "this page"
+	}
+}
+
+// notifOpenLabel is the button-styled text at the foot of a row that says
+// where opening it goes. Empty when the row goes nowhere.
+func notifOpenLabel(href string) string {
+	switch {
+	case href == "":
+		return ""
+	case strings.HasPrefix(href, "/requests/"):
+		return "Open request →"
+	case href == "/requests":
+		return "Open requests →"
+	default:
+		return "Open →"
+	}
 }
 
 // notificationPageSize is how many rows the centre shows per page (the

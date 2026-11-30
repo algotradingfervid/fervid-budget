@@ -3183,14 +3183,13 @@ legend {
   font-size: 12.5px;
 }
 
-/* The request link inside a row's body. The row is itself the <a> to that
-   request, so this is link text rather than a nested anchor; underline and
-   the link colour say it is clickable, and a long URL may break anywhere so it
-   never widens the row at 390px. */
-.notif .n-link {
-  color: var(--brand-2);
-  text-decoration: underline;
-  overflow-wrap: anywhere;
+/* "Open request →" at the foot of a row. The row is itself the <a> to the
+   request, so this is a span drawn as a button rather than a nested anchor;
+   it says where a click goes now that the body no longer shows the address. */
+.notif .n-open {
+  display: flex;
+  width: fit-content;
+  margin-top: 6px;
 }
 
 .notif time {

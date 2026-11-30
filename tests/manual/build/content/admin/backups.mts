@@ -41,7 +41,8 @@ export default page({
 
     section(`Copies and retention`),
 
-    prose(`The copy contains sensitive records regardless of the in-app viewer's permissions. Control
+    prose(`The copy contains sensitive records regardless of the in-app viewer's permissions,
+       including every user's password hash and vendors' bank details. Control
        access to the backup folder. The normal backup destination is on the same server, so an
        off-machine copy remains an operator responsibility.
 
@@ -49,5 +50,15 @@ export default page({
        configured on the server, not on this screen. Old copies are removed when they fall outside
        that retention window — including straight after somebody selects **Create Backup**. An entry
        disappearing this way does not mean somebody changed the underlying financial record.`),
+
+    section(`Getting a copy`),
+
+    prose(`There is no download button, and the screen says so: "To get a copy, ask the operator:
+       there is no download here, because a backup holds password hashes and bank details." Ask the
+       operator named on the screen. They copy the backup folder off the server and keep it
+       encrypted, following "Copying a backup off the server" in the operations guide
+       (\`docs/OPERATIONS.md\`). The guide also recommends a nightly encrypted copy to storage away
+       from the server, so that a lost server does not take its backups with it. Never keep or send
+       an unencrypted copy.`),
   ],
 });
