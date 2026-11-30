@@ -76,6 +76,8 @@ type RequestView struct {
 	// routing data, not a template token: the events routesToHolder names are
 	// emailed to this one address instead of the whole Accounts group.
 	HolderEmail string
+	// OnHold is the request's on-hold flag, for the {{status}} token.
+	OnHold bool
 }
 
 // Notify writes the in-app rows first — they always fire — and then, only if
@@ -417,8 +419,16 @@ func audienceFor(event string, cfg store.NotificationSetting, status string) aud
 		requester:      cfg.IncludeRequester,
 		manager:        cfg.IncludeManager && !urgentAfterApproval,
 		accounts:       cfg.IncludeAccounts && !urgentBeforeApproval && !inReview,
-		copyManagement: event == EventRequestApproved || urgentAfterApproval,
+		copyManagement: copiesManagement(event) && !urgentBeforeApproval,
 	}
+}
+
+// copiesManagement reports whether event's email copies the management list
+// whatever the rule's switches say: an approval, and an urgent request once it
+// is past approval (audienceFor). The rules screen's "Goes to" says so
+// (AudienceText).
+func copiesManagement(event string) bool {
+	return event == EventRequestApproved || event == EventRequestUrgent
 }
 
 // resolveInAppUsers lists the user ids that get an in-app notification, in
@@ -556,7 +566,7 @@ func (s *Service) newRequestView(ctx context.Context, req store.Request, app sto
 	v := RequestView{
 		Number: req.Number, Treatment: req.Treatment, Type: req.Type,
 		Project: req.Project, Head: req.Head, Payee: req.Vendor,
-		Purpose: req.Purpose, Status: req.Status, Amount: req.Amount, NeededBy: req.NeededBy,
+		Purpose: req.Purpose, Status: req.Status, OnHold: req.OnHold, Amount: req.Amount, NeededBy: req.NeededBy,
 		RequesterName: requester.Name, RequesterEmail: requester.Email,
 		ManagerName: manager.Name, ManagerEmail: manager.Email,
 		Link: cmp.Or(s.linkBase, app.BaseURL) + requestHref(req),
@@ -614,7 +624,7 @@ var templateFields = []struct {
 	{"project", func(v RequestView) string { return v.Project }},
 	{"head", func(v RequestView) string { return v.Head }},
 	{"purpose", func(v RequestView) string { return v.Purpose }},
-	{"status", func(v RequestView) string { return v.Status }},
+	{"status", func(v RequestView) string { return store.HeldStatusText(v.Status, v.OnHold) }},
 	{"needed_by", func(v RequestView) string { return v.NeededBy }},
 	{"submitted_on", func(v RequestView) string { return v.SubmittedOn }},
 	{"processing_on", func(v RequestView) string { return v.ProcessingOn }},

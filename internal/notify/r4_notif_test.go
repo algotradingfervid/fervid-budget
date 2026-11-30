@@ -31,8 +31,9 @@ func r4notifCount(t *testing.T, st *store.Store, uid, reqID int64, event string)
 }
 
 // JOB-04 (R4-13): while Accounts holds an assigned reservation, the
-// Accounts Managers are not copied on its stale-reservation reminder; the
-// accountant holding it still is, as the Configuration note says.
+// Accounts Managers are not copied on its stale-reservation reminder. Since
+// R5-5 (JOB-03) a reservation on hold is not reminded at all, so the
+// accountant holding it is not reminded either.
 func TestR4NotifHeldAssignedReservationDoesNotCopyAMs(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
@@ -51,12 +52,11 @@ func TestR4NotifHeldAssignedReservationDoesNotCopyAMs(t *testing.T) {
 	if n := r4notifCount(t, st, c.am, id, EventReminderStaleReservation); n != 0 {
 		t.Fatalf("the Accounts Manager got %d reminders about a held request, want 0", n)
 	}
-	if n := r4notifCount(t, st, c.payer, id, EventReminderStaleReservation); n != 1 {
-		t.Fatalf("the accountant holding it got %d reminders, want 1", n)
+	if n := r4notifCount(t, st, c.payer, id, EventReminderStaleReservation); n != 0 {
+		t.Fatalf("the accountant holding it got %d reminders, want 0 (R5-5)", n)
 	}
-	msgs := mailer.messages()
-	if len(msgs) != 1 || strings.Join(msgs[0].To, ",") != "lakshmi@test" {
-		t.Fatalf("emails = %+v, want one to the holder only", msgs)
+	if msgs := mailer.messages(); len(msgs) != 0 {
+		t.Fatalf("emails = %+v, want none while on hold (R5-5)", msgs)
 	}
 }
 
@@ -238,9 +238,10 @@ func TestR4NotifPartlyStaleDigestIsSent(t *testing.T) {
 	}
 }
 
-// R4-6: the emails and history rows are flushed every reminderBatchSize
-// claimed requests, so a crash part way through a pass loses at most the
-// batch in hand. Here the job dies on the 121st claim.
+// R4-6: the history rows are flushed every reminderBatchSize claimed
+// requests, so a crash part way through a pass loses at most the batch in
+// hand. Here the job dies on the 121st claim. Since R5-5 the emails are
+// queued once, at the end of the pass, so a pass that dies queues none.
 func TestR4NotifReminderPassFlushesInBatches(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
@@ -267,13 +268,13 @@ func TestR4NotifReminderPassFlushesInBatches(t *testing.T) {
 	var audits, digests int
 	must(t, st.DB().QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action='remind'`).Scan(&audits))
 	must(t, st.DB().QueryRow(`SELECT COUNT(*) FROM mail_outbox WHERE event=?`, mailEventReminderDigest).Scan(&digests))
-	if audits != reminderBatchSize || digests != 1 {
-		t.Fatalf("after a crash on claim 121: history rows %d, digests %d; want %d and 1", audits, digests, reminderBatchSize)
+	if audits != reminderBatchSize || digests != 0 {
+		t.Fatalf("after a crash on claim 121: history rows %d, digests %d; want %d and 0", audits, digests, reminderBatchSize)
 	}
 }
 
 // Positive control: a whole pass of 150 records every request, and the
-// approver gets one digest per batch of 100.
+// approver gets one digest for the whole pass (R5-5).
 func TestR4NotifReminderPassRecordsEveryBatch(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
@@ -290,8 +291,8 @@ func TestR4NotifReminderPassRecordsEveryBatch(t *testing.T) {
 	var audits, digests int
 	must(t, st.DB().QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action='remind'`).Scan(&audits))
 	must(t, st.DB().QueryRow(`SELECT COUNT(*) FROM mail_outbox WHERE event=?`, mailEventReminderDigest).Scan(&digests))
-	if audits != 150 || digests != 2 {
-		t.Fatalf("history rows %d, digests %d; want 150 and 2", audits, digests)
+	if audits != 150 || digests != 1 {
+		t.Fatalf("history rows %d, digests %d; want 150 and 1", audits, digests)
 	}
 }
 

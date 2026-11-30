@@ -7,7 +7,9 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -158,7 +160,9 @@ const (
 // Stale reservation (ReminderStaleReservation): requests reserved by an
 // accountant that have sat in processing past the threshold (StaleBefore)
 // with no settlement recorded. A stamp from before the reservation, left by
-// an earlier phase's reminder, does not count.
+// an earlier phase's reminder, does not count. A reservation on hold is
+// paused like a pending request (R5-5): it cannot be paid until the hold is
+// lifted, so "still reserved and unpaid" would be noise.
 func reminderDue(kind ReminderKind, now time.Time, th ReminderThresholds) (where string, args []any, order string) {
 	th = th.withDefaults()
 	firstDue := now.UTC().AddDate(0, 0, -th.PendingAfterDays)
@@ -182,7 +186,7 @@ func reminderDue(kind ReminderKind, now time.Time, th ReminderThresholds) (where
 		  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ? OR r.reminder_last_sent < r.approved_at)`,
 			[]any{firstDue, repeatDue}, `r.approved_at, r.id`
 	default: // ReminderStaleReservation
-		return `r.status='processing' AND r.processing_at IS NOT NULL AND r.processing_at <= ?
+		return `r.status='processing' AND COALESCE(r.on_hold,0)=0 AND r.processing_at IS NOT NULL AND r.processing_at <= ?
 		  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ? OR r.reminder_last_sent < r.processing_at)
 		  AND NOT EXISTS(SELECT 1 FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL)`,
 			[]any{th.StaleBefore(now), repeatDue}, `r.processing_at, r.id`
@@ -291,8 +295,10 @@ func (s *Store) ReleaseReminder(ctx context.Context, requestID int64, prev *time
 // the request screen shows as "Who has been told". Label names which reminder
 // it was; Recipients are the people it was actually delivered to, as reported
 // by the sender. Emailed says the rule's email went out (to whatever
-// addresses it resolved). No recipients and no email means nobody could
-// receive it (ruling R1-3).
+// addresses it resolved). The reminder job writes a reminder that reached
+// someone in-app as not emailed, and sets the flag with MarkRemindersEmailed
+// once the pass's mail is queued (R5-5). No recipients and no email means
+// nobody could receive it (ruling R1-3).
 type ReminderAudit struct {
 	Label      string
 	Recipients []string
@@ -315,19 +321,26 @@ const reminderActor = "Fervid Budget"
 // rather than silently audited: an audit row asserting a reminder for a row that
 // does not exist is worse than no row.
 func (s *Store) MarkReminderSent(ctx context.Context, requestID int64, now time.Time, rec ReminderAudit) error {
+	_, err := s.MarkReminderSentRow(ctx, requestID, now, rec)
+	return err
+}
+
+// MarkReminderSentRow is MarkReminderSent, returning the id of the audit row
+// it wrote, for MarkRemindersEmailed.
+func (s *Store) MarkReminderSentRow(ctx context.Context, requestID int64, now time.Time, rec ReminderAudit) (auditID int64, err error) {
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET reminder_last_sent=? WHERE id=?`, now.UTC(), requestID)
 	if err != nil {
-		return classify(err)
+		return 0, classify(err)
 	}
 	if n, err := res.RowsAffected(); err != nil {
-		return err
+		return 0, err
 	} else if n == 0 {
-		return ErrNotFound
+		return 0, ErrNotFound
 	}
 	label := strings.TrimSpace(rec.Label)
 	if label == "" {
@@ -338,7 +351,7 @@ func (s *Store) MarkReminderSent(ctx context.Context, requestID int64, now time.
 	case len(rec.Recipients) == 0 && rec.Emailed:
 		// Someone was emailed (the rule's own addresses, management), but no
 		// active user may see it in-app: say so, not that nobody got it.
-		summary = label + " not delivered in-app: no active user may see the request; emailed to the rule's addresses"
+		summary = label + reminderEmailedOnlySummary
 	case len(rec.Recipients) == 0:
 		action, summary = "remind_undelivered", label+" not delivered: nobody active may receive it"
 	}
@@ -346,7 +359,51 @@ func (s *Store) MarkReminderSent(ctx context.Context, requestID int64, now time.
 		Action: action, EntityType: "payment_request", EntityID: &requestID,
 		Summary: summary,
 		After:   map[string]any{"reminder": label, "recipients": rec.Recipients, "emailed": rec.Emailed, "sent_at": now.UTC()}}); err != nil {
+		return 0, err
+	}
+	// The audit row was the last insert on this transaction's connection.
+	if err := tx.QueryRowContext(ctx, `SELECT last_insert_rowid()`).Scan(&auditID); err != nil {
+		return 0, err
+	}
+	return auditID, tx.Commit()
+}
+
+// reminderEmailedOnlySummary ends the history summary of a reminder that was
+// emailed but reached nobody in-app, after its label.
+const reminderEmailedOnlySummary = " not delivered in-app: no active user may see the request; emailed to the rule's addresses"
+
+// MarkRemindersEmailed records, on the reminder audit rows auditIDs (written
+// by MarkReminderSentRow as not emailed), that their email has now been
+// queued (R5-5). A row that reached nobody in-app ("remind_undelivered")
+// becomes the emailed-only reminder MarkReminderSent would have written. One
+// guarded UPDATE: only reminder rows still recorded as not emailed change, and
+// any other count refuses the whole change (ErrRequestRaced), so a flag is
+// never set on a row it was not meant for.
+func (s *Store) MarkRemindersEmailed(ctx context.Context, auditIDs []int64) error {
+	if len(auditIDs) == 0 {
+		return nil
+	}
+	ids, err := json.Marshal(auditIDs)
+	if err != nil {
 		return err
+	}
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE audit_log SET after_json=json_set(after_json,'$.emailed',json('true')),
+		  summary=CASE WHEN action='remind_undelivered' THEN json_extract(after_json,'$.reminder') || ? ELSE summary END,
+		  action='remind'
+		WHERE id IN (SELECT value FROM json_each(?)) AND action IN ('remind','remind_undelivered') AND entity_type='payment_request'
+		  AND json_extract(after_json,'$.emailed')=0`, reminderEmailedOnlySummary, string(ids))
+	if err != nil {
+		return classify(err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n != int64(len(auditIDs)) {
+		return fmt.Errorf("%w: %d of %d reminder history rows could be marked emailed", ErrRequestRaced, n, len(auditIDs))
 	}
 	return tx.Commit()
 }

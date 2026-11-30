@@ -364,7 +364,7 @@
     <td class="t-lead" data-label="Event">{{.Label}}<span class="t-sub">{{.Event}}</span></td>
     <td class="c" data-label="In-app"><span class="pill good no-dot">On</span></td>
     <td class="c" data-label="Email">{{if .EmailEnabled}}<span class="pill good no-dot">On</span>{{else}}<span class="pill neutral no-dot">Off</span>{{end}}</td>
-    <td data-label="Goes to">{{.Audience}}</td>
+    <td data-label="Goes to">{{notifAudience .}}</td>
     <td data-label="Fixed To / CC">{{if or .ToRecipients .CcRecipients}}{{if .ToRecipients}}{{.ToRecipients}}{{end}}{{if .CcRecipients}} / {{.CcRecipients}}{{end}}{{else}}—{{end}}</td>
     <td class="c" data-label="Edit">{{if $.Perms.Can "notification" "edit"}}<button class="btn small outline" type="button" data-open="ev-{{.Event}}" popovertarget="ev-{{.Event}}">Edit</button>{{else}}—{{end}}</td>
   </tr>{{else}}<tr><td colspan="6" class="empty" data-label="">No notification events are configured.</td></tr>{{end}}</tbody>
@@ -384,11 +384,11 @@
   <form class="sheet" method="post" action="/admin/notifications/events/{{.Event}}">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <div class="sh-head">
-      <div><b>{{.Label}}</b><span class="sh-sub">{{.Audience}}</span></div>
+      <div><b>{{.Label}}</b><span class="sh-sub">{{notifAudience .}}</span></div>
       {{template "sheet_close" (dict "ID" (printf "ev-%s" .Event) "Href" (and $refused "/admin/notifications"))}}
     </div>
     <div class="sh-body stack-12">
-      {{if $refused}}<div class="banner warn" role="alert"><span class="b-ico" aria-hidden="true">⚠</span><div><b>That did not save</b><p>{{$.NotifDraftError}}</p></div></div>{{end}}
+      {{if $refused}}<div class="banner warn" role="alert"><span class="b-ico" aria-hidden="true">⚠</span><div><b>That did not save</b><p>{{sentence $.NotifDraftError}}</p></div></div>{{end}}
       <label class="checkline"><input type="checkbox" name="email_enabled" {{check $d.EmailEnabled}}> Also send an email for this event</label>
       <div class="field"><span class="flabel">Who it goes to</span>
         <label class="checkline"><input type="checkbox" name="include_requester" {{check $d.IncludeRequester}}> The requester</label>
