@@ -11,6 +11,13 @@ package app
 // (videos 21-39) and "Setting up DOSA for a new company" (01-19). A .json
 // may name its series ("series": "using" or "setup"); without one, the
 // number decides, and 20 or 40 and above count as setup.
+//
+// Everything is chosen by the address, so the page works without
+// JavaScript: ?series= picks the tab (the first series by default), ?for=
+// narrows the day-to-day list to one kind of user (tutorialAudience), ?q=
+// keeps the titles that contain the text, and ?v=NN shows that video's
+// player beside its series' list. Every link keeps the tab, ?for= and ?q=,
+// so "All videos" returns to the same list.
 
 import (
 	"cmp"
@@ -21,6 +28,7 @@ import (
 	"io/fs"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"regexp"
@@ -28,6 +36,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/store"
@@ -116,6 +125,67 @@ var tutorialChecklist = map[int][]string{
 		"Pay it, and see it counted against the budget"},
 }
 
+// tutorialRoles are the "Who is it for" filters on the day-to-day series,
+// in the order shown. Key is the ?for= value.
+var tutorialRoles = []struct{ Key, Label string }{
+	{"requesters", "Requesters"},
+	{"approvers", "Approvers"},
+	{"accounts", "Accounts"},
+	{"finance", "Finance & admins"},
+}
+
+// tutorialEveryone is a video for every kind of user.
+var tutorialEveryone = []string{"requesters", "approvers", "accounts", "finance"}
+
+// tutorialAudience is who each day-to-day video is for, by video number,
+// from each video's summary. A number not here is listed under "All" only.
+var tutorialAudience = map[int][]string{
+	21: {"requesters"},
+	22: {"approvers"},
+	23: {"accounts"},
+	24: {"accounts"},
+	25: {"approvers", "finance"},
+	26: {"finance"},
+	27: {"requesters", "accounts"}, // a requester raises the advance; accounts records its return
+	28: tutorialEveryone,
+	29: {"requesters"},
+	30: {"approvers", "accounts"},
+	31: {"accounts"},
+	32: {"accounts"},
+	33: {"accounts", "finance"}, // "for administrators and the Accounts Manager"
+	34: {"finance"},
+	35: tutorialEveryone,
+	36: {"finance"},
+}
+
+// tutorialMaxQuery bounds the ?q= search text, in characters.
+const tutorialMaxQuery = 80
+
+// TutorialsPage is what /help/tutorials shows. Series is the selected tab,
+// its Videos narrowed by For and Query; Total counts the whole series.
+// Video, when set, is the one being watched. Roles are the "Who is it for"
+// chips (day-to-day series only), the first being "All". Checklist holds
+// the setup videos with checklist steps, Steps their number of steps.
+type TutorialsPage struct {
+	Tabs              []TutorialTab
+	Series            TutorialSeries
+	Total             int
+	For, Query        string
+	Roles             []TutorialTab
+	Video             *Tutorial
+	ListURL, ClearURL string
+	Checklist         []Tutorial
+	Steps             int
+}
+
+// TutorialTab is a series tab or a "Who is it for" chip: a link to that
+// list, with how many videos it holds.
+type TutorialTab struct {
+	Key, Label, URL string
+	Count           int
+	Current         bool
+}
+
 // TutorialSeries is one series of videos, in file-name order. HasChecklist
 // is true when one of its videos has setup checklist steps.
 type TutorialSeries struct {
@@ -137,7 +207,10 @@ type Tutorial struct {
 	Series                  string
 	Pos, Of                 int
 	Title, Summary          string
-	DurationText            string
+	DurationText            string   // "5 min 36 s"
+	Length                  string   // "5:36", in the list
+	Roles                   []string // tutorialAudience keys
+	URL                     string   // this video's player, keeping the list's filters
 	Bullets, Recap          []string
 	Chapters                []TutorialChapter
 	Video, Captions, Poster string // media URLs; Captions and Poster may be ""
@@ -159,8 +232,8 @@ type TutorialCheck struct{ Key, Text string }
 // TutorialLink is the previous or next video in the same series; Pos is
 // its place in that series.
 type TutorialLink struct {
-	ID, Title string
-	Pos       int
+	ID, Title, URL string
+	Pos            int
 }
 
 // tutorialDetails is the part of a video's .json the page reads.
@@ -188,7 +261,100 @@ func (a *App) tutorialsPage(w http.ResponseWriter, r *http.Request) {
 		a.respondError(w, r, http.StatusInternalServerError, "The help videos could not be read.", err)
 		return
 	}
-	a.render(w, r, "tutorials", PageData{Title: "Help videos", Tutorials: series})
+	a.render(w, r, "tutorials", PageData{Title: "Help videos", Tutorials: tutorialsView(series, r.URL.Query())})
+}
+
+// tutorialsView picks what the page shows from its address (see the top of
+// this file); nil when there are no videos. An unknown ?series=, ?for= or
+// ?v= is ignored. ?for= applies to the day-to-day series only.
+func tutorialsView(all []TutorialSeries, query url.Values) *TutorialsPage {
+	if len(all) == 0 {
+		return nil
+	}
+	p := &TutorialsPage{Query: store.CleanLine(query.Get("q"))}
+	if utf8.RuneCountInString(p.Query) > tutorialMaxQuery {
+		p.Query = string([]rune(p.Query)[:tutorialMaxQuery])
+	}
+	current := all[0]
+	for _, s := range all {
+		if s.Key == query.Get("series") {
+			current = s
+		}
+	}
+	for _, s := range all {
+		for _, video := range s.Videos {
+			if video.ID == query.Get("v") {
+				current, p.Video = s, &video
+			}
+		}
+	}
+	if current.Key == "using" {
+		for _, role := range tutorialRoles {
+			if role.Key == query.Get("for") {
+				p.For = role.Key
+			}
+		}
+	}
+	link := func(series, role, v string) string {
+		values := url.Values{"series": {series}}
+		if role != "" {
+			values.Set("for", role)
+		}
+		if p.Query != "" {
+			values.Set("q", p.Query)
+		}
+		if v != "" {
+			values.Set("v", v)
+		}
+		return "/help/tutorials?" + values.Encode()
+	}
+	needle := strings.ToLower(p.Query)
+	found := func(videos []Tutorial, role string) []Tutorial {
+		var out []Tutorial
+		for _, video := range videos {
+			if strings.Contains(strings.ToLower(video.Title), needle) && (role == "" || slices.Contains(video.Roles, role)) {
+				out = append(out, video)
+			}
+		}
+		return out
+	}
+	for _, s := range all {
+		p.Tabs = append(p.Tabs, TutorialTab{Key: s.Key, Label: s.Short, URL: link(s.Key, "", ""),
+			Count: len(found(s.Videos, "")), Current: s.Key == current.Key})
+	}
+	if current.Key == "using" {
+		p.Roles = append(p.Roles, TutorialTab{Label: "All", URL: link("using", "", ""),
+			Count: len(found(current.Videos, "")), Current: p.For == ""})
+		for _, role := range tutorialRoles {
+			p.Roles = append(p.Roles, TutorialTab{Key: role.Key, Label: role.Label, URL: link("using", role.Key, ""),
+				Count: len(found(current.Videos, role.Key)), Current: p.For == role.Key})
+		}
+	}
+	p.Total = len(current.Videos)
+	p.Series = current
+	p.Series.Videos = found(current.Videos, p.For)
+	for i := range p.Series.Videos {
+		p.Series.Videos[i].URL = link(current.Key, p.For, p.Series.Videos[i].ID)
+	}
+	if p.Video != nil {
+		for _, l := range []*TutorialLink{p.Video.Prev, p.Video.Next} {
+			if l != nil {
+				l.URL = link(current.Key, p.For, l.ID)
+			}
+		}
+	}
+	p.ListURL = link(current.Key, p.For, "")
+	p.ClearURL = "/help/tutorials?" + url.Values{"series": {current.Key}}.Encode()
+	if current.Key == "setup" {
+		for _, video := range current.Videos {
+			if len(video.Checklist) > 0 {
+				video.URL = "/help/tutorials?" + url.Values{"series": {"setup"}, "v": {video.ID}}.Encode()
+				p.Checklist = append(p.Checklist, video)
+				p.Steps += len(video.Checklist)
+			}
+		}
+	}
+	return p
 }
 
 // warnIfTutorialsDirUnusable logs, at start-up, a tutorials folder that
@@ -352,6 +518,10 @@ func readTutorial(root *os.Root, name string) (Tutorial, error) {
 	}
 	if details.Duration > 0 && details.Duration <= tutorialMaxSeconds {
 		video.DurationText = tutorialDuration(details.Duration)
+		video.Length = tutorialClock(math.Round(details.Duration))
+	}
+	if series == "using" {
+		video.Roles = tutorialAudience[n]
 	}
 	if isRegularFile(root, stem+".vtt") {
 		video.Captions = tutorialMediaURL(stem + ".vtt")
