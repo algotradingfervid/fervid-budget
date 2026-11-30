@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Copy the setup videos to a server's tutorials folder (FERVID_TUTORIALS_DIR).
+# Copy the help videos to a server's tutorials folder (FERVID_TUTORIALS_DIR).
 #
 #   scripts/ops/sync-tutorials.sh [--dry-run] <user@host> <remote dir>
 #
 # Copies only the NN-*.mp4, .vtt, .jpg and .json files from
-# output/tutorials/videos/ (never stems/ or anything else), and removes
+# output/tutorials/videos/ (never stems/ or anything else), whatever the
+# number, so both series go: setup (01-19) and day-to-day use (21-39). It removes
 # NN-* files from the remote folder that are no longer here. --dry-run lists
 # what would be copied or removed and changes nothing. deploy.sh does not
 # ship the videos; run this after a release when the videos change.
