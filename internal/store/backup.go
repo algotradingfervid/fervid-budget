@@ -19,6 +19,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -163,75 +164,97 @@ func CreateBackup(ctx context.Context, opts BackupOptions) (BackupInfo, error) {
 
 // Restore is RestoreBackup with positional arguments.
 func Restore(ctx context.Context, backupPath, dbPath, attachmentDir string) error {
-	return RestoreBackup(ctx, RestoreOptions{
+	_, err := RestoreBackup(ctx, RestoreOptions{
 		BackupPath:    backupPath,
 		DBPath:        dbPath,
 		AttachmentDir: attachmentDir,
 	})
+	return err
+}
+
+// RestoreResult names, by absolute path, the copies a restore kept of what
+// it replaced (ruling R5-13): the database, any -wal and -shm files beside
+// it, and the attachment folder. A path is empty, and OldSidecars has no
+// entry, when there was nothing there to replace.
+type RestoreResult struct {
+	OldDBPath        string
+	OldSidecars      []string
+	OldAttachmentDir string
 }
 
 // RestoreBackup replaces the live database and attachment folder with a
 // backup's. Everything is first copied beside the live files (".restore-new-"),
 // and attachment paths stored in the copied database are rewritten to the live
 // attachment folder. Only then are the live files moved aside
-// (".restore-old-") and the copies moved in. If a step fails the originals are
-// put back.
+// (".restore-old-<stamp>") and the copies moved in. If a step fails the
+// originals are put back. On success the moved-aside originals are kept, so
+// restoring the wrong backup loses nothing (ruling R5-13), and the result
+// says where they are.
+//
+// A backup made by a newer build than this one is refused before anything is
+// touched: the server would refuse to start on it (ruling R5-13).
 //
 // The application must be stopped while this runs. A server still running
 // would keep writing to the replaced file, and every later write would be
 // lost, so the restore is refused while the live database is open anywhere
 // else (ruling R2-24), and the live database is locked until it is replaced.
-func RestoreBackup(ctx context.Context, opts RestoreOptions) error {
+func RestoreBackup(ctx context.Context, opts RestoreOptions) (RestoreResult, error) {
 	if opts.BackupPath == "" || opts.DBPath == "" || opts.AttachmentDir == "" {
-		return fmt.Errorf("%w: backup path, database path, and attachment directory are required", ErrValidation)
+		return RestoreResult{}, fmt.Errorf("%w: backup path, database path, and attachment directory are required", ErrValidation)
 	}
 	backupDB := filepath.Join(opts.BackupPath, backupDBName)
 	backupAttachments := filepath.Join(opts.BackupPath, backupAttachDir)
 	if _, err := os.Stat(backupDB); err != nil {
-		return err
+		return RestoreResult{}, err
 	}
 	if info, err := os.Stat(backupAttachments); errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()) {
-		return &RestoreRefusedError{Reason: fmt.Sprintf("the backup %s has no attachments folder, so restoring it would delete every attachment file. Nothing was changed. Copy the whole backup folder, including attachments, and run the restore again.", opts.BackupPath)}
+		return RestoreResult{}, &RestoreRefusedError{Reason: fmt.Sprintf("the backup %s has no attachments folder, so restoring it would delete every attachment file. Nothing was changed. Copy the whole backup folder, including attachments, and run the restore again.", opts.BackupPath)}
 	} else if err != nil {
-		return err
+		return RestoreResult{}, err
+	}
+	if err := checkBackupSchema(opts.BackupPath, backupDB); err != nil {
+		return RestoreResult{}, err
 	}
 	if err := checkRestoreTarget(opts); err != nil {
-		return err
+		return RestoreResult{}, err
 	}
 	unlock, err := lockLiveDB(ctx, opts.DBPath)
 	if err != nil {
-		return err
+		return RestoreResult{}, err
 	}
 	defer unlock()
 	if opts.NewDatabase {
 		if err := os.MkdirAll(filepath.Dir(opts.DBPath), 0700); err != nil {
-			return err
+			return RestoreResult{}, err
 		}
 		if err := os.MkdirAll(filepath.Dir(opts.AttachmentDir), 0700); err != nil {
-			return err
+			return RestoreResult{}, err
 		}
 	}
 
-	stamp := time.Now().Format(backupStampLayout)
+	stamp, err := freeRestoreStamp(opts, time.Now())
+	if err != nil {
+		return RestoreResult{}, err
+	}
 	newDB := opts.DBPath + ".restore-new-" + stamp
 	newAttachments := opts.AttachmentDir + ".restore-new-" + stamp
 	if err := os.RemoveAll(newDB); err != nil {
-		return err
+		return RestoreResult{}, err
 	}
 	if err := os.RemoveAll(newAttachments); err != nil {
-		return err
+		return RestoreResult{}, err
 	}
 	if err := copyFile(ctx, backupDB, newDB); err != nil {
-		return err
+		return RestoreResult{}, err
 	}
 	if err := copyTree(ctx, backupAttachments, newAttachments); err != nil {
-		return errors.Join(err, os.Remove(newDB))
+		return RestoreResult{}, errors.Join(err, os.Remove(newDB))
 	}
 
 	// Relocation changes the directory serving files. Rewrite metadata only in
 	// this private staging copy; the immutable backup and the live DB are untouched.
 	if err := prepareRestoredDB(ctx, newDB, opts.BackupPath, newAttachments, opts.AttachmentDir); err != nil {
-		return errors.Join(err, os.Remove(newDB), os.RemoveAll(newAttachments))
+		return RestoreResult{}, errors.Join(err, os.Remove(newDB), os.RemoveAll(newAttachments))
 	}
 
 	// The -wal and -shm files belong to the database being replaced. Left beside
@@ -243,26 +266,103 @@ func RestoreBackup(ctx context.Context, opts RestoreOptions) error {
 	if err != nil {
 		_ = os.Remove(newDB)
 		_ = os.RemoveAll(newAttachments)
-		return err
+		return RestoreResult{}, err
 	}
 	dbOld, err := replacePath(opts.DBPath, newDB, stamp)
 	if err != nil {
 		_ = os.Remove(newDB)
 		_ = os.RemoveAll(newAttachments)
-		return errors.Join(err, restoreDBSidecars(opts.DBPath, sidecarsOld))
+		return RestoreResult{}, errors.Join(err, restoreDBSidecars(opts.DBPath, sidecarsOld))
 	}
 	attachmentsOld, err := replacePath(opts.AttachmentDir, newAttachments, stamp)
 	if err != nil {
 		rollbackErr := rollbackReplace(opts.DBPath, dbOld)
 		sidecarErr := restoreDBSidecars(opts.DBPath, sidecarsOld)
 		cleanupErr := os.RemoveAll(newAttachments)
-		return errors.Join(err, rollbackErr, sidecarErr, cleanupErr)
+		return RestoreResult{}, errors.Join(err, rollbackErr, sidecarErr, cleanupErr)
 	}
-	cleanupErrs := []error{os.RemoveAll(dbOld), os.RemoveAll(attachmentsOld)}
-	for _, old := range sidecarsOld {
-		cleanupErrs = append(cleanupErrs, os.RemoveAll(old))
+	var result RestoreResult
+	if _, err := os.Lstat(dbOld); err == nil {
+		result.OldDBPath = AbsOrSame(dbOld)
 	}
-	return errors.Join(cleanupErrs...)
+	for _, suffix := range dbSidecarSuffixes {
+		if old, ok := sidecarsOld[suffix]; ok {
+			result.OldSidecars = append(result.OldSidecars, AbsOrSame(old))
+		}
+	}
+	if _, err := os.Lstat(attachmentsOld); err == nil {
+		result.OldAttachmentDir = AbsOrSame(attachmentsOld)
+	}
+	return result, nil
+}
+
+// checkBackupSchema refuses a backup whose database a newer build migrated
+// past this build's newest migration (ruling R5-13): the server would refuse
+// to start on it, as migrate does, and the live database would be gone. It
+// also refuses one with no schema at all (version below 1): an empty file,
+// or one that is not a SQLite database, would replace the live data with
+// nothing. It reads the version from the file header and never opens the
+// backup with SQLite, so it cannot write to the backup.
+func checkBackupSchema(backupPath, backupDB string) error {
+	version, err := sqliteUserVersion(backupDB)
+	if err != nil {
+		return fmt.Errorf("read the backup's schema version: %w", err)
+	}
+	if version < 1 {
+		return &RestoreRefusedError{Reason: fmt.Sprintf("the backup %s has no Fervid Budget schema (its schema version is %d): its database is empty or is not a Fervid Budget database. Nothing was changed. Use a complete backup folder and run the restore again.", backupPath, version)}
+	}
+	if latest := migrations[len(migrations)-1].Version; version > latest {
+		return &RestoreRefusedError{Reason: fmt.Sprintf("the backup %s was made by a newer build of Fervid Budget: its schema version is %d, and the newest this build knows is %d. Nothing was changed. Restore it with that newer build, or restore a backup taken before that build was deployed.", backupPath, version, latest)}
+	}
+	return nil
+}
+
+// sqliteUserVersion reads PRAGMA user_version from the header of the SQLite
+// file at path: a big-endian 32-bit number at offset 60. A file too short to
+// hold a header, or without SQLite's magic string, has version 0. The header
+// is what a restore copies: a backup is a single file with no WAL beside it.
+func sqliteUserVersion(path string) (int, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	header := make([]byte, 100)
+	if _, err := io.ReadFull(f, header); errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return 0, nil
+	} else if err != nil {
+		return 0, err
+	}
+	if string(header[:16]) != "SQLite format 3\x00" {
+		return 0, nil
+	}
+	return int(int32(binary.BigEndian.Uint32(header[60:64]))), nil
+}
+
+// freeRestoreStamp names this restore's ".restore-new-" and ".restore-old-"
+// copies by the time now, adding -01, -02 ... while an earlier restore's kept
+// copy has that name, so a kept copy is never removed to make room.
+func freeRestoreStamp(opts RestoreOptions, now time.Time) (string, error) {
+	base := now.Format(backupStampLayout)
+	for i := 0; ; i++ {
+		stamp := base
+		if i > 0 {
+			stamp = fmt.Sprintf("%s-%02d", base, i)
+		}
+		// The names replacePath and moveDBSidecars give the kept copies.
+		oldDB := opts.DBPath + ".restore-old-" + stamp
+		taken := false
+		for _, path := range []string{oldDB, oldDB + dbSidecarSuffixes[0], oldDB + dbSidecarSuffixes[1], opts.AttachmentDir + ".restore-old-" + stamp} {
+			if _, err := os.Lstat(path); err == nil {
+				taken = true
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return "", err
+			}
+		}
+		if !taken {
+			return stamp, nil
+		}
+	}
 }
 
 // checkRestoreTarget refuses a restore whose target database does not exist,

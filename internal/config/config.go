@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -120,8 +121,13 @@ func Load() Config {
 // EnsureDirs creates the database, attachment and backup directories if they
 // are missing and makes them readable by the server's user only (mode 0700).
 // It refuses to use the current or root directory for attachments or backups,
-// since that would change the permissions of an unrelated directory.
+// since that would change the permissions of an unrelated directory, and
+// refuses, before creating anything, a backup directory inside the
+// attachment directory, or the reverse (ruling R5-13).
 func (c Config) EnsureDirs() error {
+	if err := c.checkBackupOutsideAttachments(); err != nil {
+		return err
+	}
 	for _, dir := range []string{filepath.Dir(c.DBPath), c.AttachmentDir, c.BackupDir} {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			return err
@@ -136,6 +142,92 @@ func (c Config) EnsureDirs() error {
 		}
 	}
 	return nil
+}
+
+// checkBackupOutsideAttachments refuses backup and attachment directories
+// that are one folder or nested either way round. Every backup copies the
+// attachment folder, so a backup folder inside it copies itself into itself
+// until the path is too long; the reverse keeps live files among the
+// backups, which are meant to be copied off the server and pruned on their
+// own. It creates nothing, so it works on folders that do not exist yet.
+func (c Config) checkBackupOutsideAttachments() error {
+	attachments, err := locate(c.AttachmentDir)
+	if err != nil {
+		return err
+	}
+	backups, err := locate(c.BackupDir)
+	if err != nil {
+		return err
+	}
+	if backups.within(attachments) || attachments.within(backups) {
+		return fmt.Errorf("The backup folder FERVID_BACKUP_DIR (%s) and the attachment folder FERVID_ATTACHMENT_DIR (%s) overlap: one is inside the other, so every backup would copy itself. Use two separate folders.", backups.abs, attachments.abs)
+	}
+	return nil
+}
+
+// folderLocation is a folder that may not exist yet: its nearest existing
+// ancestor (or itself), with every link followed, and the path below that.
+type folderLocation struct {
+	abs      string      // the folder as configured, made absolute
+	existing string      // the nearest existing ancestor, links followed
+	info     os.FileInfo // existing's identity, for os.SameFile
+	rest     []string    // the names below existing, none of which exist
+}
+
+// locate finds dir's folderLocation without creating anything.
+func locate(dir string) (folderLocation, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return folderLocation{}, err
+	}
+	loc := folderLocation{abs: abs, existing: abs}
+	for {
+		if _, err := os.Stat(loc.existing); err == nil {
+			break
+		} else if !os.IsNotExist(err) {
+			return folderLocation{}, err
+		}
+		parent := filepath.Dir(loc.existing)
+		if parent == loc.existing {
+			return folderLocation{}, fmt.Errorf("no part of %s exists", abs)
+		}
+		loc.rest = append([]string{filepath.Base(loc.existing)}, loc.rest...)
+		loc.existing = parent
+	}
+	if loc.existing, err = filepath.EvalSymlinks(loc.existing); err != nil {
+		return folderLocation{}, err
+	}
+	if loc.info, err = os.Stat(loc.existing); err != nil {
+		return folderLocation{}, err
+	}
+	return loc, nil
+}
+
+// within reports whether loc is dir or lies inside it. It walks up from loc
+// and compares each step with dir by file identity (os.SameFile), so a
+// path that differs only in letter case on a case-insensitive disk, or
+// reaches the folder through a link, still matches. Names below the
+// existing part are compared as written.
+func (loc folderLocation) within(dir folderLocation) bool {
+	existing, info, rest := loc.existing, loc.info, loc.rest
+	for {
+		if slices.Equal(rest, dir.rest) && os.SameFile(info, dir.info) {
+			return true
+		}
+		if len(rest) > 0 {
+			rest = rest[:len(rest)-1]
+			continue
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return false
+		}
+		parentInfo, err := os.Stat(parent)
+		if err != nil {
+			return false
+		}
+		existing, info = parent, parentInfo
+	}
 }
 
 // env returns the variable's value, or fallback when it is unset or empty.
