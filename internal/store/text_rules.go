@@ -46,15 +46,22 @@ type lengthRule struct {
 }
 
 // CleanToken strips Unicode format characters (category Cf: zero-width
-// spaces and joiners, the byte order mark, bidi marks) and folds every run of
-// whitespace, NBSP included, to one space with none at the ends (R2-9).
-// References, emails and invoice numbers go through it before their blank and
-// duplicate checks, so invisible characters never count as content.
+// spaces and joiners, the byte order mark, bidi marks), control characters
+// (category Cc: NUL, the other C0 controls, DEL and the C1 controls) and
+// filler characters (isFiller: the Hangul fillers, the Braille blank and
+// similar) (R5-12), and folds every run of whitespace, NBSP, tabs and line
+// breaks included, to one space with none at the ends (R2-9). References,
+// emails and invoice numbers go through it before their blank and duplicate
+// checks, so invisible characters never count as content.
 // ZWJ and ZWNJ are Cf too and are stripped: they shape Indian scripts in
 // prose, but never belong in these codes, so CleanToken is not for free text.
+//
+// InvoiceKey and NameKey are built from it and stored, so any change here
+// needs a migration that back-fills invoice_key and vendors.name_key, as v49
+// did.
 func CleanToken(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Cf, r) {
+		if unicode.Is(unicode.Cf, r) || (unicode.IsControl(r) && !unicode.IsSpace(r)) || isFiller(r) {
 			return -1
 		}
 		return r
@@ -85,22 +92,24 @@ func CleanLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// visibleText is s with whitespace folded and every control and format
-// character removed, joiners too: what a reader sees of it.
-func visibleText(s string) string {
-	return CleanToken(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && !unicode.IsSpace(r) {
-			return -1
-		}
-		return r
-	}, s))
+// visibleText is s with whitespace folded and every control, format and
+// filler character removed, joiners too: what a reader sees of it.
+func visibleText(s string) string { return CleanToken(s) }
+
+// isFiller reports whether r is a letter or symbol that draws nothing
+// (R5-12): the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0) and the other
+// default-ignorable code points that are not format characters, such as the
+// combining grapheme joiner and the variation selectors, and the Braille
+// pattern blank (U+2800).
+func isFiller(r rune) bool {
+	return r == '\u2800' || unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r) || unicode.Is(unicode.Variation_Selector, r)
 }
 
 // IsBlank reports whether s has no visible content: nothing is left once
-// whitespace, control and format characters, joiners included, are removed.
-// Every "required" text check uses it, so a reason of zero-width spaces or
-// joiners is refused like an empty one (R3-15). Multi-line text keeps its
-// characters; only the check ignores them.
+// whitespace, control, format and filler characters, joiners included, are
+// removed. Every "required" text check uses it, so a reason of zero-width
+// spaces, joiners or Hangul fillers is refused like an empty one (R3-15,
+// R5-12). Multi-line text keeps its characters; only the check ignores them.
 func IsBlank(s string) bool { return visibleText(s) == "" }
 
 // visibleRunes counts the characters of s that IsBlank would not ignore, with

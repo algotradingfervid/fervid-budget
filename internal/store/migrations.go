@@ -124,6 +124,11 @@ type migration struct {
 //	    idx_audit_entity, its prefix (R4 PERF-04)
 //	v48 the "balance kept payable" notification rule, to the requester and
 //	    the Accounts group (R4 USR-10)
+//	v49 payment_requests.invoice_key and vendors.name_key re-keyed now that
+//	    CleanToken strips control and filler characters, so a number or name
+//	    stored with one matches its plain twin; vendors that become twins are kept
+//	    and each vendor in a twin group that changed gets a fresh name_clash
+//	    line in the audit log naming its twins (R5-12, INP-01, INP-04)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -474,6 +479,87 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 45, Name: "notification_tidy", Up: upNotificationTidy},
 	{Version: 47, Name: "audit_filter_index", Up: upAuditFilterIndex},
 	{Version: 48, Name: "balance_payable_notification", Up: upBalancePayableNotification},
+	{Version: 49, Name: "invoice_key_controls", Up: upInvoiceKeyControls},
+}
+
+// upInvoiceKeyControls is migration v49 (R5-12, INP-01, INP-04), safe to
+// re-run. CleanToken now strips control characters and filler characters (the
+// Hangul fillers, the Braille blank and similar), which changes InvoiceKey and
+// NameKey for any invoice number or vendor name stored with one. The invoice
+// keys are rebuilt by the v33 back-fill, which rewrites only the keys that are
+// out of date; the vendor keys by rekeyVendorNamesV49. Neither key has a
+// unique index, so no row is merged or refused: two requests that now share
+// an invoice key are the duplicate the guard is for.
+func upInvoiceKeyControls(tx *sql.Tx) error {
+	if err := upInvoiceKey(tx); err != nil {
+		return err
+	}
+	return rekeyVendorNamesV49(tx)
+}
+
+// rekeyVendorNamesV49 rewrites every out-of-date vendors.name_key. Stored
+// twins are kept, never merged. A twin group whose members changed (a vendor
+// joined or left it) gets a fresh name_clash line in the audit log for each
+// vendor still in it, naming its twins as they now stand, even a vendor v36
+// already listed: v36's line names only the twins of its day. A re-run finds
+// no out-of-date key, so it adds no line.
+func rekeyVendorNamesV49(tx *sql.Tx) error {
+	type vendor struct {
+		id        int64
+		name, key string
+	}
+	rows, err := tx.Query(`SELECT id, name, name_key FROM vendors ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	byKey := map[string][]vendor{}
+	stale := map[int64]string{}
+	changed := map[string]bool{} // keys whose group gained or lost a vendor
+	for rows.Next() {
+		var v vendor
+		var stored string
+		if err := rows.Scan(&v.id, &v.name, &stored); err != nil {
+			rows.Close()
+			return err
+		}
+		v.key = NameKey(v.name)
+		if v.key != stored {
+			stale[v.id] = v.key
+			changed[v.key], changed[stored] = true, true
+		}
+		byKey[v.key] = append(byKey[v.key], v)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, key := range stale {
+		if _, err := tx.Exec(`UPDATE vendors SET name_key=? WHERE id=?`, key, id); err != nil {
+			return err
+		}
+	}
+	ctx := context.Background()
+	for key := range changed {
+		group := byKey[key]
+		if len(group) < 2 {
+			continue
+		}
+		for _, v := range group {
+			var twins []string
+			for _, other := range group {
+				if other.id != v.id {
+					twins = append(twins, fmt.Sprintf("%q (vendor #%d)", other.name, other.id))
+				}
+			}
+			id := v.id
+			if err := recordAuditTx(ctx, tx, AuditInput{ActorName: "Fervid Budget", Action: "name_clash", EntityType: "vendor", EntityID: &id,
+				Summary: fmt.Sprintf("Vendor %q has the same name as %s once case, spacing and invisible characters are ignored. Rename all but one of them: until then each is refused when it is saved, and the duplicate-invoice check treats them as one vendor.",
+					v.name, strings.Join(twins, ", "))}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // upCleanRequestPayees is migration v42 (R3-15), safe to re-run. New requests
