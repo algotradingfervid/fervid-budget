@@ -1,6 +1,6 @@
 # Video 5 — Budgets and monthly plans
 
-Series: *Setting up Fervid Budget for a new company* · Spec: `tests/tutorials/05-budgets-and-monthly-plans.spec.ts`
+Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/05-budgets-and-monthly-plans.spec.ts`
 Output: `output/tutorials/videos/05-budgets-and-monthly-plans.*` · Port 4225 · Target length: 4–6 minutes
 
 **Starting state** (`companyAfter(page, 4)`): rules, people, the three projects and ten heads. No budgets, no
@@ -22,7 +22,7 @@ Facts checked against the running app (not just `docs/manual/admin/budgets.html`
   budget**, **Copy from** (only months with a plan), **Continue to amounts →**, **Review budget →**, **Create budget**.
   After creating, the planner reopens with "Budget saved." The copied month's Source on Monthly plans is this month.
 - **Monthly plans** row actions: **Grid**, **Budget**, **Payments**, **Report**. Status *Open* / *Locked*.
-- **Variance grid**: top boxes Budget, Actual, Remaining, Used; Due column ("Usual day N", or *Overdue* once the day
+- **Variance grid**: top boxes Budget, Actual, Remaining, Used; columns Project, Head, Due, Budget, Actual, Remaining ₹, Used, Status, Action (no Remaining %, fits without sideways scroll; checked 2026-11-30); Due column ("Usual day N", or *Overdue* once the day
   has passed with nothing paid). Month Close panel at the foot: **Lock reason** + **Lock Month**, which asks
   "Lock <month>? Budgets and payments will become read-only." (a browser confirm, not drawn in the recording).
   After locking: a *Locked* pill and "Month <m> is locked by Priya Sharma. Reason: …"; the panel offers **Unlock Month**
@@ -124,7 +124,7 @@ Under the transition: this month's variance grid.
 > Last, locking. Once a month is over, and its payments are recorded and checked, you lock it.
 > A locked month takes no new payments and no budget changes, but you can still see it, and reports still cover it.
 > This month is still running, so leave it open.
-> But Sunrise did not use Fervid Budget last month, so locking it now stops anyone dating a payment there by mistake.
+> But Sunrise did not use DOSA last month, so locking it now stops anyone dating a payment there by mistake.
 
 *Set Month to last month, Apply; scroll to Month Close; ring it.*
 > Month Close is at the foot of the grid. Type a reason; it goes into the audit log.
