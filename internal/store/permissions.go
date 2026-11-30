@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -270,7 +269,7 @@ func requireRoleNameFreeTx(ctx context.Context, tx *sql.Tx, id int64, name strin
 // CreateRole adds an empty, non-system role and returns its id. Grants are set
 // afterwards with UpdateRolePermissions.
 func (s *Store) CreateRole(ctx context.Context, actor User, name, description string) (int64, error) {
-	name, description = strings.TrimSpace(name), strings.TrimSpace(description)
+	name, description = CleanLine(name), CleanLine(description)
 	if err := checkRoleText(name, description); err != nil {
 		return 0, err
 	}
@@ -350,16 +349,12 @@ func (s *Store) SaveRoleAtRevision(ctx context.Context, actor User, id int64, re
 
 // updateRoleTx is UpdateRole inside tx.
 func updateRoleTx(ctx context.Context, tx *sql.Tx, actor User, id int64, name, description string) error {
-	name, description = strings.TrimSpace(name), strings.TrimSpace(description)
+	name, description = CleanLine(name), CleanLine(description)
 	if err := checkRoleText(name, description); err != nil {
 		return err
 	}
-	if err := requireRoleCeiling(ctx, tx, actor.ID, []int64{id}); err != nil {
-		return err
-	}
-	if err := requireRoleNameFreeTx(ctx, tx, id, name); err != nil {
-		return err
-	}
+	// A role that is gone (another admin deleted it, or ?role= named none) is
+	// not found, before the ceiling would call it an unknown role (ADM-07).
 	var current, currentDescription string
 	var sys int
 	err := tx.QueryRowContext(ctx, `SELECT name,COALESCE(description,''),is_system FROM roles WHERE id=?`, id).Scan(&current, &currentDescription, &sys)
@@ -367,6 +362,12 @@ func updateRoleTx(ctx context.Context, tx *sql.Tx, actor User, id int64, name, d
 		return ErrNotFound
 	}
 	if err != nil {
+		return err
+	}
+	if err := requireRoleCeiling(ctx, tx, actor.ID, []int64{id}); err != nil {
+		return err
+	}
+	if err := requireRoleNameFreeTx(ctx, tx, id, name); err != nil {
 		return err
 	}
 	// Exactly the stored name: adminRoleSQL matches 'Admin' exactly, so even a
@@ -395,9 +396,6 @@ func (s *Store) DeleteRole(ctx context.Context, actor User, id int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := requireRoleCeiling(ctx, tx, actor.ID, []int64{id}); err != nil {
-		return err
-	}
 	var name string
 	var sys int
 	err = tx.QueryRowContext(ctx, `SELECT name,is_system FROM roles WHERE id=?`, id).Scan(&name, &sys)
@@ -405,6 +403,9 @@ func (s *Store) DeleteRole(ctx context.Context, actor User, id int64) error {
 		return ErrNotFound
 	}
 	if err != nil {
+		return err
+	}
+	if err := requireRoleCeiling(ctx, tx, actor.ID, []int64{id}); err != nil {
 		return err
 	}
 	if sys == 1 {
@@ -482,6 +483,9 @@ func updateRolePermissionsTx(ctx context.Context, tx *sql.Tx, actor User, roleID
 	}
 	before := roleGrantAudit(name, oldGrants, oldScopes)
 	after := roleGrantAudit(name, grants, scopes)
+	if same, err := sameAudit(before, after); err != nil || same {
+		return err
+	}
 	if err := replaceRoleGrantsTx(ctx, tx, roleID, grants, scopes); err != nil {
 		return err
 	}
@@ -600,7 +604,7 @@ func replaceRoleGrantsTx(ctx context.Context, tx *sql.Tx, roleID int64, grants [
 // grants and scopes are copied from srcID. A source description over
 // MaxRoleDescriptionRunes is refused: shorten it on the source role first.
 func (s *Store) CopyRole(ctx context.Context, actor User, srcID int64, name string) (int64, error) {
-	name = strings.TrimSpace(name)
+	name = CleanLine(name)
 	if err := checkName("role", name); err != nil {
 		return 0, err
 	}

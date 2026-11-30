@@ -35,6 +35,10 @@ type postedRole struct {
 // first role when none is given).
 func (a *App) rolesPage(w http.ResponseWriter, r *http.Request) {
 	data, err := a.rolesPageData(r, parseID(r.URL.Query().Get("role")))
+	if errors.Is(err, store.ErrNotFound) {
+		a.respondError(w, r, http.StatusNotFound, roleGoneRefusal, nil)
+		return
+	}
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -42,8 +46,13 @@ func (a *App) rolesPage(w http.ResponseWriter, r *http.Request) {
 	a.render(w, r, "roles", data)
 }
 
+// roleGoneRefusal is the sentence for a role id that names no role: one
+// another admin deleted while this page was open, or a mistyped ?role=.
+const roleGoneRefusal = "That role no longer exists."
+
 // rolesPageData is the roles screen's data: every role, the selected role's
-// permission matrix, and how many users hold each role.
+// permission matrix, and how many users hold each role. A selected role that
+// does not exist is ErrNotFound, never a blank editable role (ADM-07).
 func (a *App) rolesPageData(r *http.Request, selected int64) (PageData, error) {
 	roles, err := a.st.AllRoles(r.Context())
 	if err != nil {
@@ -53,7 +62,7 @@ func (a *App) rolesPageData(r *http.Request, selected int64) (PageData, error) {
 		selected = roles[0].ID
 	}
 	role, err := a.st.Role(r.Context(), selected)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	if err != nil {
 		return PageData{}, err
 	}
 	grants, scopes, err := a.st.RolePermissions(r.Context(), selected)
@@ -201,9 +210,16 @@ func (a *App) rolesSave(w http.ResponseWriter, r *http.Request) {
 			a.respondError(w, r, status, message, nil)
 			return
 		}
-		data, loadErr := a.rolesPageData(r, roleID)
+		data, gone, loadErr := a.rolesRefusalData(r, roleID)
 		if loadErr != nil {
 			a.respondStoreError(w, r, loadErr)
+			return
+		}
+		// A role deleted under the form is reported on the first role, with
+		// nothing of the posted form drawn over it.
+		if gone {
+			data.Error = roleGoneRefusal
+			a.renderStatus(w, r, http.StatusNotFound, "roles", data)
 			return
 		}
 		data.RolePosted = &postedRole{Name: r.FormValue("name"), Description: r.FormValue("description")}
@@ -223,11 +239,26 @@ func (a *App) rolesSave(w http.ResponseWriter, r *http.Request) {
 // permissions are all within their own.
 const roleCeilingRefusal = "You can only copy or change roles whose permissions are all within your own. System roles and the Admin role are changed by an administrator."
 
-// roleRefusal is the status and sentence for a role create, copy or save the
-// store refused for a reason the caller can act on, and false for any other
-// failure.
+// roleRefusal is the status and sentence for a role create, copy, save or
+// delete the store refused for a reason the caller can act on, a role that no
+// longer exists included, and false for any other failure.
 func roleRefusal(err error) (int, string, bool) {
+	if errors.Is(err, store.ErrNotFound) {
+		return http.StatusNotFound, roleGoneRefusal, true
+	}
 	return adminRefusal(err, "A role with this name already exists. Choose a different name.", roleCeilingRefusal)
+}
+
+// rolesRefusalData is the roles screen a refusal is shown on: on role
+// selected, or on the first role, with gone true, when selected no longer
+// exists.
+func (a *App) rolesRefusalData(r *http.Request, selected int64) (data PageData, gone bool, err error) {
+	data, err = a.rolesPageData(r, selected)
+	if errors.Is(err, store.ErrNotFound) && selected != 0 {
+		data, err = a.rolesPageData(r, 0)
+		return data, true, err
+	}
+	return data, false, err
 }
 
 // adminRefusal is the status and sentence for a users or roles write the
@@ -289,21 +320,44 @@ func (a *App) refuseRoleSheet(w http.ResponseWriter, r *http.Request, err error,
 		a.respondError(w, r, status, message, nil)
 		return
 	}
-	data, loadErr := a.rolesPageData(r, selected)
+	data, _, loadErr := a.rolesRefusalData(r, selected)
 	if loadErr != nil {
 		a.respondStoreError(w, r, loadErr)
 		return
 	}
-	open(&data, newRoleForm{Open: true, Error: message, Name: r.FormValue("name")})
+	// A copy whose source role is gone has no sheet to reopen.
+	if errors.Is(err, store.ErrNotFound) {
+		data.Error = message
+	} else {
+		open(&data, newRoleForm{Open: true, Error: message, Name: r.FormValue("name")})
+	}
 	a.renderStatus(w, r, status, "roles", data)
 }
 
-// roleDelete deletes a role. The store refuses a system role and a role that
-// someone still holds; respondStoreError shows the store's reason with 403.
+// roleDelete deletes a role. The store refuses a system role, a role that
+// someone still holds and one beyond the caller's role ceiling; the refusal
+// is a sentence on the roles screen, on that role (ADM-07). A role that no
+// longer exists is 404, shown on the first role.
 func (a *App) roleDelete(w http.ResponseWriter, r *http.Request) {
-	if err := a.st.DeleteRole(r.Context(), auth.CurrentUser(r), pathID(r)); err != nil {
+	err := a.st.DeleteRole(r.Context(), auth.CurrentUser(r), pathID(r))
+	if err == nil {
+		http.Redirect(w, r, "/roles", http.StatusSeeOther)
+		return
+	}
+	status, message, ok := roleRefusal(err)
+	if !ok {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/roles", http.StatusSeeOther)
+	if !a.auth.Can(auth.CurrentUser(r), "role", "view") {
+		a.respondError(w, r, status, message, nil)
+		return
+	}
+	data, _, loadErr := a.rolesRefusalData(r, pathID(r))
+	if loadErr != nil {
+		a.respondStoreError(w, r, loadErr)
+		return
+	}
+	data.Error = message
+	a.renderStatus(w, r, status, "roles", data)
 }

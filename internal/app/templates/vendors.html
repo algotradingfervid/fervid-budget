@@ -137,6 +137,7 @@
 {{with $e := .VendorFieldErrors}}<div class="alert error" role="alert"><b>Correct {{if eq (len $e) 1}}this field{{else}}these fields{{end}}</b><ul>
   {{with index $e "gstin"}}<li><a href="#v-gst">{{.}}</a></li>{{end}}
   {{with index $e "pan"}}<li><a href="#v-pan">{{.}}</a></li>{{end}}
+  {{with index $e "tds_section"}}<li><a href="#v-tds">{{.}}</a></li>{{end}}
   {{with index $e "tds_rate"}}<li><a href="#v-rate">{{.}}</a></li>{{end}}
   {{with index $e "email"}}<li><a href="#v-email">{{.}}</a></li>{{end}}
   {{with index $e "bank_account_number"}}<li><a href="#b-acc">{{.}}</a></li>{{end}}
@@ -177,12 +178,15 @@
       </div>
       <div class="field span-4 m-half"><label for="v-pan">PAN</label><input id="v-pan" class="num" name="pan" value="{{.Vendor.PAN}}" maxlength="10" {{with index .VendorFieldErrors "pan"}}aria-invalid="true" aria-describedby="v-pan-error"{{end}}>{{with index .VendorFieldErrors "pan"}}<span id="v-pan-error" class="field-error">{{.}}</span>{{end}}</div>
       <div class="field span-4 m-half"><label for="v-msme">MSME / Udyam number</label><input id="v-msme" class="num" name="msme_udyam" maxlength="120" value="{{.Vendor.MSMEUdyam}}"></div>
-      <div class="field span-4 m-half"><label for="v-tds">TDS section</label><select id="v-tds" name="tds_section">
+      <div class="field span-4 m-half"><label for="v-tds">TDS section</label><select id="v-tds" name="tds_section" {{with index .VendorFieldErrors "tds_section"}}aria-invalid="true" aria-describedby="v-tds-error"{{end}}>
         <option value="" {{select .Vendor.TDSSection ""}}>Not applicable</option>
-        <option value="194C" {{select .Vendor.TDSSection "194C"}}>194C — contractors</option>
-        <option value="194J" {{select .Vendor.TDSSection "194J"}}>194J — professional</option>
-        <option value="194Q" {{select .Vendor.TDSSection "194Q"}}>194Q — purchase of goods</option>
-      </select></div>
+        {{- range .VendorTDSOptions}}
+        <option value="{{.Code}}" {{select $.Vendor.TDSSection .Code}}>{{.Label}}</option>
+        {{- end}}
+        {{- with .VendorUnknownTDS}}
+        <option value="{{.}}" selected>{{.}} (no longer offered)</option>
+        {{- end}}
+      </select>{{with index .VendorFieldErrors "tds_section"}}<span id="v-tds-error" class="field-error">{{.}}</span>{{end}}</div>
       <div class="field span-4 m-half"><label for="v-rate">Default TDS rate</label><input id="v-rate" name="tds_rate" value="{{.Vendor.TDSRate}}" placeholder="2%" {{with index .VendorFieldErrors "tds_rate"}}aria-invalid="true" aria-describedby="v-rate-error"{{end}}>{{with index .VendorFieldErrors "tds_rate"}}<span id="v-rate-error" class="field-error">{{.}}</span>{{end}}</div>
       <div class="field span-4 m-half"><p class="hint">Recorded for reference only. This system never computes tax — Accounts confirms deductions outside it.</p></div>
     </div>

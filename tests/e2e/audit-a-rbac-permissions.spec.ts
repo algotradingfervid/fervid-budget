@@ -1929,7 +1929,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
       // may only hand out roles whose grants are all within their own, so the
       // new user gets the creator's own role.
       const probe = await probePost(session.page, '/users', {
-        id: '0', email: created, name: 'Late', password: fixturePassword, active: 'on',
+        id: '0', email: created, name: `Late ${W.runId}`, password: fixturePassword, active: 'on',
         role_ids: roleId
       });
       expect(

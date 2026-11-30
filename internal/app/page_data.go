@@ -102,8 +102,10 @@ type PageData struct {
 	ResetToken           string
 	VendorTab            string
 	VendorModeOptions    []string
-	VendorFieldErrors    map[string]string // form field name → message
-	VendorUnknownMode    string            // the vendor's stored mode when it is not a known mode
+	VendorFieldErrors    map[string]string  // form field name → message
+	VendorUnknownMode    string             // the vendor's stored mode when it is not a known mode
+	VendorTDSOptions     []store.TDSSection // the TDS sections the vendor form offers
+	VendorUnknownTDS     string             // the vendor's stored TDS section when it is not offered
 	From                 string
 	To                   string
 	Mode                 string

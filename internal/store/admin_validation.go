@@ -1,11 +1,13 @@
 // admin_validation.go holds validation shared by the admin screens: a user's
-// default approver and notification recipient lists.
+// default approver, notification recipient lists, and whether a save changed
+// anything (sameAudit).
 
 package store
 
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/mail"
 	"strings"
@@ -53,4 +55,20 @@ func validateRecipientList(label, value string) error {
 		}
 	}
 	return nil
+}
+
+// sameAudit reports whether an edit's audit before and after record the same
+// values, compared as the JSON the audit log stores (so 1 read back from
+// json_object equals int 1). An admin save that changes nothing writes no
+// audit row (R5-11).
+func sameAudit(before, after map[string]any) (bool, error) {
+	b, err := json.Marshal(before)
+	if err != nil {
+		return false, err
+	}
+	a, err := json.Marshal(after)
+	if err != nil {
+		return false, err
+	}
+	return string(b) == string(a), nil
 }
