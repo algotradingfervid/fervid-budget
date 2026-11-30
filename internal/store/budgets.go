@@ -21,9 +21,11 @@ func (s *Store) SetBudget(ctx context.Context, actor User, headID int64, month s
 // SetBudgets saves a whole budget form in one transaction: every row is checked
 // before anything is written, so a bad row saves nothing. The month must not be
 // locked, a budget on an inactive head (or a head in an inactive project)
-// cannot change, and a head whose budget has detailed lines is changed through the
-// budget planner, not here. Each changed head gets an audit row; unchanged
-// ones are skipped.
+// cannot change except to be released (set to zero) in a future month, and a
+// head whose budget has detailed lines is changed through the budget planner,
+// not here. Each changed head gets an audit row; unchanged ones are skipped,
+// and a save that changes nothing writes nothing, not even the month plan
+// (R5-10).
 func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs []BudgetInput) error {
 	if !validMonth(month) || len(inputs) == 0 {
 		return fmt.Errorf("%w: valid month and at least one budget are required", ErrValidation)
@@ -55,9 +57,7 @@ func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs
 	if actor.ID != 0 {
 		actorID = actor.ID
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO budget_months(month,status,created_by) VALUES(?,'open',?) ON CONFLICT(month) DO UPDATE SET updated_at=CURRENT_TIMESTAMP`, month, actorID); err != nil {
-		return classify(err)
-	}
+	changed := false
 	for _, input := range inputs {
 		var before *Budget
 		var b Budget
@@ -90,11 +90,31 @@ func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs
 		if (before != nil && before.Amount == input.Amount) || (before == nil && input.Amount == 0) {
 			continue
 		}
-		if !active {
+		// A retired head's budget in a future month is a plan nobody can spend
+		// against, so it may be released to zero. Its lines, if any, keep
+		// their descriptions and drop to zero, so they still add up.
+		release := !active && input.Amount == 0 && s.IsFutureMonth(month)
+		if !active && !release {
 			return fmt.Errorf("%w: %s is inactive. Reactivate it before changing its budget.", ErrValidation, label)
 		}
-		if detailed > 0 {
+		if detailed > 0 && !release {
 			return fmt.Errorf("%w: %s has detailed budget lines; use Edit budget lines to change its amount", ErrValidation, label)
+		}
+		if !changed {
+			// The first real change opens the month plan.
+			if _, err := tx.ExecContext(ctx, `INSERT INTO budget_months(month,status,created_by) VALUES(?,'open',?) ON CONFLICT(month) DO UPDATE SET updated_at=CURRENT_TIMESTAMP`, month, actorID); err != nil {
+				return classify(err)
+			}
+			changed = true
+		}
+		var linesBefore []PlanLine
+		if release && detailed > 0 {
+			if linesBefore, err = budgetLinesTx(ctx, tx, before.ID); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE budget_lines SET amount=0 WHERE budget_id=?`, before.ID); err != nil {
+				return err
+			}
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO budgets(head_id,month,amount) VALUES(?,?,?) ON CONFLICT(head_id,month) DO UPDATE SET amount=excluded.amount, updated_at=CURRENT_TIMESTAMP`, input.HeadID, month, input.Amount)
 		if err != nil {
@@ -113,11 +133,122 @@ func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs
 			action, after.ID = "update", before.ID
 			summary = label + " " + month + ": " + money.FormatPaise(before.Amount) + " → " + money.FormatPaise(input.Amount)
 		}
-		if err := recordAuditTx(ctx, tx, auditBy(actor, action, "budget", &after.ID, summary).withChange(before, after)); err != nil {
+		entry := auditBy(actor, action, "budget", &after.ID, summary).withChange(before, after)
+		if release {
+			entry.Summary += " (released: the head is retired)"
+		}
+		if linesBefore != nil {
+			linesAfter := make([]PlanLine, len(linesBefore))
+			for i, l := range linesBefore {
+				linesAfter[i] = PlanLine{Description: l.Description}
+			}
+			entry = entry.withChange(budgetRelease{*before, linesBefore}, budgetRelease{after, linesAfter})
+		}
+		if err := recordAuditTx(ctx, tx, entry); err != nil {
 			return err
 		}
 	}
+	if !changed {
+		return nil
+	}
 	return tx.Commit()
+}
+
+// thisMonth is the current month, "YYYY-MM", on the store's clock in the
+// app's local time.
+func (s *Store) thisMonth() string {
+	return s.now().In(time.Local).Format("2006-01")
+}
+
+// IsFutureMonth reports whether month comes after this month (thisMonth). A
+// retired head's budget in such a month is a plan, not history, so it may be
+// released (set to zero) (R5-10).
+func (s *Store) IsFutureMonth(month string) bool {
+	return month > s.thisMonth()
+}
+
+// MonthAmount is one month's budget figure.
+type MonthAmount struct {
+	Month  string
+	Amount int64
+}
+
+// FutureBudgets is what a head or project still has budgeted in months after
+// this one: each unlocked month with its amount (oldest first), their total,
+// and how many locked future months hold a budget too. A locked month's
+// budget cannot be released until it is unlocked.
+type FutureBudgets struct {
+	Months []MonthAmount
+	Total  int64
+	Locked int
+}
+
+// Any reports whether there is any future budget, locked or not.
+func (f FutureBudgets) Any() bool { return len(f.Months) > 0 || f.Locked > 0 }
+
+// FutureBudgetsForHead is the head's non-zero budgets in months after this
+// one: what stays in those months' totals when the head is retired.
+func (s *Store) FutureBudgetsForHead(ctx context.Context, headID int64) (FutureBudgets, error) {
+	return s.futureBudgets(ctx, `b.head_id=?`, headID)
+}
+
+// FutureBudgetsForProject is FutureBudgetsForHead over every head of the
+// project, month by month.
+func (s *Store) FutureBudgetsForProject(ctx context.Context, projectID int64) (FutureBudgets, error) {
+	return s.futureBudgets(ctx, `b.head_id IN (SELECT id FROM heads WHERE project_id=?)`, projectID)
+}
+
+// futureBudgets reads the future budgets matching where (one id argument).
+// Budgets are no more than five years ahead (checkBudgetMonth), so the list
+// has at most about sixty months.
+func (s *Store) futureBudgets(ctx context.Context, where string, id int64) (FutureBudgets, error) {
+	var f FutureBudgets
+	rows, err := s.db.QueryContext(ctx, `SELECT b.month, SUM(b.amount), EXISTS(SELECT 1 FROM month_locks ml WHERE ml.month=b.month)
+		FROM budgets b WHERE `+where+` AND b.month>? AND b.amount>0 GROUP BY b.month ORDER BY b.month`, id, s.thisMonth())
+	if err != nil {
+		return f, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var m MonthAmount
+		var locked bool
+		if err := rows.Scan(&m.Month, &m.Amount, &locked); err != nil {
+			return f, err
+		}
+		if locked {
+			f.Locked++
+			continue
+		}
+		f.Months = append(f.Months, m)
+		f.Total += m.Amount
+	}
+	return f, rows.Err()
+}
+
+// budgetRelease is the audit snapshot of a released budget with detailed
+// lines: the budget and each line's description and amount, so the row
+// keeps the line amounts the release set to zero.
+type budgetRelease struct {
+	Budget
+	Lines []PlanLine
+}
+
+// budgetLinesTx reads a budget's lines in order.
+func budgetLinesTx(ctx context.Context, tx *sql.Tx, budgetID int64) ([]PlanLine, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT description, amount FROM budget_lines WHERE budget_id=? ORDER BY sort_order, id`, budgetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var lines []PlanLine
+	for rows.Next() {
+		var l PlanLine
+		if err := rows.Scan(&l.Description, &l.Amount); err != nil {
+			return nil, err
+		}
+		lines = append(lines, l)
+	}
+	return lines, rows.Err()
 }
 
 // Budget returns a head's budget for a month, or ErrNotFound.

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"fervidbudget/internal/auth"
+	"fervidbudget/internal/money"
 	"fervidbudget/internal/store"
 )
 
@@ -103,10 +104,11 @@ func (a *App) viewableOpenRequests(r *http.Request, open []store.OpenRequest) []
 
 // projectRetirementNeedsConfirm reports whether projectSave must stop and ask
 // (having shown the confirmation page). It asks only when an active project is
-// being retired, not yet confirmed, and requests that can still be paid are
-// paid against one of its heads or have a split line on it: a payment against
-// a head needs the head's project to be active. Requests not charged to a
-// head in it are not affected and not listed (ADM-05).
+// being retired, not yet confirmed, and either requests that can still be paid
+// are paid against one of its heads or have a split line on it (a payment
+// against a head needs the head's project to be active), or its heads have
+// budgets in future months (R5-10). Requests not charged to a head in it are
+// not affected and not listed (ADM-05).
 func (a *App) projectRetirementNeedsConfirm(w http.ResponseWriter, r *http.Request, id int64) (bool, error) {
 	if id == 0 || r.FormValue("active") == "on" || r.FormValue("confirm") == "on" {
 		return false, nil
@@ -116,30 +118,39 @@ func (a *App) projectRetirementNeedsConfirm(w http.ResponseWriter, r *http.Reque
 		return false, err
 	}
 	open, err := a.st.OpenRequestsForProject(r.Context(), id)
-	if err != nil || open.Total == 0 {
+	if err != nil {
 		return false, err
 	}
-	consequence := "Each is paid against a head in this project, so none of them can be paid while the project is inactive. Reactivate the project to pay them."
-	if open.Total == 1 {
-		consequence = "It is paid against a head in this project, so it cannot be paid while the project is inactive. Reactivate the project to pay it."
+	future, err := a.st.FutureBudgetsForProject(r.Context(), id)
+	if err != nil || (open.Total == 0 && !future.Any()) {
+		return false, err
 	}
-	a.confirmDeactivation(w, r, DeactivationConfirm{
+	c := DeactivationConfirm{
 		Heading:       "Deactivate " + r.FormValue("name") + "?",
-		Lead:          fmt.Sprintf("%s still %s.", countRequests(open.Total, "is", "are"), filedUnder("project", open.Rows)),
-		Consequence:   consequence + " Requests not charged to a head in this project can still be paid, so they are not listed.",
-		ConfirmText:   "I understand these requests cannot be paid until the project is active again",
 		Action:        "/projects",
 		Back:          "/projects",
 		Requests:      open.Rows,
 		RequestsTotal: open.Total,
-	})
+	}
+	if open.Total == 0 {
+		c.Lead, c.Consequence, c.ConfirmText = futureBudgetsText("This project's heads have", future), futureBudgetsKeep, futureBudgetsConfirm
+	} else {
+		consequence := "Each is paid against a head in this project, so none of them can be paid while the project is inactive. Reactivate the project to pay them."
+		if open.Total == 1 {
+			consequence = "It is paid against a head in this project, so it cannot be paid while the project is inactive. Reactivate the project to pay it."
+		}
+		c.Lead = fmt.Sprintf("%s still %s.", countRequests(open.Total, "is", "are"), filedUnder("project", open.Rows))
+		c.Consequence = consequence + " Requests not charged to a head in this project can still be paid, so they are not listed." + futureBudgetsNote("Its heads also have", future)
+		c.ConfirmText = "I understand these requests cannot be paid until the project is active again"
+	}
+	a.confirmDeactivation(w, r, c)
 	return true, nil
 }
 
 // headDeactivationNeedsConfirm reports whether headSave must stop and ask
 // (having shown the confirmation page). It asks only when an active head is
-// being switched off, not yet confirmed, and requests that can still be paid
-// are filed under it.
+// being switched off, not yet confirmed, and either requests that can still be
+// paid are filed under it or it has budgets in future months (R5-10).
 func (a *App) headDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Request, id int64) (bool, error) {
 	if id == 0 || r.FormValue("active") == "on" || r.FormValue("confirm") == "on" {
 		return false, nil
@@ -149,19 +160,28 @@ func (a *App) headDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Reques
 		return false, err
 	}
 	open, err := a.st.OpenRequestsForHead(r.Context(), id)
-	if err != nil || open.Total == 0 {
+	if err != nil {
 		return false, err
 	}
-	a.confirmDeactivation(w, r, DeactivationConfirm{
+	future, err := a.st.FutureBudgetsForHead(r.Context(), id)
+	if err != nil || (open.Total == 0 && !future.Any()) {
+		return false, err
+	}
+	c := DeactivationConfirm{
 		Heading:       "Deactivate " + r.FormValue("name") + "?",
-		Lead:          fmt.Sprintf("%s still %s.", countRequests(open.Total, "is", "are"), filedUnder("head", open.Rows)),
-		Consequence:   "A payment needs an active head, so none of these can be paid while it is inactive. Reactivate the head to pay them.",
-		ConfirmText:   "I understand these requests cannot be paid until the head is active again",
 		Action:        "/heads",
 		Back:          "/heads",
 		Requests:      open.Rows,
 		RequestsTotal: open.Total,
-	})
+	}
+	if open.Total == 0 {
+		c.Lead, c.Consequence, c.ConfirmText = futureBudgetsText("This head has", future), futureBudgetsKeep, futureBudgetsConfirm
+	} else {
+		c.Lead = fmt.Sprintf("%s still %s.", countRequests(open.Total, "is", "are"), filedUnder("head", open.Rows))
+		c.Consequence = "A payment needs an active head, so none of these can be paid while it is inactive. Reactivate the head to pay them." + futureBudgetsNote("It also has", future)
+		c.ConfirmText = "I understand these requests cannot be paid until the head is active again"
+	}
+	a.confirmDeactivation(w, r, c)
 	return true, nil
 }
 
@@ -304,6 +324,50 @@ func filedUnder(kind string, open []store.OpenRequest) string {
 		}
 	}
 	return "filed under this " + kind
+}
+
+// What a retirement confirmation says about the budgets a retired head or
+// project keeps in future months (ADM-02, R5-10).
+const (
+	futureBudgetsKeep    = "They stay in those months' totals until you release them: set each to ₹0 on the Budgets screen."
+	futureBudgetsConfirm = "I understand these budgets stay until I release them"
+)
+
+// futureBudgetsText names the unlocked future months that are budgeted, with
+// each month's amount and the total, starting with subject: "This head has
+// budgets in 2 future months, ₹13,00,000.00 in all: 2026-12 ₹12,90,000.00;
+// 2027-01 ₹10,000.00." Locked future months are counted apart, because
+// their budgets cannot be released until the month is unlocked.
+func futureBudgetsText(subject string, f store.FutureBudgets) string {
+	var text []string
+	if n := len(f.Months); n > 0 {
+		months := make([]string, n)
+		for i, m := range f.Months {
+			months[i] = m.Month + " " + money.FormatPaise(m.Amount)
+		}
+		text = append(text, fmt.Sprintf("%s budgets in %d future %s, %s in all: %s.",
+			subject, n, plural(n, "month", "months"), money.FormatPaise(f.Total), strings.Join(months, "; ")))
+	}
+	if f.Locked > 0 {
+		locked := fmt.Sprintf("%d locked future %s", f.Locked, plural(f.Locked, "month", "months"))
+		if len(text) == 0 {
+			text = append(text, fmt.Sprintf("%s budgets in %s; a locked month can't be changed until it is unlocked.", subject, locked))
+		} else {
+			text = append(text, fmt.Sprintf("%s also %s a budget; a locked month can't be changed until it is unlocked.",
+				locked, plural(f.Locked, "holds", "hold")))
+		}
+	}
+	return strings.Join(text, " ")
+}
+
+// futureBudgetsNote is futureBudgetsText and futureBudgetsKeep, added after
+// a confirmation's request consequence with a leading space, or "" when
+// there are no future budgets. subject starts it: "It also has".
+func futureBudgetsNote(subject string, f store.FutureBudgets) string {
+	if !f.Any() {
+		return ""
+	}
+	return " " + futureBudgetsText(subject, f) + " " + futureBudgetsKeep
 }
 
 // countRequests says "1 unfinished request <one>" or "N unfinished requests

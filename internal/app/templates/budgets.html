@@ -125,11 +125,14 @@
           <td data-label="Status">{{if .Active}}<span class="pill good">Active</span>{{else}}<span class="pill neutral">Retired</span>{{end}}</td>
           <td data-label="Budget"><span><input id="budget_{{.HeadID}}" name="budget_{{.HeadID}}" inputmode="decimal"
               {{if index $.BudgetErrors .HeadID}}aria-invalid="true" aria-describedby="budget_error_{{.HeadID}}"{{end}}
-              aria-label="Budget for {{.Project}} / {{.Head}}" value="{{budgetInputValue $.BudgetInputs .HeadID .Budget}}"
+              aria-label="Budget for {{.Project}} / {{.Head}}" value="{{if .Active}}{{budgetInputValue $.BudgetInputs .HeadID .Budget}}{{else}}{{money .Budget}}{{end}}"
               {{if or (not ($.Perms.Can "budget" "edit")) $.Grid.Locked (not .Active) (index $.BudgetLineHeads .HeadID)}}disabled{{end}}>
             {{- if index $.BudgetLineHeads .HeadID}}{{if $.Perms.Can "budget" "edit"}}<a class="hint" href="/budgets/plan?month={{$.Month}}#head-{{.HeadID}}">Edit lines</a>{{else}}<span class="hint">Total of saved budget lines.</span>{{end}}{{end}}
             {{- with index $.BudgetErrors .HeadID}}<span class="field-error" id="budget_error_{{$row.HeadID}}">Not saved: {{.}}</span>{{else}}{{if and $.BudgetInputs (not $.BudgetSaveFailed)}}<span class="budget-saved">Saved</span>{{end}}{{end}}
-            {{- if not .Active}}<span class="hint">Retired: kept for history, not editable.</span>{{end}}</span></td>
+            {{- if not .Active}}{{if and $.BudgetReleasable (not $.Grid.Locked) ($.Perms.Can "budget" "edit") (gt .Budget 0)}}
+              <label class="checkline"><input type="checkbox" name="budget_{{.HeadID}}" value="0" aria-label="Release {{.Project}} / {{.Head}}: set its budget to ₹0"{{if eq (index $.BudgetInputs .HeadID) "0"}} checked{{end}}> Release this budget (set to ₹0)</label>
+              <span class="hint">Retired: a future month&#39;s budget can only be released.</span>
+            {{- else}}<span class="hint">Retired: kept for history, not editable.</span>{{end}}{{end}}</span></td>
           <td class="num" data-label="Actual">{{money .Actual}}</td>
           <td class="num" data-label="Used">{{usedText .Budget .Actual}}</td>
         </tr>
