@@ -1,5 +1,5 @@
 /*
- * Setup videos (/help/tutorials). The page works without this file: each
+ * Help videos (/help/tutorials). The page works without this file: each
  * video's player is a section whose id is its number, shown by CSS :target.
  * This adds:
  *   - chapter buttons that seek the video, and the current chapter marked;
@@ -93,13 +93,13 @@
   // when it changes, so it is announced once per change. The button sits
   // outside it and is only shown or hidden, so it keeps keyboard focus.
   const update = () => {
-    if (!progress) return;
+    if (!progress || !boxes.length) return;
     const done = boxes.filter(b => b.checked).length;
     const text = `${done} of ${boxes.length} steps done${done === boxes.length ? '. Your company is set up!' : '.'}`;
     if (progress.textContent !== text) progress.textContent = text;
     if (clear) clear.hidden = done === 0;
   };
-  if (progress) progress.parentElement.hidden = false;
+  if (progress && boxes.length) progress.parentElement.hidden = false;
   if (clear) {
     clear.addEventListener('click', () => {
       boxes.forEach(b => { b.checked = false; });

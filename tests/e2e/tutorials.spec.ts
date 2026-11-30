@@ -4,10 +4,11 @@ import type { Page } from '@playwright/test';
 import { admin, createDataEntryUser, expect, login, test } from './fixtures';
 
 /**
- * The Setup videos page's script (web/static/tutorials.js): the reviewer's
+ * The Help videos page's script (web/static/tutorials.js): the reviewer's
  * MINORs 2-5. The server reads its tutorials folder on every page load, and
  * playwright.config.ts points it at an empty folder beside the database, so
- * these specs write two small videos there and remove them afterwards.
+ * these specs write four small videos there, two in each series, and remove
+ * them afterwards.
  * The .mp4 files are stand-ins: nothing here plays a video.
  */
 
@@ -16,14 +17,16 @@ const folder = () => {
   if (!db) throw new Error('FERVID_E2E_DB is not set: run the spec through playwright.config.ts');
   return join(dirname(db), 'tutorials');
 };
-const stems = ['01-welcome', '02-company-rules'];
+const stems = ['01-welcome', '02-company-rules', '21-approve', '22-pay'];
 
 test.beforeAll(() => {
   const dir = folder();
   mkdirSync(dir, { recursive: true });
   const details: Record<string, object> = {
     '01-welcome': { title: 'Welcome and first sign-in', duration: 336, chapters: [{ title: 'Introduction', start: 0 }] },
-    '02-company-rules': { title: 'Company rules', duration: 342 }
+    '02-company-rules': { title: 'Company rules', duration: 342 },
+    '21-approve': { title: 'Approve a request', duration: 120 },
+    '22-pay': { title: 'Pay a request', series: 'using', duration: 150 }
   };
   for (const stem of stems) {
     writeFileSync(join(dir, `${stem}.json`), JSON.stringify(details[stem]));
@@ -171,5 +174,30 @@ test.describe('setup videos checklist', () => {
     expect(await adminPage.evaluate(() => document.activeElement?.closest('.tut-checklist') !== null &&
       document.activeElement !== document.body)).toBe(true);
     await expect(adminPage.locator('.tut-checklist input:checked')).toHaveCount(0);
+  });
+});
+
+test.describe('help videos series', () => {
+  test('the using series comes first, and previous and next stay within a series', async ({ adminPage }) => {
+    await adminPage.goto('/help/tutorials');
+    await expect(adminPage.locator('h1')).toHaveText('Help videos');
+    await expect(adminPage.locator('.tut-series h2')).toHaveText(['Using DOSA day to day', 'Setting up DOSA for a new company']);
+    await expect(adminPage.locator('#videos-using a.tut-card')).toHaveCount(2);
+    await expect(adminPage.locator('#videos-setup a.tut-card')).toHaveCount(2);
+
+    // The last using video has no "Next" into the setup series.
+    await adminPage.locator('#videos-using a.tut-card[data-id="22"]').click();
+    const pay = adminPage.locator('section.tut-player[id="22"]');
+    await expect(pay).toBeVisible();
+    await expect(pay.locator('.tut-nav a')).toHaveCount(1);
+    await expect(pay.locator('.tut-nav a')).toHaveAttribute('href', '#21');
+    // The first setup video has no "Previous" back into the using series.
+    await adminPage.goto('/help/tutorials#01');
+    const welcome = adminPage.locator('section.tut-player[id="01"]');
+    await expect(welcome).toBeVisible();
+    await expect(welcome.locator('.tut-nav a')).toHaveCount(1);
+    await expect(welcome.locator('.tut-nav a')).toHaveAttribute('href', '#02');
+    // The checklist counts only the setup videos' steps.
+    await expect(progress(adminPage)).toHaveText(new RegExp(`^\\d+ of ${STEPS} steps done\\.$`));
   });
 });
