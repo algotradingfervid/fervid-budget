@@ -35,8 +35,11 @@ type Message struct {
 }
 
 // Mailer sends one email. SMTPMailer is the real one; tests substitute fakes.
+// SetUp reports whether it sends at all with the saved settings app
+// (MailSetUp): while it does not, no email is queued.
 type Mailer interface {
 	Send(ctx context.Context, msg Message) error
+	SetUp(app store.MailSettings) bool
 }
 
 // SMTPMailer is the real transport. Host, port, username and from-address are
@@ -68,10 +71,10 @@ func (m *SMTPMailer) Send(ctx context.Context, msg Message) error {
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(app.SMTPHost) == "" {
-		return errors.New("smtp host is not configured")
-	}
-	if !AllowedSMTPHost(app.SMTPHost, m.allowedHosts) {
+	if !m.SetUp(app) {
+		if strings.TrimSpace(app.SMTPHost) == "" {
+			return errors.New("smtp host is not configured")
+		}
 		return errors.New("SMTP host is not in the operator allowlist")
 	}
 	port := app.SMTPPort
@@ -212,6 +215,22 @@ func envelopeAddr(fromAddr, fromHeader string) string {
 		}
 	}
 	return fromHeader
+}
+
+// MailSetUp is the one rule for whether the app sends email at all: the saved
+// SMTP host is on the operator's allowlist (FERVID_SMTP_ALLOWED_HOSTS,
+// AllowedSMTPHost). A blank host never is, and no host is while the list is
+// empty, its default. While mail is not set up, nothing is queued: events and
+// reminders notify in the app only, sign-in help offers no reset link, and the
+// mail worker drops what was queued before (mailOffReason).
+func MailSetUp(app store.MailSettings, allowed []string) bool {
+	return AllowedSMTPHost(app.SMTPHost, allowed)
+}
+
+// SetUp reports MailSetUp for the saved settings app and this mailer's
+// allowlist.
+func (m *SMTPMailer) SetUp(app store.MailSettings) bool {
+	return MailSetUp(app, m.allowedHosts)
 }
 
 // AllowedSMTPHost reports whether host is on the operator's allowlist

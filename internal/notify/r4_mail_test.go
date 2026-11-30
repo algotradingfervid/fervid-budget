@@ -21,6 +21,9 @@ type r4mailMailer struct {
 	onFirst  func()
 }
 
+// SetUp is true: this fake stands in for a mail server that is set up.
+func (*r4mailMailer) SetUp(store.MailSettings) bool { return true }
+
 func (m *r4mailMailer) Send(_ context.Context, msg Message) error {
 	m.mu.Lock()
 	first := len(m.subjects) == 0

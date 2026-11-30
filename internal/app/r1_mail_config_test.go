@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"fervidbudget/internal/notify"
+	"fervidbudget/internal/store"
 )
 
 // ADM-05: the "Payment modes offered" setting refuses a mode the app cannot
@@ -42,6 +43,9 @@ func TestR1MailConfigurationRefusesUnknownPaymentModes(t *testing.T) {
 
 // slowMailer never answers, like an SMTP server that has stopped responding.
 type slowMailer struct{ release chan struct{} }
+
+// SetUp is true: this fake stands in for a mail server that is set up.
+func (slowMailer) SetUp(store.MailSettings) bool { return true }
 
 func (m slowMailer) Send(ctx context.Context, _ notify.Message) error {
 	select {

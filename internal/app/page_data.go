@@ -335,7 +335,10 @@ type PageData struct {
 	// MailWarnings are sentences about saved mail settings that send no
 	// email or broken links, shown on the rules screen (R4-7).
 	MailWarnings []string
-	NotifFields  []string
+	// MailOff is set while email is not set up (notify.MailSetUp): failed
+	// emails can be dismissed but not retried.
+	MailOff     bool
+	NotifFields []string
 	// FailedMailCount is how many emails the mail worker gave up on, and
 	// FailedMail the newest of them, for the rules screen.
 	FailedMailCount int

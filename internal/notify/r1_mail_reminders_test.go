@@ -18,6 +18,9 @@ type failingFor struct {
 	bad []string
 }
 
+// SetUp is true: this fake stands in for a mail server that is set up.
+func (*failingFor) SetUp(store.MailSettings) bool { return true }
+
 func (f *failingFor) Send(ctx context.Context, m Message) error {
 	for _, to := range slices.Concat(m.To, m.Cc) {
 		if slices.Contains(f.bad, to) {

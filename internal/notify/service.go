@@ -50,6 +50,12 @@ func (s *Service) SetLinkBase(base string) {
 	s.linkBase = base
 }
 
+// mailSetUp reports whether s's mailer sends with the saved settings app
+// (Mailer.SetUp, MailSetUp for the real one).
+func (s *Service) mailSetUp(app store.MailSettings) bool {
+	return s.mailer.SetUp(app)
+}
+
 // RequestView is the flattened request an email template renders from. It
 // carries display strings, not store types, so a template can never reach into
 // the model; templateFields decides which of these a template may use.
@@ -188,8 +194,8 @@ func (s *Service) deliver(ctx context.Context, event string, req store.Request, 
 		return told, nil, err
 	}
 
-	// 2. Email, only when this event opted in.
-	if !cfg.EmailEnabled {
+	// 2. Email, only when this event opted in and mail is set up.
+	if !cfg.EmailEnabled || !s.mailSetUp(app) {
 		return told, nil, nil
 	}
 	to, cc := resolveRecipients(event, cfg, app, view, emails(accountUsers))

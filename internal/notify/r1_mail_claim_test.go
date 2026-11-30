@@ -18,6 +18,9 @@ type countingMailer struct {
 	sent map[string]int
 }
 
+// SetUp is true: this fake stands in for a mail server that is set up.
+func (*countingMailer) SetUp(store.MailSettings) bool { return true }
+
 func (c *countingMailer) Send(_ context.Context, m Message) error {
 	time.Sleep(time.Millisecond)
 	c.mu.Lock()
@@ -99,6 +102,9 @@ type claimProbe struct {
 	st      *store.Store
 	claimed time.Time
 }
+
+// SetUp is true: this fake stands in for a mail server that is set up.
+func (*claimProbe) SetUp(store.MailSettings) bool { return true }
 
 func (p *claimProbe) Send(ctx context.Context, m Message) error {
 	return p.st.DB().QueryRowContext(ctx, `SELECT claimed_at FROM mail_outbox WHERE status='sending'`).Scan(&p.claimed)

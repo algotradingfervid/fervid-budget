@@ -20,6 +20,9 @@ type blockingMailer struct {
 	release chan struct{}
 }
 
+// SetUp is true: this fake stands in for a mail server that is set up.
+func (*blockingMailer) SetUp(store.MailSettings) bool { return true }
+
 func (b *blockingMailer) Send(ctx context.Context, m Message) error {
 	select {
 	case <-b.release:

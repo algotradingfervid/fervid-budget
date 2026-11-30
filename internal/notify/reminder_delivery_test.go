@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"net/smtp"
 	"strings"
@@ -79,13 +80,19 @@ func TestReminderThroughAllowlistedSMTPSendsOnceAndIsMarkedSent(t *testing.T) {
 	}
 }
 
-// When delivery fails (here: the host is not on the allowlist) the reminder is
-// still recorded once — its in-app row is written and the request stamped, so
-// the next tick does not repeat it (R1-2) — and the mail worker logs the
-// failure and keeps the email queued for a retry instead of dropping it.
+// When delivery fails (here: the allowlisted server refuses the recipient)
+// the reminder is still recorded once — its in-app row is written and the
+// request stamped, so the next tick does not repeat it (R1-2) — and the mail
+// worker logs the failure and keeps the email queued for a retry instead of
+// dropping it. (A host off the allowlist no longer fails a send: while mail
+// is not set up nothing is queued at all, TestEmailOff*.)
 func TestSchedulerLogsAFailedReminderRun(t *testing.T) {
 	st, reqID, now := reminderSMTPFixture(t)
-	svc := NewService(st, NewSMTPMailer(st, "", nil))
+	mailer := NewSMTPMailer(st, "", []string{"smtp.example.test"})
+	mailer.sendMail = func(string, smtp.Auth, string, []string, []byte) error {
+		return errors.New("SMTP recipient refused")
+	}
+	svc := NewService(st, mailer)
 
 	var buf bytes.Buffer
 	var mu sync.Mutex
@@ -109,7 +116,7 @@ func TestSchedulerLogsAFailedReminderRun(t *testing.T) {
 		logged := buf.String()
 		mu.Unlock()
 		if strings.Contains(logged, "mail delivery failed") {
-			contains(t, logged, "allowlist")
+			contains(t, logged, "SMTP recipient refused")
 			break
 		}
 		select {

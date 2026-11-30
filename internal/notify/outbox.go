@@ -41,6 +41,11 @@ const (
 	normalMailEvery = 5
 )
 
+// mailOffReason is why the worker drops an email while mail is not set up
+// (MailSetUp): it would only fail, and sending it weeks later, once an admin
+// sets mail up, would tell people about requests long since dealt with.
+const mailOffReason = "Not sent: email is off, because no mail server is set up."
+
 // retryDelay is the wait after the failures-th failed send: one minute,
 // doubling each time, never more than an hour.
 func retryDelay(failures int) time.Duration {
@@ -397,7 +402,8 @@ func (s *Service) QueueResetMail(ctx context.Context, tokenHash string, msg Mess
 // email (claim). Every mailPassBatch claims it looks again,
 // counting as due what was queued up to that moment, so priority mail queued
 // mid-pass is sent next (ruling R4-6). An email gone stale (staleReason) is
-// dropped unsent. Each result is recorded on that email alone: dropped, sent,
+// dropped unsent, and so is every queued email while mail is not set up
+// (mailOffReason). Each result is recorded on that email alone: dropped, sent,
 // or failed and due again retryDelay after the failure (never earlier than
 // the pass's own clock allows), or failed for good after maxMailAttempts. The
 // failures are returned together once the pass is over. If ctx ends mid-send,
@@ -414,7 +420,17 @@ func (s *Service) DeliverQueuedMail(ctx context.Context, now time.Time) error {
 	if err := s.st.PruneMail(ctx, now); err != nil {
 		failures = append(failures, err)
 	}
+	app, err := s.st.GetMailSettings(ctx)
+	if err != nil {
+		return errors.Join(append(failures, err)...)
+	}
+	// While mail is not set up, every queued email is dropped, retries not
+	// yet due included, so none is left to go out once mail is set up.
+	off := !s.mailSetUp(app)
 	due := now
+	if off {
+		due = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+	}
 	for claims := 1; ; claims++ {
 		if claims > 1 && claims%mailPassBatch == 1 {
 			due = notBefore(time.Now().UTC(), due)
@@ -425,6 +441,22 @@ func (s *Service) DeliverQueuedMail(ctx context.Context, now time.Time) error {
 		}
 		if !ok {
 			return errors.Join(failures...)
+		}
+		if off {
+			// Checked again for each email: an admin may set mail up
+			// mid-pass. Then this email goes back to the queue unsent, and
+			// the pass ends; the next one sends what is due as usual.
+			app, err := s.st.GetMailSettings(ctx)
+			if err != nil {
+				return errors.Join(append(failures, err, s.st.ReleaseMail(record, m))...)
+			}
+			if s.mailSetUp(app) {
+				return errors.Join(append(failures, s.st.ReleaseMail(record, m))...)
+			}
+			if err := s.st.DropMail(record, m, now, mailOffReason); err != nil {
+				return errors.Join(append(failures, err)...)
+			}
+			continue
 		}
 		reason, err := s.staleReason(ctx, &m, now)
 		if err != nil { // not checked, so not sent: it waits for the next pass

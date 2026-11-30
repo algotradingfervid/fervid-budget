@@ -47,6 +47,7 @@ func (a *App) renderAdminNotificationsPage(w http.ResponseWriter, r *http.Reques
 		pd.MailCfg = saved
 	}
 	pd.MailWarnings = a.mailWarnings(saved)
+	pd.MailOff = !notify.MailSetUp(saved, a.cfg.SMTPAllowedHosts)
 	pd.Title, pd.NotifSettings = "Notification rules", settings
 	if pd.MailAdmin, err = a.st.IsBuiltInAdmin(r.Context(), auth.CurrentUser(r).ID); err != nil {
 		a.respondStoreError(w, r, err)
@@ -60,14 +61,37 @@ func (a *App) renderAdminNotificationsPage(w http.ResponseWriter, r *http.Reques
 	a.renderStatus(w, r, status, "admin_notifications", pd)
 }
 
+// mailOffWarning is the rules screen's warning while no SMTP host is saved
+// (notify.MailSetUp); mailOffHostWarning names a saved host the operator does
+// not allow.
+const mailOffWarning = "Email is off: no mail server is set up, so notifications are shown in the app only."
+
+func mailOffHostWarning(host string) string {
+	return "Email is off: the saved SMTP host " + host + " is not in FERVID_SMTP_ALLOWED_HOSTS, so no email is sent and notifications are shown in the app only."
+}
+
+// mailOffRetryRefusal answers a retry of failed email while mail is not set
+// up, with saved the saved settings, naming the host when one is saved.
+func mailOffRetryRefusal(saved store.MailSettings) string {
+	if host := strings.TrimSpace(saved.SMTPHost); host != "" {
+		return "Email is off: the saved SMTP host " + host + " is not in FERVID_SMTP_ALLOWED_HOSTS, so there is nothing to retry."
+	}
+	return "Email is off: no mail server is set up, so there is nothing to retry."
+}
+
 // mailWarnings says what is wrong with the saved mail settings that the
-// worker cannot get round (ruling R4-7): an SMTP host the operator no longer
-// allows, so nothing is sent, or, with a host saved, no site address at all,
-// so every link in an email is a bare path a mail client cannot open.
+// worker cannot get round (ruling R4-7): mail is not set up (no SMTP host, or
+// one the operator does not allow), so no email is queued or sent, or, with a
+// host saved, no site address at all, so every link in an email is a bare
+// path a mail client cannot open.
 func (a *App) mailWarnings(saved store.MailSettings) []string {
 	var out []string
-	if host := strings.TrimSpace(saved.SMTPHost); host != "" && !notify.AllowedSMTPHost(host, a.cfg.SMTPAllowedHosts) {
-		out = append(out, "The saved SMTP host "+host+" is not in FERVID_SMTP_ALLOWED_HOSTS, so no email is sent and sign-in help does not offer reset links. Ask the server operator to allow it, or save an allowed host.")
+	if !notify.MailSetUp(saved, a.cfg.SMTPAllowedHosts) {
+		warning := mailOffWarning
+		if host := strings.TrimSpace(saved.SMTPHost); host != "" {
+			warning = mailOffHostWarning(host)
+		}
+		out = append(out, warning)
 	}
 	if saved.SMTPHost != "" && trustedResetBase(a.cfg.BaseURL) == "" && saved.BaseURL == "" {
 		if a.cfg.BaseURL != "" {
@@ -133,6 +157,19 @@ func (a *App) adminFailedMail(w http.ResponseWriter, r *http.Request) {
 		var err error
 		if id, err = strconv.ParseInt(r.PathValue("id"), 10, 64); err != nil || id <= 0 {
 			a.renderAdminNotificationsPage(w, r, http.StatusBadRequest, PageData{Error: "That is not an email in the failed list."})
+			return
+		}
+	}
+	if r.PathValue("action") == "retry" {
+		// While email is off a retried email would only be dropped unsent,
+		// so retry is refused and the failed list is left as it is.
+		saved, err := a.st.GetMailSettings(r.Context())
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		if !notify.MailSetUp(saved, a.cfg.SMTPAllowedHosts) {
+			a.renderAdminNotificationsPage(w, r, http.StatusConflict, PageData{Error: mailOffRetryRefusal(saved)})
 			return
 		}
 	}

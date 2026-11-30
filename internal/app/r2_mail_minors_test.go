@@ -12,9 +12,11 @@ import (
 )
 
 // A failed password-reset email offers Dismiss only, and a hand-made retry of
-// it is refused with a sentence on the rules screen.
+// it is refused with a sentence on the rules screen. Mail is set up, so
+// other failed emails offer Retry (TestEmailOffRetryIsRefused).
 func TestR2MailFailedResetEmailOffersDismissOnly(t *testing.T) {
 	s := newAppTestServer(t)
+	r4mailSettings(t, s, store.MailSettings{SMTPHost: "smtp.example.test", SMTPFromAddr: "noreply@example.test"})
 	s.loginAdmin()
 	now := time.Now().UTC()
 	if err := s.st.EnqueueMail(s.ctx, store.OutboxMail{To: []string{"x@example.test"}, Subject: "Reset your Fervid Budget password",
