@@ -252,7 +252,7 @@ func TestR4BackupRestoreOntoAnExistingDatabase(t *testing.T) {
 func TestR4BackupRestoreOntoANewServer(t *testing.T) {
 	backupPath, root := r4BackupRestoreFixture(t)
 	liveDB := filepath.Join(root, "new", "data", "fervid.db")
-	if err := RestoreBackup(context.Background(), RestoreOptions{BackupPath: backupPath, DBPath: liveDB, AttachmentDir: filepath.Join(root, "new", "data", "attachments"), NewDatabase: true}); err != nil {
+	if _, err := RestoreBackup(context.Background(), RestoreOptions{BackupPath: backupPath, DBPath: liveDB, AttachmentDir: filepath.Join(root, "new", "data", "attachments"), NewDatabase: true}); err != nil {
 		t.Fatal(err)
 	}
 	r4BackupRequireMarker(t, liveDB)
@@ -270,7 +270,7 @@ func TestR4BackupRestoreNewDatabaseRefusesAnExistingOne(t *testing.T) {
 	if err := live.Close(); err != nil {
 		t.Fatal(err)
 	}
-	err = RestoreBackup(context.Background(), RestoreOptions{BackupPath: backupPath, DBPath: liveDB, AttachmentDir: filepath.Join(root, "live", "attachments"), NewDatabase: true})
+	_, err = RestoreBackup(context.Background(), RestoreOptions{BackupPath: backupPath, DBPath: liveDB, AttachmentDir: filepath.Join(root, "live", "attachments"), NewDatabase: true})
 	var refused *RestoreRefusedError
 	if !errors.As(err, &refused) {
 		t.Fatalf("a new-database restore over an existing database = %v, want a refusal", err)

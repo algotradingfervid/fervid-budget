@@ -6,7 +6,7 @@ The app stores business data in SQLite and payment files on disk. The paths belo
 
 - Database: `FERVID_DB`, default `data/fervid.db`
 - Attachments: `FERVID_ATTACHMENT_DIR`, default `data/attachments`
-- Backups: `FERVID_BACKUP_DIR`, default `data/backups`
+- Backups: `FERVID_BACKUP_DIR`, default `data/backups`. It must not be inside the attachment folder, nor the attachment folder inside it (every backup copies the attachments, so it would copy itself); the server refuses to start if they overlap.
 - Daily backup hour: `FERVID_BACKUP_HOUR`, local hour 0-23, default `2`
 - Retention: `FERVID_BACKUP_KEEP_DAYS`, default `30`; `FERVID_BACKUP_KEEP_MONTHS`, default `12`
 
@@ -48,6 +48,10 @@ The running server takes one backup a day by itself (`store.DailyBackup`, starte
 Stop the app before restoring. Then run the server binary once with `--restore <backup folder>` and the same `FERVID_*` settings as the service; it calls `store.Restore` with the configured live paths and exits. The restore refuses to start while the database is open anywhere else, such as a server still running, because that server would keep writing to the replaced file and every later write would be lost. The Backups page shows the exact command, with the running server's own binary path and absolute database, attachment and backup paths, so it works from any folder. The restore creates no folders and refuses (`Restore refused: there is no database at ...`) when `FERVID_DB` names no database: a relative path read from the wrong folder would otherwise restore beside it and leave the live database as it was. On a new server with no database yet, add `--new-database`: the restore then creates the database and attachment folders, and it refuses if a database is already there. The helper stages the database and attachment directory first, then swaps them into place. Any `-wal` and `-shm` files beside the live database belong to the database being replaced and are moved aside with it; otherwise SQLite would replay the old WAL — after an unclean stop, most of the live data — over the restored file.
 
 The restore refuses, before anything live is changed, a backup folder with no `attachments/` folder, or one where a stored attachment has no file in its `attachments/` copy, because restoring it would lose those files. It prints `Restore refused: ...` and exits with status 1. Copy the whole backup folder and try again.
+
+It also refuses, before anything is touched, a backup made by a newer build (its schema version is above the newest this build knows), for example the newest daily backup after a release was rolled back. This build could not start on it. Restore it with the newer build, or restore a backup taken before that build was deployed. A backup whose `fervid.db` has no schema (an empty file, or not a Fervid Budget database) is refused the same way. The check reads the database file's header only, so it never writes to the backup, even in a read-only folder.
+
+The replaced database (with any `-wal` and `-shm` files) and attachment folder are not deleted. They are kept beside the live paths as `fervid.db.restore-old-<stamp>` and `attachments.restore-old-<stamp>`, and the restore prints their absolute paths. If the wrong backup was restored, stop the app, move them back into place and start it again. Once the restored data is checked, delete them: they hold a full copy of the data and count against disk space. A later restore never overwrites an earlier kept copy.
 
 Email that was queued or being sent when the backup was taken is not sent again by itself: the restore marks it failed, so it is listed under failed emails on the Notifications screen to retry or dismiss.
 

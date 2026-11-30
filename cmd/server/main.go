@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -95,7 +96,8 @@ func run(logger *slog.Logger) error {
 	// refused (ruling R4-14), unless --new-database says it is a new server.
 	if *restore != "" {
 		opts := store.RestoreOptions{BackupPath: *restore, DBPath: cfg.DBPath, AttachmentDir: cfg.AttachmentDir, NewDatabase: *newDatabase}
-		if err := store.RestoreBackup(context.Background(), opts); err != nil {
+		result, err := store.RestoreBackup(context.Background(), opts)
+		if err != nil {
 			var refused *store.RestoreRefusedError
 			if errors.As(err, &refused) {
 				fmt.Fprintln(os.Stderr, "Restore refused: "+refused.Reason)
@@ -105,6 +107,15 @@ func run(logger *slog.Logger) error {
 			return fail("restore failed", err, "backup_path", *restore)
 		}
 		fmt.Printf("Restored backup from %s\n", *restore)
+		kept := append([]string{result.OldDBPath}, result.OldSidecars...)
+		kept = slices.DeleteFunc(append(kept, result.OldAttachmentDir), func(path string) bool { return path == "" })
+		if len(kept) > 0 {
+			fmt.Println("The replaced database and attachments were kept, in case this was the wrong backup:")
+			for _, path := range kept {
+				fmt.Println("  " + path)
+			}
+			fmt.Println("To undo the restore, stop the app and move them back. Once the restored data is checked, delete them.")
+		}
 		fmt.Println("Email that was waiting to be sent when the backup was taken is not sent again by itself: it is listed under failed emails on the Notifications screen, to retry or dismiss.")
 		return nil
 	}
