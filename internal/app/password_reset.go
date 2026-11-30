@@ -156,11 +156,13 @@ func (a *App) sendResetLink(ctx context.Context, email string) error {
 }
 
 // passwordResetForm shows the "choose a new password" form for the token in
-// the link. The token is checked only when the form is posted. No-referrer
-// keeps the token out of Referer headers.
+// the link. The token is checked only when the form is posted. The
+// same-origin Referrer-Policy securityBoundary sets keeps the token out of
+// Referer headers to other sites. No-referrer must not be used here: it makes
+// the browser send "Origin: null" with the form, which securityBoundary
+// refuses as cross-origin.
 func (a *App) passwordResetForm(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Referrer-Policy", "no-referrer")
 	data := a.resetPageData(r)
 	data.Title = "Reset password"
 	data.ResetToken = r.URL.Query().Get("token")
@@ -174,7 +176,6 @@ func (a *App) passwordResetForm(w http.ResponseWriter, r *http.Request) {
 // page is shown with a confirmation.
 func (a *App) passwordResetPost(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Referrer-Policy", "no-referrer")
 	data := a.resetPageData(r)
 	data.Title = "Reset password"
 	data.ResetToken = r.FormValue("token")
