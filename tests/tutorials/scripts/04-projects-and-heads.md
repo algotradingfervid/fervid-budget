@@ -1,6 +1,6 @@
 # Video 4 — Projects and expense heads
 
-Series: *Setting up Fervid Budget for a new company* · Spec: `tests/tutorials/04-projects-and-heads.spec.ts`
+Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/04-projects-and-heads.spec.ts`
 Output: `output/tutorials/videos/04-projects-and-expense-heads.*` · Port 4224 · Target length: 4–6 minutes
 
 **Starting state** (`companyAfter(page, 3)`): Priya's own password, the company rules, the roles and the
