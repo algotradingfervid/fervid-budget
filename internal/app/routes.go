@@ -54,6 +54,9 @@ func (a *App) routes(mux *http.ServeMux) {
 	signedIn("GET /", a.notFound)
 	read("GET /grid", "grid", "view", a.grid)
 	signedIn("GET /dashboard", a.dashboard)
+	// Change password: any signed-in user, for their own account.
+	signedIn("GET /account/password", a.accountPasswordForm)
+	signedInForm("POST /account/password", a.accountPasswordPost)
 
 	// Months and payments.
 	read("GET /months", "month", "view", a.months)

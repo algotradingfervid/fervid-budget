@@ -132,6 +132,13 @@
 <p>Select <strong>Can't sign in?</strong> on the login page. If email recovery is configured, request a reset using your account email. The response does not reveal whether an account exists. An eligible account receives a single-use reset link valid for 30 minutes; resetting the password also signs out existing sessions.</p>
 <p>If email recovery is unavailable or the message does not arrive, the help page names your administrator/operator contact. Use your organisation's usual support channel when the displayed address is local-only. An administrator can set a new password from Users.</p>
 <p>A wrong password does not lock your account. The product limits how fast sign-in attempts may arrive from one place; past that limit it answers &quot;Too many attempts. Try again later.&quot; Wait a minute and try again.</p>
+<h2 id="change-your-password">Change your password</h2>
+<ol class="steps">
+<li>Select <strong>Change password</strong> under your name in the sidebar. On a phone or tablet it is in the <strong>More</strong> sheet, above <strong>Log out</strong>.</li>
+<li>Type your <strong>Current password</strong>, then the <strong>New password</strong> twice.<p class="step-note">At least 12 characters, with at least one letter and one number, and different from your current password.</p></li>
+<li>Select <strong>Change password</strong>.<p class="step-note">You stay signed in on this browser. Every other device and browser you are signed in on is signed out, and any reset link you asked for stops working.</p></li>
+</ol>
+<p>A refused change shows the form again, empty, with the reason at the top: &quot;Your current password is not correct.&quot;, &quot;The new password and its confirmation do not match.&quot;, &quot;Choose a new password that is different from your current one.&quot; or one of the password rules. After five wrong current passwords in 15 minutes the page answers &quot;Too many attempts. Try again later.&quot; until the 15 minutes are up. Wrong current passwords are recorded in the audit trail as <strong>Password change failed</strong>; a change is recorded as <strong>Password changed</strong>.</p>
 <h2 id="access-depends-on-roles">Access depends on roles</h2>
 <p>Successful sign-in does not grant access to every screen. Your menu and records depend on your roles and their data scopes. Ask an administrator about missing access.</p>
 <h2 id="shared-computers">Shared computers</h2>

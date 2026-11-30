@@ -57,6 +57,8 @@ var loginPages = map[string]loginPage{
 	// The setup videos (/help/tutorials): any signed-in user. Their media
 	// files are not pages, so a sign-in never returns to one.
 	"help": {noIndex: true, subpages: []string{"tutorials"}},
+	// Change password (/account/password): any signed-in user.
+	"account": {noIndex: true, subpages: []string{"password"}},
 }
 
 // vendorTabs are the tabs of a vendor page (/vendors/{id}/{tab}) and the

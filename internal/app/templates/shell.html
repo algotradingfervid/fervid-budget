@@ -58,7 +58,8 @@
   </nav>
   {{end}}
   <div class="side-user"><span class="avatar">{{.Initials}}</span><span><strong>{{.User.Name}}</strong><small>{{.Shell.RoleNames}}</small></span></div>
-  {{/* "Log out" here and in the More sheet: one action, one name on every device. */}}
+  {{/* "Change password" and "Log out" here and in the More sheet: one action, one name on every device. */}}
+  <a class="side-account" href="/account/password">Change password</a>
   <form class="side-logout" method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Log out</button></form>
 </aside>{{end}}
 
@@ -88,6 +89,7 @@
   {{end}}
   <div class="ms-group">Session</div>
   <div class="ms-list">
+    <a href="/account/password"><span class="ico">⚿</span>Change password</a>
     <form class="ms-logout" method="post" action="/logout">
       <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit"><span class="ico">⏻</span>Log out</button>
     </form>

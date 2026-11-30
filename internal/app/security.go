@@ -118,14 +118,16 @@ func copyCappedParts(in *multipart.Reader, out *multipart.Writer, remaining int6
 // response time does not reveal which accounts exist.
 const dummyPasswordHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
 
-// authWindow counts the attempts one key has made in its current minute.
+// authWindow counts the attempts one key has made in its current window,
+// which lasts span.
 type authWindow struct {
 	started  time.Time
 	attempts int
+	span     time.Duration
 }
 
 // authLimiter is a fixed-window rate limiter: each key may make a set number
-// of attempts per minute. It is safe for concurrent use.
+// of attempts per window (a minute, unless allowFor sets another). It is safe for concurrent use.
 type authLimiter struct {
 	mu      sync.Mutex
 	windows map[string]authWindow
@@ -144,11 +146,23 @@ func (l *authLimiter) allow(key string, limit int, now time.Time) bool {
 	return ok
 }
 
+// allowFor is allow with a window of span instead of a minute, for keys that
+// are not client addresses (the own-password change, pwChangeKey).
+func (l *authLimiter) allowFor(key string, limit int, span time.Duration, now time.Time) bool {
+	ok, _ := l.takeFor(key, limit, span, now)
+	return ok
+}
+
 // take records one attempt for key and reports whether it is within limit
 // for the current minute. Windows older than a minute are dropped on every
 // call. A new client key is refused, and not recorded, once
 // authLimiterMaxKeys client keys are tracked; crowded reports that refusal.
 func (l *authLimiter) take(key string, limit int, now time.Time) (ok, crowded bool) {
+	return l.takeFor(key, limit, time.Minute, now)
+}
+
+// takeFor is take with a window of span.
+func (l *authLimiter) takeFor(key string, limit int, span time.Duration, now time.Time) (ok, crowded bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.windows == nil {
@@ -156,7 +170,7 @@ func (l *authLimiter) take(key string, limit int, now time.Time) (ok, crowded bo
 	}
 	clients := 0
 	for k, v := range l.windows {
-		if now.Sub(v.started) >= time.Minute {
+		if now.Sub(v.started) >= v.span {
 			delete(l.windows, k)
 		} else if strings.HasPrefix(k, "ip:") {
 			clients++
@@ -167,7 +181,7 @@ func (l *authLimiter) take(key string, limit int, now time.Time) (ok, crowded bo
 		if strings.HasPrefix(key, "ip:") && clients >= authLimiterMaxKeys {
 			return false, true
 		}
-		v.started = now
+		v.started, v.span = now, span
 	}
 	if v.attempts >= limit {
 		return false, false

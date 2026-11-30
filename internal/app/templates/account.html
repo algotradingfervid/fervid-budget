@@ -1,0 +1,23 @@
+{{/* "account_password" is the Change password page (/account/password), for
+     every signed-in user. A plain form: it works without JavaScript, and a
+     refusal draws it again, empty, with the reason in the banner above. */}}
+{{define "account_password"}}
+{{template "top" .}}
+<section class="page-banner">
+  <div>
+    <div class="eyebrow">Your account</div>
+    <h1>Change password</h1>
+    <p class="sub">Use at least 12 characters, including a letter and a number. You stay signed in here; every other device is signed out.</p>
+  </div>
+</section>
+<form class="form" method="post" action="/account/password" style="max-width:720px">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="form-grid">
+    <div class="field span-12"><label for="pw-current">Current password</label><input id="pw-current" name="current_password" type="password" autocomplete="current-password" maxlength="72" required></div>
+    <div class="field span-6"><label for="pw-new">New password</label><input id="pw-new" name="new_password" type="password" autocomplete="new-password" minlength="12" maxlength="72" required></div>
+    <div class="field span-6"><label for="pw-confirm">Confirm new password</label><input id="pw-confirm" name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="72" required></div>
+    <div class="field span-12" style="justify-items:start"><button class="btn primary" type="submit">Change password</button></div>
+  </div>
+</form>
+{{template "bottom" .}}
+{{end}}

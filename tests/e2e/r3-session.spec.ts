@@ -117,7 +117,8 @@ test.describe('R3-18 · when the session ends', () => {
         await expect(sheet).toBeVisible();
         const sidebar = await adminNoJs.locator('.side-nav a[href]').evaluateAll(as => as.map(a => a.getAttribute('href')));
         const more = await sheet.locator('.ms-list a[href]').evaluateAll(as => as.map(a => a.getAttribute('href')));
-        expect(more).toEqual(sidebar);
+        // The sheet offers every section, then Change password beside Log out.
+        expect(more).toEqual([...sidebar, '/account/password']);
         expect(more).toEqual(expect.arrayContaining(['/reports/monthly', '/recoverables', '/users', '/configuration', '/backups']));
         await expect(sheet.getByRole('button', { name: /Log out/ })).toBeVisible();
         await sheet.getByRole('button', { name: 'Close' }).click();
