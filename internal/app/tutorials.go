@@ -8,6 +8,7 @@ package app
 // Any signed-in user may watch them; no permission is needed.
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"fervidbudget/internal/auth"
+	"fervidbudget/internal/store"
 )
 
 // tutorialMediaName is the only shape of file name the media route serves:
@@ -47,6 +51,10 @@ const (
 	tutorialDetailsMaxLen = 256 << 10 // bytes of one .json
 	tutorialMaxListItems  = 50        // chapters, bullets or recap lines per video
 )
+
+// tutorialMaxSeconds bounds a video's duration and its chapter starts (24 h);
+// anything outside 0 to this is not believed and is left out.
+const tutorialMaxSeconds = 24 * 60 * 60
 
 // tutorialMediaDeadline is how long one media response may take to send. The
 // server's WriteTimeout (2 minutes) would cut off a long video watched over a
@@ -109,15 +117,18 @@ type TutorialLink struct {
 
 // tutorialDetails is the part of a video's .json the page reads.
 type tutorialDetails struct {
-	Title    string   `json:"title"`
-	Summary  string   `json:"summary"`
-	Bullets  []string `json:"bullets"`
-	Recap    []string `json:"recap"`
-	Duration float64  `json:"duration"`
-	Chapters []struct {
-		Title string  `json:"title"`
-		Start float64 `json:"start"`
-	} `json:"chapters"`
+	Title    string                   `json:"title"`
+	Summary  string                   `json:"summary"`
+	Bullets  []string                 `json:"bullets"`
+	Recap    []string                 `json:"recap"`
+	Duration float64                  `json:"duration"`
+	Chapters []tutorialDetailsChapter `json:"chapters"`
+}
+
+// tutorialDetailsChapter is one chapter in a video's .json.
+type tutorialDetailsChapter struct {
+	Title string  `json:"title"`
+	Start float64 `json:"start"`
 }
 
 // tutorialsPage lists the setup videos. A missing or empty folder shows an
@@ -129,6 +140,34 @@ func (a *App) tutorialsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.render(w, r, "tutorials", PageData{Title: "Setup videos", Tutorials: videos})
+}
+
+// warnIfTutorialsDirUnusable logs, at start-up, a tutorials folder that
+// FERVID_TUTORIALS_DIR names but that is missing or unreadable: the page then
+// shows only "No setup videos yet", with nothing to say the setting is wrong.
+// The default folder (variable unset) is not warned about: a server with no
+// videos is normal.
+func (a *App) warnIfTutorialsDirUnusable() {
+	dir := a.cfg.TutorialsDir
+	if dir == "" || !a.cfg.TutorialsDirSet {
+		return
+	}
+	root, err := os.OpenRoot(dir)
+	if err == nil {
+		var f *os.File
+		if f, err = root.Open("."); err == nil {
+			_, err = f.ReadDir(1)
+			if errors.Is(err, io.EOF) {
+				err = nil
+			}
+			f.Close()
+		}
+		root.Close()
+	}
+	if err != nil {
+		a.log.Warn("setup videos folder cannot be read, so the Setup videos page will show none",
+			"FERVID_TUTORIALS_DIR", dir, "error", err)
+	}
 }
 
 // loadTutorials reads the details of every video in the tutorials folder,
@@ -215,18 +254,19 @@ func readTutorial(root *os.Root, name string) (Tutorial, error) {
 	if err := json.Unmarshal(body, &details); err != nil {
 		return Tutorial{}, err
 	}
-	if strings.TrimSpace(details.Title) == "" {
+	title := store.CleanLine(details.Title)
+	if title == "" {
 		return Tutorial{}, errors.New("it has no title")
 	}
 	if !isRegularFile(root, stem+".mp4") {
 		return Tutorial{}, errors.New("its .mp4 is missing")
 	}
 	video := Tutorial{
-		ID: id, N: n, Title: details.Title, Summary: details.Summary,
+		ID: id, N: n, Title: title, Summary: store.CleanLine(details.Summary),
 		Bullets: capList(details.Bullets), Recap: capList(details.Recap),
 		Video: tutorialMediaURL(stem + ".mp4"),
 	}
-	if details.Duration > 0 && !math.IsInf(details.Duration, 0) {
+	if details.Duration > 0 && details.Duration <= tutorialMaxSeconds {
 		video.DurationText = tutorialDuration(details.Duration)
 	}
 	if isRegularFile(root, stem+".vtt") {
@@ -235,15 +275,20 @@ func readTutorial(root *os.Root, name string) (Tutorial, error) {
 	if isRegularFile(root, stem+".jpg") {
 		video.Poster = tutorialMediaURL(stem + ".jpg")
 	}
-	for _, c := range details.Chapters {
+	// Chapters are listed by start time; one with no title or a start
+	// outside 0-24 h is skipped.
+	chapters := details.Chapters
+	slices.SortStableFunc(chapters, func(x, y tutorialDetailsChapter) int { return cmp.Compare(x.Start, y.Start) })
+	for _, c := range chapters {
 		if len(video.Chapters) == tutorialMaxListItems {
 			break
 		}
-		if strings.TrimSpace(c.Title) == "" || c.Start < 0 || math.IsInf(c.Start, 0) {
+		chapterTitle := store.CleanLine(c.Title)
+		if chapterTitle == "" || !(c.Start >= 0 && c.Start <= tutorialMaxSeconds) {
 			continue
 		}
 		video.Chapters = append(video.Chapters, TutorialChapter{
-			Title: c.Title,
+			Title: chapterTitle,
 			Start: strconv.FormatFloat(c.Start, 'f', -1, 64),
 			Time:  tutorialClock(c.Start),
 		})
@@ -281,14 +326,15 @@ func isRegularFile(root *os.Root, name string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// capList keeps the first tutorialMaxListItems non-blank lines.
+// capList keeps the first tutorialMaxListItems lines that are not blank once
+// cleaned with store.CleanLine.
 func capList(lines []string) []string {
 	var out []string
 	for _, line := range lines {
 		if len(out) == tutorialMaxListItems {
 			break
 		}
-		if strings.TrimSpace(line) != "" {
+		if line = store.CleanLine(line); line != "" {
 			out = append(out, line)
 		}
 	}
@@ -351,8 +397,25 @@ func (a *App) tutorialMedia(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", tutorialMediaTypes[path.Ext(name)])
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Cache-Control", "private, max-age=3600")
+	// Never stored, like every signed-in response (securityBoundary).
+	// Seeking does not need a cache: each seek is a Range request.
+	h.Set("Cache-Control", "private, no-store")
 	http.ServeContent(w, r, name, info.ModTime(), f)
+}
+
+// tutorialMediaSignIn sends a signed-out request for a media file through
+// RequireLogin as if it were for the videos page, so the user comes back to
+// /help/tutorials after signing in, not to the raw file.
+func tutorialMediaSignIn(requireLogin func(http.Handler) http.Handler, media http.Handler) http.Handler {
+	gate := requireLogin(media)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if auth.CurrentUser(r).ID == 0 {
+			page := r.Clone(r.Context())
+			page.URL.Path, page.URL.RawPath, page.URL.RawQuery = "/help/tutorials", "", ""
+			r = page
+		}
+		gate.ServeHTTP(w, r)
+	})
 }
 
 // tutorialMediaRefused answers 404 for a media file that could not be opened.

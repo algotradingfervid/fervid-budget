@@ -1,15 +1,18 @@
 package app
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -83,6 +86,39 @@ func TestTutorialsSignedOutIsSentToLogin(t *testing.T) {
 		}
 		if strings.Contains(body, string(tutorialsVideoBytes[:20])) || strings.Contains(body, "Welcome and first sign-in") {
 			t.Fatalf("%s signed out leaked the content: %q", path, body)
+		}
+	}
+}
+
+// A signed-out request for a media file comes back to the videos page after
+// sign-in, never to the raw file (MINOR 7). Other routes keep their own next.
+func TestTutorialsSignedOutMediaReturnsToThePage(t *testing.T) {
+	dir := tutorialsFixture(t)
+	s := newAppTestServer(t, func(cfg *config.Config) { cfg.TutorialsDir = dir })
+	for path, want := range map[string]string{
+		"/help/tutorials":                      "/login?next=%2Fhelp%2Ftutorials",
+		"/help/tutorials/media/01-welcome.mp4": "/login?next=%2Fhelp%2Ftutorials",
+		"/help/tutorials/media/01-welcome.vtt": "/login?next=%2Fhelp%2Ftutorials",
+		"/help/tutorials/media/99-nothing.jpg": "/login?next=%2Fhelp%2Ftutorials",
+		"/notifications":                       "/login?next=%2Fnotifications",
+	} {
+		resp := s.request(http.MethodGet, path, nil, "")
+		responseBody(t, resp)
+		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != want {
+			t.Errorf("%s signed out: status %d, Location %q; want 303 to %q", path, resp.StatusCode, resp.Header.Get("Location"), want)
+		}
+	}
+	// Signing in from there opens the videos page; a ?next= naming a media
+	// file itself is never followed.
+	for next, want := range map[string]string{
+		"/help/tutorials":                      "/help/tutorials",
+		"/help/tutorials/media/01-welcome.mp4": "/?login_fallback=1",
+	} {
+		form := url.Values{"email": {s.cfg.AdminEmail}, "password": {testAdminPassword}, "next": {next}}
+		resp := s.request(http.MethodPost, "/login", strings.NewReader(form.Encode()), "application/x-www-form-urlencoded")
+		responseBody(t, resp)
+		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != want {
+			t.Errorf("sign-in with next=%s: status %d, Location %q; want 303 to %q", next, resp.StatusCode, resp.Header.Get("Location"), want)
 		}
 	}
 }
@@ -237,8 +273,10 @@ func TestTutorialsMediaServesContentTypesAndHeaders(t *testing.T) {
 		if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
 			t.Errorf("%s X-Content-Type-Options = %q, want nosniff", name, got)
 		}
-		if got := resp.Header.Get("Cache-Control"); !strings.HasPrefix(got, "private") || strings.Contains(got, "no-store") {
-			t.Errorf("%s Cache-Control = %q, want a private cache", name, got)
+		// Like every other signed-in response, media is never stored
+		// (MINOR 8); seeking still works through Range requests.
+		if got := resp.Header.Get("Cache-Control"); got != "private, no-store" {
+			t.Errorf("%s Cache-Control = %q, want private, no-store", name, got)
 		}
 		if got := resp.Header.Get("Accept-Ranges"); got != "bytes" {
 			t.Errorf("%s Accept-Ranges = %q, want bytes", name, got)
@@ -338,4 +376,237 @@ func TestTutorialsNavLinkForEverySignedInUser(t *testing.T) {
 	if got := activeNavKey("/help/tutorials"); got != "tutorials" {
 		t.Fatalf("active nav key = %q, want tutorials", got)
 	}
+}
+
+// Chapters are listed by start time whatever order the .json has them in;
+// starts and durations outside 0-24 h are skipped; text from the .json is
+// cleaned with store.CleanLine (MINOR 6).
+func TestTutorialsChaptersSortedClampedAndCleaned(t *testing.T) {
+	dir := t.TempDir()
+	tutorialsWriteVideo(t, dir, "01-welcome", map[string]any{
+		"title":    "Welcome‮ and \u0000first\tsign-in",
+		"summary":  "How the  first​ administrator\nsigns in.",
+		"bullets":  []string{"Sign in‭ now", "​"},
+		"recap":    []string{"⁦Done⁩"},
+		"duration": 90000,
+		"chapters": []map[string]any{
+			{"title": "Third", "start": 200},
+			{"title": "First", "start": 0},
+			{"title": "Too late", "start": 86401},
+			{"title": "Negative", "start": -1},
+			{"title": "​⁠", "start": 50},
+			{"title": "Second‮ part", "start": 72.5},
+			{"title": "Last second of the day", "start": 86400},
+		},
+	})
+	// A title that is invisible once cleaned counts as no title.
+	tutorialsWriteVideo(t, dir, "02-blank", map[string]any{"title": "​‮"})
+	s := tutorialsServer(t, dir)
+	resp := s.request(http.MethodGet, "/help/tutorials", nil, "")
+	requireStatus(t, resp, http.StatusOK)
+	body := responseBody(t, resp)
+	mustContain(t, "setup videos page", body,
+		"Welcome and first sign-in", "How the first administrator signs in.",
+		"Sign in now", ">Done<", "Second part")
+	mustNotContain(t, "setup videos page", body,
+		"‮", "‭", "⁦", "​", "\x00",
+		"Too late", "Negative", `data-start="-1"`, `data-start="86401"`,
+		"1500 min", `id="02"`)
+	first := strings.Index(body, ">First<")
+	second := strings.Index(body, ">Second part<")
+	third := strings.Index(body, ">Third<")
+	last := strings.Index(body, ">Last second of the day<")
+	if first < 0 || second < 0 || third < 0 || last < 0 || !(first < second && second < third && third < last) {
+		t.Fatalf("chapters not in start order: First %d, Second %d, Third %d, Last %d", first, second, third, last)
+	}
+	if got := strings.Count(body, `<button type="button" data-start=`); got != 4 {
+		t.Fatalf("chapter buttons = %d, want 4", got)
+	}
+}
+
+// When FERVID_TUTORIALS_DIR names a folder that is missing or cannot be read,
+// the page shows only "No setup videos yet", so start-up says why in the log
+// (MINOR 1). A usable folder is not warned about, and neither is the default
+// (data/tutorials, used when the variable is unset) even when it is missing.
+func TestTutorialsStartupWarnsAboutAnUnusableFolder(t *testing.T) {
+	notAFolder := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(notAFolder, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(t.TempDir(), "locked")
+	if err := os.Mkdir(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	type tutorialsDirCase struct {
+		name, dir string
+		set, warn bool
+	}
+	defaultDir := filepath.Join("data", "tutorials")
+	if _, err := os.Stat(defaultDir); err == nil {
+		t.Fatalf("%s exists beside the test; the unset case needs it missing", defaultDir)
+	}
+	cases := []tutorialsDirCase{
+		{"missing", filepath.Join(t.TempDir(), "no-such-folder"), true, true},
+		{"not a folder", notAFolder, true, true},
+		{"empty", t.TempDir(), true, false},
+		{"with videos", tutorialsFixture(t), true, false},
+		// Unset: config.Load falls back to data/tutorials, which is missing here.
+		{"unset, default missing", defaultDir, false, false},
+	}
+	if os.Geteuid() != 0 {
+		cases = append(cases, tutorialsDirCase{"unreadable", locked, true, true})
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var logged strings.Builder
+			was := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+			defer slog.SetDefault(was)
+			newAppTestServer(t, func(cfg *config.Config) { cfg.TutorialsDir, cfg.TutorialsDirSet = tc.dir, tc.set })
+			out := logged.String()
+			warned := strings.Contains(out, "setup videos folder cannot be read")
+			if warned != tc.warn {
+				t.Fatalf("warned = %v, want %v; log: %s", warned, tc.warn, out)
+			}
+			if tc.warn && (!strings.Contains(out, "FERVID_TUTORIALS_DIR="+tc.dir) || !strings.Contains(out, "level=WARN")) {
+				t.Fatalf("warning does not name the folder: %s", out)
+			}
+		})
+	}
+}
+
+// A Flush through http.NewResponseController on a gzip-wrapped response
+// must neither corrupt the body nor be lost (MINOR 9): flushed before the
+// first byte, the headers must still say how the body is encoded; flushed
+// mid-body, the client must get what was written so far.
+func TestTutorialsGzipFlushThroughResponseController(t *testing.T) {
+	a := &App{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	clientRead := make(chan struct{})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		rc := http.NewResponseController(w)
+		if r.URL.Path == "/early" {
+			if err := rc.Flush(); err != nil {
+				t.Errorf("early Flush = %v", err)
+			}
+			_, _ = io.WriteString(w, "hello world")
+			return
+		}
+		_, _ = io.WriteString(w, "hello ")
+		if err := rc.Flush(); err != nil {
+			t.Errorf("Flush = %v", err)
+		}
+		select {
+		case <-clientRead:
+		case <-time.After(5 * time.Second):
+			t.Error("the client never received the flushed bytes")
+		}
+		_, _ = io.WriteString(w, "world")
+	})
+	server := httptest.NewServer(a.httpObservability(a.gzipResponses(handler)))
+	defer server.Close()
+	client := &http.Client{Transport: &http.Transport{DisableCompression: true}}
+	get := func(path string) *http.Response {
+		req, err := http.NewRequest(http.MethodGet, server.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Accept-Encoding", "gzip")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	decoded := func(resp *http.Response) io.Reader {
+		if resp.Header.Get("Content-Encoding") != "gzip" {
+			return resp.Body
+		}
+		zr, err := gzip.NewReader(resp.Body)
+		if err != nil {
+			t.Fatalf("gzip body: %v", err)
+		}
+		return zr
+	}
+
+	resp := get("/early")
+	raw, err := io.ReadAll(decoded(resp))
+	resp.Body.Close()
+	if err != nil || string(raw) != "hello world" {
+		t.Fatalf("early-flushed body = %q (%v), Content-Encoding %q; want hello world",
+			raw, err, resp.Header.Get("Content-Encoding"))
+	}
+
+	resp = get("/mid")
+	defer resp.Body.Close()
+	if resp.Header.Get("Content-Encoding") != "gzip" {
+		close(clientRead)
+		t.Fatalf("Content-Encoding = %q, want gzip", resp.Header.Get("Content-Encoding"))
+	}
+	body := decoded(resp)
+	first := make([]byte, len("hello "))
+	got := make(chan error, 1)
+	go func() { _, err := io.ReadFull(body, first); got <- err }()
+	select {
+	case err := <-got:
+		close(clientRead)
+		if err != nil || string(first) != "hello " {
+			t.Fatalf("flushed part = %q (%v), want %q", first, err, "hello ")
+		}
+	case <-time.After(3 * time.Second):
+		close(clientRead)
+		t.Fatal("Flush did not send the bytes written so far")
+	}
+	rest, err := io.ReadAll(body)
+	if err != nil || string(rest) != "world" {
+		t.Fatalf("rest of body = %q (%v), want world", rest, err)
+	}
+}
+
+// The media route extends its write deadline through every wrapper the real
+// server puts around it (MINOR 10). Served through the app's own handler, a
+// wrapper without Unwrap makes the deadline fail, and this test with it.
+func TestTutorialsMediaDeadlineThroughTheRealChain(t *testing.T) {
+	s := tutorialsServer(t, tutorialsFixture(t))
+	logged := &tutorialsLockedLog{}
+	s.app.log = slog.New(slog.NewTextHandler(logged, nil))
+	for _, gzipped := range []bool{false, true} {
+		req, err := http.NewRequest(http.MethodGet, s.server.URL+"/help/tutorials/media/01-welcome.vtt", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gzipped {
+			req.Header.Set("Accept-Encoding", "gzip")
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
+		}
+		resp, err := s.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		responseBody(t, resp)
+		requireStatus(t, resp, http.StatusOK)
+	}
+	if out := logged.String(); strings.Contains(out, "write deadline not extended") {
+		t.Fatalf("the media route could not extend its write deadline: %s", out)
+	}
+}
+
+// tutorialsLockedLog collects log output written from request goroutines.
+type tutorialsLockedLog struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (l *tutorialsLockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *tutorialsLockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
 }

@@ -45,7 +45,9 @@
   // Opening a video (#01 … #NN): pause the others, mark its card, and move
   // focus to its title so keyboard and screen-reader users land on it.
   const route = focus => {
-    const id = decodeURIComponent(location.hash.slice(1));
+    // A malformed address (#%E0) opens no video rather than stopping the script.
+    let id = '';
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch (_) { id = ''; }
     const open = players.find(p => p.id === id) || null;
     for (const player of players) {
       const video = player.querySelector('video');
@@ -64,31 +66,50 @@
   window.addEventListener('hashchange', () => route(true));
   route(true);
 
-  // The checklist, remembered in this browser.
-  const STORE = 'fervid-tutorials-checklist-v1';
+  // The checklist, remembered in this browser for each signed-in user, so
+  // two people sharing a computer do not see each other's ticks.
+  const STORE = `fervid-tutorials-checklist-v1-user-${root.dataset.user || '0'}`;
   const boxes = Array.from(root.querySelectorAll('.tut-checklist input[type=checkbox][data-key]'));
   const progress = document.getElementById('tut-progress');
+  const clear = document.getElementById('tut-clear');
+  // Ticks saved before the key was per user (one shared key) move, once, to
+  // the first user who opens the page here and has none of their own.
+  const OLD_STORE = 'fervid-tutorials-checklist-v1';
+  try {
+    const old = localStorage.getItem(OLD_STORE);
+    if (old !== null && localStorage.getItem(STORE) === null) {
+      localStorage.setItem(STORE, old);
+      localStorage.removeItem(OLD_STORE);
+    }
+  } catch (_) { /* storage unavailable: nothing to carry over */ }
+  // Only a plain object of ticks is believed; anything else starts afresh.
   let state = {};
-  try { state = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (_) { state = {}; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) state = saved;
+  } catch (_) { state = {}; }
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (_) { /* not kept */ } };
+  // The live region holds only the progress text, and it is written only
+  // when it changes, so it is announced once per change. The button sits
+  // outside it and is only shown or hidden, so it keeps keyboard focus.
   const update = () => {
     if (!progress) return;
     const done = boxes.filter(b => b.checked).length;
-    progress.textContent = `${done} of ${boxes.length} steps done${done === boxes.length ? '. Your company is set up!' : '.'}`;
-    if (done) {
-      const clear = document.createElement('button');
-      clear.type = 'button';
-      clear.className = 'btn outline';
-      clear.textContent = 'Clear all ticks';
-      clear.addEventListener('click', () => {
-        boxes.forEach(b => { b.checked = false; });
-        state = {};
-        save();
-        update();
-      });
-      progress.append(' ', clear);
-    }
+    const text = `${done} of ${boxes.length} steps done${done === boxes.length ? '. Your company is set up!' : '.'}`;
+    if (progress.textContent !== text) progress.textContent = text;
+    if (clear) clear.hidden = done === 0;
   };
+  if (progress) progress.parentElement.hidden = false;
+  if (clear) {
+    clear.addEventListener('click', () => {
+      boxes.forEach(b => { b.checked = false; });
+      state = {};
+      save();
+      update();
+      // The button hides itself; keep focus in the checklist.
+      if (boxes.length) boxes[0].focus();
+    });
+  }
   for (const box of boxes) {
     box.checked = state[box.dataset.key] === true;
     box.addEventListener('change', () => {

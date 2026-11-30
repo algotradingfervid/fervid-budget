@@ -88,6 +88,7 @@ func build(cfg config.Config, st *store.Store) (*App, *http.Server, error) {
 		a.respondError(w, r, status, message, nil)
 	})
 	a.tpl = parseTemplates()
+	a.warnIfTutorialsDirUnusable()
 	if cfg.BaseURL != "" && trustedResetBase(cfg.BaseURL) == "" {
 		a.log.Warn("FERVID_BASE_URL is not a usable site address, so emailed password reset is off. Use https://, or http:// only for localhost, 127.0.0.1 or [::1], with no path, query or user name", "FERVID_BASE_URL", cfg.BaseURL)
 	}

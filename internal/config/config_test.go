@@ -25,6 +25,9 @@ func TestLoadDefaultsAndEnvironmentOverrides(t *testing.T) {
 	if defaults.TutorialsDir != filepath.Join("data", "tutorials") {
 		t.Fatalf("tutorials folder default = %q, want data/tutorials", defaults.TutorialsDir)
 	}
+	if defaults.TutorialsDirSet {
+		t.Fatal("tutorials folder counted as set when FERVID_TUTORIALS_DIR is unset")
+	}
 	if len(defaults.SessionKey) != 64 {
 		t.Fatalf("generated session key length = %d, want 64", len(defaults.SessionKey))
 	}
@@ -39,6 +42,9 @@ func TestLoadDefaultsAndEnvironmentOverrides(t *testing.T) {
 	overrides := Load()
 	if overrides.TutorialsDir != "/srv/videos" {
 		t.Fatalf("tutorials folder override = %q, want /srv/videos", overrides.TutorialsDir)
+	}
+	if !overrides.TutorialsDirSet {
+		t.Fatal("tutorials folder not counted as set when FERVID_TUTORIALS_DIR names one")
 	}
 	if overrides.BackupKeepMonths != 6 || overrides.BackupHour != 23 {
 		t.Fatalf("backup overrides were not loaded: %#v", overrides)
