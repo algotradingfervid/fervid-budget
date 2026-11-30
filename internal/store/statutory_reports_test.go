@@ -220,7 +220,7 @@ func TestStatutoryRegisterStates(t *testing.T) {
 	p.statutory(t, "cancelled", "gst", "2026-10", "2026-11-20", 100, 0, "")
 	p.vendorRequest(t, p.headA, seedTestVendor(t, p.s, "Not statutory"), 500)
 
-	rows, err := p.s.StatutoryRegister(t.Context(), "", "", "", 0, allPayments)
+	rows, err := statrepRows(t.Context(), p.s, StatutoryRegisterOptions{Access: allPayments})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,21 +262,21 @@ func TestStatutoryRegisterStates(t *testing.T) {
 	}
 
 	t.Run("filters", func(t *testing.T) {
-		only, err := p.s.StatutoryRegister(t.Context(), "", "", "tds", 0, allPayments)
+		only, err := statrepRows(t.Context(), p.s, StatutoryRegisterOptions{Category: "tds", Access: allPayments})
 		if err != nil || len(only) != 2 {
 			t.Fatalf("category filter = %d rows, %v", len(only), err)
 		}
-		ranged, err := p.s.StatutoryRegister(t.Context(), "2026-09", "2026-09", "", 0, allPayments)
+		ranged, err := statrepRows(t.Context(), p.s, StatutoryRegisterOptions{From: "2026-09", To: "2026-09", Access: allPayments})
 		if err != nil || len(ranged) != 1 || ranged[0].RequestID != late {
 			t.Fatalf("period filter = %+v, %v", ranged, err)
 		}
 		// A project filter keeps the split requests on that project and
 		// leaves out those outside the budget (C13).
-		proj, err := p.s.StatutoryRegister(t.Context(), "", "", "", p.projectB, allPayments)
+		proj, err := statrepRows(t.Context(), p.s, StatutoryRegisterOptions{ProjectID: p.projectB, Access: allPayments})
 		if err != nil || len(proj) != 2 {
 			t.Fatalf("project filter = %+v, %v", proj, err)
 		}
-		projA, err := p.s.StatutoryRegister(t.Context(), "", "", "", p.projectA, allPayments)
+		projA, err := statrepRows(t.Context(), p.s, StatutoryRegisterOptions{ProjectID: p.projectA, Access: allPayments})
 		if err != nil || len(projA) != 1 || projA[0].RequestID != due {
 			t.Fatalf("project A filter = %+v, %v", projA, err)
 		}
@@ -288,11 +288,11 @@ func TestStatutoryRegisterFinancialYearPeriods(t *testing.T) {
 	q3 := p.statutory(t, "pending", "income_tax", "FY2026-27-Q3", "2026-12-15", 100000, 0, "")
 	fy := p.statutory(t, "pending", "income_tax", "FY2025-26", "2026-07-31", 100000, 0, "")
 	// A quarter counts in its last month, a financial year in March.
-	rows, err := p.s.StatutoryRegister(t.Context(), "2026-12", "2026-12", "", 0, allPayments)
+	rows, err := statrepRows(t.Context(), p.s, StatutoryRegisterOptions{From: "2026-12", To: "2026-12", Access: allPayments})
 	if err != nil || len(rows) != 1 || rows[0].RequestID != q3 {
 		t.Fatalf("December = %+v, %v", rows, err)
 	}
-	rows, err = p.s.StatutoryRegister(t.Context(), "2026-03", "2026-03", "", 0, allPayments)
+	rows, err = statrepRows(t.Context(), p.s, StatutoryRegisterOptions{From: "2026-03", To: "2026-03", Access: allPayments})
 	if err != nil || len(rows) != 1 || rows[0].RequestID != fy {
 		t.Fatalf("March 2026 = %+v, %v", rows, err)
 	}

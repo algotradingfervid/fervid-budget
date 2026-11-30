@@ -41,27 +41,24 @@ func TestStatutoryRegisterRowsFollowPaymentAccess(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			rows, err := p.s.StatutoryRegister(t.Context(), "", "", "", 0, c.access)
+			// R5-9: the totals come from SQL over the whole filter, so a
+			// request the reader cannot reach never leaves the store.
+			page, err := p.s.StatutoryRegister(t.Context(), StatutoryRegisterOptions{Access: c.access})
 			if err != nil {
 				t.Fatal(err)
 			}
-			var sum int64
 			var listed []int64
-			for _, r := range rows {
-				sum += r.Amount
-				if r.Listed {
-					listed = append(listed, r.RequestID)
-					if r.Number == "" {
-						t.Fatalf("listed row %d has no request number", r.RequestID)
-					}
-					continue
-				}
-				if r.RequestID != 0 || r.Number != "" || r.Reference != "" {
-					t.Fatalf("unlisted row leaks its request: %+v", r)
+			for _, r := range page.Rows {
+				listed = append(listed, r.RequestID)
+				if r.Number == "" {
+					t.Fatalf("listed row %d has no request number", r.RequestID)
 				}
 			}
-			if len(rows) != 3 || sum != total {
-				t.Fatalf("%d rows totalling %d, want all 3 totalling %d whatever the access", len(rows), sum, total)
+			if page.Matched != 3 || page.Amount != total {
+				t.Fatalf("%d matched totalling %d, want all 3 totalling %d whatever the access", page.Matched, page.Amount, total)
+			}
+			if page.Listed != len(c.listed) {
+				t.Fatalf("listed count %d, want %d", page.Listed, len(c.listed))
 			}
 			slices.Sort(listed)
 			if !slices.Equal(listed, c.listed) {
@@ -91,11 +88,11 @@ func TestScopedRegisterRowShowsOnlyInScopePayments(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			rows, err := p.s.StatutoryRegister(t.Context(), "", "", "", 0, c.access)
+			rows, err := statrepRows(t.Context(), p.s, StatutoryRegisterOptions{Access: c.access})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(rows) != 1 || !rows[0].Listed {
+			if len(rows) != 1 {
 				t.Fatalf("rows = %+v, want the one listed row", rows)
 			}
 			r := rows[0]
