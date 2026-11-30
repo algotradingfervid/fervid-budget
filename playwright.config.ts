@@ -27,7 +27,7 @@ export default defineConfig({
   //
   // Each audit area therefore gets its own server and its own database, which is
   // also the only way its numbers were ever verified.
-  testIgnore: /audit-.*\.spec\.ts/,
+  testIgnore: /\/audit-[^/]*\.spec\.ts$/,
   outputDir: `output/playwright/test-results${slot}`,
   fullyParallel: false,
   workers: 1,
@@ -49,7 +49,7 @@ export default defineConfig({
       // to it, so the audit pattern has to be repeated here or this project
       // collects the audit specs the top level just excluded.
       name: 'mobile-chrome',
-      testIgnore: [/regression-issues\.spec\.ts/, /audit-.*\.spec\.ts/],
+      testIgnore: [/regression-issues\.spec\.ts/, /\/audit-[^/]*\.spec\.ts$/],
       use: { ...devices['Pixel 5'] }
     }
   ],

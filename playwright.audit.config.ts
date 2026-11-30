@@ -32,7 +32,7 @@ if (!process.env.TEST_WORKER_INDEX) process.env.FERVID_E2E_DB = `${runtime}/ferv
 
 export default defineConfig({
   testDir: './tests/e2e',
-  testMatch: /audit-.*\.spec\.ts/,
+  testMatch: /\/audit-[^/]*\.spec\.ts$/,
   outputDir: `output/playwright/test-results${slot}`,
   fullyParallel: false,
   workers: 1,
