@@ -23,11 +23,17 @@ func grantsV53Count(t *testing.T, s *Store, roleID int64, g Grant) int {
 // that edits; a re-run changes nothing.
 func TestGrantsMigrationV53AddsReadGrantsToExistingRoles(t *testing.T) {
 	saved := migrations
-	last := saved[len(saved)-1]
-	if last.Version != 53 {
-		t.Fatalf("latest migration is v%d, want v53", last.Version)
+	at := -1
+	for i, m := range saved {
+		if m.Version == 53 {
+			at = i
+		}
 	}
-	migrations = saved[:len(saved)-1]
+	if at < 0 {
+		t.Fatal("migration v53 not found")
+	}
+	// Stop at v52, before v53 and anything later.
+	migrations = saved[:at]
 	t.Cleanup(func() { migrations = saved })
 	s := newTestStore(t)
 
