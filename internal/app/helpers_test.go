@@ -31,6 +31,7 @@ type appTestServer struct {
 	cfg    config.Config
 	st     *store.Store
 	http   *http.Server
+	app    *App
 	server *httptest.Server
 	client *http.Client
 }
@@ -61,7 +62,7 @@ func newAppTestServer(t *testing.T, options ...func(*config.Config)) *appTestSer
 	if err != nil {
 		t.Fatal(err)
 	}
-	httpServer, err := New(cfg, st)
+	a, httpServer, err := build(cfg, st)
 	if err != nil {
 		_ = st.Close()
 		t.Fatal(err)
@@ -76,7 +77,7 @@ func newAppTestServer(t *testing.T, options ...func(*config.Config)) *appTestSer
 		server.Close()
 		_ = st.Close()
 	})
-	return &appTestServer{t: t, ctx: context.Background(), cfg: cfg, st: st, http: httpServer, server: server, client: client}
+	return &appTestServer{t: t, ctx: context.Background(), cfg: cfg, st: st, http: httpServer, app: a, server: server, client: client}
 }
 
 func (s *appTestServer) request(method, path string, body io.Reader, contentType string) *http.Response {

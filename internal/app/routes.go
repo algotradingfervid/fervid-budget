@@ -108,9 +108,10 @@ func (a *App) routes(mux *http.ServeMux) {
 	signedIn("GET /notifications/{id}/open", a.notificationOpen)
 
 	// Setup videos: for every signed-in user. The media route serves only
-	// allowlisted file names from the tutorials folder (tutorials.go).
+	// allowlisted file names from the tutorials folder (tutorials.go). A
+	// signed-out media request returns to the page after sign-in, not the file.
 	signedIn("GET /help/tutorials", a.tutorialsPage)
-	signedIn("GET /help/tutorials/media/{name}", a.tutorialMedia)
+	mux.Handle("GET /help/tutorials/media/{name}", tutorialMediaSignIn(a.auth.RequireLogin, http.HandlerFunc(a.tutorialMedia)))
 
 	// The admin screen for notification rules and email settings.
 	read("GET /admin/notifications", "notification", "view", a.adminNotifications)

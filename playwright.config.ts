@@ -55,12 +55,14 @@ export default defineConfig({
   ],
   webServer: {
     command: [
-      `mkdir -p ${runtime}/attachments ${runtime}/backups`,
+      `mkdir -p ${runtime}/attachments ${runtime}/backups ${runtime}/tutorials`,
       '&& env',
       `FERVID_ADDR=127.0.0.1:${port}`,
       `FERVID_DB=${process.env.FERVID_E2E_DB}`,
       `FERVID_ATTACHMENT_DIR=${runtime}/attachments`,
       `FERVID_BACKUP_DIR=${runtime}/backups`,
+      // Empty until tutorials.spec.ts writes its videos beside the database.
+      `FERVID_TUTORIALS_DIR=${runtime}/tutorials`,
       'FERVID_SESSION_KEY=fervid-playwright-session-key',
       'FERVID_ADMIN_EMAIL=admin@fervid.local',
       'FERVID_ADMIN_PASSWORD=TestAdmin12345',

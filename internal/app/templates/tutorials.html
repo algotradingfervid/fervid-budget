@@ -15,7 +15,7 @@
 </section>
 {{if .Tutorials}}
 {{$count := len .Tutorials}}
-<div class="tutorials" id="tutorials">
+<div class="tutorials" id="tutorials" data-user="{{.User.ID}}">
   <section class="card tut-intro" aria-label="About these videos">
     <div class="card-body">
       <p>These short videos are for the person getting Fervid Budget ready for their company: usually a project manager, a business analyst or someone in finance. No technical knowledge is needed. They follow one example company from an empty system to its first paid request.</p>
@@ -77,7 +77,7 @@
     <div class="card-head"><h2 id="tut-check-h">Your setup checklist</h2></div>
     <div class="card-body">
       <p class="muted">Tick each step once it's done in your own Fervid Budget. Your ticks are kept in this browser, on this computer.</p>
-      <p class="tut-progress" id="tut-progress" aria-live="polite"></p>
+      <p class="tut-progress" hidden><span id="tut-progress" aria-live="polite"></span><button type="button" class="btn outline" id="tut-clear" hidden>Clear all ticks</button></p>
       <div class="tut-check-groups">
         {{range .Tutorials}}{{if .Checklist}}
         <div class="tut-check-group">

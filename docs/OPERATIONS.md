@@ -28,11 +28,18 @@ The **Setup videos** page (`/help/tutorials`, in the sidebar's Help group for ev
 The videos (about 130 MB) are not in git and `deploy.sh` does not ship them. Copy them from a checkout that has `output/tutorials/videos/` with:
 
 ```text
-scripts/ops/sync-tutorials.sh --dry-run deploy@server /opt/fervid-budget/tutorials   # shows what would change
-scripts/ops/sync-tutorials.sh deploy@server /opt/fervid-budget/tutorials
+scripts/ops/sync-tutorials.sh --dry-run deploy@server <folder>   # shows what would change
+scripts/ops/sync-tutorials.sh deploy@server <folder>
 ```
 
-It copies only the `NN-*.mp4/.vtt/.jpg/.json` files (never `stems/`) and removes `NN-*` files the checkout no longer has; nothing else in the folder is touched. The folder must be writable by the deployment account and readable by the service account, so use one outside the server's private `data` folder, such as the example above, and set `FERVID_TUTORIALS_DIR` to it in the service environment. Run it again whenever the videos change; no restart is needed.
+It copies only the `NN-*.mp4/.vtt/.jpg/.json` files (never `stems/`) and removes `NN-*` files the checkout no longer has; nothing else in the folder is touched. Run it again whenever the videos change; no restart is needed.
+
+The folder must be writable by the account that copies the videos and readable by the service account. Use one outside the server's private `data` folder, and set `FERVID_TUTORIALS_DIR` to it in that site's environment file. The two sites on the server each have their own folder:
+
+- **Production** (`fervid-budget.service`, runs as `fervid`): for example `/opt/fervid-budget/tutorials`, readable by `fervid`. Set it in `/etc/fervid-budget.env`.
+- **QA** (`fervid-budget-qa.service`, runs as `fervid-qa`): `/opt/fervid-budget-qa/tutorials`, readable by `fervid-qa`, set in `/etc/fervid-budget-qa.env`. QA's unit has `ProtectSystem=strict`, so the folder is read-only to the service. That is fine: the server only ever reads it. The QA folder is owned by root, so `sync-tutorials.sh`, which refuses `root@`, cannot copy into it as it stands; copy as root with the same `NN-*` filters, or give the folder to a non-root account first.
+
+A wrong folder does not show an error on the page: a missing or unreadable folder shows "No setup videos yet", like an empty one. At start-up the server logs `setup videos folder cannot be read` with the `FERVID_TUTORIALS_DIR` value and the error when the folder is set but missing or unreadable, so check the service log (`journalctl -u <service>`) after changing it.
 
 Each video streams for up to 30 minutes per request (the media route lifts the server's 2-minute write timeout for itself). Caddy's `reverse_proxy` sets no read or write timeout by default, and `encode` does not compress `video/mp4` by default, so Range requests (seeking) pass through; neither needs a change. If a proxy in front sets a response timeout, allow at least as long.
 

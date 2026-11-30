@@ -36,6 +36,9 @@ type Config struct {
 	// it; scripts/ops/sync-tutorials.sh fills it, and a missing folder shows
 	// an empty page.
 	TutorialsDir string
+	// TutorialsDirSet reports that FERVID_TUTORIALS_DIR named the folder,
+	// rather than the default: only then is a missing folder worth a warning.
+	TutorialsDirSet bool
 	// SessionKey signs session cookies and CSRF tokens (FERVID_SESSION_KEY).
 	// When it is unset a random key is made at start-up, so every restart
 	// signs all users out; production must set it.
@@ -105,6 +108,7 @@ func Load() Config {
 		AttachmentDir:        env("FERVID_ATTACHMENT_DIR", filepath.Join("data", "attachments")),
 		BackupDir:            env("FERVID_BACKUP_DIR", filepath.Join("data", "backups")),
 		TutorialsDir:         env("FERVID_TUTORIALS_DIR", filepath.Join("data", "tutorials")),
+		TutorialsDirSet:      os.Getenv("FERVID_TUTORIALS_DIR") != "",
 		SessionKey:           env("FERVID_SESSION_KEY", randomHex(32)),
 		SecureCookies:        envBool("FERVID_SECURE_COOKIES", true),
 		AdminEmail:           env("FERVID_ADMIN_EMAIL", "admin@fervid.local"),

@@ -537,10 +537,28 @@ func (g *gzipResponse) Write(p []byte) (int, error) {
 }
 
 // Unwrap lets http.NewResponseController reach the connection beneath, for
-// a handler that sets its own write deadline (tutorialMedia). gzipResponse
-// has no Flush of its own, so a controller Flush would skip the gzip buffer:
-// only flush a response that is not compressed.
+// a handler that sets its own write deadline (tutorialMedia). Flush is
+// gzipResponse's own, so a controller Flush never goes round it.
 func (g *gzipResponse) Unwrap() http.ResponseWriter { return g.ResponseWriter }
+
+// FlushError sends what has been written so far. Before the first byte it
+// first decides whether to compress, so the headers it sends say how the
+// body that follows is encoded; then it flushes the gzip buffer, and the
+// connection beneath.
+func (g *gzipResponse) FlushError() error {
+	if !g.decided {
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.gz != nil {
+		if err := g.gz.Flush(); err != nil {
+			return err
+		}
+	}
+	return http.NewResponseController(g.ResponseWriter).Flush()
+}
+
+// Flush is FlushError for callers that use http.Flusher.
+func (g *gzipResponse) Flush() { _ = g.FlushError() }
 
 // close finishes the compressed body, if there is one, and returns the writer
 // to the pool.
