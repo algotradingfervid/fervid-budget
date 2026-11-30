@@ -707,9 +707,9 @@ type RequestListOptions struct {
 	// Also a filter inside the scope.
 	DecidedByViewer bool
 	WaitingStatuses []string
-	Status       string   // "" or "all" = any status; otherwise exact status
-	Statuses     []string // optional explicit set; wins over Status when non-empty
-	Bucket       string   // "" | "open" | "closed" | "needs-me" | "all"
+	Status          string   // "" or "all" = any status; otherwise exact status
+	Statuses        []string // optional explicit set; wins over Status when non-empty
+	Bucket          string   // "" | "open" | "closed" | "needs-me" | "all"
 	// OrApprovalToRecord widens Statuses to also match requests paid on a
 	// verbal approval the approver has not yet recorded, whatever their
 	// status. With RoutedToViewer (the approvals queue's "To approve" tab) that

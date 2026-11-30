@@ -279,6 +279,14 @@ type PageData struct {
 	// blocked edit, "" on any later visit. It comes from a one-time cookie (see
 	// redirectToPayment) and decides the banner at the top.
 	Outcome string
+	// MayReversePayment shows the linked payment page's "Correct details" and
+	// "Reverse payment" forms (mayReversePayment). PaymentFix is what those
+	// forms show: the stored values, or what was typed into a refused one, and
+	// PaymentFixForm names which one was refused ("correct" or "reverse") so it
+	// opens again.
+	MayReversePayment bool
+	PaymentFix        store.PaymentCorrection
+	PaymentFixForm    string
 	// Trail is the partial-review screen's history: the request's and the
 	// payment's audit rows merged with the conversation, oldest first.
 	Trail []TrailLine

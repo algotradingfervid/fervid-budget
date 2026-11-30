@@ -4,22 +4,26 @@ export default page({
   section: 'accounts',
   slug: 'correcting-a-payment',
   title: 'Correcting or voiding a payment',
-  summary: 'What can still be changed after a payment is recorded, and what is sealed.',
+  summary: 'What can still be changed after a payment is recorded, who can reverse one, and what is sealed.',
   blocks: [
-    prose(`Almost nothing. A payment that settled a request is the outcome of that request, and the
-       requester and the approver were both told what it said. Editing it afterwards would rewrite
-       what they were told, so the product does not allow it — not by you, not by an administrator,
-       not at all.
+    prose(`A payment that settled a request is the outcome of that request, and the requester and the
+       approver were both told what it said. Nobody edits it in place. Two things can still be done,
+       and only by an Admin or an Accounts Manager (the **Reverse a request's payment or correct its
+       reference** permission), who neither raised nor approved the request and did not record, reserve or
+       check a payment on it. They can **correct** a
+       typo in its reference (UTR), payment mode or processing note, or **reverse** it when the
+       amount, date or payee was wrong or the money did not go out, after which the request goes back
+       to Accounts to be paid again. Both need a reason.
 
-       The confirmation step says this before you save: confirming saves the payment, and it cannot
-       be edited or cancelled afterwards. The saved payment repeats it, and its detail card carries
-       a **Read-only** badge.`),
+       The confirmation step tells the accountant that confirming saves the payment and it cannot be
+       edited or cancelled afterwards; for them that stays true. The saved payment's detail card
+       carries a **Read-only** badge.`),
 
-    warning(`Saved payments cannot be rewritten. Explain mistakes in the request conversation and follow
-       your accounting correction process. A live installment balance can be paid against the same
-       request; an accepted full settlement or shortfall remains closed. Recoverable returns and
-       referenced reconciliations have a separate [recovery recording
-       workflow](page:accounts/the-recoverables-register), which does not edit the original payout.`, `A settled payment is final`),
+    warning(`The amount, date and payee of a saved payment are never rewritten. To change any of them,
+       reverse the payment and pay the request again. Reversing is not a refund: it records that the
+       payment no longer counts, not that money came back. Recoverable returns and referenced
+       reconciliations have a separate [recovery recording
+       workflow](page:accounts/the-recoverables-register).`, `A settled payment is changed only by reversing it`),
 
     section(`What can still be changed`),
 
@@ -32,7 +36,7 @@ export default page({
     table(
       [`Kind of payment`, `View`, `Edit`, `Remove`],
       [
-        [`Settled against a request`, `Yes`, `No`, `No`],
+        [`Settled against a request`, `Yes`, `No — reference, mode and remarks can be corrected on its page`, `No — it is reversed on its page instead (Admin or Accounts Manager)`],
         [`No request behind it, month open, not already removed`, `Yes`, `Yes`, `Yes`],
         [`No request behind it, month locked`, `Yes`, `No — the ledger shows \`Locked\` in place of the controls, and the form itself opens read-only`, `No`],
         [`Already removed`, `Yes`, `No`, `No — the reason it was removed is shown instead`],
@@ -86,6 +90,37 @@ export default page({
        required reason. Switch the ledger’s **Status** filter to \`Removed / voided\` to list
        everything that has been taken out this way.`),
 
+    section(`Correcting the reference, mode or remarks`),
+
+    prose(`On the payment's own page, under **Put this payment right**, open **Correct the reference,
+       mode or remarks**. Change the field that is wrong, type a **Reason for the correction** and
+       select **Save correction**. The trail records the old and new values with your reason. The
+       amount, date and payee are not on this form.`),
+
+    section(`Reversing a payment`),
+
+    steps([
+      { text: `Open the payment from the ledger or from the request's payment history.` },
+      { text: `Under **Put this payment right**, open **Reverse payment**.` },
+      { text: `Type the **Reason for reversing**. It is required, and the requester and approver read it.` },
+      { text: `Select **Reverse payment** and confirm.`, note: `In one step the payment is marked **Reversed** with your reason and stops counting in the grid, the reports, the vendor's spend and the TDS figures; the request goes back to **Approved** (or to **Accounts review** while that is switched on) with nobody holding it; and the TDS and other deductions the payment carried go back onto the request, so the next payment carries them again. The requester and the approver get an in-app notice.` },
+      { text: `Accounts then takes the request from the queue and pays it again in the usual way.` },
+    ]),
+
+    table(
+      [`Situation`, `What happens`],
+      [
+        [`The request was paid in installments`, `Only the latest payment can be reversed. Reverse the later ones first. Earlier installments stay paid, and the balance is payable on the same approval, exactly as after an installment.`],
+        [`The month the payment was made in is locked`, `Refused. The month has to be unlocked first.`],
+        [`You raised or approved the request, or recorded, reserved or checked a payment on it`, `Refused, and the forms are not offered. Someone else must reverse or correct it, as someone else must pay it or close its balance.`],
+        [`The request's project or head (or one on a split line) has been retired since it was paid`, `Refused: the request could not be paid again. Reactivate it first, then reverse.`],
+        [`Deductions were already set for the next payment when you reverse`, `They stay, and the reversed payment's deductions are added beside them: each covers a different part of the request, so paying it all again deducts each once.`],
+        [`An accountant had the payment form open when you reversed`, `Their save is refused with a sentence saying a payment was reversed meanwhile; they take the request from the queue again.`],
+        [`A recoverable advance on which more has been recovered than would stay paid`, `Refused, naming the amounts.`],
+        [`It was paid on a verbal approval`, `The verbal approval stays on record; only the payment is undone.`],
+      ],
+    ),
+
     section(`When a settled payment is wrong`),
 
     prose(`Work out which of these it is, and the route follows.`),
@@ -94,17 +129,18 @@ export default page({
       [`What is wrong`, `What to do`],
       [
         [`You paid less than approved and chose **Fully settled** when the rest is still owed`, `The request is closed as Completed, and the explanation you gave for the deduction is on the payment as its **Settlement reason**. Nothing reopens the request or changes the payment. Say what happened in the conversation on the request; the rest of the money needs a new request, approved in the usual way.`],
-        [`The reference or the note is wrong`, `Post a comment on the request with the correct detail. The trail then carries both, in order.`],
+        [`The reference, mode or note is wrong`, `An Admin or Accounts Manager corrects it on the payment's page (above).`],
+        [`The amount, date or payee is wrong, or the money did not go out`, `An Admin or Accounts Manager reverses the payment (above), and Accounts pays the request again.`],
         [`The approver disputes the shortfall`, `They raise a concern and the request stays in review — see [raising a concern](page:accounts/raising-a-concern).`],
-        [`The money went to the wrong payee`, `That is an accounting adjustment outside this product. Record what happened in the conversation so the trail explains it.`],
+        [`The money went to the wrong payee and must be recovered from them`, `Recovering it is an accounting step outside this product. Reverse the payment so it stops counting, record what happened in the conversation, and pay the right payee again.`],
       ],
     ),
 
     faq([
-      { q: `Can an administrator edit a settled payment?`, a: `No. The rule sits in the store, under every screen, so it holds for every role.` },
+      { q: `Can an administrator edit a settled payment?`, a: `Not its amount, date or payee. An Admin or Accounts Manager can correct its reference, mode or remarks, or reverse it so the request is paid again. The rules sit in the store, under every screen.` },
       { q: `I attached the wrong bank advice.`, a: `A payment tied to a request stops accepting documents the moment it is saved. Post the right one’s details in the conversation on the request.` },
       { q: `The Edit form opened but everything is greyed out.`, a: `The payment belongs to a locked or voided period, and the banner at the top says so. A locked month is opened again by an administrator — see [monthly plans and locking](page:admin/monthly-plans-and-locking).` },
-      { q: `Does removing a payment reopen the request?`, a: `The question does not arise: only a payment with no request behind it can be removed.` },
+      { q: `Does removing a payment reopen the request?`, a: `Only a payment with no request behind it can be removed. A payment that settled a request is reversed instead, and that does reopen the request for payment.` },
     ]),
   ],
 });

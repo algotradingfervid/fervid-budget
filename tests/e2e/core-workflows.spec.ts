@@ -74,7 +74,8 @@ test.describe('payments, budgets, locks, exports, and accessibility', () => {
    * it, it opens and it exports.
    *
    * A payment exists only as the end of an approved request, and such a
-   * payment is immutable: the store refuses to edit or void it, the ledger row
+   * payment cannot be edited or voided (only reversed by an Admin or Accounts
+   * Manager, and paid again): the store refuses the edit and void, the ledger row
    * offers nothing but View, and /payments/{id}/edit redirects back to the
    * payment. Edit and void remain only for historical payments made without a
    * request, which nothing can create any more; the Go tests cover those.

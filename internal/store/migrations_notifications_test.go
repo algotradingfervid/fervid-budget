@@ -53,6 +53,7 @@ var notifyTokenVocabulary = map[string]bool{
 	"requester": true, "approver": true, "project": true, "head": true,
 	"purpose": true, "status": true, "needed_by": true, "submitted_on": true,
 	"processing_on": true, "link": true, "paid_amount": true, "paid_on": true,
+	"reversed_amount": true,
 }
 
 var seededTokenPattern = regexp.MustCompile(`\{\{([^{}]*)\}\}`)
@@ -66,12 +67,13 @@ func TestMigrationV9SeedsTheNineMissingEvents(t *testing.T) {
 	// here has to be argued for rather than absorbed. v22 (CR-03/05) added
 	// three for Accounts review; v26 one Accounts review reminder (R1-1); v34 the hold-answered rule (USR-06);
 	// v37 the balance-closed rule (R3 ACCOUNTS-Q3); v40 the record-approval reminder (R3 JOB-07);
-	// v48 the balance-payable rule (R4 USR-10).
+	// v48 the balance-payable rule (R4 USR-10); v54 the payment-reversed rule.
 	want := len(defaultNotificationSettings) + len(auditNotificationSettings) + len(reassignmentNotificationSettings) + len(verbalApprovalNotificationSettings) +
 		len(accountsManagerNotificationSettings) + len(mailOutboxNotificationSettings) + len(holdAnsweredNotificationSettings) +
-		len(balanceClosedNotificationSettings) + len(approvalToRecordReminderSettings) + len(balancePayableNotificationSettings)
-	if want != 33 {
-		t.Fatalf("event catalogue = %d, want 33 (v7's twelve, v9's nine, v11's two, v21's two, v22's three, v26's one, v34's one, v37's one, v40's one, v48's one)", want)
+		len(balanceClosedNotificationSettings) + len(approvalToRecordReminderSettings) + len(balancePayableNotificationSettings) +
+		len(paymentReversedNotificationSettings)
+	if want != 34 {
+		t.Fatalf("event catalogue = %d, want 34 (v7's twelve, v9's nine, v11's two, v21's two, v22's three, v26's one, v34's one, v37's one, v40's one, v48's one, v54's one)", want)
 	}
 	var count int
 	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM notification_settings`).Scan(&count); err != nil {
@@ -206,7 +208,8 @@ func TestMigrationV9IsIdempotentAndKeepsAdministratorEdits(t *testing.T) {
 	}
 	if want := len(defaultNotificationSettings) + len(auditNotificationSettings) + len(reassignmentNotificationSettings) + len(verbalApprovalNotificationSettings) +
 		len(accountsManagerNotificationSettings) + len(mailOutboxNotificationSettings) + len(holdAnsweredNotificationSettings) +
-		len(balanceClosedNotificationSettings) + len(approvalToRecordReminderSettings) + len(balancePayableNotificationSettings); count != want {
+		len(balanceClosedNotificationSettings) + len(approvalToRecordReminderSettings) + len(balancePayableNotificationSettings) +
+		len(paymentReversedNotificationSettings); count != want {
 		t.Fatalf("events after three applications = %d, want %d", count, want)
 	}
 	for _, in := range edits {

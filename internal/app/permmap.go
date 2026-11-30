@@ -95,7 +95,9 @@ var permGroups = []permGroupDef{
 				{Resource: "payment", Action: "process"}, {Resource: "payment", Action: "settle"},
 				{Resource: "payment", Action: "mark_partial"}, {Resource: "payment", Action: "hold"},
 			},
-			"cancel": {{Resource: "payment", Action: "void"}},
+			// Reversing a payment recorded against a request (and correcting
+			// its reference) undoes a payment, as voiding a ledger row does.
+			"cancel": {{Resource: "payment", Action: "void"}, {Resource: "payment", Action: "reverse"}},
 		},
 	},
 	{
@@ -196,6 +198,7 @@ var permGroups = []permGroupDef{
 // ("<Entity> · <action>") would not say what the permission does.
 var permActionLabels = map[store.Grant]string{
 	{Resource: "payment", Action: "pay_verbal"}:       "Pay urgent requests on verbal approval",
+	{Resource: "payment", Action: "reverse"}:          "Reverse a request's payment or correct its reference",
 	{Resource: "accounts_review", Action: "approve"}:  "Accounts review: approve and assign",
 	{Resource: "accounts_review", Action: "return"}:   "Accounts review: send back",
 	{Resource: "reservation", Action: "assign"}:       "Reservations: assign",

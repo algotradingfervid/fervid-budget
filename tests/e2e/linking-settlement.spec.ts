@@ -100,7 +100,8 @@ test.describe('payment linking and settlement', () => {
     await expect(adminPage.locator('.compare .cmp-row.match')).toBeVisible();
     await expect(adminPage.locator('ol.thread li')).not.toHaveCount(0);
 
-    // A payment made against a request is immutable: no edit or void control.
+    // A payment made against a request has no edit or void control (it is
+    // reversed instead, from its own page).
     await expect(adminPage.getByRole('link', { name: /Edit/ })).toHaveCount(0);
     await expect(adminPage.getByRole('button', { name: /Void/ })).toHaveCount(0);
 

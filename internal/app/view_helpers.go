@@ -377,7 +377,7 @@ func threadDot(e store.ThreadEntry) string {
 		return "ok"
 	case "return", "accounts_return", "cancel_request", "cancel_decline", "hold", "mark_urgent":
 		return "warn"
-	case "reject", "cancel", "withdraw":
+	case "reject", "cancel", "withdraw", "reverse":
 		return "bad"
 	default:
 		return ""
@@ -402,7 +402,7 @@ func threadGlyph(e store.ThreadEntry) string {
 		return "₹"
 	case "mark_urgent":
 		return "!"
-	case "return", "accounts_return":
+	case "return", "accounts_return", "reverse":
 		return "↩"
 	case "reject", "withdraw":
 		return "✕"
@@ -550,10 +550,10 @@ func staleAge(th store.ReminderThresholds) string {
 }
 
 // trailAction is the action name used to draw an audit entry on a merged
-// request-and-payment trail. A payment's "create", "update" and "attach" mean
-// something different from the same words on a request, so they become
-// record_payment, amend_payment and attach_payment (names no store writer
-// uses). Everything else is unchanged.
+// request-and-payment trail. A payment's "create", "update", "attach" and
+// "reverse" mean something different from the same words on a request, so
+// they become record_payment, amend_payment, attach_payment and
+// reverse_payment (names no store writer uses). Everything else is unchanged.
 func trailAction(e store.AuditEntry) string {
 	if e.EntityType != "payment" {
 		return e.Action
@@ -565,6 +565,8 @@ func trailAction(e store.AuditEntry) string {
 		return "amend_payment"
 	case "attach":
 		return "attach_payment"
+	case "reverse":
+		return "reverse_payment"
 	default:
 		return e.Action
 	}

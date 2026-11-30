@@ -9,7 +9,7 @@ import (
 // canonicalResourceCount and canonicalGrantCount mirror the shape of the
 // canonical vocabulary in internal/store/permissions.go, which
 // store.TestPermissionVocabularyIsCanonical pins from the inside (23 resources,
-// 73 (resource, action) pairs).
+// 74 (resource, action) pairs).
 //
 // They are literals here because store keeps resourceOrder/resourceActions
 // unexported and offers no enumerator — only store.ValidGrant and
@@ -22,7 +22,7 @@ import (
 // matching literal at the same moment this one does.
 const (
 	canonicalResourceCount = 23
-	canonicalGrantCount    = 73
+	canonicalGrantCount    = 74
 )
 
 // This is the contract between the drawn matrix and the enforced vocabulary.
@@ -301,6 +301,7 @@ func TestAccountsManagerActionsHaveCellsAndLabels(t *testing.T) {
 		{store.Grant{Resource: "request", Action: "create_statutory"}, "requests:process", "Requests: raise statutory payments"},
 		{store.Grant{Resource: "statutory_category", Action: "view"}, "administration:view", "Statutory Category · view"},
 		{store.Grant{Resource: "statutory_category", Action: "edit"}, "administration:edit", "Statutory Category · edit"},
+		{store.Grant{Resource: "payment", Action: "reverse"}, "payments:cancel", "Reverse a request's payment or correct its reference"},
 	}
 	found := map[store.Grant]permAdvanced{}
 	for _, row := range buildPermMatrix(nil, nil) {

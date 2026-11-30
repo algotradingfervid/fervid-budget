@@ -1399,9 +1399,11 @@ func TestVendorSearchFragmentFeedsTheCombobox(t *testing.T) {
 func TestNoRefundRoute(t *testing.T) {
 	s := newAppTestServer(t)
 	s.loginAdmin()
-	// Money leaves only through reserve → record-payment, and a recorded
-	// payment is immutable. There is deliberately no refund / return-of-money
-	// endpoint, so both plausible refund routes must be unrouted.
+	// Money leaves only through reserve → record-payment. A recorded payment
+	// can be reversed (POST /payments/{id}/reverse: voided, and the request
+	// paid again), which records no money coming back and so is not a refund.
+	// There is deliberately no refund / return-of-money endpoint, so both
+	// plausible refund routes must be unrouted.
 	//
 	// 404 *or* 405 is the correct expectation, exactly as in the sibling guard
 	// TestNoBulkApproveOrCopyEndpointExists: routes() registers a
@@ -1423,7 +1425,7 @@ func TestNoRefundRoute(t *testing.T) {
 	st := reflect.TypeOf(s.st)
 	for i := 0; i < st.NumMethod(); i++ {
 		if name := st.Method(i).Name; strings.Contains(strings.ToLower(name), "refund") {
-			t.Fatalf("unexpected refund store method %q (X3): payments are immutable; refunds are out of scope", name)
+			t.Fatalf("unexpected refund store method %q (X3): refunds are out of scope (ReversePayment is not one)", name)
 		}
 	}
 }

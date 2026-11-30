@@ -380,6 +380,8 @@ func TestAccountsManagerRoleHasAccountsGrantsPlusReview(t *testing.T) {
 		{"payment", "pay_verbal"},
 		// Monthly plans and Budgets, read only (v53).
 		{"month", "view"}, {"budget", "view"},
+		// Reversing or correcting a request's payment (v54's role default).
+		{"payment", "reverse"},
 	}
 	want := map[string]bool{}
 	for _, g := range append(append([]Grant(nil), accGrants...), extras...) {

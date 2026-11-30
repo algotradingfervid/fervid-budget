@@ -236,8 +236,8 @@ func payVerbalLabel(v VerbalApproval) string {
 }
 
 // releaseVerbalReservationTx sends a processing request that was taken on a
-// verbal approval, and has no payment and no recorded approval, back to
-// 'pending'. It clears the stand-in approval and the check; a verbal approval
+// verbal approval, and has no payment (not even one since reversed) and no
+// recorded approval, back to 'pending'. It clears the stand-in approval and the check; a verbal approval
 // the requester recorded is kept, one Accounts entered is cleared with it.
 // The deductions the pay-out set go too (ruling R1-9): no payment carried
 // them, and the next approval is reviewed afresh. A hold goes as well: a
@@ -252,7 +252,7 @@ func releaseVerbalReservationTx(ctx context.Context, tx *sql.Tx, id int64) (bool
 		verbal_recorded_by=CASE WHEN verbal_recorded_by=requester_id THEN verbal_recorded_by ELSE NULL END,
 		updated_at=CURRENT_TIMESTAMP
 		WHERE id=? AND status='processing' AND paid_on_verbal=1 AND approval_recorded_at IS NULL
-		AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.request_id=payment_requests.id AND p.voided_at IS NULL)`, id)
+		AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.request_id=payment_requests.id)`, id)
 	if err != nil {
 		return false, err
 	}

@@ -265,11 +265,13 @@ func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason
 	// One whose approval has since been recorded keeps it, but nothing was
 	// paid on the verbal approval, so the pay-out is forgotten: every verbal
 	// column, as on a return (DAT-07). A later ordinary payment is then not
-	// reported as paid on a verbal approval.
+	// reported as paid on a verbal approval. A payment that was made on it
+	// and later reversed (ReversePayment) still counts as paid on it, so
+	// the verbal record stays.
 	if !back {
 		res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET `+clearVerbalApprovalSQL+`updated_at=CURRENT_TIMESTAMP
 			WHERE id=? AND paid_on_verbal=1
-			AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.request_id=payment_requests.id AND p.voided_at IS NULL)`, id)
+			AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.request_id=payment_requests.id)`, id)
 		if err != nil {
 			return false, err
 		}
@@ -496,6 +498,17 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 		}
 	}
 	if status != "processing" || !processingBy.Valid || processingBy.Int64 != actor.ID {
+		// Less paid now than the form showed: a payment was reversed
+		// (ReversePayment), which also ended this reservation.
+		if in.ExpectedPaid != nil {
+			var live int64
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM payments WHERE request_id=? AND voided_at IS NULL`, requestID).Scan(&live); err != nil {
+				return 0, err
+			}
+			if live < *in.ExpectedPaid {
+				return 0, ErrPaymentReversedMeanwhile
+			}
+		}
 		return 0, fmt.Errorf("%w: reserve this request before recording its payment", ErrForbidden)
 	}
 	if err := refuseOwnPayment(actor.ID, owner); err != nil {

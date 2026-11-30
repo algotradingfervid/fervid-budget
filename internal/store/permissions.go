@@ -156,7 +156,7 @@ func scopeRank(scope string) int {
 var resourceActions = map[string][]string{
 	"request":     {"view", "create", "edit", "withdraw", "reraise", "comment", "cancel", "create_statutory"},
 	"approval":    {"approve", "reject", "return", "reassign", "accept_partial", "cancel"},
-	"payment":     {"view", "create", "edit", "void", "process", "settle", "mark_partial", "hold", "pay_verbal"},
+	"payment":     {"view", "create", "edit", "void", "process", "settle", "mark_partial", "hold", "pay_verbal", "reverse"},
 	"reservation": {"reserve", "release", "reassign", "assign"},
 	// CR-03/05: the Accounts Manager approves a manager-approved request for
 	// payment (with its deductions) and assigns it, or sends it back.

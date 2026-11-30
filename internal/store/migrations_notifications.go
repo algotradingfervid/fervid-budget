@@ -453,3 +453,36 @@ var v9UnheldTemplate = map[string]templateText{
 func upAccountsQueueWording(tx *sql.Tx) error {
 	return replaceDefaultTemplates(tx, "migration v55", v9UnheldTemplate)
 }
+
+// paymentReversedNotificationSettings is the rule added by v54: an Admin or
+// Accounts Manager reversed a payment recorded against a request, so the
+// request is back to be paid. The requester and the approver learn that what
+// they were told was paid has been undone. Email is off by default, as for
+// v9's rules.
+var paymentReversedNotificationSettings = []NotificationSetting{
+	{Event: "payment_reversed", Label: "Payment reversed", Audience: "Requester + approver",
+		IncludeRequester: true, IncludeManager: true,
+		SubjectTemplate: "{{number}}: a payment of {{reversed_amount}} was reversed and will be paid again",
+		BodyTemplate:    "The payment of {{reversed_amount}} to {{payee}} recorded against {{number}} was reversed. The request is back with Accounts to be paid again. The reason is in the request's history.\n\nOpen it: {{link}}"},
+}
+
+// upPaymentReverse is migration v54. It gives payment:reverse to the system
+// Admin role and to every Accounts Manager role, adding only, so an
+// administrator's other changes survive; then adds the "payment reversed" rule
+// after v48's. Safe to re-run.
+//
+// The Accounts Manager role is not a system role and may have been renamed,
+// so it is found by what makes it one, accounts_review:approve (the grant
+// the Accounts Manager notices are addressed by), not by its name.
+func upPaymentReverse(tx *sql.Tx) error {
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO role_permissions(role_id,resource,action)
+		SELECT id,'payment','reverse' FROM roles WHERE is_system=1 AND lower(name)='admin'
+		UNION SELECT role_id,'payment','reverse' FROM role_permissions WHERE resource='accounts_review' AND action='approve'`); err != nil {
+		return err
+	}
+	return seedNotificationSettings(tx, paymentReversedNotificationSettings,
+		len(defaultNotificationSettings)+len(auditNotificationSettings)+len(reassignmentNotificationSettings)+
+			len(verbalApprovalNotificationSettings)+len(accountsManagerNotificationSettings)+len(mailOutboxNotificationSettings)+
+			len(holdAnsweredNotificationSettings)+len(balanceClosedNotificationSettings)+len(approvalToRecordReminderSettings)+
+			len(balancePayableNotificationSettings))
+}

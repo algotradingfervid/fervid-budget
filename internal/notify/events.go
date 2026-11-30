@@ -99,6 +99,11 @@ const (
 	// payable (store.ContinuePartial), so it is back to be paid. Told to the
 	// requester and the Accounts group, never to the approver who decided.
 	EventBalancePayable = "payment_balance_payable"
+	// EventPaymentReversed: an Admin or Accounts Manager reversed a payment
+	// recorded against the request (store.ReversePayment), so it is back to
+	// be paid. Told to the requester and the approver, never to the person who
+	// reversed it.
+	EventPaymentReversed = "payment_reversed"
 
 	// Reservations (an accountant claiming an approved request to pay it).
 
@@ -141,6 +146,7 @@ var AllEvents = []string{
 	EventBalanceClosed,
 	EventReminderApprovalToRecord,
 	EventBalancePayable,
+	EventPaymentReversed,
 }
 
 // reminderLabel names which reminder went out, for the history row

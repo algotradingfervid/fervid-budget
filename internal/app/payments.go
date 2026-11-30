@@ -130,7 +130,7 @@ func (a *App) paymentCreate(w http.ResponseWriter, r *http.Request) {
 const paymentOutcomeCookie = "fervid_payment_outcome"
 
 // paymentOutcomes are the outcomes the payment page knows.
-var paymentOutcomes = map[string]bool{"saved": true, "duplicate": true, "immutable": true}
+var paymentOutcomes = map[string]bool{"saved": true, "duplicate": true, "immutable": true, "reversed": true, "corrected": true}
 
 // redirectToPayment sends the user to the payment's page, carrying outcome
 // in a five-minute cookie (see paymentOutcomeCookie).
@@ -176,33 +176,57 @@ func (a *App) paymentDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.RequestID != nil {
-		req, rerr := a.st.Request(r.Context(), *p.RequestID)
-		if rerr != nil {
-			a.respondStoreError(w, r, rerr)
-			return
-		}
-		trail, terr := a.mergedTrail(r, req.ID)
-		if terr != nil {
-			a.respondStoreError(w, r, terr)
-			return
-		}
-		reqAtts, aerr := a.st.RequestAttachments(r.Context(), req.ID)
-		if aerr != nil {
-			a.respondStoreError(w, r, aerr)
-			return
-		}
-		ded, derr := a.paymentDeductionsView(r, p)
-		if derr != nil {
-			a.respondStoreError(w, r, derr)
-			return
-		}
-		a.render(w, r, "payment_detail", PageData{
-			Title: "Payment · " + req.Number, Payment: p, Request2: req, PayDeductions: ded,
-			Attachments: atts, RequestAtts: reqAtts, Audit: trail, Outcome: a.takePaymentOutcome(w, r, p.ID),
-		})
+		a.renderLinkedPayment(w, r, http.StatusOK, p, atts, PageData{Outcome: a.takePaymentOutcome(w, r, p.ID)})
 		return
 	}
 	a.renderUnlinkedPayment(w, r, http.StatusOK, p, atts, "")
+}
+
+// renderLinkedPayment draws the page of a payment recorded against a request:
+// the request beside the payment, both documents lists and one history.
+// extra carries what this visit adds (the outcome banner, or a refusal and
+// the refused form's values).
+func (a *App) renderLinkedPayment(w http.ResponseWriter, r *http.Request, status int, p store.Payment, atts []store.Attachment, extra PageData) {
+	req, err := a.st.Request(r.Context(), *p.RequestID)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	trail, err := a.mergedTrail(r, req.ID)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	reqAtts, err := a.st.RequestAttachments(r.Context(), req.ID)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	ded, err := a.paymentDeductionsView(r, p)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	choices, err := a.paymentEditChoices(r, p.PaymentMode)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	data := extra
+	data.Title, data.Payment, data.Request2, data.PayDeductions = "Payment · "+req.Number, p, req, ded
+	data.Attachments, data.RequestAtts, data.Audit, data.PaymentModeChoices = atts, reqAtts, trail, choices
+	data.Locked = a.st.IsLocked(r.Context(), p.PaidOn[:7])
+	if data.MayReversePayment, err = a.mayReversePayment(r, req, p); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if data.MayReversePayment {
+		data.AccountsReview.Enabled = a.reviewEnabled(r)
+	}
+	if data.PaymentFixForm == "" {
+		data.PaymentFix = store.PaymentCorrection{ReferenceNo: p.ReferenceNo, PaymentMode: canonicalPaymentMode(p.PaymentMode), Remarks: p.Remarks}
+	}
+	a.renderStatus(w, r, status, "payment_detail", data)
 }
 
 // renderUnlinkedPayment draws the page of a payment without a request: its

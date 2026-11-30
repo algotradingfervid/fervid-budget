@@ -20,18 +20,24 @@ import (
 // category sits outside the budget, is paid with no head; every other request
 // needs its active head.
 func validateRequestPaymentTx(ctx context.Context, tx *sql.Tx, in PaymentInput, requestID int64, treatment string) error {
-	headOptional := treatment == "recoverable"
-	if !headOptional {
-		var outside bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM payment_requests r
-			JOIN statutory_categories c ON c.code=r.statutory_category
-			WHERE r.id=? AND r.type='statutory' AND c.budget_scope='outside')`, requestID).Scan(&outside)
-		if err != nil {
-			return err
-		}
-		headOptional = outside
+	headOptional, err := requestHeadOptionalTx(ctx, tx, requestID, treatment)
+	if err != nil {
+		return err
 	}
 	return validatePaymentTx(ctx, tx, in, headOptional)
+}
+
+// requestHeadOptionalTx reports whether a payment on the request is made with
+// no head: a recoverable, or a statutory payment outside the budget.
+func requestHeadOptionalTx(ctx context.Context, tx *sql.Tx, requestID int64, treatment string) (bool, error) {
+	if treatment == "recoverable" {
+		return true, nil
+	}
+	var outside bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM payment_requests r
+		JOIN statutory_categories c ON c.code=r.statutory_category
+		WHERE r.id=? AND r.type='statutory' AND c.budget_scope='outside')`, requestID).Scan(&outside)
+	return outside, err
 }
 
 // splitLine is one head's line on a split request while a payment is being
