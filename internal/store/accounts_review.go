@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -147,7 +148,9 @@ func requireReviewerTx(ctx context.Context, tx *sql.Tx, actor User, id int64, ac
 	if req.Status != "accounts_review" {
 		return req, nil, alreadyDecided(req)
 	}
-	approver := req.ManagerID == actor.ID || (req.ApprovedBy != nil && *req.ApprovedBy == actor.ID)
+	// Whoever approved it at any point, an approval moved on since included
+	// (PastApprovers, ruling R5-1).
+	approver := req.ManagerID == actor.ID || (req.ApprovedBy != nil && *req.ApprovedBy == actor.ID) || slices.Contains(req.PastApprovers, actor.ID)
 	raised := req.RequesterID == actor.ID && req.Type != "statutory"
 	if approver || raised {
 		return req, nil, ErrOwnReview
@@ -334,6 +337,12 @@ func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comm
 	if err != nil {
 		return err
 	}
+	// A send-back clears the hold, so whoever may not lift it may not send it
+	// back while it is held (ruling R5-1): a statutory request its Accounts
+	// Manager raised, say.
+	if before.OnHold && before.RaisedOrApprovedBy(actor.ID) {
+		return ErrSendBackHeldOwn
+	}
 	if err := requireRevision(ctx, tx, before, revision, "this request changed while you were reviewing it. Nothing was saved. Look at it again before sending it back"); err != nil {
 		return err
 	}
@@ -495,6 +504,7 @@ func (s *Store) AccountsReviewList(ctx context.Context, opts AccountsReviewOptio
 		return out, err
 	}
 	out.PartPaid = partPaid == 1
+	out.Offset = PageOffset(out.Offset, out.Total, out.Limit) // past the end: the last page (R5-7)
 	// The wait runs from the approval, or from submission for a verbal one.
 	var approvedAt, submittedAt sql.NullTime
 	err := s.db.QueryRowContext(ctx, `SELECT r.number, r.approved_at, r.submitted_at`+from+where+

@@ -7,9 +7,10 @@ export default page({
   summary: 'Everything waiting on you, split by the kind of decision it needs.',
   blocks: [
     prose(
-      `**Approvals** in the sidebar opens your queue. The number beside it counts the requests with
-       your name on them that are waiting at \`pending\` or in partial review, so the sidebar
-       tells you whether there is anything to do without your opening the screen.
+      `**Approvals** in the sidebar opens your queue. The number beside it is the sum of the three
+       numbers on the line under the queue's heading: requests to approve, cancellations to
+       decide and partial payments to review. So the sidebar tells you whether there is anything
+       to do without your opening the screen.
 
        The queue is headed *Waiting on you*, and the line under the heading counts three kinds of
        work separately — how many there are to approve, how many cancellations there are to decide,
@@ -112,9 +113,10 @@ export default page({
     faq([
       {
         q: 'The sidebar badge says 19 but the To approve tab says 14. Which is right?',
-        a: `Both. The sidebar badge adds the **To approve** and **Partial review** tabs together.
-            Cancellations are not in the badge; they are counted on the line under the heading and
-            on their own tab.`,
+        a: `Both. The sidebar badge adds the **To approve**, **Cancellations** and **Partial review**
+            tabs together, the same three numbers as the line under the heading. A request can sit
+            in two of them, such as a partial payment made on a verbal approval you have still to
+            record, and then it counts in both.`,
       },
       {
         q: 'A request I approved has vanished from Decided.',

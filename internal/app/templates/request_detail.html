@@ -299,7 +299,7 @@
        keeps settlement="partial" but is written off, not still owed. */}}
   {{if eq .Request2.Status "completed_partial"}}
   <div class="cmp-row">
-    <span class="l">Balance written off · shortfall accepted by {{.Request2.ManagerName}}</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span>
+    <span class="l">Balance written off{{with .Request2.WrittenOffBy}} · shortfall accepted by {{.}}{{end}}</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span>
   </div>
   {{else if ne .Request2.Status "completed"}}
   <div class="cmp-row diff">
@@ -364,7 +364,7 @@
 {{$held := activeHold .Request2}}
 <div class="action-bar">
   {{/* The hold note joins this action bar; the screen only ever has one bar. */}}
-  {{if $held}}{{if .MayUnhold}}<span class="ab-note d-only">{{if eq .Request2.Status "approved"}}Releasing returns it to Approved — awaiting payment.{{else}}Releasing the hold lets its payment go ahead.{{end}}</span>{{else}}<span class="ab-note d-only">Only Accounts can take this off hold.</span>{{end}}{{end}}
+  {{if $held}}{{if .MayUnhold}}<span class="ab-note d-only">{{if eq .Request2.Status "approved"}}Releasing returns it to Approved — awaiting payment.{{else}}Releasing the hold lets its payment go ahead.{{end}}</span>{{else}}<span class="ab-note d-only">{{if and (.Perms.Can "payment" "hold") (.Request2.RaisedOrApprovedBy .User.ID)}}Another Accounts colleague must take this off hold, because you raised or approved it.{{else}}Only Accounts can take this off hold.{{end}}</span>{{end}}{{end}}
   <span class="row-end"></span>
   {{/* One action bar only: at phone width it sticks to the bottom of the viewport,
        so a second would sit on top of it. The payment link joins this bar. */}}
@@ -430,6 +430,18 @@
        uses. Whoever raised or approved it may not pay it (ruling R3-5). */}}
   {{if and (not $held) (eq .Request2.Status "approved") (not .Request2.ProcessingBy) (.Perms.Can "reservation" "reserve") (not (.Request2.RaisedOrApprovedBy .User.ID))}}
     <form method="post" action="/requests/{{.Request2.ID}}/record-payment"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">Record payment</button></form>
+  {{end}}
+  {{/* The reader holds the reservation, taken or assigned to them (USR-01):
+       the queue's Resume and Release, here too. A stale one goes to the
+       stale-reservation screen first, which needs payment:process (its
+       route's gate); without it a stale one is not offered. A hold pauses
+       both until it is lifted. */}}
+  {{if and (not $held) (eq .Request2.Status "processing") .Request2.ProcessingBy (eq (deref .Request2.ProcessingBy) .User.ID)}}
+    {{if .Perms.Can "reservation" "release"}}<a class="btn outline" href="/requests/{{.Request2.ID}}/reservation">Release reservation</a>{{end}}
+    {{if .Perms.Can "payment" "create"}}
+      {{if not (stale .Request2.ProcessingAt .Reminders)}}<a class="btn primary" href="/payments/new?request={{.Request2.ID}}">Record payment</a>
+      {{else if .Perms.Can "payment" "process"}}<a class="btn primary" href="/requests/{{.Request2.ID}}/reservation/stale">Record payment</a>{{end}}
+    {{end}}
   {{end}}
   {{/* Hands the approval to a different approver, with a reason and a history
        entry: the recovery path for a request routed to somebody who cannot
@@ -695,7 +707,7 @@
 
 <div class="req-head">
   <div class="rh-top"><span class="rh-no">{{.Request2.Number}}</span><span class="rh-amt">{{money .Request2.Amount}}</span></div>
-  <p class="rh-meta"><b>{{.Request2.ShortTitle}}</b> · approved by {{.Request2.ManagerName}}{{if .Request2.ApprovedAt}} on {{datep .Request2.ApprovedAt}}{{end}}</p>
+  <p class="rh-meta"><b>{{.Request2.ShortTitle}}</b>{{with .Request2.ApprovedByName}} · approved by {{.}}{{end}}{{if .Request2.ApprovedAt}} on {{datep .Request2.ApprovedAt}}{{end}}</p>
   <div class="rh-status">{{$p := statusPill .Request2 .User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span></div>
 </div>
 

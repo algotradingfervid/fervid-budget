@@ -124,6 +124,20 @@ type migration struct {
 //	    idx_audit_entity, its prefix (R4 PERF-04)
 //	v48 the "balance kept payable" notification rule, to the requester and
 //	    the Accounts group (R4 USR-10)
+//	v49 payment_requests.invoice_key and vendors.name_key re-keyed now that
+//	    CleanToken strips control and filler characters, so a number or name
+//	    stored with one matches its plain twin; vendors that become twins are kept
+//	    and each vendor in a twin group that changed gets a fresh name_clash
+//	    line in the audit log naming its twins (R5-12, INP-01, INP-04)
+//	v50 stored users whose names are one NameKey (twins an approver picker
+//	    cannot tell apart) are each listed once in the audit log for the
+//	    admin; no user row changes (R5-11, ADM-03)
+//	v51 index audit_log(actor_name, entity_type, created_at), so the audit log's actor
+//	    filter seeks the matching names' rows instead of reading the whole
+//	    log (R5 PERF-05)
+//	v52 partial index payment_requests(manager_id) over verbal pay-outs whose
+//	    approval is not yet recorded, so the Approvals "To approve" count
+//	    reads those few rows, not the approver's whole history (R5 PERF-02)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -474,6 +488,102 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 45, Name: "notification_tidy", Up: upNotificationTidy},
 	{Version: 47, Name: "audit_filter_index", Up: upAuditFilterIndex},
 	{Version: 48, Name: "balance_payable_notification", Up: upBalancePayableNotification},
+	{Version: 49, Name: "invoice_key_controls", Up: upInvoiceKeyControls},
+	{Version: 50, Name: "user_name_twins", Up: upUserNameTwins},
+	{Version: 51, Name: "audit_actor_index", Up: upAuditActorIndex},
+	{Version: 52, Name: "approval_to_record_index", Up: upApprovalToRecordIndex},
+}
+
+// upInvoiceKeyControls is migration v49 (R5-12, INP-01, INP-04), safe to
+// re-run. CleanToken now strips control characters and filler characters (the
+// Hangul fillers, the Braille blank and similar), which changes InvoiceKey and
+// NameKey for any invoice number or vendor name stored with one. The invoice
+// keys are rebuilt by the v33 back-fill, which rewrites only the keys that are
+// out of date; the vendor keys by rekeyVendorNamesV49. Neither key has a
+// unique index, so no row is merged or refused: two requests that now share
+// an invoice key are the duplicate the guard is for.
+func upInvoiceKeyControls(tx *sql.Tx) error {
+	if err := upInvoiceKey(tx); err != nil {
+		return err
+	}
+	return rekeyVendorNamesV49(tx)
+}
+
+// rekeyVendorNamesV49 rewrites every out-of-date vendors.name_key. Stored
+// twins are kept, never merged. A twin group whose members changed (a vendor
+// joined or left it) gets a fresh name_clash line in the audit log for each
+// vendor still in it, naming its twins as they now stand, even a vendor v36
+// already listed: v36's line names only the twins of its day. A re-run finds
+// no out-of-date key, so it adds no line.
+func rekeyVendorNamesV49(tx *sql.Tx) error {
+	type vendor struct {
+		id        int64
+		name, key string
+	}
+	rows, err := tx.Query(`SELECT id, name, name_key FROM vendors ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	byKey := map[string][]vendor{}
+	stale := map[int64]string{}
+	changed := map[string]bool{} // keys whose group gained or lost a vendor
+	for rows.Next() {
+		var v vendor
+		var stored string
+		if err := rows.Scan(&v.id, &v.name, &stored); err != nil {
+			rows.Close()
+			return err
+		}
+		v.key = NameKey(v.name)
+		if v.key != stored {
+			stale[v.id] = v.key
+			changed[v.key], changed[stored] = true, true
+		}
+		byKey[v.key] = append(byKey[v.key], v)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, key := range stale {
+		if _, err := tx.Exec(`UPDATE vendors SET name_key=? WHERE id=?`, key, id); err != nil {
+			return err
+		}
+	}
+	ctx := context.Background()
+	for key := range changed {
+		group := byKey[key]
+		if len(group) < 2 {
+			continue
+		}
+		for _, v := range group {
+			var twins []string
+			for _, other := range group {
+				if other.id != v.id {
+					twins = append(twins, fmt.Sprintf("%q (vendor #%d)", other.name, other.id))
+				}
+			}
+			id := v.id
+			if err := recordAuditTx(ctx, tx, AuditInput{ActorName: "Fervid Budget", Action: "name_clash", EntityType: "vendor", EntityID: &id,
+				Summary: fmt.Sprintf("Vendor %q has the same name as %s once case, spacing and invisible characters are ignored. Rename all but one of them: until then each is refused when it is saved, and the duplicate-invoice check treats them as one vendor.",
+					v.name, strings.Join(twins, ", "))}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// upAuditActorIndex is migration v51 (R5 PERF-05), safe to re-run. The audit
+// log's actor filter lists the distinct actor names that match, one index
+// seek per name, then counts and pages those names' rows through the same
+// index (store.auditActorNamesSQL); entity_type second lets the count with
+// an entity filter read the index alone. It indexes the stored actor_name,
+// not actor_id: the filter matches the name a row was written with, and
+// reminders and failed sign-ins have no actor id.
+func upAuditActorIndex(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_audit_actor_created ON audit_log(actor_name, entity_type, created_at)`)
+	return err
 }
 
 // upCleanRequestPayees is migration v42 (R3-15), safe to re-run. New requests
@@ -571,6 +681,16 @@ END;`)
 // cannot use it.
 func upRequestsPaidOrderIndex(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_paid_order ON payment_requests(approved_at, id) WHERE status IN ('completed','completed_partial')`)
+	return err
+}
+
+// upApprovalToRecordIndex is migration v52 (R5 PERF-02), safe to re-run. The
+// index holds only requests paid on a verbal approval still to be recorded, so
+// only a query whose WHERE states that same condition can use it
+// (approvalToRecordSQL); no other query on the table can change plan.
+func upApprovalToRecordIndex(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_approval_to_record ON payment_requests(manager_id)
+		WHERE paid_on_verbal=1 AND approval_recorded_at IS NULL`)
 	return err
 }
 
@@ -685,6 +805,63 @@ func upVendorNameKey(tx *sql.Tx) error {
 	}
 	_, err = tx.Exec(`CREATE INDEX IF NOT EXISTS idx_vendors_name_key ON vendors(name_key)`)
 	return err
+}
+
+// upUserNameTwins is migration v50 (R5-11). A new or renamed user may not
+// take another user's name once case, spacing and invisible characters are
+// ignored (NameKey). Users stored before that rule are kept exactly as they
+// are: each user with a twin is listed once in the audit log (action
+// name_clash) for the admin to rename. Safe to re-run.
+func upUserNameTwins(tx *sql.Tx) error {
+	type user struct {
+		id          int64
+		name, email string
+	}
+	rows, err := tx.Query(`SELECT id, name, email FROM users ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	var all []user
+	byKey := map[string][]user{}
+	for rows.Next() {
+		var u user
+		if err := rows.Scan(&u.id, &u.name, &u.email); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, u)
+		byKey[NameKey(u.name)] = append(byKey[NameKey(u.name)], u)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	ctx := context.Background()
+	for _, u := range all {
+		var twins []string
+		for _, other := range byKey[NameKey(u.name)] {
+			if other.id != u.id {
+				twins = append(twins, fmt.Sprintf("%q (%s)", other.name, other.email))
+			}
+		}
+		if len(twins) == 0 {
+			continue
+		}
+		var listed bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM audit_log WHERE entity_type='user' AND entity_id=? AND action='name_clash')`, u.id).Scan(&listed); err != nil {
+			return err
+		}
+		if listed {
+			continue
+		}
+		id := u.id
+		if err := recordAuditTx(ctx, tx, AuditInput{ActorName: "Fervid Budget", Action: "name_clash", EntityType: "user", EntityID: &id,
+			Summary: fmt.Sprintf("User %q (%s) has the same name as %s once case, spacing and invisible characters are ignored, so approver lists cannot tell them apart. Rename all but one of them, for example with an initial or a surname.",
+				u.name, u.email, strings.Join(twins, ", "))}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // upCapsIndexes is migration v32, safe to re-run. The request-creation

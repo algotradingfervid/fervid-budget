@@ -264,7 +264,7 @@ func TestAdminNotificationsShowsEachResultOnceAndKeepsARefusedRule(t *testing.T)
 	})
 	requireStatus(t, resp, http.StatusBadRequest)
 	body = responseBody(t, resp)
-	if n := strings.Count(body, "unknown template field(s): numbr"); n != 1 {
+	if n := strings.Count(strings.ToLower(body), "unknown template field(s): numbr"); n != 1 {
 		t.Fatalf("the refused-rule error is shown %d times, want once", n)
 	}
 	if !strings.Contains(body, `<div class="overlay" id="ev-request_approved" data-open-on-load>`) {

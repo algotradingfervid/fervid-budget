@@ -136,7 +136,7 @@ func TestRestoreBackupStagesAndReplacesDatabaseAndAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := RestoreBackup(ctx, RestoreOptions{BackupPath: info.Path, DBPath: liveDB, AttachmentDir: liveAttachments}); err != nil {
+	if _, err := RestoreBackup(ctx, RestoreOptions{BackupPath: info.Path, DBPath: liveDB, AttachmentDir: liveAttachments}); err != nil {
 		t.Fatalf("RestoreBackup: %v", err)
 	}
 	restored, err := sql.Open("sqlite", liveDB)
@@ -178,7 +178,7 @@ func TestRestoreBackupFailureLeavesLivePathsUntouched(t *testing.T) {
 	if err := os.MkdirAll(backupPath, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := RestoreBackup(context.Background(), RestoreOptions{BackupPath: backupPath, DBPath: liveDB, AttachmentDir: liveAttachments}); err == nil {
+	if _, err := RestoreBackup(context.Background(), RestoreOptions{BackupPath: backupPath, DBPath: liveDB, AttachmentDir: liveAttachments}); err == nil {
 		t.Fatal("RestoreBackup succeeded with missing backup database")
 	}
 	gotDB, err := os.ReadFile(liveDB)
@@ -241,7 +241,7 @@ func TestRestoreBackupOverDatabaseWithLiveWALServesTheBackup(t *testing.T) {
 	_ = conn.Close()
 	_ = running.Close()
 
-	if err := RestoreBackup(ctx, RestoreOptions{BackupPath: info.Path, DBPath: crashedDB, AttachmentDir: filepath.Join(root, "crashed", "attachments")}); err != nil {
+	if _, err := RestoreBackup(ctx, RestoreOptions{BackupPath: info.Path, DBPath: crashedDB, AttachmentDir: filepath.Join(root, "crashed", "attachments")}); err != nil {
 		t.Fatalf("RestoreBackup: %v", err)
 	}
 	for _, suffix := range []string{"-wal", "-shm"} {
@@ -270,7 +270,9 @@ func TestRestoreBackupOverDatabaseWithLiveWALServesTheBackup(t *testing.T) {
 	if strings.Join(values, ",") != "from backup" {
 		t.Fatalf("restored database rows = %v, want only the backup's row", values)
 	}
-	leftovers, err := filepath.Glob(crashedDB + ".restore-*")
+	// The replaced database is kept as .restore-old-<stamp> (ruling R5-13);
+	// no staging copy may be left.
+	leftovers, err := filepath.Glob(crashedDB + ".restore-new-*")
 	if err != nil || len(leftovers) != 0 {
 		t.Fatalf("restore left staging files behind: %v, %v", leftovers, err)
 	}
@@ -306,6 +308,10 @@ func TestRestoreRebasesBothAttachmentTablesAndRejectsTraversal(t *testing.T) {
 				if _, err = db.Exec(`CREATE TABLE `+table+` (id INTEGER PRIMARY KEY,stored_path TEXT); INSERT INTO `+table+`(stored_path) VALUES(?)`, original); err != nil {
 					t.Fatal(err)
 				}
+			}
+			// A backup always has a schema; version 0 is refused (R5-13).
+			if _, err = db.Exec(`PRAGMA user_version = 1`); err != nil {
+				t.Fatal(err)
 			}
 			if err = db.Close(); err != nil {
 				t.Fatal(err)

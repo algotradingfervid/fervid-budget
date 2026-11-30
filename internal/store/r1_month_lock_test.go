@@ -37,7 +37,7 @@ func TestR1MonthLockAndUnlockCreateNoPlan(t *testing.T) {
 	if exists, _ := planRow(t, s, "2027-05"); exists {
 		t.Fatal("locking created a month plan")
 	}
-	plans, _, err := s.ListMonthPlans(ctx, 0)
+	plans, _, _, err := s.ListMonthPlans(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestR1MonthLockAndUnlockCreateNoPlan(t *testing.T) {
 	if exists, _ := planRow(t, s, "2027-05"); exists {
 		t.Fatal("unlocking created a month plan")
 	}
-	if plans, _, _ := s.ListMonthPlans(ctx, 0); len(plans) != 0 {
+	if plans, _, _, _ := s.ListMonthPlans(ctx, 0); len(plans) != 0 {
 		t.Fatalf("unlocked month with nothing in it is still listed: %+v", plans)
 	}
 }
@@ -70,7 +70,7 @@ func TestR1MonthLockAndUnlockKeepAnExistingPlanInStep(t *testing.T) {
 	if _, status := planRow(t, s, "2026-03"); status != "locked" {
 		t.Fatalf("plan status after lock %q", status)
 	}
-	plans, _, _ := s.ListMonthPlans(ctx, 0)
+	plans, _, _, _ := s.ListMonthPlans(ctx, 0)
 	if len(plans) != 1 || plans[0].LockOnly || !plans[0].Locked {
 		t.Fatalf("planned locked month %+v", plans)
 	}

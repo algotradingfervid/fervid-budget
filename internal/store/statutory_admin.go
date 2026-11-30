@@ -79,13 +79,14 @@ func (s *Store) SetAccountsReviewEnabled(ctx context.Context, actor User, on boo
 // period kind and budget scope are fixed rules, so there is no way to change
 // them here and no way to add a category (id 0 is refused).
 //
-// The name and authority lose invisible characters and repeated spaces, are
+// The name and authority are cleaned by CleanLine (control, format and bidi
+// characters dropped, ZWJ and ZWNJ kept, R5-11), are
 // at most MaxNameLength characters, and the name may not be another
 // category's once case and spacing are ignored (R3-15): the request form
 // offers categories by name.
 func (s *Store) UpsertStatutoryCategory(ctx context.Context, actor User, id int64, name, defaultAuthority string, active bool, sortOrder int) (int64, error) {
-	name = CleanToken(name)
-	defaultAuthority = CleanToken(defaultAuthority)
+	name = CleanLine(name)
+	defaultAuthority = CleanLine(defaultAuthority)
 	if id == 0 {
 		return 0, fmt.Errorf("%w: Statutory categories are fixed. Edit an existing one.", ErrValidation)
 	}

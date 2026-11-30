@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -234,8 +235,13 @@ func (a *App) loadReadablePayment(w http.ResponseWriter, r *http.Request) (p sto
 
 // paymentEditPageData is what the edit form needs besides the payment itself:
 // the heads to choose from and the payment-mode options (which always include
-// the payment's own mode).
-func (a *App) paymentEditPageData(r *http.Request, p store.Payment) (PageData, error) {
+// the payment's own mode). storedHeadID is the head the payment is saved on.
+// When it, or the head the form shows (p.HeadID), was retired, it is added
+// back marked retired with a warning, as the request edit form does
+// (offerRetiredRefs, ruling R5-3): a select without it would send the first
+// open head and silently move the spend. The store refuses a retired head, so
+// the user must choose an open one to save.
+func (a *App) paymentEditPageData(r *http.Request, p store.Payment, storedHeadID int64) (PageData, error) {
 	heads, err := a.st.ListHeads(r.Context(), true)
 	if err != nil {
 		return PageData{}, err
@@ -244,7 +250,37 @@ func (a *App) paymentEditPageData(r *http.Request, p store.Payment) (PageData, e
 	if err != nil {
 		return PageData{}, err
 	}
-	return PageData{Title: "Edit Payment", Payment: p, Heads: heads, PaymentModeChoices: choices}, nil
+	data := PageData{Title: "Edit Payment", Payment: p, Heads: heads, PaymentModeChoices: choices}
+	var all []store.Head
+	var retired []string
+	for _, id := range []int64{storedHeadID, p.HeadID} {
+		listed := func(h store.Head) bool { return h.ID == id }
+		if id == 0 || slices.ContainsFunc(data.Heads, listed) {
+			continue
+		}
+		if all == nil {
+			if all, err = a.st.ListHeads(r.Context(), false); err != nil {
+				return PageData{}, err
+			}
+		}
+		if i := slices.IndexFunc(all, listed); i >= 0 {
+			all[i].Active = false
+			data.Heads = append(data.Heads, all[i])
+			retired = append(retired, all[i].Project+" / "+all[i].Name)
+		}
+	}
+	if len(retired) > 0 {
+		subject, verb := "The head ", " was retired, or its project was,"
+		if len(retired) > 1 {
+			subject, verb = "The heads ", " were retired, or their projects were,"
+		}
+		data.Warnings = append(data.Warnings, Warning{
+			Title: "This payment charges a head that has since been retired",
+			Body: subject + strings.Join(retired, " and ") + verb +
+				" after this payment was recorded. Choose a project and head that are still open before saving.",
+		})
+	}
+	return data, nil
 }
 
 // paymentEditForm shows the edit form for a payment that is not linked to a
@@ -262,7 +298,7 @@ func (a *App) paymentEditForm(w http.ResponseWriter, r *http.Request) {
 	// Older rows may spell the mode "Bank transfer" or "NEFT"; the form's
 	// options carry the stored key, so the saved mode stays selected.
 	p.PaymentMode = canonicalPaymentMode(p.PaymentMode)
-	data, err := a.paymentEditPageData(r, p)
+	data, err := a.paymentEditPageData(r, p, p.HeadID)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -309,7 +345,7 @@ func (a *App) paymentEdit(w http.ResponseWriter, r *http.Request) {
 		}
 		p := paymentFormValues(in)
 		p.ID = id
-		data, dataErr := a.paymentEditPageData(r, p)
+		data, dataErr := a.paymentEditPageData(r, p, payment.HeadID)
 		if dataErr != nil {
 			a.respondStoreError(w, r, dataErr)
 			return

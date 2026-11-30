@@ -55,6 +55,14 @@
     {{if or .Rows .Total}}<tfoot><tr><td data-label="" colspan="4">{{.ShownLabel}}</td><td class="num" data-label="Amount">{{money .Total}}</td><td class="num" data-label="Penalty">{{money .PenaltyTotal}}</td><td data-label=""></td></tr></tfoot>{{end}}
   </table>
 </div>
+{{if or .PrevURL .NextURL}}
+<div class="cluster" style="margin-top:14px">
+  <span class="muted small">{{.ShownLabel}}</span>
+  <span class="row-end"></span>
+  {{with .PrevURL}}<a class="btn outline" href="{{.}}">← Previous</a>{{end}}
+  {{with .NextURL}}<a class="btn outline" href="{{.}}">Next →</a>{{end}}
+</div>
+{{end}}
 {{if and .RowNote .Rows}}<p class="cap">{{.RowNote}}</p>{{end}}
 <p class="cap">"Paid" is the bank transfer date of the statutory request. A row is <i>due</i> until its due date, then <i>overdue</i>.</p>
 {{else}}

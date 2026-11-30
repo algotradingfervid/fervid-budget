@@ -17,12 +17,15 @@
   <a class="btn outline" href="/grid?month={{.Month}}">Back to grid</a>
 </section>
 {{if .Locked}}<div class="locked" role="status">This payment belongs to a locked or voided period and is read-only.</div>{{end}}
+{{template "form_warnings" .}}
 <form class="panel payment-form" method="post" enctype="multipart/form-data" action="{{if .Payment.ID}}/payments/{{.Payment.ID}}/edit{{else}}/payments{{end}}">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <fieldset class="payment-section payment-core" {{if .Locked}}disabled{{end}}><legend>Payment</legend><div class="form-grid">
     <label class="field span-6">Project / Head<select name="head_id" required>
+      {{/* "(retired)": paymentEditPageData adds back the payment's own head
+           when it or its project was retired, so the saved head stays selected. */}}
       {{range .Heads}}
-        <option value="{{.ID}}" {{if eq $.Payment.HeadID .ID}}selected{{end}}>{{.Project}} / {{.Name}}</option>
+        <option value="{{.ID}}" {{if eq $.Payment.HeadID .ID}}selected{{end}}>{{.Project}} / {{.Name}}{{if not .Active}} (retired){{end}}</option>
       {{end}}
     </select></label>
     <label class="field span-3">Paid on<input type="date" name="paid_on" value="{{.Payment.PaidOn}}" required></label>
@@ -193,7 +196,7 @@
        so only the request status can tell "still owed" from "written off". */}}
   {{if eq .Request2.Status "completed_partial"}}
   <div class="cmp-row">
-    <span class="l">Balance written off · shortfall accepted by {{.Request2.ManagerName}}</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span>
+    <span class="l">Balance written off{{with .Request2.WrittenOffBy}} · shortfall accepted by {{.}}{{end}}</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span>
   </div>
   {{else if ne .Request2.Status "completed"}}
   <div class="cmp-row diff">
@@ -246,7 +249,7 @@
   <div class="file-row">
     <span class="f-ico" aria-hidden="true">{{fileKind .OriginalName}}</span>
     <span><b>{{.OriginalName}}</b><small>Invoice from the request · {{fileSize .SizeBytes}}</small></span>
-    {{if $.Perms.Can "attachment" "view"}}<span class="f-actions"><a class="btn small outline" href="/requests/{{$.Request2.ID}}/attachments/{{.ID}}">Download</a></span>{{end}}
+    {{if and ($.Perms.Can "attachment" "view") ($.Perms.Can "request" "view")}}<span class="f-actions"><a class="btn small outline" href="/requests/{{$.Request2.ID}}/attachments/{{.ID}}">Download</a></span>{{end}}
   </div>
   {{end}}
 </div>

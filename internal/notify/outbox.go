@@ -13,9 +13,12 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"fervidbudget/internal/store"
@@ -94,8 +97,8 @@ func (s *Service) queue(ctx context.Context, m store.OutboxMail) error {
 //   - accounts_review_needed: in Accounts review since this approval
 //     (approved_at).
 //   - reminder_accounts_review: as above and not on hold.
-//   - request_assigned, reminder_stale_reservation: reserved by this holder
-//     since processing_at.
+//   - request_assigned: reserved by this holder since processing_at.
+//   - reminder_stale_reservation: as above and not on hold (R5-5).
 //   - payment_partial_review: in partial review.
 //   - payment_partial_concern: in partial review with the concern open.
 //   - request_cancellation_requested: this cancellation request still to be
@@ -135,7 +138,11 @@ func (s *Service) mailState(ctx context.Context, event string, req store.Request
 		if req.ProcessingBy != nil {
 			holder = *req.ProcessingBy
 		}
-		return fmt.Sprintf("status %s, held by %d, since %s", req.Status, holder, stamp(req.ProcessingAt)), nil
+		state := fmt.Sprintf("status %s, held by %d, since %s", req.Status, holder, stamp(req.ProcessingAt))
+		if event == EventReminderStaleReservation {
+			state += fmt.Sprintf(", on hold %t", req.OnHold)
+		}
+		return state, nil
 	case EventPaymentPartialReview:
 		return "status " + req.Status, nil
 	case EventPaymentPartialConcern:
@@ -153,6 +160,17 @@ func (s *Service) mailState(ctx context.Context, event string, req store.Request
 	return "", nil
 }
 
+// storedMailState is a stored mail state as mailState writes it now. A
+// stale-reservation reminder queued before R5-5 has no hold in its state; it
+// was queued only for a reservation that was not on hold, so it reads as
+// such.
+func storedMailState(event, state string) string {
+	if event == EventReminderStaleReservation && state != "" && !strings.Contains(state, ", on hold ") {
+		return state + ", on hold false"
+	}
+	return state
+}
+
 // stamp writes a stored time for a state marker, "none" when unset.
 func stamp(t *time.Time) string {
 	if t == nil {
@@ -163,9 +181,11 @@ func stamp(t *time.Time) string {
 
 // staleReason says why the claimed email m must not be sent, or "" when it
 // may be: its request has left the state it was queued for (or is gone), or
-// it is a reset email whose link has expired or been replaced (ruling R3-17).
-// A reset email without a token hash cannot be checked, so it is dropped too.
-// A reminder digest is rewritten in m to list only its live requests.
+// it is a reset email whose link has expired or been replaced (ruling R3-17),
+// or no one it is addressed to may still have it (recipientsReason, ruling
+// R5-4). A reset email without a token hash cannot be checked, so it is
+// dropped too. A reminder digest is rewritten in m to list only its live
+// requests, and any email's recipients to those who may still have it.
 func (s *Service) staleReason(ctx context.Context, m *store.OutboxMail, now time.Time) (string, error) {
 	if m.Event == store.MailEventPasswordReset {
 		live, err := s.st.ValidPasswordReset(ctx, m.TokenHash, now)
@@ -175,26 +195,180 @@ func (s *Service) staleReason(ctx context.Context, m *store.OutboxMail, now time
 		return "Not sent: its reset link had expired or been replaced by a newer one.", nil
 	}
 	if m.Event == mailEventReminderDigest {
+		if reason, err := s.digestRecipientReason(ctx, m); reason != "" || err != nil {
+			return reason, err
+		}
 		return s.digestStaleReason(ctx, m)
 	}
-	if m.RequestState == "" {
+	if m.RequestID == 0 {
 		return "", nil
 	}
 	req, err := s.st.Request(ctx, m.RequestID)
 	if errors.Is(err, store.ErrNotFound) {
+		if m.RequestState == "" {
+			// It reports something that happened, which stays true; only
+			// who may still have it is checked.
+			return s.recipientsReason(ctx, m, nil)
+		}
 		return "Not sent: the request it is about no longer exists.", nil
 	}
 	if err != nil {
 		return "", err
 	}
-	current, err := s.mailState(ctx, m.Event, req)
+	if m.RequestState != "" {
+		current, err := s.mailState(ctx, m.Event, req)
+		if err != nil {
+			return "", err
+		}
+		if current != storedMailState(m.Event, m.RequestState) {
+			return fmt.Sprintf("Not sent: %s is no longer in the state this email is about (queued at %q, now %q).", req.Number, m.RequestState, current), nil
+		}
+	}
+	return s.recipientsReason(ctx, m, &req)
+}
+
+// recipientsReason re-checks, just before m is sent, each of its addresses
+// with the rule deliver applied when it queued m (ruling R5-4, mayStillReceive):
+// someone deactivated since, or no longer allowed to see req, is left off.
+// It rewrites m.To and m.Cc to the rest and notes in m.LastError who was left
+// off; when no one is left it gives the reason m is dropped instead. req is
+// nil when the request no longer exists.
+func (s *Service) recipientsReason(ctx context.Context, m *store.OutboxMail, req *store.Request) (string, error) {
+	var typed map[string]bool
+	if req != nil {
+		var err error
+		if typed, err = s.typedAddresses(ctx, m.Event, req.Status); err != nil {
+			return "", err
+		}
+	}
+	var left []string
+	keep := func(list []string) ([]string, error) {
+		var out []string
+		for _, addr := range list {
+			ok, err := s.mayStillReceive(ctx, addr, typed, req)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				out = append(out, addr)
+			} else {
+				left = append(left, addr)
+			}
+		}
+		return out, nil
+	}
+	to, err := keep(m.To)
 	if err != nil {
 		return "", err
 	}
-	if current != m.RequestState {
-		return fmt.Sprintf("Not sent: %s is no longer in the state this email is about (queued at %q, now %q).", req.Number, m.RequestState, current), nil
+	cc, err := keep(m.Cc)
+	if err != nil {
+		return "", err
+	}
+	if len(left) == 0 {
+		return "", nil
+	}
+	number := "the request"
+	if req != nil {
+		number = req.Number
+	}
+	if len(to) == 0 && len(cc) == 0 {
+		return fmt.Sprintf("Not sent: everyone it was addressed to (%s) is deactivated or may no longer see %s.", strings.Join(left, ", "), number), nil
+	}
+	m.To, m.Cc = to, cc
+	m.LastError = fmt.Sprintf("Not sent to %s: deactivated or may no longer see %s.", strings.Join(left, ", "), number)
+	return "", nil
+}
+
+// digestRecipientReason is recipientsReason for a reminder digest, which
+// goes to one address and lists several requests: the lines about a request
+// its recipient may no longer have mail about are taken off m (its request
+// state, subject and body), and when none is left it gives the reason the
+// digest is dropped. A line whose request no longer exists, and a digest it
+// cannot read, are left to digestStaleReason.
+func (s *Service) digestRecipientReason(ctx context.Context, m *store.OutboxMail) (string, error) {
+	var lines []digestLine
+	if err := json.Unmarshal([]byte(m.RequestState), &lines); err != nil || len(m.To) != 1 {
+		return "", nil
+	}
+	addr := m.To[0]
+	var kept []digestLine
+	for _, l := range lines {
+		req, err := s.st.Request(ctx, l.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			kept = append(kept, l)
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		typed, err := s.typedAddresses(ctx, l.Event, req.Status)
+		if err != nil {
+			return "", err
+		}
+		ok, err := s.mayStillReceive(ctx, addr, typed, &req)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			kept = append(kept, l)
+		}
+	}
+	if len(kept) == 0 {
+		return fmt.Sprintf("Not sent: %s is deactivated or may no longer see any request in this reminder digest.", addr), nil
+	}
+	if len(kept) < len(lines) {
+		state, err := json.Marshal(kept)
+		if err != nil {
+			return "", err
+		}
+		m.RequestState = string(state)
+		m.Subject, m.Body = digestText(kept)
 	}
 	return "", nil
+}
+
+// typedAddresses are the addresses an admin typed for event's email about a
+// request in status, by the rule deliver queues with (typedRecipients).
+// deliver sends to them without checking whose they are. An event with no
+// rule has none.
+func (s *Service) typedAddresses(ctx context.Context, event, status string) (map[string]bool, error) {
+	cfg, err := s.st.NotificationSetting(ctx, event)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	app, err := s.st.GetMailSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	to, cc := typedRecipients(event, cfg, app, status)
+	typed := map[string]bool{}
+	for _, addr := range slices.Concat(to, cc) {
+		typed[addr] = true
+	}
+	return typed, nil
+}
+
+// mayStillReceive reports whether addr may still be sent an email about req,
+// by deliver's rule: an address that is no one's account (a typed one) may;
+// a deactivated person's may not (ruling R5-4); an active person's may when
+// it was typed for the event (typed), or when they may see req. With req nil
+// (the request no longer exists) any active person's may.
+func (s *Service) mayStillReceive(ctx context.Context, addr string, typed map[string]bool, req *store.Request) (bool, error) {
+	u, err := s.st.UserByEmail(ctx, addr)
+	if errors.Is(err, store.ErrNotFound) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !u.Active {
+		return false, nil
+	}
+	return req == nil || typed[strings.ToLower(addr)] || s.st.UserCanViewRequest(ctx, u.ID, *req), nil
 }
 
 // WakeMailWorker asks the mail worker to run a pass now rather than on its

@@ -64,7 +64,7 @@ func (a *App) grid(w http.ResponseWriter, r *http.Request) {
 // first, from ?offset=.
 func (a *App) monthsPageData(r *http.Request) (PageData, error) {
 	offset := max(int(parseID(r.URL.Query().Get("offset"))), 0)
-	plans, total, err := a.st.ListMonthPlans(r.Context(), offset)
+	plans, total, offset, err := a.st.ListMonthPlans(r.Context(), offset)
 	if err != nil {
 		return PageData{}, err
 	}
@@ -133,7 +133,7 @@ func (a *App) budgetsPageData(ctx context.Context, month string) (PageData, erro
 	if err != nil {
 		return PageData{}, err
 	}
-	return PageData{Title: "Budgets", Month: month, Grid: grid, Heads: heads, BudgetLineHeads: lineHeads}, nil
+	return PageData{Title: "Budgets", Month: month, Grid: grid, Heads: heads, BudgetLineHeads: lineHeads, BudgetReleasable: a.st.IsFutureMonth(month)}, nil
 }
 
 // budgets shows the budgets screen for the month in ?month= (default: now).

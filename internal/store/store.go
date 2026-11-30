@@ -35,6 +35,8 @@ type Store struct {
 	createLimit atomic.Int64
 	// heavyReads holds a token for each large read running (see heavyRead).
 	heavyReads chan struct{}
+	// now is the store's clock (time.Now); tests set it to cross a month.
+	now func() time.Time
 }
 
 // heavyReadSlots is how many large reads may run at once (R4-8, PERF-02).
@@ -95,7 +97,11 @@ func Open(path string) (*Store, error) {
 	// default rollback-journal mode a COMMIT that gave up waiting for readers left
 	// its transaction open on a pooled connection and the whole app stopped
 	// writing until a restart.
-	db, err := sql.Open("sqlite", path+"?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)")
+	//
+	// mmap_size(1 GiB) memory-maps the database file (R5-14, PERF-01). Without
+	// it every page past each connection's 2 MB cache was read with its own
+	// pread system call, which was 60% of server CPU at 40 users.
+	db, err := sql.Open("sqlite", path+"?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=mmap_size(1073741824)")
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +123,7 @@ func Open(path string) (*Store, error) {
 			return nil, err
 		}
 	}
-	s := &Store{db: db, heavyReads: make(chan struct{}, heavyReadSlots)}
+	s := &Store{db: db, heavyReads: make(chan struct{}, heavyReadSlots), now: time.Now}
 	s.createLimit.Store(requestCreateLimit)
 	return s, nil
 }

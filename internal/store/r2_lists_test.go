@@ -277,7 +277,9 @@ func TestR2ListsRecoverablePageSumsPaymentsOnce(t *testing.T) {
 		if page.Total != 5 || page.Outstanding != want {
 			t.Errorf("offset %d: total %d, outstanding %d; want 5 and %d (the whole filter)", offset, page.Total, page.Outstanding, want)
 		}
-		if wantRows := min(max(5-offset, 0), 2); len(page.Rows) != wantRows || page.Truncated != (offset+wantRows < 5) {
+		// An offset past the end shows the last page (ruling R5-7).
+		at := min(offset, 4)
+		if wantRows := min(5-at, 2); len(page.Rows) != wantRows || page.Truncated != (at+wantRows < 5) || page.Offset != at {
 			t.Errorf("offset %d: %d rows, truncated %v", offset, len(page.Rows), page.Truncated)
 		}
 	}

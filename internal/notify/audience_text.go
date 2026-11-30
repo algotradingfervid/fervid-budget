@@ -1,0 +1,67 @@
+package notify
+
+import (
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"fervidbudget/internal/store"
+)
+
+// AudienceText is a rule's "Goes to" on the notification rules screen, built
+// from its audience switches (R5-5), so it always says who the rule now
+// tells: "Requester + approver + Accounts group". The Accounts switch is
+// named for what it means on that event: the assigned accountant for the
+// events routesToHolder names and request_assigned, the Accounts Managers for
+// the Accounts review notices, those who may pay on a verbal approval
+// (store.VerbalPayers) for request_verbal_approval, and the Accounts group
+// otherwise. The urgent flag tells the approver while the request is pending
+// and Accounts once it is approved (audienceFor). With no switch on, the
+// rule's fixed To and Cc addresses are the only ones told, and only while its
+// email is on. An approval's email, and an urgent request's once approved,
+// also copy the management list (copiesManagement). Some events narrow this by the request's state at the time
+// (audienceFor, accountsUsers); the text names the usual audience.
+func AudienceText(cfg store.NotificationSetting) string {
+	urgent := cfg.Event == EventRequestUrgent
+	var parts []string
+	if cfg.IncludeRequester {
+		parts = append(parts, "requester")
+	}
+	if cfg.IncludeManager {
+		if urgent {
+			parts = append(parts, "approver while pending")
+		} else {
+			parts = append(parts, "approver")
+		}
+	}
+	if cfg.IncludeAccounts {
+		switch {
+		case routesToHolder(cfg.Event) || cfg.Event == EventRequestAssigned:
+			parts = append(parts, "assigned accountant")
+		case cfg.Event == EventAccountsReviewNeeded || cfg.Event == EventReminderAccountsReview:
+			parts = append(parts, "Accounts Managers")
+		case cfg.Event == EventRequestVerbalApproval:
+			parts = append(parts, "those who may pay on a verbal approval")
+		case urgent:
+			parts = append(parts, "Accounts group once approved")
+		default:
+			parts = append(parts, "Accounts group")
+		}
+	}
+	if cfg.EmailEnabled && copiesManagement(cfg.Event) {
+		if urgent {
+			parts = append(parts, "management copied on the email once approved")
+		} else {
+			parts = append(parts, "management copied on the email")
+		}
+	}
+	if len(parts) == 0 {
+		if cfg.EmailEnabled && (strings.TrimSpace(cfg.ToRecipients) != "" || strings.TrimSpace(cfg.CcRecipients) != "") {
+			return "Only the fixed addresses"
+		}
+		return "Nobody"
+	}
+	text := strings.Join(parts, " + ")
+	first, size := utf8.DecodeRuneInString(text)
+	return string(unicode.ToUpper(first)) + text[size:]
+}

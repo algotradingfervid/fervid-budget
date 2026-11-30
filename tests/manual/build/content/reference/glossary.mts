@@ -153,7 +153,7 @@ export default page({
         [`Needs me`, `The tab on the request list that answers "what is mine to do": your returned requests, requests waiting on your decision as approver, and short payments where an approver's concern is waiting for your answer. Your own request while it is on hold reads "Waiting on you" but is not in this tab.`],
         [`Needed by`, `The optional date on a request telling the approver how long they have. On a statutory request it is the legal due date, which may already have passed.`],
         [`Thread`, `The single stream at the bottom of a request carrying its history and its conversation, oldest first. Everyone who can see the request sees the whole thread.`],
-        [`Reminder`, `The nudge sent when a request has been waiting too long. How long, and how often it repeats, are configuration settings counted in days. A request on hold is waiting on its requester, so its approver and the Accounts Managers are not reminded about it; a verbal approval still to be recorded, and an unpaid reservation, are reminded even on hold.`],
+        [`Reminder`, `The nudge sent when a request has been waiting too long. How long, and how often it repeats, are configuration settings counted in days. A request on hold is waiting on its requester, so nobody is reminded about it, not even the accountant holding its reservation; only a verbal approval still to be recorded is reminded even on hold.`],
       ],
       `Words that appear on nearly every screen.`,
     ),

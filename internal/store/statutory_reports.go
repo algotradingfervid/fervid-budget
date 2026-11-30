@@ -20,17 +20,11 @@ import (
 // PaidOn is the settling payment's date, "" while the request is unsettled.
 // Reference is the request's challan reference, otherwise the settling
 // payment's reference number.
-//
-// Listed says the reader's payment access reaches this row (R5). A row that
-// is not listed still carries what the totals and tiles need, but its
-// RequestID, Number and Reference are blank, so the individual payment never
-// leaves the store.
 type StatutoryRow struct {
 	RequestID                                                                             int64
 	Number, Category, CategoryName, Period, Projects, Authority, DueOn, PaidOn, Reference string
 	Amount, Penalty                                                                       int64
 	State                                                                                 string
-	Listed                                                                                bool
 }
 
 // PaymentAccess is what the reader of a report may see of the individual
@@ -59,103 +53,260 @@ func paymentAccessSQL(alias string, access PaymentAccess) (string, []any) {
 // request will never be paid.
 const statutoryUnlisted = `('rejected','withdrawn','cancelled')`
 
-// StatutoryRegister lists the live statutory payment requests, newest period
-// first. from and to ("YYYY-MM", either may be "") bound the period: a month
-// period counts in its month, a quarter in its last month and a financial
-// year in March. category ("" for all) is a category code. projectID (0 for
-// all) keeps requests with a split line on that project, which leaves out the
-// categories outside the budget (C13).
-//
-// Every matching request is returned, so totals and tiles count them all,
-// but only the rows access reaches are Listed. With every payment in scope
-// that is every row, paid or not. A narrower scope lists a request only once
-// one of its live payments is inside the scope: until then there is no
-// payment of the reader's to show.
-//
-// The row's state follows every live payment on the request, but a listed
-// row's paid date and bank reference come only from the payments access
-// reaches, so a scoped reader never sees a reference someone else entered.
-func (s *Store) StatutoryRegister(ctx context.Context, from, to, category string, projectID int64, access PaymentAccess) ([]StatutoryRow, error) {
+// StatutoryRegisterOptions filters the register. From and To ("YYYY-MM",
+// either may be "") bound the period: a month period counts in its month, a
+// quarter in its last month and a financial year in March. Category ("" for
+// all) is a category code, and State ("" for all) a register state.
+// ProjectID (0 for all) keeps requests with a split line on that project,
+// which leaves out the categories outside the budget (C13). Access is the
+// reader's payment access. Limit 0 lists every row; otherwise Limit rows from
+// Offset.
+type StatutoryRegisterOptions struct {
+	From, To, Category, State string
+	ProjectID                 int64
+	Access                    PaymentAccess
+	Limit, Offset             int
+}
+
+// StatutoryRegisterPage is one page of the register. Rows are the rows the
+// reader's payment access reaches. Matched, Amount and Penalty count every
+// request the filters match, reached or not; Listed counts those reached,
+// which Rows pages through.
+type StatutoryRegisterPage struct {
+	Rows            []StatutoryRow
+	Matched, Listed int
+	Amount, Penalty int64
+	Offset          int
+	Truncated       bool
+}
+
+// statutoryEndMonthSQL is the month ("YYYY-MM") r.statutory_period counts in:
+// a month itself, the last month of a quarter (Q1 Apr–Jun … Q4 Jan–Mar), or
+// March for a financial year. Anything else is itself.
+const statutoryEndMonthSQL = `CASE
+		WHEN r.statutory_period GLOB 'FY[0-9][0-9][0-9][0-9]-[0-9][0-9]-Q1' THEN substr(r.statutory_period,3,4)||'-06'
+		WHEN r.statutory_period GLOB 'FY[0-9][0-9][0-9][0-9]-[0-9][0-9]-Q2' THEN substr(r.statutory_period,3,4)||'-09'
+		WHEN r.statutory_period GLOB 'FY[0-9][0-9][0-9][0-9]-[0-9][0-9]-Q3' THEN substr(r.statutory_period,3,4)||'-12'
+		WHEN r.statutory_period GLOB 'FY[0-9][0-9][0-9][0-9]-[0-9][0-9]' OR r.statutory_period GLOB 'FY[0-9][0-9][0-9][0-9]-[0-9][0-9]-Q4'
+			THEN printf('%04d-03',CAST(substr(r.statutory_period,3,4) AS INTEGER)+1)
+		ELSE r.statutory_period END`
+
+// statutoryRegisterSQL selects the live statutory requests opts' period,
+// category and project filters match, one row each with the columns listed,
+// id, number, category, category_name, period, end_month, authority, due_on,
+// challan, amount, penalty, paid_on and state, and its arguments. listed says
+// opts.Access reaches the request: with every payment in scope that is every
+// request, paid or not, and a narrower scope reaches a request only once one
+// of its live payments is inside the scope. paid_on is the settling payment's
+// date and state the request's own (N13), judged on every live payment
+// whoever entered it, against today: paid on or before the due date is on
+// time, after it late; unpaid is due until the due date passes, then overdue,
+// and a request with no due date is due until paid.
+func statutoryRegisterSQL(opts StatutoryRegisterOptions, today string) (string, []any) {
 	listed, args := `1`, []any(nil)
-	if !access.View || access.Scope != ScopeAll || access.RequestScope != ScopeAll {
-		pred, predArgs := paymentAccessSQL("lp", access)
+	if a := opts.Access; !a.View || a.Scope != ScopeAll || a.RequestScope != ScopeAll {
+		pred, predArgs := paymentAccessSQL("lp", a)
 		listed = `EXISTS(SELECT 1 FROM payments lp WHERE lp.request_id=r.id AND lp.voided_at IS NULL AND ` + pred + `)`
-		args = predArgs
+		args = append(args, predArgs...)
 	}
-	inScope, inScopeArgs := paymentAccessSQL("py", access)
-	args = append(append(args, inScopeArgs...), inScopeArgs...)
-	q := `SELECT ` + listed + `,r.id,r.number,r.statutory_category,COALESCE(c.name,r.statutory_category),r.statutory_period,r.vendor_payee,
-		COALESCE(r.needed_by,''),r.challan_ref,COALESCE(r.approved_amount,r.amount),r.penalty_amount,r.status,
-		COALESCE((SELECT MAX(py.paid_on) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL),''),
-		COALESCE((SELECT MAX(py.paid_on) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL AND ` + inScope + `),''),
-		COALESCE((SELECT py.reference_no FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL AND ` + inScope + `
-			ORDER BY py.paid_on DESC,py.id DESC LIMIT 1),'')
+	// The requests are read once, so the state reads paid_on without its
+	// subquery running again for every mention.
+	q := `WITH base AS MATERIALIZED (SELECT ` + listed + ` AS listed,r.id AS id,r.number AS number,r.statutory_category AS category,
+		COALESCE(c.name,r.statutory_category) AS category_name,r.statutory_period AS period,` + statutoryEndMonthSQL + ` AS end_month,
+		r.vendor_payee AS authority,COALESCE(r.needed_by,'') AS due_on,r.challan_ref AS challan,
+		COALESCE(r.approved_amount,r.amount) AS amount,r.penalty_amount AS penalty,
+		CASE WHEN r.status IN ('completed','completed_partial')
+			THEN COALESCE((SELECT MAX(py.paid_on) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL),'') ELSE '' END AS paid_on
 		FROM payment_requests r LEFT JOIN statutory_categories c ON c.code=r.statutory_category
 		WHERE r.type='statutory' AND r.status NOT IN ` + statutoryUnlisted
-	if category != "" {
+	if opts.Category != "" {
 		q += ` AND r.statutory_category=?`
-		args = append(args, category)
+		args = append(args, opts.Category)
 	}
-	if projectID > 0 {
+	if opts.ProjectID > 0 {
 		q += ` AND EXISTS (SELECT 1 FROM request_splits rs WHERE rs.request_id=r.id AND rs.project_id=?)`
-		args = append(args, projectID)
+		args = append(args, opts.ProjectID)
 	}
+	if opts.From != "" {
+		q += ` AND ` + statutoryEndMonthSQL + `>=?`
+		args = append(args, opts.From)
+	}
+	if opts.To != "" {
+		q += ` AND ` + statutoryEndMonthSQL + `<=?`
+		args = append(args, opts.To)
+	}
+	q += `) SELECT *,CASE WHEN paid_on<>'' AND (due_on='' OR paid_on<=due_on) THEN 'paid_on_time' WHEN paid_on<>'' THEN 'paid_late'
+		WHEN due_on='' OR due_on>=? THEN 'due' ELSE 'overdue' END AS state FROM base`
+	args = append(args, today)
+	if opts.State != "" {
+		q = `SELECT * FROM (` + q + `) WHERE state=?`
+		args = append(args, opts.State)
+	}
+	return q, args
+}
+
+// statutoryRegisterSummarySQL counts and totals every request
+// statutoryRegisterSQL matches, and those of them access reaches.
+func statutoryRegisterSummarySQL(opts StatutoryRegisterOptions, today string) (string, []any) {
+	reg, args := statutoryRegisterSQL(opts, today)
+	return `SELECT COUNT(*),COALESCE(SUM(listed),0),COALESCE(SUM(amount),0),COALESCE(SUM(penalty),0) FROM (` + reg + `)`, args
+}
+
+// statutoryRegisterRowsSQL lists the requests statutoryRegisterSQL matches
+// that access reaches, newest period first, then by due date, with the paid
+// date and bank reference of the reader's own in-scope payments, so a scoped
+// reader never sees a reference someone else entered. With a Limit its last
+// two arguments are the limit and offset.
+func statutoryRegisterRowsSQL(opts StatutoryRegisterOptions, today string) (string, []any) {
+	reg, regArgs := statutoryRegisterSQL(opts, today)
+	inScope, inScopeArgs := paymentAccessSQL("py", opts.Access)
+	q := `SELECT g.id,g.number,g.category,g.category_name,g.period,g.authority,g.due_on,g.challan,g.amount,g.penalty,g.state,
+		CASE WHEN g.paid_on='' THEN '' ELSE COALESCE((SELECT MAX(py.paid_on) FROM payments py WHERE py.request_id=g.id AND py.voided_at IS NULL AND ` + inScope + `),'') END,
+		COALESCE((SELECT py.reference_no FROM payments py WHERE py.request_id=g.id AND py.voided_at IS NULL AND ` + inScope + `
+			ORDER BY py.paid_on DESC,py.id DESC LIMIT 1),'')
+		FROM (` + reg + `) g WHERE g.listed ORDER BY g.end_month DESC,g.due_on,g.id`
+	args := append(append(append([]any{}, inScopeArgs...), inScopeArgs...), regArgs...)
+	if opts.Limit > 0 {
+		q += ` LIMIT ? OFFSET ?`
+		args = append(args, opts.Limit, opts.Offset)
+	}
+	return q, args
+}
+
+// StatutoryRegister lists the live statutory payment requests opts matches,
+// one page of them when opts has a Limit, with the count and totals of every
+// request the filters match. Every filter runs in SQL, so the totals cover
+// the whole filter. An Offset past the last row shows the last page, and the
+// first when the reader reaches no row at all.
+func (s *Store) StatutoryRegister(ctx context.Context, opts StatutoryRegisterOptions) (StatutoryRegisterPage, error) {
+	today := time.Now().Format("2006-01-02")
+	opts.Offset = max(opts.Offset, 0)
+	var page StatutoryRegisterPage
+	q, args := statutoryRegisterSummarySQL(opts, today)
+	if err := s.db.QueryRowContext(ctx, q, args...).Scan(&page.Matched, &page.Listed, &page.Amount, &page.Penalty); err != nil {
+		return page, err
+	}
+	opts.Offset = PageOffset(opts.Offset, page.Listed, opts.Limit)
+	page.Offset = opts.Offset
+	err := s.statutoryRows(ctx, opts, today, func(batch []StatutoryRow) error {
+		page.Rows = append(page.Rows, batch...)
+		return nil
+	})
+	page.Truncated = page.Offset+len(page.Rows) < page.Listed
+	return page, err
+}
+
+// EachStatutoryRow calls fn with every register row opts matches that the
+// reader's payment access reaches, in the register's order and with no cap,
+// reading them a batch at a time: an export streams them to the response
+// instead of holding the whole register in memory (R2-26). opts.Limit and
+// opts.Offset are ignored. It stops at fn's first error and returns it.
+func (s *Store) EachStatutoryRow(ctx context.Context, opts StatutoryRegisterOptions, fn func(StatutoryRow) error) error {
+	opts.Limit, opts.Offset = 0, 0
+	return s.statutoryRows(ctx, opts, time.Now().Format("2006-01-02"), func(batch []StatutoryRow) error {
+		for _, r := range batch {
+			if err := fn(r); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// statutoryRowsBatch is how many register rows statutoryRows reads before it
+// fills their projects and hands them on.
+const statutoryRowsBatch = 500
+
+// statutoryRows runs statutoryRegisterRowsSQL for opts and calls fn with the
+// rows a batch at a time, their projects filled. fn must not keep the batch.
+func (s *Store) statutoryRows(ctx context.Context, opts StatutoryRegisterOptions, today string, fn func([]StatutoryRow) error) error {
+	q, args := statutoryRegisterRowsSQL(opts, today)
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
-	today := time.Now().Format("2006-01-02")
-	var out []StatutoryRow
+	batch := make([]StatutoryRow, 0, statutoryRowsBatch)
+	flush := func() error {
+		if len(batch) == 0 {
+			return nil
+		}
+		if err := s.fillStatutoryProjects(ctx, batch); err != nil {
+			return err
+		}
+		err := fn(batch)
+		batch = batch[:0]
+		return err
+	}
 	for rows.Next() {
 		var r StatutoryRow
-		var status, lastPaid, ownPaid, ownRef string
-		if err := rows.Scan(&r.Listed, &r.RequestID, &r.Number, &r.Category, &r.CategoryName, &r.Period, &r.Authority,
-			&r.DueOn, &r.Reference, &r.Amount, &r.Penalty, &status, &lastPaid, &ownPaid, &ownRef); err != nil {
-			return nil, err
+		var ownRef string
+		if err := rows.Scan(&r.RequestID, &r.Number, &r.Category, &r.CategoryName, &r.Period, &r.Authority,
+			&r.DueOn, &r.Reference, &r.Amount, &r.Penalty, &r.State, &r.PaidOn, &ownRef); err != nil {
+			return err
 		}
-		if end := periodEndMonth(r.Period); (from != "" && end < from) || (to != "" && end > to) {
-			continue
+		if r.Reference == "" {
+			r.Reference = ownRef
 		}
-		settled := status == "completed" || status == "completed_partial"
-		if settled {
-			r.PaidOn = lastPaid
-		}
-		// The state is the request's own, judged on its settling payment;
-		// the tiles count it whoever entered that payment.
-		r.State = statutoryState(r.DueOn, r.PaidOn, today)
-		if r.Listed {
-			if settled {
-				r.PaidOn = ownPaid
-			}
-			if r.Reference == "" {
-				r.Reference = ownRef
+		batch = append(batch, r)
+		if len(batch) == statutoryRowsBatch {
+			if err := flush(); err != nil {
+				return err
 			}
 		}
-		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return err
 	}
-	if err := s.fillStatutoryProjects(ctx, out); err != nil {
-		return nil, err
+	return flush()
+}
+
+// StatutoryTiles are the register's tiles, over every live statutory
+// request whatever the filters and the reader's payment access, as they are
+// aggregates only: what falls due this month and is still due, what is
+// overdue, and, since the start of the financial year, what was paid late and
+// the interest and penalties paid. FirstOverdue and FirstLate are the first
+// such request in the register's order, with only Category, CategoryName and
+// Period set; zero when there is none.
+type StatutoryTiles struct {
+	DueCount, OverdueCount, LateCount int
+	DueAmount, Penalties              int64
+	FirstOverdue, FirstLate           StatutoryRow
+}
+
+// StatutoryTiles counts the register's tiles as of now, with the financial
+// year starting in fyStart ("YYYY-MM").
+func (s *Store) StatutoryTiles(ctx context.Context, now time.Time, fyStart string) (StatutoryTiles, error) {
+	q, args := statutoryTilesSQL(now, fyStart)
+	var t StatutoryTiles
+	err := s.db.QueryRowContext(ctx, q, args...).Scan(&t.DueCount, &t.DueAmount, &t.OverdueCount, &t.LateCount, &t.Penalties,
+		&t.FirstOverdue.Category, &t.FirstOverdue.CategoryName, &t.FirstOverdue.Period,
+		&t.FirstLate.Category, &t.FirstLate.CategoryName, &t.FirstLate.Period)
+	return t, err
+}
+
+// statutoryTilesSQL is StatutoryTiles' query and its arguments. A paid date
+// is a day, so it is on or after fyStart's first day when it is >= fyStart.
+func statutoryTilesSQL(now time.Time, fyStart string) (string, []any) {
+	// The tiles never read listed; full access keeps it the constant 1.
+	all := PaymentAccess{View: true, Scope: ScopeAll, RequestScope: ScopeAll}
+	reg, regArgs := statutoryRegisterSQL(StatutoryRegisterOptions{Access: all}, now.Format("2006-01-02"))
+	monthFrom, monthTo := monthBounds(now.Format("2006-01"))
+	first := func(where string) string {
+		return `(SELECT category,category_name,period FROM reg WHERE ` + where + ` ORDER BY end_month DESC,due_on,id LIMIT 1)`
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := periodEndMonth(out[i].Period), periodEndMonth(out[j].Period)
-		if a != b {
-			return a > b
-		}
-		if out[i].DueOn != out[j].DueOn {
-			return out[i].DueOn < out[j].DueOn
-		}
-		return out[i].RequestID < out[j].RequestID
-	})
-	for i := range out {
-		if !out[i].Listed {
-			out[i].RequestID, out[i].Number, out[i].Reference = 0, "", ""
-		}
-	}
-	return out, nil
+	q := `WITH reg AS MATERIALIZED (` + reg + `)
+		SELECT t.*,COALESCE(o.category,''),COALESCE(o.category_name,''),COALESCE(o.period,''),
+			COALESCE(l.category,''),COALESCE(l.category_name,''),COALESCE(l.period,'')
+		FROM (SELECT COALESCE(SUM(state='due' AND due_on>=? AND due_on<?),0),
+			COALESCE(SUM(CASE WHEN state='due' AND due_on>=? AND due_on<? THEN amount END),0),
+			COALESCE(SUM(state='overdue'),0),
+			COALESCE(SUM(state='paid_late' AND paid_on>=?),0),
+			COALESCE(SUM(CASE WHEN paid_on>=? THEN penalty END),0) FROM reg) t
+		LEFT JOIN ` + first(`state='overdue'`) + ` o ON 1
+		LEFT JOIN ` + first(`state='paid_late' AND paid_on>=?`) + ` l ON 1`
+	args := append(regArgs, monthFrom+"-01", monthTo+"-01", monthFrom+"-01", monthTo+"-01", fyStart, fyStart, fyStart)
+	return q, args
 }
 
 // fillStatutoryProjects sets each row's Projects from its split lines.
@@ -197,45 +348,6 @@ func (s *Store) fillStatutoryProjects(ctx context.Context, rows []StatutoryRow) 
 		}
 	}
 	return nil
-}
-
-// statutoryState is a register row's state (N13): paid on or before the due
-// date is on time, after it late; unpaid is due until the due date passes,
-// then overdue. A row with no due date is due until paid.
-func statutoryState(dueOn, paidOn, today string) string {
-	switch {
-	case paidOn != "" && (dueOn == "" || paidOn <= dueOn):
-		return "paid_on_time"
-	case paidOn != "":
-		return "paid_late"
-	case dueOn == "" || dueOn >= today:
-		return "due"
-	default:
-		return "overdue"
-	}
-}
-
-// periodEndMonth is the month ("YYYY-MM") a statutory period counts in: a
-// month itself, the last month of a quarter (Q1 Apr–Jun … Q4 Jan–Mar), or
-// March for a financial year. Anything else is returned unchanged.
-func periodEndMonth(period string) string {
-	if monthPeriod.MatchString(period) {
-		return period
-	}
-	m := fyPeriod.FindStringSubmatch(period)
-	if m == nil {
-		return period
-	}
-	start, _ := strconv.Atoi(m[1])
-	switch m[3] {
-	case "-Q1":
-		return fmt.Sprintf("%04d-06", start)
-	case "-Q2":
-		return fmt.Sprintf("%04d-09", start)
-	case "-Q3":
-		return fmt.Sprintf("%04d-12", start)
-	}
-	return fmt.Sprintf("%04d-03", start+1)
 }
 
 // ComparisonRow is one month and kind (tds or tcs) of the comparison.

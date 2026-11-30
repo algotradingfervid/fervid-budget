@@ -134,7 +134,8 @@ func (a *App) renderPayVerbal(w http.ResponseWriter, r *http.Request, status int
 
 // paidEarlierOnVerbal reads the payment entry's "Paid earlier on verbal
 // approval" fields (B4) into in. The store refuses them on a request that is
-// not urgent, and without the grant passed here.
+// not urgent, without the grant passed here, and from anyone the verbal-pay
+// rule (store.MayPayVerbal, read again on its transaction) refuses.
 func (a *App) paidEarlierOnVerbal(r *http.Request, in *store.PaymentInput) {
 	if r.FormValue("verbal_paid_earlier") != "on" {
 		return

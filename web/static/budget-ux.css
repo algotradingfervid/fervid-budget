@@ -34,6 +34,7 @@
 .budget-editor td { overflow-wrap: anywhere; }
 .budget-editor input { width: 24ch; max-width: 100%; }
 .budget-editor table input { min-width: 24ch; }
+.budget-editor table input[type=checkbox] { width: auto; min-width: 0; }
 .budget-editor [aria-invalid=true] { border: 2px solid #a92f23; }
 .field-error { display: block; color: #a92f23; font-weight: 650; white-space: normal; margin-top: 6px; }
 .budget-saved { display: block; color: #285c42; font-size: 12px; margin-top: 4px; }

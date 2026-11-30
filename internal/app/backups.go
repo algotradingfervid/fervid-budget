@@ -30,7 +30,7 @@ func (a *App) backups(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.Sort(names)
 	slices.Reverse(names)
-	a.render(w, r, "backups", PageData{Title: "Backups", Backups: names, BackupRows: a.backupRows(names), BackupLocation: a.cfg.BackupDir, BackupDBPath: store.AbsOrSame(a.cfg.DBPath), BackupAttachmentPath: store.AbsOrSame(a.cfg.AttachmentDir), RecoveryName: a.cfg.AdminName, RecoveryContact: a.cfg.AdminEmail})
+	a.render(w, r, "backups", PageData{Title: "Backups", Backups: names, BackupRows: a.backupRows(names), BackupLocation: store.AbsOrSame(a.cfg.BackupDir), BackupDBPath: store.AbsOrSame(a.cfg.DBPath), BackupAttachmentPath: store.AbsOrSame(a.cfg.AttachmentDir), RecoveryName: a.cfg.AdminName, RecoveryContact: a.cfg.AdminEmail})
 }
 
 // backupCreate makes a backup of the database and attachments, then deletes

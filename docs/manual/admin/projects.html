@@ -141,10 +141,11 @@
 <p>Renaming is safe. The project keeps its identity, so every head, budget and payment already filed under it stays where it is, and reads under the new name from that moment on.</p>
 <h2 id="retiring-a-project">Retiring a project</h2>
 <p>There is no delete. A project that is no longer used is retired by unticking <strong>Active</strong> and saving the row, and the history stays intact.</p>
-<p>Unlike retiring a head or a user, retiring a project shows no warning page, even when requests are still open under its heads. The row saves straight away.</p>
+<p>When requests are still open under the project's heads, saving the row first shows a confirmation page, as retiring a head or a user does. It says <code>Nothing has been saved yet.</code>, counts the unfinished requests filed under the project and lists the ones you may view. When nothing is open, the row saves straight away.</p>
 <ol class="steps">
 <li>Untick <strong>Active</strong> on the row.</li>
 <li>Select <strong>Save</strong>.</li>
+<li>If the confirmation page appears, read the list, tick <strong>I understand these requests cannot be paid until the project is active again</strong> and select <strong>Deactivate anyway</strong>, or select <strong>Cancel</strong> to keep the project active.</li>
 </ol>
 <p>Retiring a project has five consequences worth knowing before you do it.</p>
 <div class="table-wrap"><table class="fields"><thead><tr><th scope="col">Field</th><th scope="col"></th><th scope="col">What it is for</th></tr></thead><tbody>
@@ -154,7 +155,7 @@
 <tr><td><strong>New payments</strong></td><td><span class="opt">Optional</span></td><td>A payment against a head whose project is retired is refused with <code>This project/head is inactive.</code> The check is on both the head and its project.</td></tr>
 <tr><td><strong>History</strong></td><td><span class="opt">Optional</span></td><td>Untouched. Every payment already recorded keeps counting towards the actuals it always did, and the reports still show it.</td></tr>
 </tbody></table></div>
-<aside class="callout callout-warning"><p class="callout-title">Work already in flight</p><p>Retiring a project stops money being booked against it, but it does not close anything that is already in flight, and no warning page lists what is still open. A request approved against one of its heads will be refused at the payment stage, and the accountant will find out only when they try to record it. Check the queue before you retire a project mid-month.</p></aside>
+<aside class="callout callout-warning"><p class="callout-title">Work already in flight</p><p>Retiring a project stops money being booked against it, but it does not close anything that is already in flight. The confirmation page lists what is still open; once you go ahead, a request approved against one of its heads is refused at the payment stage until the project is active again.</p></aside>
 <aside class="callout callout-note"><p>To bring a retired project back, tick <strong>Active</strong> again on its row and save. There is no separate route, and nothing was thrown away.</p></aside>
 <dl class="faq"><dt>Can I delete a project?</dt><dd><p>No. Untick <strong>Active</strong> instead. Deleting would orphan every payment ever booked under it.</p></dd>
 <dt>The order numbers are all zero and nothing moves.</dt><dd><p>Rows that share a number sort alphabetically. Give the ones you want at the top a <code>1</code>, <code>2</code>, <code>3</code> and leave the rest at <code>0</code>.</p></dd>

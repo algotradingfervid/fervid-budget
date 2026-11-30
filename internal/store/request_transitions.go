@@ -871,7 +871,7 @@ func (s *Store) DecideCancellation(ctx context.Context, actor User, id int64, ac
 	if accept {
 		// Accepting writes off whatever is unpaid, so whoever recorded a
 		// payment on it never does (ruling R4-1). Declining stays theirs.
-		if err := refuseDecideOwnPaymentTx(ctx, tx, id, actor.ID); err != nil {
+		if err := refuseDecideOwnPaymentTx(ctx, tx, before, actor.ID); err != nil {
 			return err
 		}
 		if err := refuseIfPaid(before); err != nil {
@@ -1032,9 +1032,9 @@ func (r Request) BalanceClosable() bool {
 // MayCloseBalance reports whether a person with permissions ps may close
 // r's balance: its approver holding approval:accept_partial, as for
 // accepting a shortfall, or anyone holding payment:settle; never someone who
-// recorded a payment on it (recordedPayment, ruling R4-1).
-func MayCloseBalance(ps PermissionSet, uid int64, r Request, recordedPayment bool) bool {
-	return !recordedPayment && ((r.ManagerID == uid && ps.Can("approval", "accept_partial")) || ps.Can("payment", "settle"))
+// handled its money (handledMoney, paymentHandlersQ, rulings R4-1 and R5-1).
+func MayCloseBalance(ps PermissionSet, uid int64, r Request, handledMoney bool) bool {
+	return !handledMoney && ((r.ManagerID == uid && ps.Can("approval", "accept_partial")) || ps.Can("payment", "settle"))
 }
 
 // CloseBalance closes a partly paid request whose balance will not be paid
@@ -1062,7 +1062,7 @@ func (s *Store) CloseBalance(ctx context.Context, actor User, id int64, reason s
 		return err
 	}
 	// Whoever paid part of it never writes the rest off (ruling R4-1).
-	if err := refuseDecideOwnPaymentTx(ctx, tx, id, actor.ID); err != nil {
+	if err := refuseDecideOwnPaymentTx(ctx, tx, before, actor.ID); err != nil {
 		return err
 	}
 	if !MayCloseBalance(ps, actor.ID, before, false) {

@@ -172,10 +172,7 @@ type reportPage struct {
 // past the last row (a stale or hand-edited URL) shows the last page, as the
 // store's pagers do (R4-9).
 func pageReportRows(total, offset int) reportPage {
-	offset = max(offset, 0)
-	if offset >= total {
-		offset = max(total-1, 0) / reportPageSize * reportPageSize
-	}
+	offset = store.PageOffset(offset, total, reportPageSize)
 	shown := min(reportPageSize, total-offset)
 	return reportPage{Offset: offset, Shown: shown, Total: total, Truncated: offset+shown < total}
 }

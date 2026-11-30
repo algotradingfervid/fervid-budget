@@ -7,12 +7,13 @@
 // again until the wait has passed once more, even by a second server process
 // on the same database.
 //
-// The in-app reminders are written request by request. The emails and the
-// history rows are written in batches of up to reminderBatchSize claimed
-// requests, so a crash loses at most one batch, and within a batch each
-// address gets one email (R4-6): the request's own email when the address is
-// on only one, a digest listing them when it is on several. A very large pass
-// can therefore send an address one digest per batch.
+// The in-app reminders are written request by request, and their history
+// rows in batches of up to reminderBatchSize claimed requests, so a crash
+// loses at most one batch of history. The emails are queued once, at the end
+// of the pass, so each address gets one email per pass whatever its size
+// (R4-6, R5-5): the request's own email when the address is on only one, a
+// digest listing them when it is on several. Until then the pass keeps only
+// the prepared emails, not the requests.
 
 package notify
 
@@ -45,19 +46,27 @@ func (s *Service) RunReminders(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	var batch []sentReminder
+	var pass reminderPass
 	err = errors.Join(
-		s.runReminderBatch(ctx, now, th, EventReminderPending, store.ReminderPending, &batch),
-		s.runReminderBatch(ctx, now, th, EventReminderApprovalToRecord, store.ReminderApprovalToRecord, &batch),
-		s.runReminderBatch(ctx, now, th, EventReminderAccountsReview, store.ReminderAccountsReview, &batch),
-		s.runReminderBatch(ctx, now, th, EventReminderStaleReservation, store.ReminderStaleReservation, &batch),
+		s.runReminderBatch(ctx, now, th, EventReminderPending, store.ReminderPending, &pass),
+		s.runReminderBatch(ctx, now, th, EventReminderApprovalToRecord, store.ReminderApprovalToRecord, &pass),
+		s.runReminderBatch(ctx, now, th, EventReminderAccountsReview, store.ReminderAccountsReview, &pass),
+		s.runReminderBatch(ctx, now, th, EventReminderStaleReservation, store.ReminderStaleReservation, &pass),
 	)
-	return errors.Join(err, s.flushReminders(ctx, now, &batch))
+	return errors.Join(err, s.flushReminders(ctx, now, &pass), s.finishReminderMail(ctx, &pass))
+}
+
+// reminderPass is what one reminder pass holds: the batch of claimed
+// requests whose history is still to be written, and every reminder of the
+// pass whose email is still to be queued.
+type reminderPass struct {
+	batch  []sentReminder
+	mailed []sentReminder
 }
 
 // sentReminder is one claimed request whose in-app reminder was written, or
-// whose email is still to be queued, waiting for its batch to be flushed. It
-// keeps only what the flush needs, not the request.
+// whose email is still to be queued, waiting for its batch to be flushed or
+// for the pass's mail. It keeps only what those need, not the request.
 type sentReminder struct {
 	event   string
 	id      int64
@@ -66,11 +75,12 @@ type sentReminder struct {
 	told    []string
 	mail    *preparedMail // nil when the rule sends no email
 	emailed bool          // set once an email listing it is queued
+	auditID int64         // its history row, written as not emailed
 	release func() error
 }
 
 // runReminderBatch writes the in-app reminders of one kind (event) for every
-// request due for kind, and appends each to batch, flushing it
+// request due for kind, and appends each to the pass's batch, flushing it
 // (flushReminders) whenever it holds reminderBatchSize. If the event has no
 // rule row it does nothing.
 //
@@ -84,7 +94,7 @@ type sentReminder struct {
 // keeps its stamp, so it is not written again on the next hourly tick. Only a
 // request where nothing at all was written, and no email is to follow, has
 // its claim released, to be tried again next pass.
-func (s *Service) runReminderBatch(ctx context.Context, now time.Time, th store.ReminderThresholds, event string, kind store.ReminderKind, batch *[]sentReminder) error {
+func (s *Service) runReminderBatch(ctx context.Context, now time.Time, th store.ReminderThresholds, event string, kind store.ReminderKind, pass *reminderPass) error {
 	// There is deliberately no EmailEnabled short-circuit: the in-app reminder
 	// always fires, and deliver decides on its own whether an email follows.
 	if _, err := s.st.NotificationSetting(ctx, event); errors.Is(err, store.ErrNotFound) {
@@ -141,10 +151,10 @@ func (s *Service) runReminderBatch(ctx context.Context, now time.Time, th store.
 				continue
 			}
 		}
-		*batch = append(*batch, sentReminder{event: event, id: req.ID, number: req.Number, state: state,
+		pass.batch = append(pass.batch, sentReminder{event: event, id: req.ID, number: req.Number, state: state,
 			told: told, mail: mail, release: release})
-		if len(*batch) >= reminderBatchSize {
-			if err := s.flushReminders(ctx, now, batch); err != nil {
+		if len(pass.batch) >= reminderBatchSize {
+			if err := s.flushReminders(ctx, now, pass); err != nil {
 				failures = append(failures, err)
 			}
 		}
@@ -152,35 +162,62 @@ func (s *Service) runReminderBatch(ctx context.Context, now time.Time, th store.
 	return errors.Join(failures...)
 }
 
-// flushReminders queues the batch's emails (queueReminderMail), then records
-// each reminder on its request's history: who was told, or, when nobody
-// could be told, that the reminder was not delivered (ruling R1-3). A
-// reminder that reached nobody in-app and whose email could not be queued is
-// released instead, to be tried again next pass. It empties the batch, and
-// runs even when shutdown has cancelled ctx, so what was delivered in-app is
-// recorded.
-func (s *Service) flushReminders(ctx context.Context, now time.Time, batch *[]sentReminder) error {
+// flushReminders records each reminder of the pass's batch on its request's
+// history: who was told in-app, as not emailed, since its email is queued only
+// at the end of the pass, when finishReminderMail sets the flag. A reminder
+// that reached nobody in-app is recorded as not delivered until then (ruling
+// R1-3). A reminder with an email moves on to the pass's mail list. It
+// empties the batch, and runs even when shutdown has cancelled ctx, so a
+// crash loses at most one batch of history.
+func (s *Service) flushReminders(ctx context.Context, now time.Time, pass *reminderPass) error {
 	ctx = context.WithoutCancel(ctx)
-	sent := *batch
-	*batch = nil
-	failures := []error{s.queueReminderMail(ctx, sent)}
+	sent := pass.batch
+	pass.batch = nil
+	var failures []error
 	for _, r := range sent {
-		if len(r.told) == 0 && r.mail != nil && !r.emailed {
-			failures = append(failures, r.release())
+		id, err := s.st.MarkReminderSentRow(ctx, r.id, now, store.ReminderAudit{
+			Label: reminderLabel(r.event), Recipients: r.told,
+		})
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s for %s: %w", r.event, r.number, err))
 			continue
 		}
-		// The history row lets the stale-reservation screen's "a reminder
-		// went out" be checked against the history shown beneath it.
-		if err := s.st.MarkReminderSent(ctx, r.id, now, store.ReminderAudit{
-			Label: reminderLabel(r.event), Recipients: r.told, Emailed: r.emailed,
-		}); err != nil {
-			failures = append(failures, fmt.Errorf("%s for %s: %w", r.event, r.number, err))
+		if r.mail != nil {
+			r.auditID = id
+			pass.mailed = append(pass.mailed, r)
 		}
 	}
 	return errors.Join(failures...)
 }
 
-// queueReminderMail queues a batch's reminder emails so that each address
+// finishReminderMail queues the pass's emails (queueReminderMail). Then, for
+// the reminders whose email, or a digest listing them, was queued, it sets the
+// emailed flag on the history rows flushReminders wrote, in one guarded
+// update. A reminder that reached nobody in-app and whose email could not be
+// queued is released, to be tried again next pass; its row stays not emailed,
+// which is true. A pass that dies first leaves every flag false. It runs even
+// when shutdown has cancelled ctx.
+func (s *Service) finishReminderMail(ctx context.Context, pass *reminderPass) error {
+	ctx = context.WithoutCancel(ctx)
+	mailed := pass.mailed
+	pass.mailed = nil
+	failures := []error{s.queueReminderMail(ctx, mailed)}
+	var emailed []int64
+	for _, r := range mailed {
+		switch {
+		case r.emailed:
+			emailed = append(emailed, r.auditID)
+		case len(r.told) == 0:
+			failures = append(failures, r.release())
+		}
+	}
+	if err := s.st.MarkRemindersEmailed(ctx, emailed); err != nil {
+		failures = append(failures, fmt.Errorf("marking %d reminders emailed: %w", len(emailed), err))
+	}
+	return errors.Join(failures...)
+}
+
+// queueReminderMail queues a pass's reminder emails so that each address
 // gets one (R4-6). An address on one request's email keeps that email, with
 // the rule's own wording, To and Cc; an address on several gets a digest
 // listing them instead. Each reminder whose email, or a digest listing it,
@@ -308,7 +345,7 @@ func (s *Service) digestStaleReason(ctx context.Context, m *store.OutboxMail) (s
 		if err != nil {
 			return "", err
 		}
-		if current == l.State {
+		if current == storedMailState(l.Event, l.State) {
 			live = append(live, l)
 		}
 	}

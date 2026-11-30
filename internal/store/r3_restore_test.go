@@ -31,7 +31,8 @@ func r3RestoreFixture(t *testing.T) (backupPath, liveDB, liveAttachments string)
 	}
 	if _, err := db.Exec(`CREATE TABLE request_attachments (id INTEGER PRIMARY KEY, stored_path TEXT);
 		INSERT INTO request_attachments(stored_path) VALUES (?);
-		CREATE TABLE r3restore_marker (value TEXT); INSERT INTO r3restore_marker VALUES ('backup')`,
+		CREATE TABLE r3restore_marker (value TEXT); INSERT INTO r3restore_marker VALUES ('backup');
+		PRAGMA user_version = 1`, // a backup always has a schema; version 0 is refused (R5-13)
 		filepath.Join(attachments, "invoice.pdf")); err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +234,7 @@ func TestR3RestoreMarksQueuedAndSendingMailFailed(t *testing.T) {
 	if _, ok, err := s.ClaimNextMail(ctx, time.Now().Add(24*time.Hour), time.Now()); err != nil || ok {
 		t.Fatalf("a stale-claim requeue after the restore made mail sendable (%v, %v)", ok, err)
 	}
-	total, failed, err := s.FailedMail(ctx, 10)
+	total, failed, err := s.FailedMail(ctx, nil, 10)
 	if err != nil {
 		t.Fatal(err)
 	}

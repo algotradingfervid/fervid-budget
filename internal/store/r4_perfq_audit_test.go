@@ -23,7 +23,7 @@ func TestR4PerfqAuditFiltersSeekAnIndex(t *testing.T) {
 		"date range":   {AuditQuery{From: from, To: to}, "idx_audit_created (created_at>? AND created_at<?)"},
 		"entity, date": {AuditQuery{EntityType: "payment_request", From: from, To: to}, "idx_audit_entity_created (entity_type=? AND created_at>? AND created_at<?)"},
 	} {
-		cond, args := auditWhere(c.q)
+		cond, args := auditWhere(c.q, true)
 		for _, query := range []string{
 			`SELECT COUNT(*) FROM audit_log WHERE ` + cond,
 			`SELECT id FROM audit_log WHERE ` + cond + ` ORDER BY created_at DESC, id DESC LIMIT 100`,
@@ -53,8 +53,8 @@ func TestR4PerfqAuditHistoryReadsOneRecordsRows(t *testing.T) {
 	const want = "idx_audit_entity_id_created (entity_type=? AND entity_id=?)"
 	// store.Audit's query, as it builds it.
 	r4PerfqRequirePlan(t, s, "Audit", want,
-		auditSelectSQL+` WHERE entity_type=? AND entity_id=? ORDER BY created_at DESC LIMIT ?`, "payment_request", 42, 50)
-	cond, args := auditWhere(AuditQuery{EntityType: "vendor", EntityID: 7})
+		auditSelectSQL+` WHERE entity_type=? AND entity_id=? ORDER BY created_at DESC, id DESC LIMIT ?`, "payment_request", 42, 50)
+	cond, args := auditWhere(AuditQuery{EntityType: "vendor", EntityID: 7}, true)
 	r4PerfqRequirePlan(t, s, "AuditPage count", want, `SELECT COUNT(*) FROM audit_log WHERE `+cond, args...)
 	page := auditSelectSQL + ` WHERE ` + cond + ` ORDER BY created_at DESC, id DESC`
 	r4PerfqRequirePlan(t, s, "AuditPage, no window", want, page, args...)

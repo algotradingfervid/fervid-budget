@@ -5,6 +5,7 @@ import (
 	"html/template"
 
 	"fervidbudget/internal/money"
+	"fervidbudget/internal/notify"
 	"fervidbudget/internal/store"
 )
 
@@ -140,6 +141,7 @@ func templateFuncs() template.FuncMap {
 		"auditActions":  auditActions,
 		"waitingOn":     waitingOn,
 		"sentence":      sentence,
+		"notifAudience": notify.AudienceText,
 		// The requests list's pager arithmetic. `sub` is already taken by the money
 		// subtraction the settlement screens use, and an offset can never go
 		// negative, so these two are their own pair.

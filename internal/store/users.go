@@ -39,12 +39,12 @@ func (s *Store) CreateManagedUser(ctx context.Context, actor User, email, name, 
 
 // createUserWithRoles inserts the user and their roles in one transaction.
 // An actor with id 0 means an internal caller (seeding, tests): no delegation
-// check, no audit row, and role decides users.role. Otherwise users.role
-// follows the granted roles and the creation is audited in the same
-// transaction.
+// check, no duplicate-name check, no audit row, and role decides users.role.
+// Otherwise users.role follows the granted roles, a name another user has is
+// refused (R5-11), and the creation is audited in the same transaction.
 func (s *Store) createUserWithRoles(ctx context.Context, actor User, email, name, hash, role string, active bool, roleIDs []int64) (int64, error) {
 	email = strings.ToLower(CleanToken(email))
-	name = strings.TrimSpace(name)
+	name = CleanLine(name)
 	if err := validateUserFields(email, name, role); err != nil {
 		return 0, err
 	}
@@ -63,6 +63,9 @@ func (s *Store) createUserWithRoles(ctx context.Context, actor User, email, name
 	}
 	if actor.ID != 0 {
 		if role, err = legacyRoleTx(ctx, tx, roleIDs); err != nil {
+			return 0, err
+		}
+		if err := requireUserNameFreeTx(ctx, tx, 0, name); err != nil {
 			return 0, err
 		}
 	}
@@ -244,7 +247,7 @@ func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
 // SaveUser: UpdateUser checks the last-active-administrator rule outside its
 // transaction, so two concurrent calls could both pass it.
 func (s *Store) UpdateUser(ctx context.Context, id int64, name, role string, active bool, passwordHash string) error {
-	name = strings.TrimSpace(name)
+	name = CleanLine(name)
 	if err := validateUserFields("placeholder@example.invalid", name, role); err != nil {
 		return err
 	}
@@ -315,7 +318,7 @@ func (s *Store) SaveUser(ctx context.Context, actor User, in UserSaveInput) erro
 // saveUserTx is SaveUser inside tx. UserChangeStrands runs it too, in a
 // transaction it rolls back.
 func saveUserTx(ctx context.Context, tx *sql.Tx, actor User, in UserSaveInput) error {
-	name := strings.TrimSpace(in.Name)
+	name := CleanLine(in.Name)
 	if err := validateUserFields("placeholder@example.invalid", name, in.Role); err != nil {
 		return err
 	}
@@ -357,6 +360,13 @@ func saveUserTx(ctx context.Context, tx *sql.Tx, actor User, in UserSaveInput) e
 		return err
 	}
 	slices.Sort(currentRoleIDs)
+	// A rename may not take another user's name (R5-11); each of a stored pair
+	// of twins can still be saved under the name it has.
+	if NameKey(name) != NameKey(currentName) {
+		if err := requireUserNameFreeTx(ctx, tx, in.ID, name); err != nil {
+			return err
+		}
+	}
 	var approver any
 	// A leaver raises nothing more, so deactivating them neither asks for a
 	// usable default approver nor changes the stored one, whatever was posted
@@ -371,6 +381,11 @@ func saveUserTx(ctx context.Context, tx *sql.Tx, actor User, in UserSaveInput) e
 	}
 	if in.DefaultApproverID != 0 {
 		approver = in.DefaultApproverID
+	}
+	// A save that changes nothing writes nothing, audit row included (R5-11).
+	if name == currentName && in.Role == currentRole && in.Active == (currentActive == 1) && in.PasswordHash == "" &&
+		in.DefaultApproverID == currentApprover && slices.Equal(slices.Sorted(slices.Values(roleIDs)), currentRoleIDs) {
+		return nil
 	}
 
 	// An empty PasswordHash keeps the current password.
@@ -460,6 +475,25 @@ func scanUser(scanner rowScanner) (User, error) {
 	return u, err
 }
 
+// requireUserNameFreeTx refuses name when a user other than id has the same
+// NameKey (R5-11): the approver pickers show names alone, so two people with
+// one name could not be told apart there. When every twin is deactivated the
+// refusal says so, since the admin may mean to reactivate that person.
+func requireUserNameFreeTx(ctx context.Context, tx *sql.Tx, id int64, name string) error {
+	activeTwin, err := nameTakenTx(ctx, tx, name, `SELECT name FROM users WHERE id<>? AND active=1`, id)
+	if err != nil {
+		return err
+	}
+	if activeTwin {
+		return fmt.Errorf("%w: another user already has this name. Add an initial or a surname, so the two can be told apart wherever an approver is chosen", ErrValidation)
+	}
+	inactiveTwin, err := nameTakenTx(ctx, tx, name, `SELECT name FROM users WHERE id<>? AND active<>1`, id)
+	if err != nil || !inactiveTwin {
+		return err
+	}
+	return fmt.Errorf("%w: a deactivated user already has this name. Reactivate them, or add an initial or a surname to tell them apart", ErrValidation)
+}
+
 // validateUserFields checks the email, name and users.role value ("" means
 // the default). The email must be one bare address (R3-15), as a vendor's
 // is: the mailer drops anything else without a word. A name of invisible
@@ -522,33 +556,34 @@ type UserListOptions struct {
 }
 
 // ListUsersPage returns one page of the users opt matches, ordered by name,
-// and how many users match in all, counted over the whole filter (PERF-08).
-func (s *Store) ListUsersPage(ctx context.Context, opt UserListOptions) ([]User, int, error) {
+// how many users match in all, counted over the whole filter (PERF-08), and
+// the offset the page starts at: the last page's when opt.Offset is past the
+// end (R5-7).
+func (s *Store) ListUsersPage(ctx context.Context, opt UserListOptions) (users []User, total, offset int, err error) {
 	where, args := ``, []any{}
 	if q := escapeLike(opt.Query); q != "" {
 		where = ` WHERE name LIKE ? ESCAPE '\' OR email LIKE ? ESCAPE '\'`
 		args = append(args, "%"+q+"%", "%"+q+"%")
 	}
-	var total int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`+where, args...).Scan(&total); err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	if opt.Limit <= 0 {
 		opt.Limit = 100
 	}
+	offset = PageOffset(opt.Offset, total, opt.Limit)
 	rows, err := s.db.QueryContext(ctx, `SELECT id,email,name,password_hash,role,active,created_at,updated_at,default_approver_id,session_version
-		FROM users`+where+` ORDER BY name, id LIMIT ? OFFSET ?`, append(args, opt.Limit, max(opt.Offset, 0))...)
+		FROM users`+where+` ORDER BY name, id LIMIT ? OFFSET ?`, append(args, opt.Limit, offset)...)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	defer rows.Close()
-	var out []User
 	for rows.Next() {
 		u, err := scanUser(rows)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, 0, err
 		}
-		out = append(out, u)
+		users = append(users, u)
 	}
-	return out, total, rows.Err()
+	return users, total, offset, rows.Err()
 }

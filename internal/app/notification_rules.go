@@ -52,7 +52,7 @@ func (a *App) renderAdminNotificationsPage(w http.ResponseWriter, r *http.Reques
 		a.respondStoreError(w, r, err)
 		return
 	}
-	if pd.FailedMailCount, pd.FailedMail, err = a.st.FailedMail(r.Context(), failedMailShown); err != nil {
+	if pd.FailedMailCount, pd.FailedMail, err = a.st.FailedMail(r.Context(), a.auditReader(auth.CurrentUser(r)), failedMailShown); err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}

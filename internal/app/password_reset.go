@@ -9,7 +9,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -99,7 +101,11 @@ func (a *App) passwordResetRequest(w http.ResponseWriter, r *http.Request) {
 	// reverse proxy the connection address is the proxy's, which would put
 	// every visitor in one shared bucket.
 	host := limitBucket(a.clientIP(r))
-	allowed, err := a.st.AllowPasswordReset(r.Context(), []string{resetHash("email:" + email), resetHash("ip:" + host)}, time.Now())
+	account, err := a.resetThrottleKey(r.Context(), email)
+	allowed := false
+	if err == nil {
+		allowed, err = a.st.AllowPasswordReset(r.Context(), []string{resetHash(account), resetHash("ip:" + host)}, time.Now())
+	}
 	if err != nil {
 		a.log.ErrorContext(r.Context(), "password reset throttle unavailable", "error", err)
 	}
@@ -109,6 +115,22 @@ func (a *App) passwordResetRequest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.render(w, r, "login_help", data)
+}
+
+// resetThrottleKey is the key the per-address reset limit counts email
+// against (ruling R5-4): the account it finds, by the same lookup
+// sendResetLink uses (store.UserByEmail), or else the cleaned address. An
+// address with invisible characters added finds the same account, so it
+// shares that account's allowance (QUA-03).
+func (a *App) resetThrottleKey(ctx context.Context, email string) (string, error) {
+	u, err := a.st.UserByEmail(ctx, email)
+	switch {
+	case err == nil:
+		return "user:" + strconv.FormatInt(u.ID, 10), nil
+	case errors.Is(err, store.ErrNotFound):
+		return "email:" + strings.ToLower(store.CleanToken(email)), nil
+	}
+	return "", err
 }
 
 // sendResetLink queues an email with a fresh one-time reset link to the
@@ -130,7 +152,7 @@ func (a *App) sendResetLink(ctx context.Context, email string) error {
 		return err
 	}
 	cfg, _ := a.st.GetMailSettings(ctx)
-	return a.notify.QueueResetMail(ctx, resetHash(raw), notify.Message{From: cfg.SMTPFromAddr, To: []string{u.Email}, Subject: "Reset your Fervid Budget password", Body: "Use this one-time link within 30 minutes to set a new password:\n\n" + a.resetBase(cfg) + "/login/reset?token=" + raw + "\n\nIf you did not request this, ignore this email. Never share this link or your password."})
+	return a.notify.QueueResetMail(ctx, resetHash(raw), notify.Message{From: notify.FromHeader(cfg), To: []string{u.Email}, Subject: "Reset your Fervid Budget password", Body: "Use this one-time link within 30 minutes to set a new password:\n\n" + a.resetBase(cfg) + "/login/reset?token=" + raw + "\n\nIf you did not request this, ignore this email. Never share this link or your password."})
 }
 
 // passwordResetForm shows the "choose a new password" form for the token in

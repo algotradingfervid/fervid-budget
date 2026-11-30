@@ -136,7 +136,7 @@
                processing_by survives settlement, and a paid request's payment
                form would answer a conflict, so a paid row links to the request. */}}
           {{else if and .ProcessingBy (eq (deref .ProcessingBy) $.User.ID) (eq .Status "processing")}}<a class="btn small" href="{{if stale .ProcessingAt $.Linkable.Reminders}}/requests/{{.ID}}/reservation/stale{{else}}/payments/new?request={{.ID}}{{end}}">Resume</a>
-          {{else if and (eq .Status "processing") .ProcessingBy ($.Perms.Can "reservation" "reassign")}}<a class="btn small outline" href="/requests/{{.ID}}/reservation">Reassign</a>
+          {{else if and (eq .Status "processing") .ProcessingBy ($.Perms.Can "reservation" "reassign") (not (.RaisedOrApprovedBy $.User.ID))}}<a class="btn small outline" href="/requests/{{.ID}}/reservation">Reassign</a>
           {{else}}<a class="btn small outline" href="/requests/{{.ID}}">View</a>{{end}}
         </td>
       </tr>

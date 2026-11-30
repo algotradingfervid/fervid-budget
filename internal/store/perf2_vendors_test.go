@@ -50,7 +50,8 @@ func TestPerf2VendorListPageTotalsTheWholeFilter(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := max(0, min(2, 3-offset)); len(rows) != want {
+		// Offset 5 is past the end, so it shows the last page, offset 2 (ruling R5-7).
+		if want := map[int]int{0: 2, 2: 1, 5: 1}[offset]; len(rows) != want {
 			t.Fatalf("offset %d: %d rows, want %d", offset, len(rows), want)
 		}
 		if totals.Count != 3 || totals.OpenRequests != 3 || totals.PaidThisYear != 6000 || !totals.PaidVisible || !totals.RequestsVisible {

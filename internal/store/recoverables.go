@@ -221,7 +221,7 @@ func listRecoverableCategories(ctx context.Context, q querier, activeOnly bool) 
 // returns its id. A new category's code is derived from its name; an existing
 // category keeps its code, because requests resolve their rules by it.
 func (s *Store) UpsertRecoverableCategory(ctx context.Context, actor User, id int64, name string, requiresProject, requiresCounterparty, active bool, sortOrder int) (int64, error) {
-	name = strings.TrimSpace(name)
+	name = CleanLine(name)
 	if err := checkName("recoverable category", name); err != nil {
 		return 0, err
 	}
@@ -249,6 +249,13 @@ func (s *Store) UpsertRecoverableCategory(ctx context.Context, actor User, id in
 	}
 	if taken {
 		return 0, fmt.Errorf("%w: a recoverable category named %s already exists", ErrDuplicate, name)
+	}
+	after := recoverableCategoryAudit(name, requiresProject, requiresCounterparty, active, sortOrder)
+	// A save that changes nothing writes nothing (R5-11).
+	if id != 0 {
+		if same, err := sameAudit(before, after); err != nil || same {
+			return id, err
+		}
 	}
 	var savedID int64
 	action := "update"
@@ -280,7 +287,7 @@ func (s *Store) UpsertRecoverableCategory(ctx context.Context, actor User, id in
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name, Action: action,
 		EntityType: "recoverable_category", EntityID: &savedID, Summary: "Saved recoverable category " + name,
-		Before: before, After: recoverableCategoryAudit(name, requiresProject, requiresCounterparty, active, sortOrder)}); err != nil {
+		Before: before, After: after}); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -580,7 +587,8 @@ func recoverableRowsQuery(opts RecoverableReportOptions, totals bool) (string, [
 // RecoverableReportPage is one page of RecoverableReport (opts.Limit rows from
 // opts.Offset) with the count and outstanding total of every row the filter
 // matches. The count and total come with the rows (see recoverableReportQuery);
-// only a page past the end, which has no row to carry them, counts on its own.
+// only a page past the end, which has no row to carry them, counts on its own,
+// and then the last page is read instead.
 func (s *Store) RecoverableReportPage(ctx context.Context, opts RecoverableReportOptions) (RecoverablePage, error) {
 	opts.Offset = max(opts.Offset, 0)
 	page := RecoverablePage{Offset: opts.Offset, Limit: opts.Limit}
@@ -593,6 +601,11 @@ func (s *Store) RecoverableReportPage(ctx context.Context, opts RecoverableRepor
 		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(`+recoverableAmount+`),0)`+from, args...).
 			Scan(&page.Total, &page.Outstanding); err != nil {
 			return RecoverablePage{}, err
+		}
+		// Past the end: read the last page instead (R5-7).
+		if last := PageOffset(opts.Offset, page.Total, opts.Limit); last < opts.Offset {
+			opts.Offset = last
+			return s.RecoverableReportPage(ctx, opts)
 		}
 	}
 	page.Truncated = opts.Offset+len(page.Rows) < page.Total

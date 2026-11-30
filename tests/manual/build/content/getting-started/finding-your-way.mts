@@ -50,9 +50,9 @@ export default page({
       ['Entry', 'What its number counts'],
       [
         ['Notifications', 'Notifications you have not opened yet'],
-        ['Approvals', 'Requests waiting on a decision from you: requests awaiting your approval and, if your roles let you decide shortfalls, partial payments sent back to you for review'],
-        ['Accounts queue', 'Approved requests nobody has claimed and that are not on hold'],
-        ['Payments ledger', 'Recorded payments with no document attached to them'],
+        ['Approvals', 'Everything the Approvals screen says is waiting on you: requests to approve (with verbal approvals you still have to record), cancellations to decide and partial payments to review'],
+        ['Accounts review', 'Requests waiting for the Accounts Manager: those in Accounts review, and urgent ones whose approver gave a verbal approval'],
+        ['Accounts queue', 'Approved requests nobody has claimed and that are not on hold, plus the requests you hold and must pay (taken by you or assigned to you)'],
         ['Monthly plans', 'Budget months that are still open'],
       ],
     ),

@@ -127,7 +127,8 @@ func TestR1QueueAmountCaptionUsesTheSubLineClass(t *testing.T) {
 func TestR1QueueSignInKeepsBadgeMemoAndOwnWriteRefreshesIt(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Memo")
-	held := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 5000)
+	// Raised and approved by others, so the admin may hold it (ruling R5-1).
+	held := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 5000)
 	openMonth := func(month string) {
 		t.Helper()
 		if err := s.st.SetBudget(s.ctx, admin, headID, month, 50000); err != nil {

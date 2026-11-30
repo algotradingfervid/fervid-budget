@@ -102,8 +102,10 @@ type PageData struct {
 	ResetToken           string
 	VendorTab            string
 	VendorModeOptions    []string
-	VendorFieldErrors    map[string]string // form field name → message
-	VendorUnknownMode    string            // the vendor's stored mode when it is not a known mode
+	VendorFieldErrors    map[string]string  // form field name → message
+	VendorUnknownMode    string             // the vendor's stored mode when it is not a known mode
+	VendorTDSOptions     []store.TDSSection // the TDS sections the vendor form offers
+	VendorUnknownTDS     string             // the vendor's stored TDS section when it is not offered
 	From                 string
 	To                   string
 	Mode                 string
@@ -126,6 +128,7 @@ type PageData struct {
 	BudgetErrors         map[int64]string
 	BudgetSaved          int
 	BudgetSaveFailed     bool
+	BudgetReleasable     bool // a future month: a retired head's budget may be released to ₹0
 	ReportProjectID      int64
 	ReportHeadID         int64
 	ReportBack           string
@@ -306,6 +309,7 @@ type PageData struct {
 	RecoveryEvents       []store.RecoveryEvent
 	RecoveryInput        store.RecoveryInput
 	CanRecordRecovery    bool
+	CanAdjustRecovery    bool
 	RecoveryError        string
 	Recoverable          store.RecoverableRow
 	RecPayment           store.Payment

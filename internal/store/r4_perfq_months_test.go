@@ -10,7 +10,7 @@ func r4PerfqMonthStatuses(t *testing.T, s *Store) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for offset := 0; ; offset += MonthPlanPageSize {
-		plans, total, err := s.ListMonthPlans(t.Context(), offset)
+		plans, total, _, err := s.ListMonthPlans(t.Context(), offset)
 		if err != nil {
 			t.Fatal(err)
 		}
