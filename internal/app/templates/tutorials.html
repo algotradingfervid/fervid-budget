@@ -36,7 +36,7 @@
     <div class="tut-player-grid">
       <video controls preload="none" playsinline{{with .Poster}} poster="{{.}}"{{end}}>
         <source src="{{.Video}}" type="video/mp4">
-        {{with .Captions}}<track kind="captions" label="English" srclang="en" src="{{.}}" default>{{end}}
+        {{with .Captions}}<track kind="captions" label="English" srclang="en" src="{{.}}">{{end}}
         Your browser can't play this video. <a href="{{.Video}}">Open the video file</a>.
       </video>
       {{if .Chapters}}<nav class="tut-chapters" aria-label="Chapters of video {{.N}}">
