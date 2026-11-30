@@ -1,0 +1,88 @@
+# Video 36 — Audit log and backups
+
+Series: *Using DOSA day to day* (shown as video 16 of 16, the last) · Spec: `tests/tutorials/36-audit-log-and-backups.spec.ts`
+Output: `output/tutorials/videos/36-audit-log-and-backups.*` · Port 4246 · Target length: 4–6 minutes · No `next`:
+the closing card says the series is complete.
+
+For administrators. Setup video 8 showed the audit log (one Payment Request filter) and Create Backup briefly; this
+goes deeper: the filters (Entity, Action, Actor, From/To, Reset), Before / after, a record's own history (vendor
+History tab, a request's History and conversation), who can see what, the nightly backup and retention, Readiness,
+no download, and how a restore is done by whoever runs the server.
+
+**Starting state** (`companyFor36` in `state-36.ts`, on top of `companyAfter(page, 8)` = the company as video 7
+left it), all through the app's forms:
+- Priya changes Sahyadri Earthmovers' bank details (new account at Axis Bank, `newBank36`).
+- Priya raises this month's Pune Metro / Equipment hire budget from ₹6,00,000 to ₹7,50,000 (`budgetChange36`).
+- The first request (`story.firstRequest`) runs as in video 8: Vikram raises it, Anita approves it, Meera reserves
+  and pays it today (NEFT, fully settled).
+- Last night's automatic backup: the app's own `--backup` command (what the nightly job runs) makes one, then the
+  folder and its manifest are stamped 02:00 (the default `FERVID_BACKUP_HOUR`), today or, before 2 a.m.,
+  yesterday. `serve.sh` sets the nightly hour to 23 so none appears mid-recording; this is the only file-level step.
+
+**Ending state:** one more backup, made on camera. Nothing later depends on it (last video).
+
+On camera as Priya: she is signed in under the Step 2 card (a typed sign-in made the first cut too long). Filesystem paths, `fervid.db` and `FERVID_*` names on the Backups screen
+are blurred on every load (`blurServerDetails`, the approach of video 8: every `code` and `pre` in `main` on
+/backups, and any audit table cell naming a folder).
+
+## Scenes and narration
+
+Title card: intro — "Welcome to the last video in this series. It is for administrators." / "You will use the
+audit log to find who changed something, and when, and then look after your backups."
+
+1. **Two questions only you can answer** (card: *Who changed this, and when?* / *Can we get our records back?*,
+   lit in turn) → "Both are answered in the Admin part of the menu, so here we are signed in as Priya Sharma,
+   the administrator." 
+2. **The audit log** — (signed in under the card) scroll the menu to Admin, select *Audit log*; ring the column headings (When, Actor, Entity, Action,
+   Summary); "no screen to change or delete it"; ring the *Logged in* rows: sign-ins are recorded too, so filters matter.
+3. **Find a change with the filters** — Entity *Vendor*, Action *Updated*, *Filter* → one row "Updated vendor
+   Sahyadri Earthmovers" by Priya. Open *Before / after*; ring the two `"bank_changed"` lines (false → true).
+   Account numbers are never copied into the log. Then Entity *Budget* (Action still *Updated*), *Filter* → one row,
+   summary "Pune Metro Package 4 / Equipment hire …: ₹6,00,000.00 → ₹7,50,000.00". Then *Reset*, Actor "Meera",
+   *Filter* → her four rows: Logged in, Reserved, Created (payment), Settled. From and To mentioned.
+4. **A record's own history** — Sahyadri's vendor record → *History* tab → *Details*: "Payment details changed. Bank
+   and UPI values are kept out of the audit log." Then *All requests* → the request → *History and conversation*.
+5. **Who can see what** (card, three items): only Admin by default; *Audit · view* can be given to another role on Roles; such a
+   reader sees request/payment rows only for records they can open; a request's history is open to everyone who
+   can see the request.
+6. **Backups** — the 02:00 automatic row; full copy of everything incl. attachments; nightly; kept 30 days daily plus
+   one a month for 12 months (defaults). *Create Backup* → new row at top; *Readiness* "Files present ·
+   not restore-tested"; no download button: kept on the server, the screen names the operator; ask them to copy it
+   elsewhere every week.
+7. **How a restore works** — not a button; open *Operator restore command* (blurred) — for whoever runs the server,
+   DOSA stopped; then *Restore safely with your operator* steps: agree the backup (later work is lost), test on a
+   separate copy, stop DOSA and keep a rollback copy, run it, restart and check totals, requests and documents.
+
+Recap card (no next): four ticks; "That completes the series: Using DOSA day to day." Outro: "You can now answer who
+changed what, and when, and you know your records are safe, and how to get them back." / "That completes the
+series on using DOSA day to day. Thank you for watching."
+
+## Facts checked in the running app (port 4246, after `companyFor36`) and code
+
+- Menu: **Admin** group holds **Audit log** (`/audit`) and **Backups** (`/backups`) (`nav.go`). Out of the box only
+  the Admin role has `audit:view`, `backup:view`, `backup:create` (checked in the roles tables of a fresh database);
+  Roles lists them as *Audit · view*, *Backup · view*, *Backup · create*.
+- **Audit Log** (eyebrow *Evidence*, sub "Review who changed financial records, when, and why."): filters **Entity**
+  (All, Payment Request, Payment, Budget, … Vendor …, Backup), **Action** (All, Created, Updated, …, Logged in…),
+  **Actor** (placeholder *Name*; substring, case-insensitive), **From**, **To**, **Filter**, **Reset**. Columns
+  When, Actor, Entity, Action, Summary; newest first; 100 a page with Newer/Older links. Only `GET /audit` exists:
+  no edit or delete route. Sign-ins are written as *Logged in*.
+- **Before / after** is a `<details>` with the stored JSON. A vendor row stores no bank values, only
+  `"bank_changed": true/false` (`vendorAuditChanges` in `audit_text.go`). Budget update summary:
+  "Pune Metro Package 4 / Equipment hire 2026-12: ₹6,00,000.00 → ₹7,50,000.00".
+- Restricted readers (`auditReader`, `store.AuditReader`): rows about requests and payments are hidden unless the
+  reader can open them; every other row is shown.
+- Vendor tabs **Record / Requests / Payments / History** (History needs `audit:view`); History columns When, By,
+  Change, with *Details*. Request page: **History and conversation**, "Everyone who can see this request sees this
+  whole stream".
+- **Backups** (eyebrow *Operations*): **Create Backup**; "Stored on the application server: <path>. Operator: Priya
+  Sharma · email"; columns Created, Backup folder, Readiness, Recovery; Readiness **Files present · not
+  restore-tested**; Recovery **Operator restore command** (details: "Run on the server as the account the
+  application runs as, with the application stopped; the restore refuses to start while the database is in use.");
+  section **Restore safely with your operator** with six steps. No download route exists (`routes.go`: only
+  `GET /backups`, `POST /backups`).
+- Nightly backup: `store.DailyBackup`, once a day after `FERVID_BACKUP_HOUR` (default 2); retention
+  `FERVID_BACKUP_KEEP_DAYS` 30, `FERVID_BACKUP_KEEP_MONTHS` 12 (`config.go`, `PruneBackups`). A manual backup also
+  prunes and is audited.
+- Restore is `server --restore <folder>` (`cmd/server/main.go`), run by the operator with the app stopped; nothing
+  in the web app restores. The recording never restores.
