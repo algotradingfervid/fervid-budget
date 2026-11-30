@@ -87,7 +87,7 @@ defineTutorial({
       title: 'Four roles, in plain words',
       before: (t) => t.overlay({ panel: rolesCard() }, 0, true),
       steps: [
-        say('What a person may do in Fervid Budget comes from their roles. Four are built in.'),
+        say('What a person may do in DOSA comes from their roles. Four are built in.'),
         act((t) => t.showPanel(rolesCard(0))),
         say('A Requester raises requests: asks for money, with the reason and the bill.'),
         act((t) => t.showPanel(rolesCard(1))),
@@ -257,8 +257,8 @@ defineTutorial({
         say(
           'You never delete a person. You untick Active, and select Save user.',
           'They can no longer sign in, but every request they raised, approved or paid keeps their name.',
-          'If requests are waiting for their decision, the app lists them first, so you can pass them to someone else.',
-          'Then give anyone who reported to them a new default approver.'
+          'If requests are waiting for their decision, or people have them as their default approver, the app lists them first, before anything is saved.',
+          'Then pass those requests to someone else, and give those people a new default approver.'
         ),
         act(async (t) => {
           const cancel = openSheet(t).getByRole('link', { name: 'Cancel' });

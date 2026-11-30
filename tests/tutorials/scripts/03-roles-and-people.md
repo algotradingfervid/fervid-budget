@@ -1,6 +1,6 @@
 # Video 3 — Roles and people
 
-Series: *Setting up Fervid Budget for a new company* · Spec: `tests/tutorials/03-roles-and-people.spec.ts`
+Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/03-roles-and-people.spec.ts`
 Output: `output/tutorials/videos/03-roles-and-people.*` · Target length: 5–6 minutes · Port 4223
 
 **Starting state** (`companyAfter(page, 2)`): Priya Sharma alone (password `Priya#Sunrise2026`); the
@@ -16,7 +16,7 @@ On camera: Rajesh and Anita are added through **＋ Add user**. Farhan, Vikram, 
 are added off camera under the Step 4 transition card ("add the rest the same way"), through the same
 form post `afterVideo3` uses, in story order. All four default approvers are set on camera.
 
-Facts checked against the running app (port 4222/4223) and the manual:
+Facts checked against the running app (port 4223, 2026-11-30, DOSA build) and the manual:
 - Users screen: heading *Users*, sub-line *A person can hold several roles at once.*, button **＋ Add user**;
   columns Name, Email, Roles, Default approver, Status, Edit. The *Add user* panel: Email, Name, Roles
   (a tick box per role with its description), Password, Active, **Add User**. It has no default-approver
@@ -34,8 +34,16 @@ Facts checked against the running app (port 4222/4223) and the manual:
   the Edit panel). With approver choice off (video 2), a requester with no default approver cannot
   submit (manual, *People and accounts*).
 - Deactivating: untick *Active*, **Save user**. Accounts are never deleted; history keeps the name.
-  If requests are waiting on that person, a confirmation page lists them first. Shown only up to the
-  tick box, then **Cancel**: nobody is deactivated.
+  If requests are waiting on that person, or other people have them as default approver, a
+  confirmation page (*Deactivate <name>?*, *Nothing has been saved yet.*) lists them first, with
+  **Deactivate anyway** and **Cancel** (checked on 2026-11-30 by deactivating Anita off camera: it
+  listed Vikram under *Default approver for*). Shown only up to the tick box, then **Cancel**:
+  nobody is deactivated.
+- Edit now opens the sheet by loading `/users?edit=<id>` (a page load, the sheet open on load);
+  its Cancel is a link back to Users. The Edit sheet also has *Reset password*. The approver list
+  for Anita offered None, Farhan Qureshi, Priya Sharma, Rajesh Iyer.
+- The Users screen lists roles in the order Accounts, Admin, Manager, Requester, Accounts Manager
+  (so Anita shows *Manager Requester*), and an empty default approver as —.
 - Passwords: at least 12 characters with a letter and a number.
 
 ---
@@ -52,7 +60,7 @@ Choose who approves whom, and know what to do when someone leaves
 
 Card: the roles, one lit at a time.
 
-> What a person may do in Fervid Budget comes from their roles. Four are built in.
+> What a person may do in DOSA comes from their roles. Four are built in.
 
 *Light Requester.*
 > A Requester raises requests: asks for money, with the reason and the bill.
@@ -155,8 +163,8 @@ Under the transition (off camera): add Farhan, Vikram, Kavya, Meera and Suresh; 
 *Click Edit on Kavya's row; ring Active.*
 > You never delete a person. You untick Active, and select Save user.
 > They can no longer sign in, but every request they raised, approved or paid keeps their name.
-> If requests are waiting for their decision, the app lists them first, so you can pass them to someone else.
-> Then give anyone who reported to them a new default approver.
+> If requests are waiting for their decision, or people have them as their default approver, the app lists them first, before anything is saved.
+> Then pass those requests to someone else, and give those people a new default approver.
 
 *Ring Cancel.*
 > Nobody is leaving Sunrise today, so select Cancel.
