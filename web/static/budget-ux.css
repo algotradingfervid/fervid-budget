@@ -64,18 +64,19 @@
    the pill wherever a wrapped head name made the row taller. */
 .matrix.grid td.due { display: table-cell; }
 .matrix.grid td.due small { display: block; margin-top: 2px; }
-/* Due, Remaining %, Used and Status take a share of the table, never less
-   than their widest possible content, so collapsing a project (which hides
-   rows) does not move them; the amount columns take what is left and grow to
-   fit their amounts. A Due or Status pill keeps one line while its column is
-   wide enough and otherwise wraps inside its own border: a Due pill is at
-   least 100px, so it wraps onto two lines at most before the card scrolls.
-   Amounts and headings never wrap. Narrower gutters and a shorter Used bar
-   let all ten columns fit beside the sidebar on a 1280px desktop. */
-.matrix.grid thead th:nth-child(3) { width: 11%; min-width: 112px; }
-.matrix.grid thead th:nth-child(7) { width: 8%; }
-.matrix.grid thead th:nth-child(8) { width: 10%; min-width: 102px; }
-.matrix.grid thead th:nth-child(9) { width: 13%; min-width: 114px; }
+/* Due, Used and Status take a share of the table, never less than their
+   widest possible content, so collapsing a project (which hides rows) does
+   not move them; the amount columns take what is left and grow to fit their
+   amounts. A Due or Status pill keeps one line while its column is wide
+   enough ("No planned spend" and "Payment recorded" do at 1440px) and
+   otherwise wraps inside its own border: a Due pill is at least 100px, so it
+   wraps onto two lines at most before the card scrolls. Amounts and headings
+   never wrap. Narrower gutters and a shorter Used bar let all nine columns
+   fit beside the sidebar on a 1280px desktop with lakh-scale amounts; crore
+   amounts widen the amount columns and may scroll the card slightly there. */
+.matrix.grid thead th:nth-child(3) { width: 14.5%; min-width: 112px; }
+.matrix.grid thead th:nth-child(7) { width: 10%; min-width: 102px; }
+.matrix.grid thead th:nth-child(8) { width: 17.5%; min-width: 114px; }
 .matrix.grid .duepill, .matrix.grid td .pill { white-space: normal; text-align: center; }
 .matrix.grid .duepill { display: inline-block; min-width: 100px; padding-left: 5px; padding-right: 5px; }
 .matrix.grid th, .matrix.grid td, .matrix.grid tr.total td { padding-left: 6px; padding-right: 6px; }

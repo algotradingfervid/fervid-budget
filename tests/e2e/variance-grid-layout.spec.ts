@@ -43,6 +43,10 @@ test('variance grid fits a desktop without sideways scroll and keeps Due pills i
   for (const width of [1440, 1280]) {
     await adminPage.setViewportSize({ width, height: 1000 });
     await adminPage.goto(`/grid?month=${thisMonth()}&q=${encodeURIComponent(runId)}`);
+    // Remaining % was dropped: Remaining ₹ and the Used bar already say it.
+    const headers = (await adminPage.locator('table.matrix.grid thead th').allTextContents()).map(h => h.trim());
+    expect(headers, `${width}px grid still has a Remaining % column`).not.toContain('Remaining %');
+    expect(headers).toEqual(['Project', 'Head', 'Due', 'Budget', 'Actual', 'Remaining ₹', 'Used', 'Status', 'Action']);
     const rowFor = (head: string) => adminPage.locator('table.matrix.grid tr.head', { has: adminPage.locator('.hname', { hasText: head }) });
     await expect(rowFor(paid).locator('.duepill')).toHaveText('Payment recorded');
     await expect(rowFor(unplanned).locator('.duepill')).toHaveText('No planned spend');

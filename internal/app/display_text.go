@@ -99,17 +99,6 @@ func usedText(budget, actual int64) string {
 	return fmt.Sprintf("%.0f%%", pct)
 }
 
-// remainingText is what is left of the budget as a whole percentage (negative
-// when overspent), or "N/A" without a budget.
-func remainingText(budget, actual int64) string {
-	if budget <= 0 {
-		return "N/A"
-	}
-	remaining := budget - actual
-	pct := (float64(remaining) / float64(budget)) * 100
-	return fmt.Sprintf("%.0f%%", pct)
-}
-
 // barClasses is the CSS class of a budget bar for each grid status.
 var barClasses = map[string]string{
 	"over":       "is-over",
