@@ -17,6 +17,9 @@ type fakeMailer struct {
 	err  error
 }
 
+// SetUp is true: this fake stands in for a mail server that is set up.
+func (*fakeMailer) SetUp(store.MailSettings) bool { return true }
+
 func (f *fakeMailer) Send(_ context.Context, m Message) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

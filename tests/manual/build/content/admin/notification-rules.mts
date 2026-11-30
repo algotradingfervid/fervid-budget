@@ -26,6 +26,17 @@ export default page({
     prose(`Nothing is emailed anywhere until the product knows about a mail server. The **Email
        delivery** block at the top is where you tell it.`),
 
+    note(`Email is set up only when an SMTP host is saved here **and** that host is on the server's
+       \`FERVID_SMTP_ALLOWED_HOSTS\` list, which is empty unless whoever runs the server fills it in.
+       Until then the top of **Email delivery** says "Email is off: no mail server is set up, so
+       notifications are shown in the app only.", or, when a saved host is not on the list, names that
+       host and says it is not in \`FERVID_SMTP_ALLOWED_HOSTS\`. The failed-email list says "Email is
+       off, so these can't be retried; dismiss them, or set up a mail server first." While email is off the product queues no email at
+       all: every event and reminder is shown in the app only, the per-event **Email** switches have no
+       effect, **Sign-in help** offers no reset link, and emails that failed earlier can be dismissed
+       but not retried. Nothing piles up to fail, and nothing is
+       held back to go out later: once email is set up, it starts with the next event.`, `Email is off until it is set up`),
+
     note(`Only the built-in **Admin** can change the email delivery settings: the SMTP server, sender,
        base URL and management copy list. Anyone else who can edit notification rules sees these
        fields read-only, with no **Save email settings** button, and a save is refused with "Only the
@@ -168,7 +179,7 @@ export default page({
 
     faq([
       { q: `Can I turn off in-app notifications for an event?`, a: `No. The In-app column is a fixed \`On\` pill rather than a switch. Email is the only per-event delivery choice.` },
-      { q: `Nothing is arriving by email.`, a: `Check three things in order: the mail server settings save, the **Send a test email** result, and whether the event itself has **Email** switched on.` },
+      { q: `Nothing is arriving by email.`, a: `First look for "Email is off" at the top of **Email delivery**: while it shows, no email is sent by design. Otherwise check three things in order: the mail server settings save, the **Send a test email** result, and whether the event itself has **Email** switched on.` },
       { q: `The test email failed and the message does not say why.`, a: `The screen only reports that the send failed. The mail server's actual error is written to the server log, so ask whoever runs the server to look there, and to check the \`FERVID_SMTP_PASSWORD\` variable at the same time.` },
       { q: `A workflow action happened but nobody was told.`, a: `Delivery failures never fail the action itself — an approval succeeds whether or not the email goes. The in-app notification is written before any email is attempted, so check the recipient’s notification centre before you conclude nothing fired.` },
       { q: `Who is in "the Accounts group"?`, a: `Everybody whose roles carry the payment **Process** permission and who is allowed to see the request. For events about one accountant's work — a cancellation request, a stale reservation, a reservation handed over, a partial payment accepted or queried, a cancellation accepted or declined — it means the accountant holding the request instead, and falls back to the whole group only when nobody holds it. It is not a list you maintain here — you change it by changing roles on [Roles and permissions](page:admin/roles-and-permissions) or by changing who holds them on [People and accounts](page:admin/people).` },
@@ -188,10 +199,11 @@ export default page({
        screen is not used for them. If that variable is not a usable address, emailed reset is off,
        the server logs a warning naming it, and notification links fall back to the Base URL saved here.
 
-       Two warnings can appear at the top of **Email delivery**. The first says the saved SMTP host is
-       not in \`FERVID_SMTP_ALLOWED_HOSTS\`: the operator no longer allows it, so no email is sent and
-       Sign-in help does not offer reset links. Ask the operator to allow the host, or save one they
-       allow.
+       Two warnings can appear at the top of **Email delivery**. The first says email is off: no SMTP
+       host is saved, or the saved one is not in \`FERVID_SMTP_ALLOWED_HOSTS\`, so notifications are
+       shown in the app only, no email is queued or sent, and Sign-in help does not offer reset links.
+       When a host is saved, the warning names it; to send email, ask the operator to allow the host,
+       or save one they allow.
 
        The second appears when an SMTP host is saved but no site address is known: it says no base URL
        is set, or, when the operator set \`FERVID_BASE_URL\` to an address that cannot be used, that it

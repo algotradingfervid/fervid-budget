@@ -28,6 +28,9 @@ type r2MailMailer struct {
 	err   error
 }
 
+// SetUp is true: this fake stands in for a mail server that is set up.
+func (*r2MailMailer) SetUp(store.MailSettings) bool { return true }
+
 func (m *r2MailMailer) Send(_ context.Context, msg notify.Message) error {
 	time.Sleep(m.delay)
 	m.mu.Lock()
@@ -194,9 +197,11 @@ func r2MailFailedEmail(t *testing.T, st *store.Store, subject string) int64 {
 }
 
 // INT-10 / R2-22: the failed-email banner offers Retry and Dismiss, for one
-// email or all of them, and they clear it.
+// email or all of them, and they clear it. Mail is set up: while it is not,
+// Retry is refused (TestEmailOffRetryIsRefused).
 func TestR2MailFailedEmailsCanBeRetriedAndDismissed(t *testing.T) {
 	s := newAppTestServer(t)
+	r4mailSettings(t, s, store.MailSettings{SMTPHost: "smtp.example.test", SMTPFromAddr: "noreply@example.test"})
 	s.loginAdmin()
 	one := r2MailFailedEmail(t, s.st, "Lost one")
 	two := r2MailFailedEmail(t, s.st, "Lost two")

@@ -81,6 +81,9 @@ func TestSecurityReplayAuditPaymentDisclosure(t *testing.T) {
 
 type reviewNoMail struct{}
 
+// SetUp is true: this fake stands in for a mail server that is set up.
+func (reviewNoMail) SetUp(store.MailSettings) bool { return true }
+
 func (reviewNoMail) Send(_ context.Context, _ notify.Message) error { return nil }
 
 func TestSecurityReplayNotificationScopeDisclosure(t *testing.T) {

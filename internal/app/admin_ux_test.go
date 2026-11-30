@@ -19,6 +19,9 @@ import (
 
 type resetTestMailer struct{ messages []notify.Message }
 
+// SetUp is true: this fake stands in for a mail server that is set up.
+func (*resetTestMailer) SetUp(store.MailSettings) bool { return true }
+
 func (m *resetTestMailer) Send(_ context.Context, msg notify.Message) error {
 	m.messages = append(m.messages, msg)
 	return nil

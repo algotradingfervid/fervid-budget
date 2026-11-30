@@ -105,7 +105,7 @@ func TestR4MailResetNotOfferedForAHostOffTheAllowlist(t *testing.T) {
 	}
 	s.loginAdmin()
 	mustContain(t, "rules screen, refused host", s.get("/admin/notifications"),
-		"The saved SMTP host smtp.example.test is not in FERVID_SMTP_ALLOWED_HOSTS, so no email is sent")
+		"the saved SMTP host smtp.example.test is not in FERVID_SMTP_ALLOWED_HOSTS, so no email is sent")
 }
 
 // INT-02 (R4-7): with a host saved and no base URL anywhere, the rules screen

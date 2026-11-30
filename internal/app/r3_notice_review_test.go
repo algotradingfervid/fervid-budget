@@ -17,10 +17,11 @@ import (
 // only while their reason holds.
 
 // noticeEmailOn switches email on for events and sets the management copy
-// list, so a test can count who each email reached.
+// list, so a test can count who each email reached. It saves the test
+// server's allowlisted SMTP host: while mail is not set up nothing is queued.
 func noticeEmailOn(t *testing.T, s *appTestServer, events ...string) {
 	t.Helper()
-	if _, err := s.st.DB().Exec(`INSERT INTO app_settings(key,value) VALUES('management_recipients','boss@example.test')
+	if _, err := s.st.DB().Exec(`INSERT INTO app_settings(key,value) VALUES('management_recipients','boss@example.test'),('smtp_host','smtp.example.test')
 		ON CONFLICT(key) DO UPDATE SET value=excluded.value`); err != nil {
 		t.Fatal(err)
 	}
