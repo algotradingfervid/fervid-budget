@@ -6,7 +6,7 @@ import { admin, series, videos } from './story';
 
 const explainer = (active?: number) =>
   listCard({
-    eyebrow: 'What Fervid Budget does',
+    eyebrow: 'What DOSA does',
     heading: 'Every rupee goes through four steps',
     columns: 2,
     active,
@@ -47,9 +47,9 @@ defineTutorial({
   slug: videos[0].slug,
   title: videos[0].title,
   summary:
-    'What Fervid Budget does for the company, how the first administrator signs in and changes the first password, a tour of the home screen and menu, and the order of the remaining setup steps.',
+    'What DOSA does for the company, how the first administrator signs in and changes the first password, a tour of the home screen and menu, and the order of the remaining setup steps.',
   bullets: [
-    'Understand what Fervid Budget does for your company',
+    'Understand what DOSA does for your company',
     'Sign in for the first time and make the password your own',
     'Find your way around, and see the setup plan'
   ],
@@ -60,10 +60,10 @@ defineTutorial({
   ],
   scenes: [
     {
-      title: 'What Fervid Budget does',
+      title: 'What DOSA does',
       before: (t) => t.overlay({ panel: explainer() }, 0, true),
       steps: [
-        say('First, here is what Fervid Budget does, in one minute.', 'Every rupee the company spends goes through four steps.'),
+        say('First, here is what DOSA does, in one minute.', 'Every rupee the company spends goes through four steps.'),
         act((t) => t.showPanel(explainer(0))),
         say('First, someone raises a request. For example, a site engineer asks for ₹1,85,000 for cement.'),
         act((t) => t.showPanel(explainer(1))),
@@ -80,8 +80,8 @@ defineTutorial({
       title: 'Signing in for the first time',
       steps: [
         say(
-          'Whoever installed Fervid Budget will send you its address, and a first password.',
-          'Open the address in your browser to see this sign-in page.'
+          'Whoever installed DOSA will send you its address, and a first password.',
+          'Open the address in your browser to see the DOSA sign-in page.'
         ),
         act((t) => t.ring(t.page.locator('form[action="/login"] label').filter({ has: t.page.locator('input') }), 4)),
         say('Type your email address, then the password you were given.'),
@@ -156,7 +156,7 @@ defineTutorial({
           await t.moveTo(card.locator('.a-head'));
           await t.ring(card, 6);
         }),
-        say('The Administration card, which only administrators see, has shortcuts to Configuration, Roles & permissions, Users, and Vendors.'),
+        say('The Administration card, which only administrators see, has shortcuts to Configuration, Roles & permissions, Users, and Vendors.', 'The last one, Setup videos, brings you back to these videos.'),
         act((t) => t.unring())
       ]
     },
@@ -212,7 +212,7 @@ defineTutorial({
         act((t) => t.showPanel(roadmap(4))),
         say('Then vendors and their bank details, so accounts knows whom to pay.'),
         act((t) => t.showPanel(roadmap(5))),
-        say('Then recoverable categories, for money that comes back, like deposits. And notification rules: who gets an email, and when.'),
+        say('Then recoverable categories, for money that comes back, like deposits. And notification rules: who is told what, and when.'),
         act((t) => t.showPanel(roadmap(6))),
         say('Finally, the go-live check: one real request, approved, paid, and counted against the budget.'),
         act((t) => t.showPanel(roadmap())),

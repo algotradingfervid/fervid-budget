@@ -1,6 +1,6 @@
 # Video 1 — Welcome, first sign-in and the setup roadmap
 
-Series: *Setting up Fervid Budget for a new company* · Spec: `tests/tutorials/01-welcome.spec.ts`
+Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/01-welcome.spec.ts`
 Output: `output/tutorials/videos/01-welcome-and-first-sign-in.*` · Target length: 4–5 minutes
 
 **Starting state:** serve.sh's empty company. Only the first administrator, Priya Sharma
@@ -8,12 +8,15 @@ Output: `output/tutorials/videos/01-welcome-and-first-sign-in.*` · Target lengt
 (`Sunrise@Start2026`). No off-camera setup.
 **Ending state** (what `companyAfter(page, 1)` reproduces): Priya's password is `Priya#Sunrise2026`.
 
-Facts checked against the app (not just the manual):
+Facts checked against the app (not just the manual), re-checked 2026-11-30 on the DOSA screens:
+- The sign-in page shows the full DOSA logo ("Crispy finance.") above the heading **Sign in**, then Email,
+  Password and the **Login** button.
+- Email is off unless an allowed mail server is set up, so the roadmap says "who is told what", not "who gets an email".
 - There is no "change my password" page. The only route is Users → Edit → **Reset password** → **Save user**,
   and saving your own new password signs you out (tried on the running app), so you sign in again.
 - The password rule (12+ characters, a letter and a number) is from `docs/manual/admin/people.html`.
-- Home tiles, the **Administration** card and its four links (Configuration, Roles & permissions, Users,
-  Vendors), and the menu groups (Requests, Payments, Budget, Reports, Masters, Admin) are as the running
+- Home tiles, the **Administration** card and its five links (Configuration, Roles & permissions, Users,
+  Vendors, Setup videos), and the menu groups (Requests, Payments, Budget, Reports, Masters, Admin, Help, Coming soon) are as the running
   app draws them for an Admin. The first menu entry under Requests is **All requests**.
 - Numbering changes affect new requests only (`docs/manual/admin/configuration.html`), which is why the
   company rules come first.
@@ -25,19 +28,19 @@ Rhythm: say what we're about to do → do it → say what changed. Nothing moves
 ## Title card (narrated)
 
 Card: series name · "Video 1 of 8" · title · bullets:
-- Understand what Fervid Budget does for your company
+- Understand what DOSA does for your company
 - Sign in for the first time and make the password your own
 - Find your way around, and see the setup plan
 
-> Welcome to Setting up Fervid Budget for a new company.
+> Welcome to Setting up DOSA for a new company.
 > We will follow one company, Sunrise Infra Projects Pvt Ltd, from an empty system to its first paid request.
 > In this video, you sign in, make the password your own, find your way around, and see the plan for the rest of the setup.
 
-## Step 1 — What Fervid Budget does
+## Step 1 — What DOSA does
 
 Under the transition: a four-step explainer card replaces the title card (Raise · Approve · Pay · Track).
 
-> First, here is what Fervid Budget does, in one minute.
+> First, here is what DOSA does, in one minute.
 > Every rupee the company spends goes through four steps.
 
 *Light step 1, Raise.*
@@ -59,8 +62,8 @@ Under the transition: a four-step explainer card replaces the title card (Raise 
 
 Under the transition: the explainer card is removed; the sign-in page is on screen.
 
-> Whoever installed Fervid Budget will send you its address, and a first password.
-> Open the address in your browser to see this sign-in page.
+> Whoever installed DOSA will send you its address, and a first password.
+> Open the address in your browser to see the DOSA sign-in page.
 
 *Ring the Email and Password fields.*
 > Type your email address, then the password you were given.
@@ -106,6 +109,7 @@ Under the transition: open Home.
 
 *Glide to and ring the Administration card.*
 > The Administration card, which only administrators see, has shortcuts to Configuration, Roles & permissions, Users, and Vendors.
+> The last one, Setup videos, brings you back to these videos.
 
 ## Step 5 — Finding your way: the menu
 
@@ -149,7 +153,7 @@ Under the transition: the roadmap card (videos 2–8).
 > Then vendors and their bank details, so accounts knows whom to pay.
 
 *Light 7 — Recoverables and notifications.*
-> Then recoverable categories, for money that comes back, like deposits. And notification rules: who gets an email, and when.
+> Then recoverable categories, for money that comes back, like deposits. And notification rules: who is told what, and when.
 
 *Light 8 — Go-live check.*
 > Finally, the go-live check: one real request, approved, paid, and counted against the budget.
