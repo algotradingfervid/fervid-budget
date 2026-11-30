@@ -95,16 +95,16 @@ func TestBuildShellFiltersNavByPermission(t *testing.T) {
 		{
 			name:  "data entry sees only its own screens",
 			perms: dataEntryPerms(),
-			want:  []string{"Accounts queue", "All requests", "Home", "Notifications", "Payments ledger", "Recoverables", "Reports", "Setup videos", "Variance grid"},
+			want:  []string{"Accounts queue", "All requests", "Help videos", "Home", "Notifications", "Payments ledger", "Recoverables", "Reports", "Variance grid"},
 		},
 		{
-			// Home, the notification centre and the setup videos: the three
+			// Home, the notification centre and the help videos: the three
 			// items with no Resource. The centre is ungated on purpose — every
 			// row it can return is already scoped to the signed-in user — and the
 			// videos are for everyone.
 			name:  "no grants leaves only ungated items",
 			perms: store.NewPermissionSet(nil, nil),
-			want:  []string{"Home", "Notifications", "Setup videos"},
+			want:  []string{"Help videos", "Home", "Notifications"},
 		},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {

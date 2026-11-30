@@ -1,5 +1,5 @@
 /*
- * Setup videos (/help/tutorials). The page works without this file: each
+ * Help videos (/help/tutorials). The page works without this file: each
  * video's player is a section whose id is its number, shown by CSS :target.
  * This adds:
  *   - chapter buttons that seek the video, and the current chapter marked;
