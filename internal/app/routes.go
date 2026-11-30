@@ -73,6 +73,11 @@ func (a *App) routes(mux *http.ServeMux) {
 	read("GET /payments/{id}/edit", "payment", "edit", a.paymentEditForm)
 	write("POST /payments/{id}/edit", "payment", "edit", a.paymentEdit)
 	write("POST /payments/{id}/void", "payment", "void", a.paymentVoid)
+	// A payment recorded against a request is reversed (and paid again), or
+	// has a typo in its reference, mode or remarks corrected; both need
+	// payment:reverse. Neither is a refund.
+	write("POST /payments/{id}/reverse", "payment", "reverse", a.paymentReverse)
+	write("POST /payments/{id}/correct", "payment", "reverse", a.paymentCorrect)
 	write("POST /payments/{id}/attachments", "attachment", "create", a.attachmentUpload)
 	// Payment documents and request documents are separate tables with
 	// separate ids, so they have separate routes. Both handlers also check

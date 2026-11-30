@@ -90,6 +90,8 @@ func (s *Store) PaymentForRequest(ctx context.Context, requestID int64) (Payment
 ### Gating the legacy create path (S15 / X5)
 `RecordPaymentForRequest` becomes the **only** user-reachable way to create a payment. `CreatePayment` / `CreatePaymentWithAttachment` remain in the package **solely** as seed/import helpers that mint historical (`request_id IS NULL`) rows; they are removed from every HTTP route. The `POST /payments` handler (`paymentCreate`) refuses any submission that does not carry a valid request reserved by the caller. `UpdatePaymentWithAttachment` and `VoidPayment` refuse when `before.RequestID != nil` (S12), leaving historical rows editable/voidable as before (X6).
 
+> **Amended 2026-12 (payment reversal).** S12 still holds for the ordinary edit and void paths, but a linked payment is no longer unchangeable by anyone. A holder of `payment:reverse` (Admin and Accounts Manager by default; never the request's requester, any past approver, or anyone who recorded, reserved or checked a payment on it) may **reverse** it (`store.ReversePayment`: one transaction voids it with a reason, puts the request back to `approved`, or `accounts_review` while Accounts review is on, clears the holder, and moves the payment's deduction lines back onto the request; only the latest live payment on a request, refused in a locked month, below what a recoverable has had recovered, or when a head the request charges has been retired so it could not be paid again; deduction lines already set for the next payment are kept beside the restored ones), after which Accounts reserves and pays it again as usual. The same people may **correct** only its reference, mode and remarks (`store.CorrectLinkedPayment`, audited with before/after and a reason). Amount, date and payee change only by reversing. Reversal records no money coming back, so it is not a refund and X3 stands.
+
 ## 4. Concurrency & atomicity (the crux — S2, S5, S9, S13)
 
 - **Reservation** is a single conditional statement:
@@ -138,7 +140,7 @@ The `paymentForm` handler, given `?request={id}`, loads the request, confirms `S
 
 - Both entry points atomically reserve; a second concurrent caller is rejected ("just taken") — proven by a `-race` goroutine test.
 - Settlement popup routes to `completed` (settled, even when paid < approved) vs `partial_review` (partial, reason required); manager accept → completed / raise-concern → stays partial_review with a comment.
-- A payment cannot be created without an approved+reserved request the caller holds (store + HTTP proof-of-absence); a linked payment cannot be edited or voided.
+- A payment cannot be created without an approved+reserved request the caller holds (store + HTTP proof-of-absence); a linked payment cannot be edited or voided through the ordinary edit and void paths (see the 2026-12 amendment: reversal and typo correction by `payment:reverse`).
 - No refund / return-of-money route or store method exists — a proof-of-absence guard (X3).
 - Exactly one payment per request (constraint + status guard). Requester sees the payment outcome on their request. On-hold requests accept comments without field change; only `payment.hold` lifts a hold.
 - Historical (`request_id IS NULL`) payments are unchanged after migration and remain editable/voidable.
@@ -171,9 +173,9 @@ The `paymentForm` handler, given `?request={id}`, loads the request, confirms `S
 | S9 | `idx_payments_request` + processing status guard |
 | S10 | Settled → completed with no `amount ≥ approved` check |
 | S11 | Partial → partial_review; `AcceptPartial`/`RaiseConcern` |
-| S12 | `RequestID != nil` guard in `UpdatePaymentWithAttachment`/`VoidPayment` |
+| S12 | `RequestID != nil` guard in `UpdatePaymentWithAttachment`/`VoidPayment`; amended 2026-12: `ReversePayment` / `CorrectLinkedPayment` under `payment:reverse` |
 | S13 | Payment insert + request transition in one tx |
 | S14 | `paymentForm` prefill from request |
 | S15/X5 | Legacy create off all routes; `paymentCreate` requires reserved request |
-| X3 | No refund / return-of-money route or store method (proof-of-absence guard) |
+| X3 | No refund / return-of-money route or store method (proof-of-absence guard). Reversal (void and pay again) is not a refund and does not breach it |
 | X6 | Guarded, idempotent migration; historical `request_id IS NULL` untouched |

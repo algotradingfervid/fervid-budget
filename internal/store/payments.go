@@ -223,10 +223,12 @@ func (s *Store) Payment(ctx context.Context, id int64) (Payment, error) {
 	return scanPayment(s.db.QueryRowContext(ctx, paymentSelect+` WHERE py.id=?`, id))
 }
 
-// PaymentForRequest returns the latest payment linked to a request, or
-// ErrNotFound when none exists yet. The requester's outcome view shows it.
+// PaymentForRequest returns the latest payment linked to a request that has
+// not been reversed, or ErrNotFound when there is none. The requester's
+// outcome view shows it. A reversed payment (ReversePayment) is no longer the
+// request's outcome; RequestPayments still lists it.
 func (s *Store) PaymentForRequest(ctx context.Context, requestID int64) (Payment, error) {
-	return scanPayment(s.db.QueryRowContext(ctx, paymentSelect+` WHERE py.request_id=? ORDER BY py.id DESC LIMIT 1`, requestID))
+	return scanPayment(s.db.QueryRowContext(ctx, paymentSelect+` WHERE py.request_id=? AND py.voided_at IS NULL ORDER BY py.id DESC LIMIT 1`, requestID))
 }
 
 // paymentInTx reads the payment's own columns inside the caller's transaction.

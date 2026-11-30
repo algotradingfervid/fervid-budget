@@ -124,6 +124,8 @@ type migration struct {
 //	    idx_audit_entity, its prefix (R4 PERF-04)
 //	v48 the "balance kept payable" notification rule, to the requester and
 //	    the Accounts group (R4 USR-10)
+//	v54 payment:reverse for the system Admin role and the Accounts Manager
+//	    role, and the "payment reversed" notification rule
 //	v49 payment_requests.invoice_key and vendors.name_key re-keyed now that
 //	    CleanToken strips control and filler characters, so a number or name
 //	    stored with one matches its plain twin; vendors that become twins are kept
@@ -492,6 +494,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 50, Name: "user_name_twins", Up: upUserNameTwins},
 	{Version: 51, Name: "audit_actor_index", Up: upAuditActorIndex},
 	{Version: 52, Name: "approval_to_record_index", Up: upApprovalToRecordIndex},
+	{Version: 54, Name: "payment_reverse", Up: upPaymentReverse},
 }
 
 // upInvoiceKeyControls is migration v49 (R5-12, INP-01, INP-04), safe to
@@ -1153,6 +1156,9 @@ var accountsManagerExtraGrants = []Grant{
 	{"request", "create_statutory"}, {"statutory_category", "view"},
 	{"request", "create"}, {"request", "edit"}, {"request", "withdraw"}, {"request", "reraise"},
 	{"payment", "pay_verbal"},
+	// Reverse a payment recorded against a request, or correct its
+	// reference, mode or remarks; v54 adds it to databases created before it.
+	{"payment", "reverse"},
 }
 
 // createAccountsManagerRole creates the editable "Accounts Manager" starter

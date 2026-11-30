@@ -2019,7 +2019,7 @@ test.describe('D · duplicate confirmations and immutable payment history', () =
     await expect(adminPage.locator('td.empty'), 'the second attempt wrote nothing').toHaveCount(1);
   });
 
-  test('TC-D-077/078 — a linked payment can be neither edited nor voided', async ({ adminPage, runId }) => {
+  test('TC-D-077/078 — a linked payment can be neither edited nor voided; it is reversed instead', async ({ adminPage, browser, runId }) => {
     const request = await createApprovedRequest(adminPage, runId, { amount: '7200.00' });
     const payment = await settlePayment(adminPage, request.id, {
       amount: '7200.00',
@@ -2056,6 +2056,29 @@ test.describe('D · duplicate confirmations and immutable payment history', () =
       '7,200.00'
     );
     await expect(adminPage.locator('.pill.completed')).toBeVisible();
+
+    // The admin recorded it, so may not reverse it either (as they may not
+    // close its balance).
+    const own = await probePost(adminPage, `/payments/${id}/reverse`, { reason: `mine ${runId}` });
+    expect(own.status, 'whoever recorded a payment does not reverse it').toBe(403);
+    expect(own.body).toMatch(/you recorded, reserved or checked a payment on this request/i);
+
+    // Another administrator, who neither raised, approved nor paid it, may
+    // (payment:reverse): the payment is kept, voided, and the request goes
+    // back to be paid again.
+    const other = await asRole(adminPage, browser, runId, ['Admin'], 'reverser');
+    try {
+      const reversed = await probePost(other.page, `/payments/${id}/reverse`, { reason: `wrong account ${runId}` });
+      expect(reversed.status, 'reversal is the one way to undo a linked payment').toBe(303);
+      await other.page.goto(`/payments/${id}`);
+      await expect(other.page.locator('.card .pill.bad')).toHaveText('Reversed');
+      await expect(other.page.locator('#payment-reversed')).toContainText(`wrong account ${runId}`);
+      const again = await probePost(other.page, `/payments/${id}/reverse`, { reason: 'twice' });
+      expect(again.status, 'a reversed payment cannot be reversed again').toBe(400);
+      expect(again.body).toMatch(/already reversed/i);
+    } finally {
+      await other.context.close();
+    }
   });
 
   test('TC-D-079/080/081 — no payment without a reservation the caller holds', async ({
@@ -2157,7 +2180,8 @@ test.describe('D · duplicate confirmations and immutable payment history', () =
 });
 
 // ===========================================================================
-// J — there is no refund or reversal
+// J — there is no refund (reversal, POST /payments/{id}/reverse, is covered
+// by TC-D-077/078: it voids the payment and pays the request again)
 // ===========================================================================
 
 test.describe('D · what deliberately does not exist', () => {
@@ -2165,14 +2189,13 @@ test.describe('D · what deliberately does not exist', () => {
     test.skip(testInfo.project.name !== 'chromium', 'Absence is absence on one engine.');
   });
 
-  test('TC-D-083 — there is no refund, reversal or return-of-money route', async ({ browser }) => {
+  test('TC-D-083 — there is no refund or return-of-money route, and no reversal on the request', async ({ browser }) => {
     const c = await corpus(browser);
     for (const path of [
       `/requests/${c.done.id}/refund`,
       `/requests/${c.done.id}/reverse`,
       `/requests/${c.done.id}/return-money`,
       '/payments/1/refund',
-      '/payments/1/reverse',
       '/refunds'
     ]) {
       expectOutcome(
@@ -2192,13 +2215,14 @@ test.describe('D · what deliberately does not exist', () => {
     const link = /href="(\/payments\/\d+)"/.exec(request.body);
     expect(link, 'the requester reads the outcome on the request and can open the payment').toBeTruthy();
     await c.admin.goto(link![1]);
-    await expect(c.admin.locator('.action-bar')).toContainText('Refunds and reversals are outside this version.');
-    await expect(c.admin.getByRole('button', { name: /Refund|Reverse/ })).toHaveCount(0);
-    await expect(c.admin.getByRole('link', { name: /Refund|Reverse/ })).toHaveCount(0);
+    // Reversal (void and pay again, payment:reverse) exists; a refund does not.
+    await expect(c.admin.locator('.action-bar')).toContainText('Refunds are outside this version.');
+    await expect(c.admin.getByRole('button', { name: /Refund/ })).toHaveCount(0);
+    await expect(c.admin.getByRole('link', { name: /Refund/ })).toHaveCount(0);
     // On the read-only card, not the "Payment saved" banner: that banner
     // appears once, on the redirect from the confirming POST, and this is a
     // plain later visit.
-    await expect(c.admin.locator('.card .hint')).toContainText('can no longer be edited or cancelled');
+    await expect(c.admin.locator('.card .hint').first()).toContainText('Its amount, date and payee are fixed');
   });
 });
 

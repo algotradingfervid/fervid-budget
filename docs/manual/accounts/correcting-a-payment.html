@@ -108,10 +108,10 @@
 <main class="doc">
 <div class="wrap">
 <p class="crumb"><a href="../index.html">Manual</a> <span>/</span> Paying</p>
-<header class="page-head"><h1>Correcting or voiding a payment</h1><p class="lede">What can still be changed after a payment is recorded, and what is sealed.</p></header>
-<p>Almost nothing. A payment that settled a request is the outcome of that request, and the requester and the approver were both told what it said. Editing it afterwards would rewrite what they were told, so the product does not allow it — not by you, not by an administrator, not at all.</p>
-<p>The confirmation step says this before you save: confirming saves the payment, and it cannot be edited or cancelled afterwards. The saved payment repeats it, and its detail card carries a <strong>Read-only</strong> badge.</p>
-<aside class="callout callout-warning"><p class="callout-title">A settled payment is final</p><p>Saved payments cannot be rewritten. Explain mistakes in the request conversation and follow your accounting correction process. A live installment balance can be paid against the same request; an accepted full settlement or shortfall remains closed. Recoverable returns and referenced reconciliations have a separate <a href="../accounts/the-recoverables-register.html">recovery recording workflow</a>, which does not edit the original payout.</p></aside>
+<header class="page-head"><h1>Correcting or voiding a payment</h1><p class="lede">What can still be changed after a payment is recorded, who can reverse one, and what is sealed.</p></header>
+<p>A payment that settled a request is the outcome of that request, and the requester and the approver were both told what it said. Nobody edits it in place. Two things can still be done, and only by an Admin or an Accounts Manager (the <strong>Reverse a request's payment or correct its reference</strong> permission), who neither raised nor approved the request and did not record, reserve or check a payment on it. They can <strong>correct</strong> a typo in its reference (UTR), payment mode or processing note, or <strong>reverse</strong> it when the amount, date or payee was wrong or the money did not go out, after which the request goes back to Accounts to be paid again. Both need a reason.</p>
+<p>The confirmation step tells the accountant that confirming saves the payment and it cannot be edited or cancelled afterwards; for them that stays true. The saved payment's detail card carries a <strong>Read-only</strong> badge.</p>
+<aside class="callout callout-warning"><p class="callout-title">A settled payment is changed only by reversing it</p><p>The amount, date and payee of a saved payment are never rewritten. To change any of them, reverse the payment and pay the request again. Reversing is not a refund: it records that the payment no longer counts, not that money came back. Recoverable returns and referenced reconciliations have a separate <a href="../accounts/the-recoverables-register.html">recovery recording workflow</a>.</p></aside>
 <h2 id="what-can-still-be-changed">What can still be changed</h2>
 <p>One kind of payment is still editable: a payment with no request behind it. These are the historical rows recorded before every payment had to belong to an approved request. They are still ledger entries, so they are still corrected the old way.</p>
 <figure class="shot">
@@ -121,7 +121,7 @@
   <figcaption>The ledger for June 2026. Every row in this capture is settled against a request, so each offers only <strong>View</strong>. <span class="shot-note">Long screen — showing the top of the page.</span></figcaption>
 </figure>
 <div class="table-wrap"><table><thead><tr><th scope="col">Kind of payment</th><th scope="col">View</th><th scope="col">Edit</th><th scope="col">Remove</th></tr></thead><tbody>
-<tr><td>Settled against a request</td><td>Yes</td><td>No</td><td>No</td></tr>
+<tr><td>Settled against a request</td><td>Yes</td><td>No — reference, mode and remarks can be corrected on its page</td><td>No — it is reversed on its page instead (Admin or Accounts Manager)</td></tr>
 <tr><td>No request behind it, month open, not already removed</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
 <tr><td>No request behind it, month locked</td><td>Yes</td><td>No — the ledger shows <code>Locked</code> in place of the controls, and the form itself opens read-only</td><td>No</td></tr>
 <tr><td>Already removed</td><td>Yes</td><td>No</td><td>No — the reason it was removed is shown instead</td></tr>
@@ -160,18 +160,39 @@
 <li>Select <strong>Remove</strong>.</li>
 </ol>
 <p>The payment’s own screen offers the same thing under <strong>Void Payment</strong>, with the same required reason. Switch the ledger’s <strong>Status</strong> filter to <code>Removed / voided</code> to list everything that has been taken out this way.</p>
+<h2 id="correcting-the-reference-mode-or-remarks">Correcting the reference, mode or remarks</h2>
+<p>On the payment's own page, under <strong>Put this payment right</strong>, open <strong>Correct the reference, mode or remarks</strong>. Change the field that is wrong, type a <strong>Reason for the correction</strong> and select <strong>Save correction</strong>. The trail records the old and new values with your reason. The amount, date and payee are not on this form.</p>
+<h2 id="reversing-a-payment">Reversing a payment</h2>
+<ol class="steps">
+<li>Open the payment from the ledger or from the request's payment history.</li>
+<li>Under <strong>Put this payment right</strong>, open <strong>Reverse payment</strong>.</li>
+<li>Type the <strong>Reason for reversing</strong>. It is required, and the requester and approver read it.</li>
+<li>Select <strong>Reverse payment</strong> and confirm.<p class="step-note">In one step the payment is marked <strong>Reversed</strong> with your reason and stops counting in the grid, the reports, the vendor's spend and the TDS figures; the request goes back to <strong>Approved</strong> (or to <strong>Accounts review</strong> while that is switched on) with nobody holding it; and the TDS and other deductions the payment carried go back onto the request, so the next payment carries them again. The requester and the approver get an in-app notice.</p></li>
+<li>Accounts then takes the request from the queue and pays it again in the usual way.</li>
+</ol>
+<div class="table-wrap"><table><thead><tr><th scope="col">Situation</th><th scope="col">What happens</th></tr></thead><tbody>
+<tr><td>The request was paid in installments</td><td>Only the latest payment can be reversed. Reverse the later ones first. Earlier installments stay paid, and the balance is payable on the same approval, exactly as after an installment.</td></tr>
+<tr><td>The month the payment was made in is locked</td><td>Refused. The month has to be unlocked first.</td></tr>
+<tr><td>You raised or approved the request, or recorded, reserved or checked a payment on it</td><td>Refused, and the forms are not offered. Someone else must reverse or correct it, as someone else must pay it or close its balance.</td></tr>
+<tr><td>The request's project or head (or one on a split line) has been retired since it was paid</td><td>Refused: the request could not be paid again. Reactivate it first, then reverse.</td></tr>
+<tr><td>Deductions were already set for the next payment when you reverse</td><td>They stay, and the reversed payment's deductions are added beside them: each covers a different part of the request, so paying it all again deducts each once.</td></tr>
+<tr><td>An accountant had the payment form open when you reversed</td><td>Their save is refused with a sentence saying a payment was reversed meanwhile; they take the request from the queue again.</td></tr>
+<tr><td>A recoverable advance on which more has been recovered than would stay paid</td><td>Refused, naming the amounts.</td></tr>
+<tr><td>It was paid on a verbal approval</td><td>The verbal approval stays on record; only the payment is undone.</td></tr>
+</tbody></table></div>
 <h2 id="when-a-settled-payment-is-wrong">When a settled payment is wrong</h2>
 <p>Work out which of these it is, and the route follows.</p>
 <div class="table-wrap"><table><thead><tr><th scope="col">What is wrong</th><th scope="col">What to do</th></tr></thead><tbody>
 <tr><td>You paid less than approved and chose <strong>Fully settled</strong> when the rest is still owed</td><td>The request is closed as Completed, and the explanation you gave for the deduction is on the payment as its <strong>Settlement reason</strong>. Nothing reopens the request or changes the payment. Say what happened in the conversation on the request; the rest of the money needs a new request, approved in the usual way.</td></tr>
-<tr><td>The reference or the note is wrong</td><td>Post a comment on the request with the correct detail. The trail then carries both, in order.</td></tr>
+<tr><td>The reference, mode or note is wrong</td><td>An Admin or Accounts Manager corrects it on the payment's page (above).</td></tr>
+<tr><td>The amount, date or payee is wrong, or the money did not go out</td><td>An Admin or Accounts Manager reverses the payment (above), and Accounts pays the request again.</td></tr>
 <tr><td>The approver disputes the shortfall</td><td>They raise a concern and the request stays in review — see <a href="../accounts/raising-a-concern.html">raising a concern</a>.</td></tr>
-<tr><td>The money went to the wrong payee</td><td>That is an accounting adjustment outside this product. Record what happened in the conversation so the trail explains it.</td></tr>
+<tr><td>The money went to the wrong payee and must be recovered from them</td><td>Recovering it is an accounting step outside this product. Reverse the payment so it stops counting, record what happened in the conversation, and pay the right payee again.</td></tr>
 </tbody></table></div>
-<dl class="faq"><dt>Can an administrator edit a settled payment?</dt><dd><p>No. The rule sits in the store, under every screen, so it holds for every role.</p></dd>
+<dl class="faq"><dt>Can an administrator edit a settled payment?</dt><dd><p>Not its amount, date or payee. An Admin or Accounts Manager can correct its reference, mode or remarks, or reverse it so the request is paid again. The rules sit in the store, under every screen.</p></dd>
 <dt>I attached the wrong bank advice.</dt><dd><p>A payment tied to a request stops accepting documents the moment it is saved. Post the right one’s details in the conversation on the request.</p></dd>
 <dt>The Edit form opened but everything is greyed out.</dt><dd><p>The payment belongs to a locked or voided period, and the banner at the top says so. A locked month is opened again by an administrator — see <a href="../admin/monthly-plans-and-locking.html">monthly plans and locking</a>.</p></dd>
-<dt>Does removing a payment reopen the request?</dt><dd><p>The question does not arise: only a payment with no request behind it can be removed.</p></dd></dl>
+<dt>Does removing a payment reopen the request?</dt><dd><p>Only a payment with no request behind it can be removed. A payment that settled a request is reversed instead, and that does reopen the request for payment.</p></dd></dl>
 <nav class="pager" aria-label="Within this section"><a class="pager-prev" href="../accounts/the-payments-ledger.html"><span>Previous</span>The payments ledger</a><a class="pager-next" href="../accounts/the-recoverables-register.html"><span>Next</span>The recoverables register</a></nav>
 </div>
 </main>

@@ -136,7 +136,7 @@ test.describe('budget reporting', () => {
 });
 
 test.describe('state machine refusals', () => {
-  test('a payment linked to a request cannot be voided', async ({ page }) => {
+  test('a payment linked to a request cannot be voided, nor reversed by an accountant', async ({ page }) => {
     await login(page, accountant.email, PASSWORD);
     await page.goto('/payments');
     const link = page.locator('a[href^="/payments/"]').first();
@@ -146,6 +146,9 @@ test.describe('state machine refusals', () => {
     // The void control must simply not be offered for a linked payment.
     const voidForm = page.locator('form[action$="/void"]');
     expect(await voidForm.count(), 'a linked payment must not offer void').toBe(0);
+    // Reversing it (void and pay again) is the Admin's and Accounts Manager's
+    // (payment:reverse), not an accountant's.
+    expect(await page.locator('form[action$="/reverse"]').count(), 'an accountant is not offered reversal').toBe(0);
   });
 
   test('a completed request offers no further lifecycle actions', async ({ page }) => {

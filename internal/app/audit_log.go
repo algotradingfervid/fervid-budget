@@ -138,6 +138,7 @@ var auditActionTable = []auditActionInfo{
 	{"remind", "Reminder sent", "info", true, "", "", ""},
 	{"recovery", "Recovery recorded", "neutral", true, "", "", ""},
 	{"void", "Voided", "bad", true, "bad", "✕", "voided the payment"},
+	{"reverse", "Payment reversed", "bad", true, "bad", "↩", "sent the request back to be paid again"}, // after reversing its payment
 	{"lock", "Locked", "warn", true, "", "", ""},
 	{"unlock", "Unlocked", "warn", true, "", "", ""},
 	{"settings", "Settings saved", "info", true, "", "", ""},
@@ -154,6 +155,7 @@ var auditActionTable = []auditActionInfo{
 	{"record_payment", "", "", false, "ok", "₹", "recorded a payment"},
 	{"amend_payment", "", "", false, "", "✎", "corrected the payment"},
 	{"attach_payment", "", "", false, "", "⇪", "attached proof of payment"},
+	{"reverse_payment", "", "", false, "bad", "↩", "reversed the payment"},
 }
 
 // auditActionByValue indexes auditActionTable by action.

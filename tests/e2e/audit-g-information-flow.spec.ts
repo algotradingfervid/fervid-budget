@@ -522,6 +522,7 @@ function auditAction(rendered: string): string {
     Updated: 'update',
     Deleted: 'delete',
     Voided: 'void',
+    'Payment reversed': 'reverse',
     Locked: 'lock',
     Unlocked: 'unlock',
     'Logged in': 'login',

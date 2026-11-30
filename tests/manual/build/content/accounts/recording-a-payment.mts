@@ -56,9 +56,10 @@ export default page({
 
        Repeated confirmation of the same submission leads to the already recorded payment, under a
        banner reading **This payment confirmation was already recorded**. It does not create another
-       installment. Saved payments cannot be edited or cancelled; see
+       installment. Saved payments cannot be edited or cancelled by Accounts; an Admin or Accounts
+       Manager can correct the reference or reverse the payment, see
        [Correcting a payment](page:accounts/correcting-a-payment).`),
 
-    shot('accounts/payment-detail', 'A saved payment. It is marked **Read-only**, the line beneath it says it can no longer be edited or cancelled, and the full trail from request to payment follows.'),
+    shot('accounts/payment-detail', 'A saved payment. It is marked **Read-only**, the line beneath it says its amount, date and payee cannot be edited, and the full trail from request to payment follows.'),
   ],
 });

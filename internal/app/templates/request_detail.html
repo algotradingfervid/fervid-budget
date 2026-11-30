@@ -326,7 +326,7 @@
       {{range .RequestPayments}}
         {{/* The link only for a payment the reader may open; the bank reference
              also for the requester and approver (PaymentAccess, R3-6). */}}
-        <li>{{if index $.PaymentAccess.Open .ID}}<a href="/payments/{{.ID}}">PAY-{{.ID}}</a>{{else}}PAY-{{.ID}}{{end}} · {{dateLong .PaidOn}} · {{money .Amount}}{{if index $.PaymentAccess.Summary .ID}} · {{.ReferenceNo}}{{end}}</li>
+        <li>{{if index $.PaymentAccess.Open .ID}}<a href="/payments/{{.ID}}">PAY-{{.ID}}</a>{{else}}PAY-{{.ID}}{{end}} · {{dateLong .PaidOn}} · {{money .Amount}}{{if index $.PaymentAccess.Summary .ID}} · {{.ReferenceNo}}{{end}}{{if voided .}} · <span class="pill bad">Reversed</span>{{end}}</li>
       {{end}}
     </ul>
   </div>

@@ -378,6 +378,8 @@ func TestAccountsManagerRoleHasAccountsGrantsPlusReview(t *testing.T) {
 		{"request", "create_statutory"}, {"statutory_category", "view"},
 		{"request", "create"}, {"request", "edit"}, {"request", "withdraw"}, {"request", "reraise"},
 		{"payment", "pay_verbal"},
+		// Reversing or correcting a request's payment (v54's role default).
+		{"payment", "reverse"},
 	}
 	want := map[string]bool{}
 	for _, g := range append(append([]Grant(nil), accGrants...), extras...) {

@@ -76,7 +76,10 @@ type RequestView struct {
 	// Deductions what was withheld from it, per kind (R2-16).
 	BankAmount int64
 	Deductions []store.Deduction
-	Link       string
+	// ReversedAmount is the amount of the request's most recently reversed
+	// payment (store.ReversePayment), zero when none was.
+	ReversedAmount int64
+	Link           string
 	// HolderEmail is the accountant holding the reservation (processing_by),
 	// empty when nobody holds it or the holder may not see the request. It is
 	// routing data, not a template token: the events routesToHolder names are
@@ -622,6 +625,9 @@ func (s *Service) newRequestView(ctx context.Context, req store.Request, app sto
 	case !errors.Is(err, store.ErrNotFound):
 		return RequestView{}, err
 	}
+	if v.ReversedAmount, err = s.st.LastReversedAmount(ctx, req.ID); err != nil {
+		return RequestView{}, err
+	}
 	return v, nil
 }
 
@@ -653,6 +659,7 @@ var templateFields = []struct {
 	{"paid_on", func(v RequestView) string { return v.PaidOn }},
 	{"bank_amount", func(v RequestView) string { return money.FormatPaise(v.BankAmount) }},
 	{"deductions", deductionsText},
+	{"reversed_amount", func(v RequestView) string { return money.FormatPaise(v.ReversedAmount) }},
 	{"link", func(v RequestView) string { return v.Link }},
 }
 
