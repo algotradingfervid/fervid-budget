@@ -4682,19 +4682,43 @@ td .net-big ~ .btn { margin-top: 6px; font-family: var(--font-ui); }
 /* A queue card's note from the Accounts Manager. */
 .req-card .rc-note { color: var(--ink-2); }
 
-/* Setup videos (/help/tutorials). Each player is a section shown only while
-   the address names it (#01), so the page works without JavaScript. */
-.tutorials { display: grid; gap: 18px; padding-bottom: 24px; }
-.tut-intro p { margin: 0; line-height: 1.6; }
-.tut-intro p + p { margin-top: 8px; }
-.tut-player:not(:target) { display: none; }
-.tut-player { padding: 16px; scroll-margin-top: 16px; }
-.tut-player-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.tut-player-head h2 { margin: 4px 0 0; font-family: var(--font-display); font-size: 24px; }
-.tut-player-head h2:focus { outline: none; }
-.tut-player-head h2:focus-visible { box-shadow: var(--focus); }
-.tut-summary { margin: 8px 0 14px; color: var(--ink-2); line-height: 1.6; }
-.tut-player-grid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
+/* Help videos (/help/tutorials). Tabs, filters and the player are plain
+   links (?series=, ?for=, ?q=, ?v=), so the page works without JavaScript.
+   Each video is one compact row; the player sits beside its list on wide
+   screens and above it on narrow ones. */
+.tutorials { display: grid; gap: 14px; padding-bottom: 24px; }
+.tut-tabs { justify-self: start; }
+.tut-tabs a, .tut-chip { text-decoration: none; }
+.tut-tabs .n, .tut-chip .n { margin-left: 4px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.tut-series-h, .tut-side-h { margin: 0 0 4px; font-family: var(--font-display); font-size: 20px; }
+.tut-side-h { font-size: 16px; margin-bottom: 8px; }
+.tut-intro { margin: 0 0 12px; color: var(--ink-2); line-height: 1.6; }
+.tut-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.tut-for { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tut-for-label { margin-right: 4px; color: var(--muted); font-size: 12.5px; font-weight: 700; }
+.tut-chip { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 12px; border: 1px solid var(--line-2); border-radius: var(--r-pill); background: var(--surface); color: var(--ink-2); font-size: 13px; font-weight: 650; }
+.tut-chip:hover { border-color: var(--brand); text-decoration: none; }
+.tut-chip.is-active { border-color: var(--brand); background: var(--brand-tint); color: var(--brand-2); }
+.tut-chip.is-active .n { color: var(--brand-2); }
+.tut-search { display: flex; gap: 6px; min-width: 0; }
+.tut-search input { width: 220px; min-width: 0; }
+.tut-shown { margin: 0 0 8px; }
+.tut-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(440px, 100%), 1fr)); gap: 6px 10px; margin: 0; padding: 0; list-style: none; }
+.tut-row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 7px 12px 7px 7px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); text-decoration: none; }
+.tut-row:hover { border-color: var(--line-2); box-shadow: var(--shadow-2); text-decoration: none; }
+.tut-row[aria-current="true"] { border-color: var(--brand); background: var(--brand-tint); box-shadow: 0 0 0 1px var(--brand); }
+.tut-row img { flex: none; width: 80px; height: 50px; object-fit: cover; border-radius: 4px; background: var(--surface-3); }
+.tut-row-n { flex: none; min-width: 1.6em; color: var(--brand); font-weight: 800; text-align: center; }
+.tut-row-main { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.tut-row-title { overflow: hidden; font-weight: 750; font-size: 14.5px; text-overflow: ellipsis; white-space: nowrap; }
+.tut-row-sum { overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.tut-row-len { flex: none; color: var(--muted); font-family: var(--font-mono); font-size: 12px; }
+.tut-watch { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.tut-side .tut-list { grid-template-columns: minmax(0, 1fr); }
+.tut-player { padding: 16px; }
+.tut-back { display: inline-block; margin-bottom: 8px; font-weight: 700; }
+.tut-player h2 { margin: 4px 0 0; font-family: var(--font-display); font-size: 24px; }
+.tut-summary { margin: 6px 0 12px; color: var(--ink-2); line-height: 1.6; }
 .tut-player video { display: block; width: 100%; aspect-ratio: 16 / 10; background: #000; border-radius: var(--r-sm); }
 .tut-chapters h3, .tut-learn h3, .tut-check-group h3 { margin: 0 0 8px; font-family: var(--font-ui); font-size: 13px; font-weight: 750; }
 .tut-chapters ol { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
@@ -4704,32 +4728,29 @@ td .net-big ~ .btn { margin-top: 6px; font-family: var(--font-ui); }
 .tut-chapters button[aria-current="true"] .t { color: var(--brand-2); }
 .tut-learn { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .tut-learn ul, .tut-check-group ul { margin: 0; padding-left: 18px; line-height: 1.6; }
-.tut-nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-top: 16px; }
+.tut-nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-top: 12px; }
 .tut-nav .btn { flex-direction: column; align-items: flex-start; gap: 2px; max-width: 100%; white-space: normal; text-align: left; }
 .tut-nav .btn.primary { margin-left: auto; align-items: flex-end; text-align: right; }
 .tut-nav .btn small { font-size: 11.5px; font-weight: 700; }
-.tut-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
-.tut-card { display: flex; flex-direction: column; height: 100%; overflow: hidden; color: var(--ink); text-decoration: none; }
-.tut-card:hover { border-color: var(--line-2); box-shadow: var(--shadow-2); text-decoration: none; }
-.tut-card[aria-current="true"] { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
-.tut-card img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; background: var(--surface-3); }
-.tut-card-body { display: grid; gap: 6px; padding: 12px 14px 14px; }
-.tut-card-meta { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; }
-.tut-card-meta b { color: var(--brand); font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
-.tut-card-title { font-weight: 750; font-size: 15px; }
-.tut-card-sum { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.tut-checklist summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 14px 16px; cursor: pointer; }
+.tut-checklist summary::before { content: "▸"; color: var(--muted); }
+.tut-checklist[open] summary::before { content: "▾"; }
+.tut-check-title { font-family: var(--font-display); font-size: 17px; font-weight: 700; }
+.tut-progress { color: var(--muted); font-weight: 700; }
 .tut-checklist .card-body > p { margin: 0 0 10px; }
-.tut-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 700; }
-.tut-progress:empty { display: none; }
-.tut-check-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 16px; }
+.tut-check-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 16px; margin-bottom: 10px; }
 .tut-check-group ul { padding-left: 0; list-style: none; display: grid; gap: 6px; }
 .tut-check-group .checkline { align-items: flex-start; font-weight: 500; }
 .tut-check-group .checkline input { margin-top: 3px; }
 
-@media (max-width: 860px) {
-  .tut-player-grid { grid-template-columns: minmax(0, 1fr); }
-  .tut-player-head { flex-direction: column; }
-  .tut-player-head h2 { font-size: 20px; }
+@media (max-width: 1100px) {
+  .tut-watch { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .tut-row img { display: none; }
+  .tut-row { padding-left: 10px; }
+  .tut-search, .tut-search input { flex: 1; width: auto; }
+  .tut-player { padding: 12px; }
+  .tut-player h2 { font-size: 20px; }
   .tut-nav .btn, .tut-nav .btn.primary { flex: 1 1 100%; margin-left: 0; }
-  .tut-cards { grid-template-columns: minmax(0, 1fr); }
 }

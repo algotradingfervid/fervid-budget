@@ -318,8 +318,8 @@ type PageData struct {
 	// Notifications. Notifs is the user's own notification centre;
 	// NotifSettings and MailCfg are the admin rules screen.
 	Notifs []store.Notification
-	// Tutorials are the setup videos on /help/tutorials.
-	Tutorials   []Tutorial
+	// Tutorials is the help videos page (/help/tutorials); nil with no videos.
+	Tutorials   *TutorialsPage
 	NotifCounts store.NotificationCounts
 	NotifScope  string
 	// NotifPage describes the page of notifications on screen and
