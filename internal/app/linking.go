@@ -280,24 +280,16 @@ func (a *App) pickerData(r *http.Request) (PageData, error) {
 }
 
 // recentPaidByActor lists the actor's most recently entered payments that are
-// linked to a request, newest entry first, at most limit of them. It reads the
-// actor's own ledger rows (voided ones included), re-sorts them by entry time
-// (the ledger comes back ordered by payment date), and names each row from the
-// request it paid.
+// linked to a request, newest entry first, at most limit of them, voided ones
+// included. The store ranks and limits them in SQL (QUA-04); each row is named
+// from the request it paid.
 func (a *App) recentPaidByActor(r *http.Request, actorID int64, limit int) ([]PaidRequestRow, error) {
-	payments, err := a.st.ListPayments(r.Context(), store.PaymentListOptions{Status: "all", Limit: 200, Scope: "own", RequestScope: a.auth.Scope(auth.CurrentUser(r), "request"), ViewerID: actorID})
+	payments, err := a.st.RecentLinkedPayments(r.Context(), store.PaymentListOptions{Status: "all", Scope: "own", RequestScope: a.auth.Scope(auth.CurrentUser(r), "request"), ViewerID: actorID}, limit)
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(payments, func(i, j int) bool { return payments[i].CreatedAt.After(payments[j].CreatedAt) })
 	out := make([]PaidRequestRow, 0, limit)
 	for _, p := range payments {
-		if len(out) == limit {
-			break
-		}
-		if p.RequestID == nil {
-			continue
-		}
 		req, err := a.st.Request(r.Context(), *p.RequestID)
 		if err != nil {
 			return nil, err

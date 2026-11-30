@@ -429,6 +429,28 @@ func (s *Store) ListPayments(ctx context.Context, opts PaymentListOptions) ([]Pa
 	return out, nil
 }
 
+// RecentLinkedPayments returns the payments matching opts that settle a
+// request, most recently entered first (created_at, then id), at most limit
+// of them. It is the "Recently paid by you" panel: ranked and limited in SQL,
+// so payments dated later, or direct ledger rows, never crowd an entry out.
+func (s *Store) RecentLinkedPayments(ctx context.Context, opts PaymentListOptions, limit int) ([]Payment, error) {
+	clause, args := paymentWhere(opts)
+	rows, err := s.db.QueryContext(ctx, paymentSelect+clause+` AND py.request_id IS NOT NULL ORDER BY py.created_at DESC, py.id DESC LIMIT ?`, append(args, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Payment
+	for rows.Next() {
+		p, err := scanPayment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // applySplitShares narrows each split payment in a head- or project-filtered
 // list to the share its payment_splits lines charge that head or project, as
 // the grid does: Amount becomes the share, Head and Project name what it
