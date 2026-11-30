@@ -123,7 +123,7 @@
 <tr><td><strong>To approve</strong></td><td>Requests waiting on your decision. This is where the work is.</td><td><code>pending</code></td></tr>
 <tr><td><strong>Cancellations</strong></td><td>Approved requests whose raiser has asked you to cancel them.</td><td><code>cancellation_requested</code></td></tr>
 <tr><td><strong>Partial review</strong></td><td>Requests Accounts paid less than you approved, waiting for your decision on the balance.</td><td><code>partial_review</code></td></tr>
-<tr><td><strong>Decided</strong></td><td>The record of what you have already settled one way or the other.</td><td><code>approved</code>, <code>rejected</code>, <code>cancelled</code></td></tr>
+<tr><td><strong>Decided</strong></td><td>Your history: every request you approved, rejected, returned or cancelled, whatever has happened to it since.</td><td>Any status. Each card shows where the request is now</td></tr>
 </tbody></table></div>
 <figure class="shot">
   <button class="shot-btn" type="button" data-full="../assets/shots/manager/approvals-cancellations.png" aria-label="Enlarge: The Cancellations tab. Each row is somebody asking you to undo an approval.">
@@ -137,7 +137,7 @@
   </button>
   <figcaption>The Decided tab: what you approved, what you rejected, what was cancelled. <span class="shot-note">Long screen — showing the top of the page.</span></figcaption>
 </figure>
-<aside class="callout callout-note"><p><strong>Decided</strong> is narrower than it sounds. A request you <em>returned</em> is not in it, because a returned request is back with its requester and may yet come round again. Nor are requests that have since been paid and closed. For those, use <strong>My requests</strong>, which reaches every request in the product.</p></aside>
+<aside class="callout callout-note"><p><strong>Decided</strong> keeps a request once you have decided it, even after Accounts takes it, pays it or sends it back to someone else, and even after you return it to its requester. A request you approved on a verbal approval joins it once you record your approval. The only requests left out are those waiting on you again: those are on the other tabs, so nothing is listed twice.</p></aside>
 <h2 id="partial-reviews">Partial reviews</h2>
 <p>When Accounts pays less than you approved, the request lands on the <strong>Partial review</strong> tab. Selecting the row opens the request; the control there reads <strong>Decide the partial payment</strong>. You can also follow the notification the product sends you. <a href="../manager/shortfall-review.html">Reviewing a shortfall</a> covers the decision.</p>
 <h2 id="only-your-rows">Only your rows</h2>
@@ -164,7 +164,7 @@
 <p>An empty tab says <em>Nothing is waiting on you here.</em> — which is the whole message. Check the other tabs before you conclude your day is clear.</p>
 <aside class="callout callout-tip"><p>The foot of the queue reads <em>Every approval is a decision made after opening the request. There is no bulk approval, by design.</em> There is no tick-box column and no <strong>Approve selected</strong> button to look for; every decision starts by opening the request.</p></aside>
 <dl class="faq"><dt>The sidebar badge says 19 but the To approve tab says 14. Which is right?</dt><dd><p>Both. The sidebar badge adds the <strong>To approve</strong>, <strong>Cancellations</strong> and <strong>Partial review</strong> tabs together, the same three numbers as the line under the heading. A request can sit in two of them, such as a partial payment made on a verbal approval you have still to record, and then it counts in both.</p></dd>
-<dt>A request I approved has vanished from Decided.</dt><dd><p>It has not been removed, but the tab only holds <code>approved</code>, <code>rejected</code> and <code>cancelled</code>. Once Accounts pays it the status moves on to <code>completed</code>, and it is then found through <strong>My requests</strong>.</p></dd>
+<dt>A request I approved has vanished from Decided.</dt><dd><p>It is waiting on you again, so it is on another tab. Accounts may have sent it back to you, or the requester may have asked you to cancel it. Once you decide it again it returns to <strong>Decided</strong>.</p></dd>
 <dt>Can I approve several requests at once?</dt><dd><p>No. Each decision is taken on the request itself, after you have read it.</p></dd></dl>
 <nav class="pager" aria-label="Within this section"><a class="pager-prev" href="../manager/what-you-can-do.html"><span>Previous</span>What an approver can do</a><a class="pager-next" href="../manager/reviewing-a-request.html"><span>Next</span>Reviewing a request</a></nav>
 </div>

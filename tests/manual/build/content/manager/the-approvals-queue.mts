@@ -30,16 +30,17 @@ export default page({
         ['**To approve**', 'Requests waiting on your decision. This is where the work is.', '`pending`'],
         ['**Cancellations**', 'Approved requests whose raiser has asked you to cancel them.', '`cancellation_requested`'],
         ['**Partial review**', 'Requests Accounts paid less than you approved, waiting for your decision on the balance.', '`partial_review`'],
-        ['**Decided**', 'The record of what you have already settled one way or the other.', '`approved`, `rejected`, `cancelled`'],
+        ['**Decided**', 'Your history: every request you approved, rejected, returned or cancelled, whatever has happened to it since.', 'Any status. Each card shows where the request is now'],
       ],
     ),
     shot('manager/approvals-cancellations', 'The Cancellations tab. Each row is somebody asking you to undo an approval.'),
     shot('manager/approvals-decided', 'The Decided tab: what you approved, what you rejected, what was cancelled.'),
     note(
-      `**Decided** is narrower than it sounds. A request you *returned* is not in it, because a
-       returned request is back with its requester and may yet come round again. Nor are requests
-       that have since been paid and closed. For those, use **My requests**, which reaches every
-       request in the product.`,
+      `**Decided** keeps a request once you have decided it, even after Accounts takes it, pays it
+       or sends it back to someone else, and even after you return it to its requester. A request
+       you approved on a verbal approval joins it once you record your approval. The only requests
+       left out are those waiting on you again: those are on the other tabs, so nothing is listed
+       twice.`,
     ),
 
     section('Partial reviews'),
@@ -120,9 +121,9 @@ export default page({
       },
       {
         q: 'A request I approved has vanished from Decided.',
-        a: `It has not been removed, but the tab only holds \`approved\`, \`rejected\` and
-            \`cancelled\`. Once Accounts pays it the status moves on to \`completed\`, and it is then
-            found through **My requests**.`,
+        a: `It is waiting on you again, so it is on another tab. Accounts may have sent it back to
+            you, or the requester may have asked you to cancel it. Once you decide it again it
+            returns to **Decided**.`,
       },
       {
         q: 'Can I approve several requests at once?',

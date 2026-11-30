@@ -32,7 +32,8 @@ func (f reviewAppFixture) fxeApproved(t *testing.T, seq int) int64 {
 // Accounts review.
 func TestFxeApprovalsDecidedListsAccountsReview(t *testing.T) {
 	f := newReviewAppFixture(t)
-	f.fxeApproved(t, 901)
+	decidedAuditRow(t, f.s, f.fxeApproved(t, 901), f.approverID, "approve")
+	decidedAuditRow(t, f.s, f.id, f.approverID, "approve")
 	f.s.login("kavita@example.test", fxeApproverPassword)
 	page := f.s.get("/approvals?bucket=decided")
 	mustContain(t, "decided tab", page, requestNumber(901), requestNumber(141))

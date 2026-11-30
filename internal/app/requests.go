@@ -1798,6 +1798,7 @@ func (a *App) requestCancelOutright(w http.ResponseWriter, r *http.Request) {
 }
 
 // approvalTab is one tab on the approvals queue, selecting requests by status.
+// Decided has none: it is the approver's history (approvalTabOptions).
 type approvalTab struct {
 	Key, Label string
 	Statuses   []string
@@ -1809,7 +1810,7 @@ var approvalTabs = []approvalTab{
 	{"cancellations", "Cancellations", []string{"cancellation_requested"}},
 	// A partial payment waits on the same approver to accept the shortfall.
 	{"partial-review", "Partial review", []string{"partial_review"}},
-	{"decided", "Decided", append([]string{"rejected", "cancelled"}, store.AwaitingPaymentStatuses...)},
+	{"decided", "Decided", nil},
 }
 
 // approvals is the approver's queue: requests sent to the reader as approver,

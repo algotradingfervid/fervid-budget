@@ -27,7 +27,7 @@ var requestBuckets = map[string][]string{
 // requestWhere turns the list options into a WHERE clause. The scope comes from
 // requestScopeSQL, the one SQL spelling of who may see a request; it fails
 // closed, so an empty or unrecognised scope reads no rows. The work-queue
-// filters (RoutedToViewer, HeldByViewer) are layered on top of the scope and
+// filters (RoutedToViewer, HeldByViewer, DecidedByViewer) are layered on top of the scope and
 // never replace it: a queue must not list a request whose detail page the same
 // person is refused.
 //
@@ -41,7 +41,7 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 	// without RoutedToViewer keeps its wider meaning (any approver's verbal
 	// pay-outs still to record) and its plain OR below.
 	toRecord := len(opts.Statuses) > 0 && opts.OrApprovalToRecord && opts.RoutedToViewer
-	if toRecord || (len(opts.Statuses) == 0 && opts.Bucket == "needs-me") {
+	if toRecord || opts.DecidedByViewer || (len(opts.Statuses) == 0 && opts.Bucket == "needs-me") {
 		// The "To approve" filter and the Needs me tab name the viewer in
 		// each of their branches, so each branch reads its own narrow index
 		// (PERF-02). The unary + here (and on the approver below) keeps
@@ -62,6 +62,21 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 	if opts.HeldByViewer {
 		where = append(where, `r.processing_by=?`)
 		args = append(args, opts.ViewerID)
+	}
+	if opts.DecidedByViewer {
+		// The viewer's decisions drive the read, off idx_audit_decider; the
+		// scope above (made unary) and what still waits on them only check.
+		approvalToRecord, recordArgs := approvalToRecordSQL(opts.ViewerID)
+		where = append(where, decidedBySQL, `NOT `+approvalToRecord)
+		args = append(args, opts.ViewerID)
+		args = append(args, recordArgs...)
+		if len(opts.WaitingStatuses) > 0 {
+			where = append(where, `NOT (+r.manager_id=? AND r.status IN (`+strings.TrimSuffix(strings.Repeat("?,", len(opts.WaitingStatuses)), ",")+`))`)
+			args = append(args, opts.ViewerID)
+			for _, st := range opts.WaitingStatuses {
+				args = append(args, st)
+			}
+		}
 	}
 	if opts.ConcernOpen {
 		where = append(where, `r.concern_open=1`)
@@ -133,11 +148,11 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 		// NUL, so those searches are LIKE alone.
 		//
 		// How request_search is used is read's (searchRead). A work queue
-		// (RoutedToViewer, HeldByViewer) is always LIKE alone, like an
+		// (RoutedToViewer, HeldByViewer, DecidedByViewer) is always LIKE alone, like an
 		// assigned list: an approver's requests are a few thousand at most,
 		// where "invoice" matches half the company's, and reading every match
 		// off request_search for each tab cost /approvals 1.8 s (R4-8).
-		if opts.RoutedToViewer || opts.HeldByViewer {
+		if opts.RoutedToViewer || opts.HeldByViewer || opts.DecidedByViewer {
 			read = searchLikeOnly
 		}
 		if text := strings.TrimSpace(opts.Query); opts.Scope == ScopeAll && read != searchLikeOnly && utf8.RuneCountInString(text) >= 3 && !strings.ContainsRune(text, 0) {

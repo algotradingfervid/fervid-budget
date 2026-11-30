@@ -39,6 +39,8 @@ func TestDASHHeldRequestReadsOnHoldOnEveryList(t *testing.T) {
 		t.Fatal(err)
 	}
 	free := s.seedApprovedRequest(42, riya.ID, kavita.ID, headID, 150000)
+	decidedAuditRow(t, s, free, kavita.ID, "approve")
+	decidedAuditRow(t, s, held, kavita.ID, "approve")
 	heldNo, freeNo := requestNumber(41), requestNumber(42)
 
 	pages := map[string]string{

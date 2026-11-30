@@ -138,6 +138,10 @@ type migration struct {
 //	v52 partial index payment_requests(manager_id) over verbal pay-outs whose
 //	    approval is not yet recorded, so the Approvals "To approve" count
 //	    reads those few rows, not the approver's whole history (R5 PERF-02)
+//	v56 partial index audit_log(decider, entity_id) over the approve,
+//	    record-approval, verbal pay-out, reject, return and cancel rows of
+//	    payment requests, so an approver's Decided tab reads their own
+//	    decisions, not the whole log
 var migrations = []migration{
 	{
 		Version: 1,
@@ -492,6 +496,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 50, Name: "user_name_twins", Up: upUserNameTwins},
 	{Version: 51, Name: "audit_actor_index", Up: upAuditActorIndex},
 	{Version: 52, Name: "approval_to_record_index", Up: upApprovalToRecordIndex},
+	{Version: 56, Name: "audit_decider_index", Up: upAuditDeciderIndex},
 }
 
 // upInvoiceKeyControls is migration v49 (R5-12, INP-01, INP-04), safe to
@@ -691,6 +696,19 @@ func upRequestsPaidOrderIndex(tx *sql.Tx) error {
 func upApprovalToRecordIndex(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_approval_to_record ON payment_requests(manager_id)
 		WHERE paid_on_verbal=1 AND approval_recorded_at IS NULL`)
+	return err
+}
+
+// upAuditDeciderIndex is migration v56, safe to re-run. The index keys each
+// approver decision on a payment request by who decided it: the actor, or for
+// a verbal pay-out the approver it was taken on (approvalActorSQL), so the
+// Decided tab (decidedBySQL) seeks the viewer's own rows. It is partial, so
+// only a query whose WHERE states the same entity type and action list can use
+// it; no other query on audit_log can change plan.
+func upAuditDeciderIndex(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_audit_decider ON audit_log(
+		(CASE WHEN action='reserve_verbal' THEN json_extract(after_json,'$.approved_by') ELSE actor_id END), entity_id)
+		WHERE entity_type='payment_request' AND action IN ('approve','record_approval','reserve_verbal','reject','return','cancel')`)
 	return err
 }
 
