@@ -338,16 +338,7 @@
         <strong>{{actionText .Action}}</strong><span>{{date .CreatedAt}}</span><span>{{.ActorName}}</span>
       </div>
       <p>{{.Summary}}</p>
-      {{if or (hasText .BeforeJSON) (hasText .AfterJSON)}}
-        <details>
-          <summary>Before / after</summary>
-          {{if hasText .BeforeJSON}}
-            <pre>{{jsonPretty .BeforeJSON}}</pre>
-          {{end}}{{if hasText .AfterJSON}}
-            <pre>{{jsonPretty .AfterJSON}}</pre>
-          {{end}}
-        </details>
-      {{end}}</li>{{else}}
+      {{template "audit_details" (dict "Entry" . "Names" $.AuditNames)}}</li>{{else}}
     <li class="muted">No audit entries.</li>
   {{end}}
 </ol>

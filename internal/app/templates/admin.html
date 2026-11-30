@@ -198,18 +198,8 @@
           <td data-label="Actor">{{.ActorName}}</td>
           <td data-label="Entity">{{entityText .EntityType}}</td>
           <td data-label="Action"><span class="pill {{actionClass .Action}}">{{actionText .Action}}</span></td>
-          <td data-label="Summary"><span>{{.Summary}}{{if eq .EntityType "role"}}
-              <ul class="audit-changes">{{range roleAuditChanges .}}<li>{{.}}</li>{{end}}</ul>
-              {{if and .EntityID ($.Perms.Can "role" "view")}}<a href="/roles?role={{.EntityID}}">Open affected role</a>{{end}}{{else}}{{if or (hasText .BeforeJSON) (hasText .AfterJSON)}}
-                <details>
-                  <summary>Before / after</summary>
-                  {{if hasText .BeforeJSON}}
-                    <pre>{{jsonPretty .BeforeJSON}}</pre>
-                  {{end}}{{if hasText .AfterJSON}}
-                    <pre>{{jsonPretty .AfterJSON}}</pre>
-                  {{end}}
-                </details>
-              {{end}}{{end}}</span></td>
+          <td data-label="Summary"><span>{{auditSummary .}}{{template "audit_details" (dict "Entry" . "Names" $.AuditNames)}}
+              {{if and (eq .EntityType "role") .EntityID ($.Perms.Can "role" "view")}}<a href="/roles?role={{.EntityID}}">Open affected role</a>{{end}}</span></td>
         </tr>
       {{else}}
         <tr><td colspan="5" class="empty" data-label="">No audit entries match these filters.</td></tr>
@@ -229,6 +219,20 @@
 {{end}}
 {{template "bottom" .}}
 {{end}}
+
+{{/* What one audit row changed, worded by auditChanges, then the stored
+     snapshots as recorded, folded away under "Technical details" (a plain
+     <details>, so it opens without JavaScript). Takes Entry and Names. */}}
+{{define "audit_details"}}{{with .Entry}}
+  {{with auditChanges . $.Names}}<ul class="audit-changes">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{if or (hasText .BeforeJSON) (hasText .AfterJSON)}}
+    <details class="audit-raw">
+      <summary>Technical details</summary>
+      {{if hasText .BeforeJSON}}<p class="muted small">Before</p><pre>{{jsonPretty .BeforeJSON}}</pre>{{end}}
+      {{if hasText .AfterJSON}}<p class="muted small">After</p><pre>{{jsonPretty .AfterJSON}}</pre>{{end}}
+    </details>
+  {{end}}
+{{end}}{{end}}
 
 {{define "backups"}}
 {{template "top" .}}

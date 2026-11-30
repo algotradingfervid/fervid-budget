@@ -15,7 +15,7 @@ export default page({
 
     section(`The screen`),
 
-    shot('admin/audit', `The audit trail, newest first. Entries with a before-and-after carry an expander.`),
+    shot('admin/audit', `The audit trail, newest first. Entries that stored a record's values list what changed under the summary.`),
 
     table(
       [`Column`, `What it holds`],
@@ -24,7 +24,7 @@ export default page({
         [`Actor`, `Who did it, by name.`],
         [`Entity`, `What kind of thing was touched — \`User\`, \`Month Lock\`, \`Payment\`, \`Vendor\` and so on.`],
         [`Action`, `What was done to it, as a coloured pill.`],
-        [`Summary`, `A sentence describing the act, and a **Before / after** expander where there is stored detail. A role row lists the permission changes instead (see below).`],
+        [`Summary`, `A sentence describing the act, then a list of what changed where there is stored detail, and a **Technical details** expander with the values exactly as stored. A role row lists the permission changes (see below).`],
       ],
     ),
 
@@ -34,17 +34,21 @@ export default page({
        requiring a reason on a month lock — a year later it is the only thing that explains the
        row.
 
-       A change to a role's permissions is shown differently. Instead of a **Before / after**
-       expander, the Summary lists the individual permissions and data scopes that were added or
+       A change to a role's permissions is listed its own way: the Summary lists the individual permissions and data scopes that were added or
        removed, by name rather than as a count, and — if you can view roles — an **Open affected
        role** link. Use the actor and time to identify who granted or removed access.`),
 
-    subsection(`Before and after`),
+    subsection(`What changed`),
 
-    prose(`Where the product stored the record’s state, the Summary carries a **Before / after**
-       disclosure. Open it and you get the stored values as they were and as they became. Not every
-       action has one — a sign-in has nothing to compare — so the expander appears only on rows
-       that can fill it.`),
+    prose(`Where the product stored the record’s state, the Summary lists what changed, one line
+       each. An edit shows only the fields that changed, as "Amount: ₹18,400.00 → ₹21,500.00"; a new
+       record shows the fields it was given; a deletion shows the values it had. Amounts are in
+       rupees, times are in local time, and people, projects, heads, roles and requests are named
+       rather than numbered. Not every action has a list — a sign-in has nothing to compare.
+
+       Under the list, **Technical details** opens the stored values exactly as they were recorded,
+       for the rare question the list does not answer. A backup row names the backup folder only,
+       never where it sits on the server.`),
 
     section(`Finding something`),
 
@@ -119,7 +123,7 @@ export default page({
       { q: `Can I export the audit trail?`, a: `There is no export control on this screen. The filters are how you narrow it, and the browser is how you read it.` },
       { q: `Somebody says they did not do something, but their name is on a row.`, a: `The name is the account that was signed in. If it is genuinely not them, that is a password question — reset it from [People and accounts](page:admin/people) and look at the \`Logged in\` and \`Login failed\` rows around the time.` },
       { q: `A change I made is not here.`, a: `Check the filters first — including **From** and **To** — then select **Older →** in case it is on a later page. If it is genuinely absent, the act may not be one the product records — not every read or navigation leaves a row, only changes do.` },
-      { q: `Why does one row have Before / after and the next one does not?`, a: `Because only some acts have a stored state worth comparing. A sign-in has nothing to compare; a budget save has an old figure and a new one. Role rows list their permission changes instead.` },
+      { q: `Why does one row list changes and the next one does not?`, a: `Because only some acts have a stored state worth comparing. A sign-in has nothing to compare; a budget save has an old figure and a new one. Role rows list their permission changes.` },
       { q: `Can I stop somebody seeing this screen?`, a: `Yes. It is gated on the \`Audit · view\` permission, which sits behind the **View** cell of the **Administration** row in [Roles and permissions](page:admin/roles-and-permissions). Open that row's **Advanced** list to take it away on its own.` },
     ]),
   ],

@@ -214,7 +214,12 @@ func (a *App) renderUnlinkedPayment(w http.ResponseWriter, r *http.Request, stat
 		a.respondStoreError(w, r, err)
 		return
 	}
-	a.renderStatus(w, r, status, "payment_detail", PageData{Title: "Payment Detail", Payment: p, Attachments: atts, Audit: audit,
+	names, err := a.auditNamesFor(r.Context(), audit)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	a.renderStatus(w, r, status, "payment_detail", PageData{Title: "Payment Detail", Payment: p, Attachments: atts, Audit: audit, AuditNames: names,
 		Locked: a.st.IsLocked(r.Context(), p.PaidOn[:7]), Error: refusal})
 }
 

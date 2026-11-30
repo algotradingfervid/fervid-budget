@@ -1489,6 +1489,9 @@ test.describe('G · the audit trail', () => {
     await adminPage.goto(`/audit?entity=payment_request&actor=${encodeURIComponent(approver.subject.name)}`);
     const row = adminPage.locator('tbody tr', { hasText: raised.number }).first();
     await expect(row, 'the approve row must be findable in the log').toHaveCount(1);
+    await expect(row.locator('ul.audit-changes'), 'the row words the change in rupees').toContainText(
+      'Approved amount: Not set → ₹17,500.00'
+    );
     const disclosure = row.locator('details');
     await expect(disclosure, 'a row with a Before and an After offers the disclosure').toHaveCount(1);
     await disclosure.locator('summary').click();

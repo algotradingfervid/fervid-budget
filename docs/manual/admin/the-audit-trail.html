@@ -113,22 +113,23 @@
 <p>It is a record and not a workspace. There is nothing on this screen that changes anything, because the value of the trail is that it cannot be tidied up afterwards.</p>
 <h2 id="the-screen">The screen</h2>
 <figure class="shot">
-  <button class="shot-btn" type="button" data-full="../assets/shots/admin/audit.png" aria-label="Enlarge: The audit trail, newest first. Entries with a before-and-after carry an expander.">
+  <button class="shot-btn" type="button" data-full="../assets/shots/admin/audit.png" aria-label="Enlarge: The audit trail, newest first. Entries that stored a record's values list what changed under the summary.">
     <img src="../assets/shots/admin/audit.png" alt="Who did what and when, in a record that cannot be edited." loading="lazy" width="1440">
   </button>
-  <figcaption>The audit trail, newest first. Entries with a before-and-after carry an expander. <span class="shot-note">Long screen — showing the top of the page.</span></figcaption>
+  <figcaption>The audit trail, newest first. Entries that stored a record's values list what changed under the summary. <span class="shot-note">Long screen — showing the top of the page.</span></figcaption>
 </figure>
 <div class="table-wrap"><table><thead><tr><th scope="col">Column</th><th scope="col">What it holds</th></tr></thead><tbody>
 <tr><td>When</td><td>The date and time of the act, to the minute.</td></tr>
 <tr><td>Actor</td><td>Who did it, by name.</td></tr>
 <tr><td>Entity</td><td>What kind of thing was touched — <code>User</code>, <code>Month Lock</code>, <code>Payment</code>, <code>Vendor</code> and so on.</td></tr>
 <tr><td>Action</td><td>What was done to it, as a coloured pill.</td></tr>
-<tr><td>Summary</td><td>A sentence describing the act, and a <strong>Before / after</strong> expander where there is stored detail. A role row lists the permission changes instead (see below).</td></tr>
+<tr><td>Summary</td><td>A sentence describing the act, then a list of what changed where there is stored detail, and a <strong>Technical details</strong> expander with the values exactly as stored. A role row lists the permission changes (see below).</td></tr>
 </tbody></table></div>
 <p>The capture above shows two month-lock entries in among the sign-ins: &quot;Locked 2026-03: Month closed for reporting.&quot; and &quot;Unlocked 2026-03: Reopened after capturing the manual.&quot; The text after each colon is the reason somebody typed at the time. That is the whole argument for requiring a reason on a month lock — a year later it is the only thing that explains the row.</p>
-<p>A change to a role's permissions is shown differently. Instead of a <strong>Before / after</strong> expander, the Summary lists the individual permissions and data scopes that were added or removed, by name rather than as a count, and — if you can view roles — an <strong>Open affected role</strong> link. Use the actor and time to identify who granted or removed access.</p>
-<h3 id="before-and-after">Before and after</h3>
-<p>Where the product stored the record’s state, the Summary carries a <strong>Before / after</strong> disclosure. Open it and you get the stored values as they were and as they became. Not every action has one — a sign-in has nothing to compare — so the expander appears only on rows that can fill it.</p>
+<p>A change to a role's permissions is listed its own way: the Summary lists the individual permissions and data scopes that were added or removed, by name rather than as a count, and — if you can view roles — an <strong>Open affected role</strong> link. Use the actor and time to identify who granted or removed access.</p>
+<h3 id="what-changed">What changed</h3>
+<p>Where the product stored the record’s state, the Summary lists what changed, one line each. An edit shows only the fields that changed, as &quot;Amount: ₹18,400.00 → ₹21,500.00&quot;; a new record shows the fields it was given; a deletion shows the values it had. Amounts are in rupees, times are in local time, and people, projects, heads, roles and requests are named rather than numbered. Not every action has a list — a sign-in has nothing to compare.</p>
+<p>Under the list, <strong>Technical details</strong> opens the stored values exactly as they were recorded, for the rare question the list does not answer. A backup row names the backup folder only, never where it sits on the server.</p>
 <h2 id="finding-something">Finding something</h2>
 <ol class="steps">
 <li>Choose an <strong>Entity</strong> if you know what kind of record you are after.</li>
@@ -154,7 +155,7 @@
 <dl class="faq"><dt>Can I export the audit trail?</dt><dd><p>There is no export control on this screen. The filters are how you narrow it, and the browser is how you read it.</p></dd>
 <dt>Somebody says they did not do something, but their name is on a row.</dt><dd><p>The name is the account that was signed in. If it is genuinely not them, that is a password question — reset it from <a href="../admin/people.html">People and accounts</a> and look at the <code>Logged in</code> and <code>Login failed</code> rows around the time.</p></dd>
 <dt>A change I made is not here.</dt><dd><p>Check the filters first — including <strong>From</strong> and <strong>To</strong> — then select <strong>Older →</strong> in case it is on a later page. If it is genuinely absent, the act may not be one the product records — not every read or navigation leaves a row, only changes do.</p></dd>
-<dt>Why does one row have Before / after and the next one does not?</dt><dd><p>Because only some acts have a stored state worth comparing. A sign-in has nothing to compare; a budget save has an old figure and a new one. Role rows list their permission changes instead.</p></dd>
+<dt>Why does one row list changes and the next one does not?</dt><dd><p>Because only some acts have a stored state worth comparing. A sign-in has nothing to compare; a budget save has an old figure and a new one. Role rows list their permission changes.</p></dd>
 <dt>Can I stop somebody seeing this screen?</dt><dd><p>Yes. It is gated on the <code>Audit · view</code> permission, which sits behind the <strong>View</strong> cell of the <strong>Administration</strong> row in <a href="../admin/roles-and-permissions.html">Roles and permissions</a>. Open that row's <strong>Advanced</strong> list to take it away on its own.</p></dd></dl>
 <nav class="pager" aria-label="Within this section"><a class="pager-prev" href="../admin/configuration.html"><span>Previous</span>Configuration</a><a class="pager-next" href="../admin/backups.html"><span>Next</span>Backups</a></nav>
 </div>

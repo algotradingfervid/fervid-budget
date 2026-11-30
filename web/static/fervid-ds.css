@@ -4103,6 +4103,9 @@ td .t-sub {
      figure, right-aligned with it. */
   table.t-cards tbody td > .subline { flex-basis: 100%; margin-top: -10px; }
   table.t-cards pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* An audit row's change list and stored values read left to right. */
+  table.t-cards .audit-changes,
+  table.t-cards .audit-raw { text-align: left; }
 
   /* Preserve exact money on narrow detail headers without splitting digits. */
   .req-head .rh-amt { font-size: clamp(18px, 6vw, 27px); }

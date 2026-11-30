@@ -5,6 +5,7 @@ package app
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -46,6 +47,6 @@ func (a *App) backupCreate(w http.ResponseWriter, r *http.Request) {
 		a.log.WarnContext(r.Context(), "backup pruning failed", "request_id", requestID(r), "error", err)
 	}
 	u := auth.CurrentUser(r)
-	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "create", EntityType: "backup", Summary: "Created backup " + info.Path})
+	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "create", EntityType: "backup", Summary: "Created backup " + filepath.Base(info.Path)})
 	http.Redirect(w, r, "/backups", http.StatusSeeOther)
 }
