@@ -30,7 +30,7 @@ export default page({
       [
         ['Project', 'Which project the head belongs to. A select, but a head that has been used cannot move — see the warning below.'],
         ['Head', 'The name of the line.'],
-        ['Due', 'The day of the month the spend is expected by. It drives the grid’s `Overdue` markers.'],
+        ['Due', 'The day of the month the spend is expected by. It drives the grid’s `Overdue` markers in open months.'],
         ['Status', 'A tick box reading `Active`, or `Inactive` once the head is retired. Untick to retire.'],
         ['Order', 'Where the head sits within its project. Lower first; ties fall back to alphabetical.'],
         ['Update', 'The **Save** for that row.'],
@@ -154,7 +154,7 @@ export default page({
       },
       {
         q: 'What does the Due day actually change?',
-        a: 'It is the day the spend is expected by, and it is what the variance grid uses to mark a head `Overdue` when it has a budget, the day has passed and nothing has been paid. It changes no approval and blocks nothing.',
+        a: 'It is the day the spend is expected by, and it is what the variance grid uses to mark a head `Overdue` when it has a budget, the day has passed and nothing has been paid. Once the month is locked, such a head reads `Not paid (closed)` in grey instead. It changes no approval and blocks nothing.',
       },
       {
         q: 'Can I delete a head I created by mistake this morning?',

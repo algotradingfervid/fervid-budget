@@ -1592,6 +1592,13 @@ tr.total .pctxt {
   border-color: var(--ok-line);
 }
 
+/* A locked month with the head never paid: closed, not a live alarm. */
+.duepill.closed {
+  color: var(--muted);
+  background: var(--surface-2);
+  border-color: var(--line-2);
+}
+
 .payment-form {
   display: grid;
   gap: 12px;

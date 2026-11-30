@@ -168,15 +168,19 @@ func statusForView(budget, actual int64) string {
 
 // dueClass says where a head's usual payment day stands in the grid's month:
 // "overdue", "today" or "upcoming" while its budget is still unpaid,
-// "recorded" once spend is recorded, and "none" when there is nothing to say
-// (no activity, or no usable day or month).
-func dueClass(dueDay, month, status string) string {
+// "recorded" once spend is recorded, "closed" when the month is locked with
+// the head never paid (no payment can be recorded any more), and "none" when
+// there is nothing to say (no activity, or no usable day or month).
+func dueClass(dueDay, month, status string, locked bool) string {
 	if status == "no-activity" {
 		return "none"
 	}
 	// The grid status is about budget use, not about the requests' settlement.
 	if status != "not-paid" {
 		return "recorded"
+	}
+	if locked {
+		return "closed"
 	}
 	day, ok := dueDayNumber(dueDay)
 	start, err := time.Parse(monthLayout, month)
@@ -206,16 +210,18 @@ func dueClass(dueDay, month, status string) string {
 }
 
 // dueText is the words for dueClass.
-func dueText(dueDay, month, status string) string {
+func dueText(dueDay, month, status string, locked bool) string {
 	if status == "no-activity" {
 		if strings.TrimSpace(dueDay) != "" {
 			return "Usual day " + dueDay
 		}
 		return "No planned spend"
 	}
-	switch dueClass(dueDay, month, status) {
+	switch dueClass(dueDay, month, status, locked) {
 	case "recorded":
 		return "Payment recorded"
+	case "closed":
+		return "Not paid (closed)"
 	case "overdue":
 		return "Overdue"
 	case "today":

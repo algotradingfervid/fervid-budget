@@ -135,3 +135,83 @@ test('variance grid fits a desktop without sideways scroll and keeps Due pills i
     expect.soft(Math.abs(row.stickyGap), '1024px pinned project title wider than Project + Head').toBeLessThanOrEqual(1);
   }
 });
+
+// A locked month can no longer take a payment, so a head left unpaid there is
+// closed, not overdue: a neutral "Not paid (closed)" pill that still fits its
+// border. Reopening the month brings the red Overdue back.
+test('a locked month shows an unpaid head as Not paid (closed), not Overdue', async ({ adminPage, runId }) => {
+  // A past month no other spec writes into or locks.
+  const month = '2023-08';
+  const project = `Closed Office ${runId}`;
+  const head = 'Duepill Rent';
+  await vgridAddProjectAndHeads(adminPage, project, []);
+  // A due day, so the open month shows Overdue before the lock.
+  await adminPage.goto('/heads');
+  const headForm = adminPage.locator('form[action="/heads"]');
+  await headForm.getByLabel('Project').selectOption({ label: project });
+  await headForm.getByLabel('Head name').fill(head);
+  await headForm.getByLabel('Due day').fill('5');
+  await headForm.getByRole('button', { name: 'Add Head' }).click();
+
+  const lock = adminPage.getByRole('button', { name: 'Lock Month', exact: true });
+  const unlock = adminPage.getByRole('button', { name: 'Unlock Month' });
+  const unlockIfLocked = async () => {
+    await adminPage.goto(`/grid?month=${month}`);
+    if ((await unlock.count()) > 0) {
+      await adminPage.getByLabel('Unlock reason').fill('Duepill reopen');
+      adminPage.once('dialog', dialog => dialog.accept());
+      await unlock.click();
+      await expect(lock).toBeVisible();
+    }
+  };
+  // The e2e server can keep its database between runs.
+  await unlockIfLocked();
+  try {
+    await adminPage.goto(`/budgets?month=${month}`);
+    await adminPage.getByLabel(`Budget for ${project} / ${head}`).fill('1,000.00');
+    await adminPage.getByRole('button', { name: 'Save Budgets' }).click();
+    await expect(adminPage).toHaveURL(new RegExp(`/budgets\\?month=${month}`));
+
+    await adminPage.setViewportSize({ width: 1280, height: 1000 });
+    const grid = `/grid?month=${month}&q=${encodeURIComponent(runId)}`;
+    const pill = adminPage.locator('table.matrix.grid tr.head', { has: adminPage.locator('.hname', { hasText: head }) }).locator('.duepill');
+    await adminPage.goto(grid);
+    await expect(pill).toHaveText('Overdue');
+    await expect(pill).toHaveClass(/\boverdue\b/);
+
+    await adminPage.getByLabel('Lock reason').fill('Duepill close');
+    adminPage.once('dialog', dialog => dialog.accept());
+    await lock.click();
+    await expect(unlock).toBeVisible();
+
+    await adminPage.goto(grid);
+    await expect(pill).toHaveText('Not paid (closed)');
+    await expect(pill).toHaveClass(/\bclosed\b/);
+    await expect(pill).not.toHaveClass(/\boverdue\b/);
+    const look = await pill.evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const text = range.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      const cell = el.closest('td')!.getBoundingClientRect();
+      return {
+        color: getComputedStyle(el).color,
+        overflow: el.scrollWidth - el.clientWidth,
+        inside: text.left >= box.left - 0.5 && text.right <= box.right + 0.5 && box.left >= cell.left && box.right <= cell.right
+      };
+    });
+    const overdueColor = await adminPage.evaluate(() => {
+      const probe = document.createElement('span');
+      probe.className = 'duepill overdue';
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    expect(look.color, 'the closed pill is not the red Overdue colour').not.toBe(overdueColor);
+    expect(look.overflow, 'Not paid (closed) overflows its pill').toBeLessThanOrEqual(0);
+    expect(look.inside, 'Not paid (closed) runs past its pill or cell').toBe(true);
+  } finally {
+    await unlockIfLocked();
+  }
+});
