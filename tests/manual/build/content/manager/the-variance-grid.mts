@@ -56,7 +56,7 @@ export default page({
       [`Column`, `What it holds`],
       [
         [`**Project** / **Head**`, `The budget line. The project row totals the heads under it.`],
-        [`**Due**`, `A pill saying where the head stands against its due day: **Payment recorded**, **Overdue**, **Due today**, **Upcoming**, or **No due day**. A head with no budget and no spend reads **Usual day …** or **No planned spend** instead. The small number under the pill is the due day itself.`],
+        [`**Due**`, `A pill saying where the head stands against its due day: **Payment recorded**, **Overdue**, **Due today**, **Upcoming**, or **No due day**. In a locked month a head that was never paid reads **Not paid (closed)** in grey rather than a red **Overdue**, since nothing more can be paid into it. A head with no budget and no spend reads **Usual day …** or **No planned spend** instead. The small number under the pill is the due day itself.`],
         [`**Budget**`, `What was set for this head this month.`],
         [`**Actual**`, `What was paid against it this month.`],
         [`**Remaining ₹**`, `Budget minus actual. Shown in red once it is negative.`],

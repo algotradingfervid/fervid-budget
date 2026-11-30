@@ -225,7 +225,7 @@ func TestGridPaymentActivityDoesNotDeclareOpenBalancesSettled(t *testing.T) {
 		t.Fatal("payment activity falsely declares open request balances settled")
 	}
 	for _, status := range []string{"under", "on-track", "over", "unbudgeted"} {
-		if dueText("5", month, status) != "Payment recorded" {
+		if dueText("5", month, status, false) != "Payment recorded" {
 			t.Errorf("%s claims settlement from budget utilization", status)
 		}
 	}

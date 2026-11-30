@@ -123,7 +123,7 @@
 <div class="table-wrap"><table><thead><tr><th scope="col">Column</th><th scope="col">What it holds</th></tr></thead><tbody>
 <tr><td>Project</td><td>Which project the head belongs to. A select, but a head that has been used cannot move — see the warning below.</td></tr>
 <tr><td>Head</td><td>The name of the line.</td></tr>
-<tr><td>Due</td><td>The day of the month the spend is expected by. It drives the grid’s <code>Overdue</code> markers.</td></tr>
+<tr><td>Due</td><td>The day of the month the spend is expected by. It drives the grid’s <code>Overdue</code> markers in open months.</td></tr>
 <tr><td>Status</td><td>A tick box reading <code>Active</code>, or <code>Inactive</code> once the head is retired. Untick to retire.</td></tr>
 <tr><td>Order</td><td>Where the head sits within its project. Lower first; ties fall back to alphabetical.</td></tr>
 <tr><td>Update</td><td>The <strong>Save</strong> for that row.</td></tr>
@@ -170,7 +170,7 @@
 </tbody></table></div>
 <aside class="callout callout-tip"><p>Retire a head at the end of a month rather than in the middle of one. Anything approved against it before you retire it still has to be paid, and the payment will be refused until the head is active again. The warning page lists those requests, so read it rather than ticking through it.</p></aside>
 <dl class="faq"><dt>Two projects have a head with the same name. Is that a problem?</dt><dd><p>No — it is the normal shape. Each project keeps its own budget for its own copy, and the grid shows them as separate rows under separate project headings.</p></dd>
-<dt>What does the Due day actually change?</dt><dd><p>It is the day the spend is expected by, and it is what the variance grid uses to mark a head <code>Overdue</code> when it has a budget, the day has passed and nothing has been paid. It changes no approval and blocks nothing.</p></dd>
+<dt>What does the Due day actually change?</dt><dd><p>It is the day the spend is expected by, and it is what the variance grid uses to mark a head <code>Overdue</code> when it has a budget, the day has passed and nothing has been paid. Once the month is locked, such a head reads <code>Not paid (closed)</code> in grey instead. It changes no approval and blocks nothing.</p></dd>
 <dt>Can I delete a head I created by mistake this morning?</dt><dd><p>No. Untick <strong>Active</strong> and save. If nothing was ever booked against it, a retired head is invisible everywhere that matters.</p></dd>
 <dt>I retired a head and it vanished from a month.</dt><dd><p>A retired head is shown only for months in which it has a budget figure or a payment. In a month where it has neither there is nothing to show, and nothing has been lost — check a month it was actually used in.</p></dd></dl>
 <nav class="pager" aria-label="Within this section"><a class="pager-prev" href="../admin/projects.html"><span>Previous</span>Projects</a><a class="pager-next" href="../admin/budgets.html"><span>Next</span>Budgets</a></nav>

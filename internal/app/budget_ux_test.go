@@ -80,7 +80,7 @@ func TestUXZeroActivityDoesNotInventUnpaidObligation(t *testing.T) {
 	if strings.Contains(body, `duepill overdue`) {
 		t.Fatal("zero activity is presented as overdue")
 	}
-	if dueText("31", "2026-02", "not-paid") != "Overdue" {
+	if dueText("31", "2026-02", "not-paid", false) != "Overdue" {
 		t.Fatal("last-day planned timing must be supported for short months")
 	}
 }
