@@ -68,7 +68,7 @@ func TestR3MailqRetryAllSkipsAnEmailAlreadyQueued(t *testing.T) {
 // scanning the outbox once per failed email.
 func TestR3MailqRetryAllCopyCheckUsesIndex(t *testing.T) {
 	s := newTestStore(t)
-	rows, err := s.DB().Query(`EXPLAIN QUERY PLAN `+dropMailCopiesSQL, time.Now(), "x", MailEventPasswordReset)
+	rows, err := s.DB().Query(`EXPLAIN QUERY PLAN `+mailCopiesSQL, MailEventPasswordReset, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -423,7 +423,7 @@ func r4notifPlan(t *testing.T, s *Store, query string, args ...any) string {
 // scanning the outbox once per failed digest.
 func TestR4NotifRetryAllDigestCheckUsesIndex(t *testing.T) {
 	s := newTestStore(t)
-	plan := r4notifPlan(t, s, dropDigestCopiesSQL, time.Now(), "x", MailEventReminderDigest)
+	plan := r4notifPlan(t, s, digestCopiesSQL, MailEventReminderDigest, 1)
 	t.Logf("plan:\n%s", plan)
 	if strings.Contains(plan, "SCAN mail_outbox") || strings.Count(plan, "idx_mail_outbox_request_event") != 2 {
 		t.Fatalf("digest copy check scans the outbox:\n%s", plan)
