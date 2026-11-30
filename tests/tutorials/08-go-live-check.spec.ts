@@ -43,7 +43,9 @@ const checklist = () =>
 function blurServerPaths() {
   const blur = () =>
     document.querySelectorAll('code').forEach((el) => {
-      if ((el.textContent ?? '').includes('/output/tutorials/')) (el as HTMLElement).style.filter = 'blur(5px)';
+      const text = el.textContent ?? '';
+      // Also the file and setting names in the restore steps, which still carry the app's old name.
+      if (text.includes('/output/tutorials/') || /fervid/i.test(text)) (el as HTMLElement).style.filter = 'blur(5px)';
     });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', blur);
   else blur();
@@ -340,8 +342,11 @@ defineTutorial({
         say('You can also take one yourself, before a big change. Select Create Backup.'),
         act(async (t) => {
           await t.unring();
+          // The server takes its daily backup when it starts, so a row may already be there.
+          const rows = t.page.locator('tbody tr', { hasText: 'Files present' });
+          const before = await rows.count();
           await t.click(t.page.getByRole('button', { name: 'Create Backup' }));
-          await expect(t.page.locator('tbody tr', { hasText: 'Files present' })).toHaveCount(1);
+          await expect(rows).toHaveCount(before + 1);
           await t.moveTo(t.page.locator('tbody tr td').first());
           await t.ring(t.page.locator('tbody tr').first());
         }),
@@ -368,6 +373,7 @@ defineTutorial({
   ],
   outro: [
     'You ran one request from start to finish, and checked the budget, the audit log and the backups.',
-    'That completes the series. Welcome to Fervid Budget, and thank you for watching.'
+    'That completes the series. Welcome to DOSA, and thank you for watching.',
+    'The Using DOSA day to day videos, on the same Help videos page, explain each everyday task in detail.'
   ]
 });
