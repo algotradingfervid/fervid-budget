@@ -152,7 +152,7 @@ func (a *App) sendResetLink(ctx context.Context, email string) error {
 		return err
 	}
 	cfg, _ := a.st.GetMailSettings(ctx)
-	return a.notify.QueueResetMail(ctx, resetHash(raw), notify.Message{From: notify.FromHeader(cfg), To: []string{u.Email}, Subject: "Reset your Fervid Budget password", Body: "Use this one-time link within 30 minutes to set a new password:\n\n" + a.resetBase(cfg) + "/login/reset?token=" + raw + "\n\nIf you did not request this, ignore this email. Never share this link or your password."})
+	return a.notify.QueueResetMail(ctx, resetHash(raw), notify.Message{From: notify.FromHeader(cfg), To: []string{u.Email}, Subject: "Reset your DOSA password", Body: "Use this one-time link within 30 minutes to set a new password:\n\n" + a.resetBase(cfg) + "/login/reset?token=" + raw + "\n\nIf you did not request this, ignore this email. Never share this link or your password."})
 }
 
 // passwordResetForm shows the "choose a new password" form for the token in

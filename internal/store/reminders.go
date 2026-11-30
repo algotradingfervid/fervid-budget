@@ -308,7 +308,7 @@ type ReminderAudit struct {
 // reminderActor is the actor_name on a reminder's audit row. actor_id stays NULL
 // because no person did this — the scheduler did — and the trail renders the
 // name in front of the verb, so it may not be blank.
-const reminderActor = "Fervid Budget"
+const reminderActor = "DOSA"
 
 // MarkReminderSent records that a reminder fell due. The timestamp stops the
 // next tick repeating it inside the repeat window (the reminder job has

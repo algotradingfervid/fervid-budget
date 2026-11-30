@@ -51,7 +51,7 @@
 </body></html>{{end}}
 
 {{define "shell_sidebar"}}<aside class="sidebar">
-  <div class="side-brand"><span class="sq">F</span><span><b>Fervid Budget</b><small>Smart Solutions</small></span></div>
+  <div class="side-brand"><img class="sq" src="{{static "dosa-favicon.svg"}}" alt="" width="30" height="30"><span><b>DOSA</b><small>Crispy finance.</small></span></div>
   {{range .Shell.Groups}}{{if .Title}}<div class="sgroup">{{.Title}}</div>{{end}}
   <nav class="side-nav" aria-label="{{if .Title}}{{.Title}}{{else}}Primary{{end}}">
     {{range .Items}}{{template "nav_item" (dict "Item" . "Shell" $.Shell)}}{{end}}
@@ -64,7 +64,7 @@
 
 {{define "shell_topbar"}}<header class="m-topbar">
   <a class="m-back" href="{{if .Shell.BackHref}}{{.Shell.BackHref}}{{else}}/{{end}}" aria-label="{{if .Shell.BackHref}}Back{{else}}Home{{end}}">{{if .Shell.BackHref}}‹{{else}}⌂{{end}}</a>
-  <div class="m-title"><b>{{if .Shell.Title}}{{.Shell.Title}}{{else}}Fervid Budget{{end}}</b>{{if .Shell.Sub}}<small>{{.Shell.Sub}}</small>{{end}}</div>
+  <div class="m-title"><b>{{if .Shell.Title}}{{.Shell.Title}}{{else}}DOSA{{end}}</b>{{if .Shell.Sub}}<small>{{.Shell.Sub}}</small>{{end}}</div>
   <div class="m-actions">
     {{if and .Shell.ActionLabel .Shell.ActionHref}}<a class="m-cta" href="{{.Shell.ActionHref}}">{{.Shell.ActionLabel}}</a>{{end}}<a class="m-icon" href="/notifications" aria-label="Notifications">✉{{if .Shell.Unread}}<span class="dot">{{.Shell.Unread}}</span>{{end}}</a>
   </div>
@@ -113,7 +113,8 @@
      screens alike. */}}
 {{define "head_common"}}<meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.Title}} - Fervid Budget</title>
+  <title>{{.Title}} - DOSA</title>
+  <link rel="icon" type="image/svg+xml" href="{{static "dosa-favicon.svg"}}">
   <link rel="stylesheet" href="{{static "fervid-ds.css"}}">{{end}}
 
 {{/* One navigation link, used by both the sidebar and the phone More sheet.

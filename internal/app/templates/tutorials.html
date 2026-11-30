@@ -10,7 +10,7 @@
   <div>
     <div class="eyebrow">Help</div>
     <h1>Setup videos</h1>
-    <p class="sub">Setting up Fervid Budget for a new company{{with .Tutorials}} · {{len .}} video{{if gt (len .) 1}}s{{end}}{{end}}</p>
+    <p class="sub">Setting up DOSA for a new company{{with .Tutorials}} · {{len .}} video{{if gt (len .) 1}}s{{end}}{{end}}</p>
   </div>
 </section>
 {{if .Tutorials}}
@@ -18,7 +18,7 @@
 <div class="tutorials" id="tutorials" data-user="{{.User.ID}}">
   <section class="card tut-intro" aria-label="About these videos">
     <div class="card-body">
-      <p>These short videos are for the person getting Fervid Budget ready for their company: usually a project manager, a business analyst or someone in finance. No technical knowledge is needed. They follow one example company from an empty system to its first paid request.</p>
+      <p>These short videos are for the person getting DOSA ready for their company: usually a project manager, a business analyst or someone in finance. No technical knowledge is needed. They follow one example company from an empty system to its first paid request.</p>
       <p><strong>Watch them in order.</strong> Each step builds on the one before it. Pause and do each step as you go, then tick it off in the <a href="#checklist">setup checklist</a> below.</p>
     </div>
   </section>
@@ -76,7 +76,7 @@
   <section class="card tut-checklist" id="checklist" aria-labelledby="tut-check-h">
     <div class="card-head"><h2 id="tut-check-h">Your setup checklist</h2></div>
     <div class="card-body">
-      <p class="muted">Tick each step once it's done in your own Fervid Budget. Your ticks are kept in this browser, on this computer.</p>
+      <p class="muted">Tick each step once it's done in your own DOSA. Your ticks are kept in this browser, on this computer.</p>
       <p class="tut-progress" hidden><span id="tut-progress" aria-live="polite"></span><button type="button" class="btn outline" id="tut-clear" hidden>Clear all ticks</button></p>
       <div class="tut-check-groups">
         {{range .Tutorials}}{{if .Checklist}}
@@ -94,7 +94,7 @@
 <section class="card">
   <div class="empty">
     <p><b>No setup videos yet.</b></p>
-    <p>The videos on setting up Fervid Budget have not been added to this server. Ask whoever runs Fervid Budget for your company to add them.</p>
+    <p>The videos on setting up DOSA have not been added to this server. Ask whoever runs DOSA for your company to add them.</p>
   </div>
 </section>
 {{end}}

@@ -5,7 +5,7 @@
      frame and messages. */}}
 {{define "login"}}
 {{template "login_top" .}}
-<h1>Fervid Budget</h1>
+<h1>Sign in</h1>
 {{template "login_flash" .}}
 <form method="post" action="/login" class="stack">
   <input type="hidden" name="next" value="{{.LoginNext}}"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="primary">Login</button>
@@ -21,7 +21,7 @@
     <script src="{{static "fervid-app.js"}}" defer></script>
   </head>
   <body class="login-body">
-    <main class="login-card">{{end}}
+    <main class="login-card"><p class="sr-only">DOSA</p>{{end}}
 {{define "login_bottom"}}</main></body></html>{{end}}
 {{define "login_flash"}}{{if .Error}}
   <div class="alert error" role="alert" aria-live="assertive">{{.Error}}</div>
@@ -41,9 +41,9 @@
 {{end}}
 <section>
   <h2>Contact your administrator</h2>
-  <p>{{if .RecoveryName}}{{.RecoveryName}}{{else}}Your Fervid Budget administrator{{end}}{{if .RecoveryContact}} · <a href="mailto:{{.RecoveryContact}}?subject=Fervid%20Budget%20sign-in%20help">{{.RecoveryContact}}</a>{{end}}</p>
+  <p>{{if .RecoveryName}}{{.RecoveryName}}{{else}}Your DOSA administrator{{end}}{{if .RecoveryContact}} · <a href="mailto:{{.RecoveryContact}}?subject=DOSA%20sign-in%20help">{{.RecoveryContact}}</a>{{end}}</p>
   <p>Send your account email and describe the sign-in problem. Never send your password. The administrator verifies your identity, opens Users and resets your password. Receive the replacement privately.</p>
-  <p>If this contact is unavailable or uses a local-only email address, contact the person who installed Fervid Budget using your organisation's usual channel.</p>
+  <p>If this contact is unavailable or uses a local-only email address, contact the person who installed DOSA using your organisation's usual channel.</p>
 </section>
 <p><a href="/login">Back to sign in</a></p>
 {{template "login_bottom" .}}{{end}}

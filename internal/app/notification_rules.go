@@ -281,7 +281,7 @@ func (a *App) adminNotificationsTest(w http.ResponseWriter, r *http.Request) {
 	}
 	err = a.mailer.Send(r.Context(), notify.Message{
 		From: notify.FromHeader(mail), To: []string{to},
-		Subject: "Fervid Budget test email",
+		Subject: "DOSA test email",
 		Body:    "This is a test from the notification rules screen. If you are reading it, SMTP is configured correctly.",
 	})
 	if err != nil {

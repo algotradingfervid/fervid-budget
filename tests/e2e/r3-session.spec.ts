@@ -65,7 +65,7 @@ test.describe('R3-18 · when the session ends', () => {
         await page.locator('#project').selectOption({ index: 1 });
         await expect(page).toHaveURL(/\/login\?next=%2Frequests%2Fnew%3Ftype%3Dvendor_invoice$/);
         // The whole page is the login page: no request form around it.
-        await expect(page.locator('h1')).toHaveText(['Fervid Budget']);
+        await expect(page.locator('h1')).toHaveText(['Sign in']);
         await expect(page.locator('form[action="/login"]')).toHaveCount(1);
         await page.getByLabel('Email').fill(requester.email);
         await page.getByLabel('Password').fill(requester.password);

@@ -22,7 +22,7 @@ go test ./cmd/... ./internal/...
 revision="$(git rev-parse HEAD)"
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$revision" -o "$release_dir/server" ./cmd/server
 mkdir "$release_dir/static"
-for asset in fervid-ds.css fervid-app.js fervid-logo.svg budget-planner.css budget-ux.css budget-planner.js htmx.min.js tutorials.js; do
+for asset in fervid-ds.css fervid-app.js fervid-logo.svg dosa-favicon.svg budget-planner.css budget-ux.css budget-planner.js htmx.min.js tutorials.js; do
  cp "web/static/$asset" "$release_dir/static/$asset"
 done
 printf '%s\n' "$revision" > "$release_dir/revision.txt"
