@@ -40,6 +40,13 @@ async function r2NojsSignInWithJs(browser: Browser, who: { email: string; passwo
   return page;
 }
 
+/** A JavaScript-on page for a new Requester, who raises the requests whose
+ *  holds and reservations the admin then keeps (ruling R5-1: never the
+ *  person who raised it). */
+async function r2NojsRaiser(adminPage: Page, browser: Browser, prefix: string, runId: string) {
+  return r2NojsSignInWithJs(browser, await createUser(adminPage, prefix, runId, [/^Requester/]));
+}
+
 /** Raises a pending reimbursement routed to `approverName`; returns its id. */
 async function r2NojsRaise(page: Page, title: string, approverName: string, amount = '1500') {
   await page.goto('/requests/new?type=reimbursement');
@@ -131,7 +138,9 @@ test.describe('R2-18 · sheets without JavaScript', () => {
     const first = await createUser(adminPage, 'NojsFirst', runId, [/^Manager/]);
     const second = await createUser(adminPage, 'NojsSecond', runId, [/^Manager/]);
     const pending = await r2NojsRaise(adminPage, `Reassign ${runId}`, first.name);
-    const toHold = await createApprovedRequest(adminPage, runId, { amount: '700.00' });
+    const raiser = await r2NojsRaiser(adminPage, browser, 'NojsHoldRaiser', runId);
+    const toHold = await createApprovedRequest(adminPage, runId, { amount: '700.00', raiseAs: raiser });
+    await raiser.context().close();
     const toCancel = await createApprovedRequest(adminPage, runId, { amount: '800.00' });
 
     const page = await r2NojsSignIn(browser, admin);
@@ -462,10 +471,13 @@ test.describe('R2-18 · sheets without JavaScript', () => {
 
   test('accounts reassigns a reservation', async ({ adminPage, browser, runId }) => {
     test.setTimeout(120_000);
-    const request = await createApprovedRequest(adminPage, runId, { amount: '730.00' });
+    // A requester raises it, since its raiser may not hand on its reservation
+    // (ruling R5-1); an accountant takes it and the admin, who may reassign
+    // anyone else's reservation, hands it on.
+    const raiser = await r2NojsRaiser(adminPage, browser, 'NojsReassignRaiser', runId);
+    const request = await createApprovedRequest(adminPage, runId, { amount: '730.00', raiseAs: raiser });
+    await raiser.context().close();
     const colleague = await createUser(adminPage, 'NojsPeer', runId, [/^Accounts —/]);
-    // The admin raised it, so an accountant takes it (ruling R3-5) and the
-    // admin, who may reassign anyone's reservation, hands it on.
     const taker = await createUser(adminPage, 'NojsTaker', runId, [/^Accounts —/]);
     const takerPage = await r2NojsSignIn(browser, taker);
     const page = await r2NojsSignIn(browser, admin);

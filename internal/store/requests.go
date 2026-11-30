@@ -240,13 +240,29 @@ func scanRequest(sc rowScanner) (Request, error) {
 // Request loads one request by id, or ErrNotFound. It does not check who may
 // see it; callers apply the request scope.
 func (s *Store) Request(ctx context.Context, id int64) (Request, error) {
-	return scanRequest(s.db.QueryRowContext(ctx, requestSelect+` WHERE r.id=?`, id))
+	r, err := oneRequestQ(ctx, s.db, id)
+	if err == nil && r.Status == "completed_partial" {
+		r.WrittenOffBy, err = writtenOffByQ(ctx, s.db, id)
+	}
+	return r, err
 }
 
 // requestInTx loads one request inside tx, so the checks that follow see the
 // row as it is under the transaction's write lock.
 func requestInTx(ctx context.Context, tx *sql.Tx, id int64) (Request, error) {
-	return scanRequest(tx.QueryRowContext(ctx, requestSelect+` WHERE r.id=?`, id))
+	return oneRequestQ(ctx, tx, id)
+}
+
+// oneRequestQ reads request id through q with everyone who ever approved it
+// (PastApprovers), for the checks that keep them away from its money.
+func oneRequestQ(ctx context.Context, q querier, id int64) (Request, error) {
+	r, err := scanRequest(q.QueryRowContext(ctx, requestSelect+` WHERE r.id=?`, id))
+	if err != nil {
+		return r, err
+	}
+	one := []Request{r}
+	err = withPastApproversQ(ctx, q, one)
+	return one[0], err
 }
 
 // RequestAttachments lists the documents stored against a request, oldest first.

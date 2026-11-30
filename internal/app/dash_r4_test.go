@@ -32,9 +32,13 @@ func dashRowPill(t *testing.T, page, number string) string {
 // Home, the approver's Decided tab and the CSV export. An approved request
 // with no hold keeps its own words (positive control).
 func TestDASHHeldRequestReadsOnHoldOnEveryList(t *testing.T) {
-	s, admin, riya, held := r2FlowHeld(t)
+	s, _, riya, held := r2FlowHeld(t)
 	_, headID := s.seedHead("Flow hold second")
-	free := s.seedApprovedRequest(42, riya.ID, admin.ID, headID, 150000)
+	kavita, err := s.st.UserByEmail(s.ctx, "kavita@example.test") // the approver r2FlowHeld routed it to
+	if err != nil {
+		t.Fatal(err)
+	}
+	free := s.seedApprovedRequest(42, riya.ID, kavita.ID, headID, 150000)
 	heldNo, freeNo := requestNumber(41), requestNumber(42)
 
 	pages := map[string]string{
@@ -44,8 +48,9 @@ func TestDASHHeldRequestReadsOnHoldOnEveryList(t *testing.T) {
 	// The cancel-request screen's eyebrow agrees with the pill under it.
 	mustContain(t, "held cancel screen", s.get(fmt.Sprintf("/requests/%d/cancel", held)), heldNo+" · On hold</div>")
 	mustContain(t, "unheld cancel screen", s.get(fmt.Sprintf("/requests/%d/cancel", free)), freeNo+" · Approved — awaiting payment</div>")
-	s.loginAdmin()
+	s.login(kavita.Email, "ApproverPass123")
 	pages["approver's Decided tab"] = s.get("/approvals?bucket=decided")
+	s.loginAdmin()
 	pages["all requests"] = s.get("/requests?bucket=all")
 	for what, page := range pages {
 		if got := dashRowPill(t, page, heldNo); got != "On hold" {
@@ -212,7 +217,9 @@ func TestDASHRetireConfirmationReadsOnHold(t *testing.T) {
 	requester := s.seedRequester("dash-retire@example.test", "Retire Requester", "RetirePass12345")
 	held := s.seedApprovedRequest(81, requester.ID, admin.ID, headID, 100000)
 	s.seedApprovedRequest(82, requester.ID, admin.ID, headID, 100000)
-	if err := s.st.HoldRequest(s.ctx, admin, held, "Which site?"); err != nil {
+	// A colleague holds it: its approver may not (ruling R5-1).
+	colleague := s.seedColleague("dash-retire-acc@example.test", "Retire Accounts", "ColleaguePass123")
+	if err := s.st.HoldRequest(s.ctx, colleague, held, "Which site?"); err != nil {
 		t.Fatal(err)
 	}
 	s.loginAdmin()

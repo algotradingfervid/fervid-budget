@@ -184,10 +184,31 @@ func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked b
 	return tx.Commit()
 }
 
+// paidEarlierRefusalTx is who may record a payment as made earlier on a
+// verbal approval (B4): verbalPayRefusal, the one rule, with uid's grants and
+// the Accounts review switch read on tx. authorized is the handler-resolved
+// payment:pay_verbal grant; the store fails closed without it.
+func paidEarlierRefusalTx(ctx context.Context, tx *sql.Tx, uid int64, authorized bool) error {
+	if !authorized {
+		return fmt.Errorf("%w: recording a payment made on a verbal approval needs the pay-on-verbal-approval permission", ErrForbidden)
+	}
+	ps, err := effectivePermissionsQ(ctx, tx, uid)
+	if err != nil {
+		return err
+	}
+	review, err := appSetting(ctx, tx, SettingAccountsReview)
+	if err != nil {
+		return err
+	}
+	return verbalPayRefusal(ps, review == "1")
+}
+
 // verbalApprovalForPayment validates the verbal approval given with a payment
-// (B4) against the request's submission day and the payment's clock (now, or
-// time.Now when zero), both as server-local days.
-func verbalApprovalForPayment(v VerbalApproval, submittedAt sql.NullTime, now time.Time) (VerbalApproval, error) {
+// (B4) against the request's submission day, its approval day and the
+// payment's clock (now, or time.Now when zero), all as server-local days. The
+// money went out on the verbal approval before the approval in the app, so
+// the verbal day is on or before the approval day (ruling R5-1).
+func verbalApprovalForPayment(v VerbalApproval, submittedAt, approvedAt sql.NullTime, now time.Time) (VerbalApproval, error) {
 	if now.IsZero() {
 		now = time.Now()
 	}
@@ -195,7 +216,17 @@ func verbalApprovalForPayment(v VerbalApproval, submittedAt sql.NullTime, now ti
 	if submittedAt.Valid {
 		submitted = submittedAt.Time.In(time.Local).Format("2006-01-02")
 	}
-	return validateVerbalApproval(v, submitted, now.Format("2006-01-02"))
+	v, err := validateVerbalApproval(v, submitted, now.Format("2006-01-02"))
+	if err != nil {
+		return v, err
+	}
+	if !approvedAt.Valid {
+		return v, fmt.Errorf("%w: this request has no approval in the app, so it cannot be recorded as paid earlier on a verbal approval", ErrValidation)
+	}
+	if approved := approvedAt.Time.In(time.Local).Format("2006-01-02"); v.On > approved {
+		return v, fmt.Errorf("%w: the verbal approval must be on or before the approval in the app, %s. A payment made after the approval is an ordinary payment", ErrValidation, longDay(approved))
+	}
+	return v, nil
 }
 
 // payVerbalLabel reads a validated verbal approval for an audit summary:

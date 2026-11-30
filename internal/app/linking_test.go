@@ -1297,6 +1297,17 @@ func TestStaleReservationScreenOffersTheFourChoices(t *testing.T) {
 	)
 }
 
+// linkingHoldByColleague puts request id on hold as an Accounts colleague, for
+// tests where the signed-in admin raised or approved it and so may not hold
+// it (ruling R5-1).
+func linkingHoldByColleague(t *testing.T, s *appTestServer, id int64) {
+	t.Helper()
+	acc := s.seedRoleUser("hold-colleague@example.test", "Hold Colleague", "ColleaguePass123", "Accounts")
+	if err := s.st.HoldRequest(s.ctx, acc, id, "Which site is this for?"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A hold describes an approved request that Accounts has paused. Every writer
 // that moves a request off 'approved' has to clear it, or the request dies with
 // on_hold still set: the queue's hold tab goes on listing a cancelled request
@@ -1306,8 +1317,8 @@ func TestCancellingAHeldRequestClearsTheHold(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("HoldCancel")
 	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 2500000)
+	linkingHoldByColleague(t, s, reqID)
 	s.loginAdmin()
-	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/hold", reqID), url.Values{"reason": {"Which site is this for?"}}), http.StatusSeeOther)
 	requireStatus(t, s.submitScreen(fmt.Sprintf("/requests/%d/cancel", reqID), url.Values{"reason": {"Site dropped"}}), http.StatusSeeOther)
 
 	if requestStatusApp(t, s, reqID) != "cancelled" {
@@ -1343,8 +1354,8 @@ func TestAskingForCancellationOnAHeldRequestClearsTheHold(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("HoldAsk")
 	reqID := s.seedApprovedRequest(1, admin.ID, admin.ID, headID, 2500000)
+	linkingHoldByColleague(t, s, reqID)
 	s.loginAdmin()
-	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/hold", reqID), url.Values{"reason": {"Which site is this for?"}}), http.StatusSeeOther)
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/cancel-request", reqID), url.Values{"reason": {"No longer needed"}}), http.StatusSeeOther)
 
 	var onHold int
@@ -1374,7 +1385,7 @@ func TestTheHoldBannerIsTheOnlyBannerOnAHeldRequest(t *testing.T) {
 	if !strings.Contains(detail, "Approved requests are locked") {
 		t.Fatalf("approved request is missing its lock banner:\n%s", detail)
 	}
-	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/hold", reqID), url.Values{"reason": {"Which site is this for?"}}), http.StatusSeeOther)
+	linkingHoldByColleague(t, s, reqID)
 
 	detail = s.get(fmt.Sprintf("/requests/%d", reqID))
 	if strings.Contains(detail, "Approved requests are locked") {

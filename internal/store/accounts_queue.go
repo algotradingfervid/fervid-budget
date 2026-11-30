@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fervidbudget/internal/money"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -37,23 +38,85 @@ var (
 // the reservation conflict screen.
 var (
 	ErrPayOwnRaised   = fmt.Errorf("%w: you cannot pay a request you raised yourself", ErrForbidden)
-	ErrPayOwnApproved = fmt.Errorf("%w: you are the approver of this request, so someone else must pay it", ErrForbidden)
+	ErrPayOwnApproved = fmt.Errorf("%w: you approved this request, so someone else must pay it", ErrForbidden)
 )
 
 // RaisedOrApprovedBy reports whether uid raised r, is the approver it is
-// routed to, or recorded its approval. Such a person may not take, be given
-// or record its payment (ruling R3-5): the person paid, or the person who
-// said yes, would be the only one to confirm the money went out.
+// routed to, or approved it at any point (PastApprovers: an approval, a
+// recorded approval, or the verbal approval a pay-out was taken on, ruling
+// R5-1), so moving the approval on does not clear them. Such a person may not
+// take, be given or record its payment (ruling R3-5): the person paid, or the
+// person who said yes, would be the only one to confirm the money went out.
+// Nor may they keep Accounts' controls on it: holds and reservations (R5-1).
+//
+// The past approvers are only known when PastApprovers was loaded: the
+// single-request reads (Request, requestInTx) and LinkablePaymentRequests
+// load it. A row from any other list must be loaded with withPastApproversQ
+// before it is asked; raisedOrApprovedBySQL is the SQL form for queries.
 func (r Request) RaisedOrApprovedBy(uid int64) bool {
-	return r.RequesterID == uid || r.ManagerID == uid || (r.ApprovedBy != nil && *r.ApprovedBy == uid)
+	return r.RequesterID == uid || r.ManagerID == uid || (r.ApprovedBy != nil && *r.ApprovedBy == uid) || slices.Contains(r.PastApprovers, uid)
+}
+
+// approvalRowsSQL are the history rows that record someone approving a
+// request (approvalOfSQL for request r), read through
+// idx_audit_entity_id_created; approvalActorSQL is who each one says
+// approved it: the actor of an approval or a recorded approval, and for a
+// verbal pay-out the approver it was taken on.
+const (
+	approvalRowsSQL = `FROM audit_log a WHERE a.entity_type='payment_request'
+	AND a.action IN ('approve','record_approval','reserve_verbal')`
+	approvalOfSQL    = approvalRowsSQL + ` AND a.entity_id=r.id`
+	approvalActorSQL = `CASE WHEN a.action='reserve_verbal' THEN json_extract(a.after_json,'$.approved_by') ELSE a.actor_id END`
+)
+
+// pastApproversSQL lists, for the request ids it is given (one ? each, in
+// place of %s), each request id and one person who approved it.
+const pastApproversSQL = `SELECT a.entity_id, ` + approvalActorSQL + ` ` + approvalRowsSQL + ` AND a.entity_id IN (%s)`
+
+// withPastApproversQ fills PastApprovers on reqs in one query for them all.
+// Only the single-request reads and the checks that decide separation of
+// duties load it; lists use raisedOrApprovedBySQL or batch the page.
+func withPastApproversQ(ctx context.Context, q querier, reqs []Request) error {
+	if len(reqs) == 0 {
+		return nil
+	}
+	at := make(map[int64][]int, len(reqs))
+	args := make([]any, 0, len(reqs))
+	for i, r := range reqs {
+		reqs[i].PastApprovers = nil
+		if _, seen := at[r.ID]; !seen {
+			args = append(args, r.ID)
+		}
+		at[r.ID] = append(at[r.ID], i)
+	}
+	rows, err := q.QueryContext(ctx, fmt.Sprintf(pastApproversSQL, strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")), args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var who sql.NullInt64
+		if err := rows.Scan(&id, &who); err != nil {
+			return err
+		}
+		if !who.Valid {
+			continue
+		}
+		for _, i := range at[id] {
+			reqs[i].PastApprovers = append(reqs[i].PastApprovers, who.Int64)
+		}
+	}
+	return rows.Err()
 }
 
 // raisedOrApprovedBySQL is RaisedOrApprovedBy in SQL, for a request aliased
-// r. It takes the viewer's id three times: raisedOrApprovedByArgs.
-const raisedOrApprovedBySQL = `(r.requester_id=? OR r.manager_id=? OR COALESCE(r.approved_by,0)=?)`
+// r. It takes the viewer's id four times: raisedOrApprovedByArgs.
+const raisedOrApprovedBySQL = `(r.requester_id=? OR r.manager_id=? OR COALESCE(r.approved_by,0)=?
+	OR EXISTS (SELECT 1 ` + approvalOfSQL + ` AND ` + approvalActorSQL + `=?))`
 
 // raisedOrApprovedByArgs are raisedOrApprovedBySQL's arguments for uid.
-func raisedOrApprovedByArgs(uid int64) []any { return []any{uid, uid, uid} }
+func raisedOrApprovedByArgs(uid int64) []any { return []any{uid, uid, uid, uid} }
 
 // refuseOwnPayment is RaisedOrApprovedBy as the refusal the actor uid reads
 // when they try to pay r themselves, or nil.
@@ -170,6 +233,17 @@ func (s *Store) ReleaseRequest(ctx context.Context, actor User, id int64, reason
 	if !authorized && (!processingBy.Valid || processingBy.Int64 != actor.ID) {
 		return false, fmt.Errorf("%w: only the assignee may release this request", ErrForbidden)
 	}
+	// Releasing someone else's reservation is choosing who pays it next, so
+	// whoever raised or approved the request may not (ruling R5-1).
+	if !processingBy.Valid || processingBy.Int64 != actor.ID {
+		req, err := requestInTx(ctx, tx, id)
+		if err != nil {
+			return false, err
+		}
+		if req.RaisedOrApprovedBy(actor.ID) {
+			return false, ErrReleaseOwn
+		}
+	}
 	// CR-01: a reservation taken on a verbal approval that nobody has paid or
 	// recorded yet goes back to awaiting approval, without its stand-in approval.
 	back, err := releaseVerbalReservationTx(ctx, tx, id)
@@ -269,6 +343,10 @@ func (s *Store) ReassignReservation(ctx context.Context, actor User, id, toUserI
 	mayAssign = mayAssign && ps.Can("reservation", "assign")
 	if !mayReassign && (!assigned || !mayAssign) {
 		return fmt.Errorf("%w: reassigning someone else's reservation needs the reassign permission", ErrForbidden)
+	}
+	// Nor may whoever raised or approved it choose who pays it (ruling R5-1).
+	if req.RaisedOrApprovedBy(actor.ID) {
+		return ErrReassignOwn
 	}
 	if holderID == toUserID {
 		return fmt.Errorf("%w: that person already holds this reservation", ErrValidation)
@@ -389,6 +467,13 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if err := paymentRequestScopeTx(ctx, tx, actor.ID, requestID); err != nil {
 		return 0, err
 	}
+	// Everyone who ever approved it counts as its approver (ruling R5-1).
+	owner.ID = requestID
+	owners := []Request{owner}
+	if err := withPastApproversQ(ctx, tx, owners); err != nil {
+		return 0, err
+	}
+	owner = owners[0]
 	if in.SubmissionKey != "" {
 		var priorID int64
 		err := tx.QueryRowContext(ctx, `SELECT id FROM payments WHERE request_id=? AND submission_key=? AND entered_by=?`, requestID, in.SubmissionKey, actor.ID).Scan(&priorID)
@@ -424,13 +509,13 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	var auditBefore any
 	auditAfter := map[string]any{}
 	if in.Verbal != nil && paidOnVerbal == 0 {
-		if !in.VerbalAuthorized {
-			return 0, fmt.Errorf("%w: recording a payment made on a verbal approval needs the pay-on-verbal-approval permission", ErrForbidden)
+		if err := paidEarlierRefusalTx(ctx, tx, actor.ID, in.VerbalAuthorized); err != nil {
+			return 0, err
 		}
 		if urgent != 1 {
 			return 0, fmt.Errorf("%w: only an urgent request can be paid on a verbal approval", ErrForbidden)
 		}
-		v, err := verbalApprovalForPayment(*in.Verbal, submittedAt, in.Now)
+		v, err := verbalApprovalForPayment(*in.Verbal, submittedAt, approvedAt, in.Now)
 		if err != nil {
 			return 0, err
 		}
@@ -633,7 +718,7 @@ func (s *Store) AcceptPartial(ctx context.Context, actor User, id int64, note st
 		return ErrForbidden
 	}
 	// Nor may whoever paid it short write the balance off (ruling R4-1).
-	if err := refuseDecideOwnPaymentTx(ctx, tx, id, actor.ID); err != nil {
+	if err := refuseDecideOwnPaymentTx(ctx, tx, before, actor.ID); err != nil {
 		return err
 	}
 	// concern_open goes with it: the discussion ends with the decision.
@@ -730,8 +815,12 @@ func MayUnhold(ps PermissionSet, uid int64, r Request) bool {
 
 // holdKeeper is who keeps holds on r in its status: anyone for an approved
 // request, an Accounts Manager for one in review, its assignee for one in
-// processing.
+// processing; never whoever raised or approved it (ruling R5-1), whom a hold
+// asks a question.
 func holdKeeper(ps PermissionSet, uid int64, r Request) bool {
+	if r.RaisedOrApprovedBy(uid) {
+		return false
+	}
 	switch r.Status {
 	case "approved":
 		return true
@@ -765,6 +854,9 @@ func (s *Store) HoldRequest(ctx context.Context, actor User, id int64, reason st
 	}
 	if !ps.Can("payment", "hold") {
 		return fmt.Errorf("%w: putting a request on hold needs the payment hold permission", ErrForbidden)
+	}
+	if req.RaisedOrApprovedBy(actor.ID) {
+		return ErrHoldOwn
 	}
 	reviewOn, err := appSetting(ctx, tx, SettingAccountsReview)
 	if err != nil {
@@ -801,6 +893,9 @@ func (s *Store) UnholdRequest(ctx context.Context, actor User, id int64) error {
 	}
 	if !req.OnHold {
 		return fmt.Errorf("%w: request is not on hold", ErrForbidden)
+	}
+	if req.RaisedOrApprovedBy(actor.ID) {
+		return ErrHoldOwn
 	}
 	if !ps.Can("payment", "hold") || !MayUnhold(ps, actor.ID, req) {
 		return fmt.Errorf("%w: only whoever may hold this request can lift its hold: the Accounts Manager while it is in review, the assignee while it is being paid", ErrForbidden)
@@ -1050,6 +1145,14 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		}
 	}
 	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	// The rows' "you raised or approved it" (RaisedOrApprovedBy) needs who
+	// ever approved them: one query for the page, not one per row.
+	if err := withPastApproversQ(ctx, s.db, out.Available); err != nil {
+		return out, err
+	}
+	if err := withPastApproversQ(ctx, s.db, out.Unavailable); err != nil {
 		return out, err
 	}
 	out.Truncated = out.Offset+len(out.Available)+len(out.Unavailable) < out.Total

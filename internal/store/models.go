@@ -548,6 +548,8 @@ type Request struct {
 	ApprovedBy        *int64
 	ApprovedByName    string
 	ApprovedAt        *time.Time
+	PastApprovers     []int64 `json:"-"` // everyone who approved it at any point, from its history (RaisedOrApprovedBy)
+	WrittenOffBy      string  `json:"-"` // who wrote off a completed_partial balance, from its history; only Request fills it, so revisions and audit snapshots leave it out
 	DecisionReason    string
 	CancelReason      string
 	PreCancelStatus   string // where a declined cancellation returns it: 'accounts_review', or 'approved' ('' on older rows)

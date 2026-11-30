@@ -186,6 +186,9 @@ func idSetTx(ctx context.Context, tx *sql.Tx, query string, arg int64) (map[int6
 // payableTx reports, for each request held to pay, whether its holder may
 // pay it now: active, and CanPayRequest with the permissions they hold in tx.
 func payableTx(ctx context.Context, tx *sql.Tx, held []Request) ([]bool, error) {
+	if err := withPastApproversQ(ctx, tx, held); err != nil {
+		return nil, err
+	}
 	out := make([]bool, len(held))
 	perms := map[int64]PermissionSet{}
 	for i, req := range held {

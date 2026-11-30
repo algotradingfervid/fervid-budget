@@ -2146,7 +2146,9 @@ func TestHeldRequestAttachmentIsOpenExactlyAsWideAsTheHold(t *testing.T) {
 	if _, err := s.AddHeldRequestAttachment(ctx, req, id, doc); !errors.Is(err, ErrValidation) {
 		t.Fatalf("approved, not held: err = %v, want ErrValidation", err)
 	}
-	if err := s.HoldRequest(ctx, mgr, id, "Need GST receipt"); err != nil {
+	// Someone other than its approver holds it (ruling R5-1).
+	acc := seedUser(t, s, "acc@example.com", "Asha Accounts", "admin")
+	if err := s.HoldRequest(ctx, acc, id, "Need GST receipt"); err != nil {
 		t.Fatal(err)
 	}
 	// On hold: only the requester's own.
@@ -2156,7 +2158,7 @@ func TestHeldRequestAttachmentIsOpenExactlyAsWideAsTheHold(t *testing.T) {
 	if _, err := s.AddHeldRequestAttachment(ctx, req, id, doc); err != nil {
 		t.Fatalf("requester on a held request: %v", err)
 	}
-	if err := s.UnholdRequest(ctx, mgr, id); err != nil {
+	if err := s.UnholdRequest(ctx, acc, id); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AddHeldRequestAttachment(ctx, req, id, doc); !errors.Is(err, ErrValidation) {

@@ -51,7 +51,8 @@ func TestWorkflowActionsNotifyTheAffectedPerson(t *testing.T) {
 		s := s.withT(t)
 		// Hold then unhold: request_on_hold already told the requester the pause
 		// began; request_unheld is the half that says it is over.
-		held := s.seedApprovedRequest(903, requester.ID, admin.ID, headID, 140000)
+		// Approved by someone else: its approver may not hold it (ruling R5-1).
+		held := s.seedApprovedRequest(903, requester.ID, s.accountsR3Approver(), headID, 140000)
 		s.loginAdmin()
 		requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/hold", held),
 			url.Values{"reason": {"Which cost centre?"}}), http.StatusSeeOther)

@@ -403,7 +403,9 @@ func TestPaidQueueOffersViewAndOnlyActiveReservationsOfferReassign(t *testing.T)
 			t.Fatal(err)
 		}
 	}
-	active := s.seedApprovedRequest(3, admin.ID, admin.ID, headID, 45678)
+	// Raised and approved by others: Reassign is never offered to whoever
+	// raised or approved a request (ruling R5-1).
+	active := s.seedApprovedRequest(3, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 45678)
 	if err := s.st.ReserveRequest(s.ctx, colleague, active); err != nil {
 		t.Fatal(err)
 	}

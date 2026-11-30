@@ -375,6 +375,7 @@ func (a *App) paymentEntry(w http.ResponseWriter, r *http.Request, linkedID int6
 			InvoiceNo:   req.InvoiceNo,
 		},
 	}
+	data.AccountsReview.MayPayVerbal = a.mayPayVerbal(r) // offers "Paid earlier on verbal approval" (B4)
 	if data.PayDeductions, err = a.pendingDeductionsView(r, req); err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -808,9 +809,11 @@ func (a *App) reservationForm(w http.ResponseWriter, r *http.Request) {
 
 // mayHandOn reports whether u may hand req's reservation to someone else:
 // reservation:reassign for any reservation, or reservation:assign for work
-// the Accounts Manager assigned (CR-03/05). The store checks it again.
+// the Accounts Manager assigned (CR-03/05); never whoever raised or approved
+// it (ruling R5-1). The store checks it again.
 func (a *App) mayHandOn(u store.User, req store.Request) bool {
-	return a.auth.Can(u, "reservation", "reassign") || (req.AssignedBy != nil && a.auth.Can(u, "reservation", "assign"))
+	return !req.RaisedOrApprovedBy(u.ID) &&
+		(a.auth.Can(u, "reservation", "reassign") || (req.AssignedBy != nil && a.auth.Can(u, "reservation", "assign")))
 }
 
 // reassignCandidates lists who req's reservation may be handed to: active
@@ -870,6 +873,11 @@ func (a *App) requestRelease(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
 	backToPending, err := a.st.ReleaseRequest(r.Context(), u, req.ID, r.FormValue("reason"),
 		r.FormValue("confirm") == "on", a.auth.Can(u, "reservation", "reassign"))
+	if errors.Is(err, store.ErrReleaseOwn) {
+		// Whoever raised or approved it reads why on the request (R5-1).
+		a.renderRequestRefusal(w, r, req.ID, err)
+		return
+	}
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -890,6 +898,10 @@ func (a *App) requestReassign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := auth.CurrentUser(r)
+	if req.RaisedOrApprovedBy(u.ID) {
+		a.renderRequestRefusal(w, r, req.ID, store.ErrReassignOwn)
+		return
+	}
 	if !a.mayHandOn(u, req) {
 		a.respondError(w, r, http.StatusForbidden, "Reassigning this reservation needs the reassign permission.", nil)
 		return
@@ -948,30 +960,53 @@ func (a *App) mayUnhold(r *http.Request, req store.Request) bool {
 
 // mayCloseBalance reports whether the reader may close req's unpaid balance
 // (ruling R3-3): it is closable and they are its approver or in Accounts, and
-// they recorded no payment on it (R4-1). A failed read withholds the control.
+// they did not handle its money (R4-1, R5-1). A failed read withholds the
+// control.
 func (a *App) mayCloseBalance(r *http.Request, req store.Request) bool {
 	u := auth.CurrentUser(r)
 	if !req.BalanceClosable() {
 		return false
 	}
-	paid, err := a.st.RecordedPayment(r.Context(), req.ID, u.ID)
-	return err == nil && store.MayCloseBalance(a.auth.Permissions(u), u.ID, req, paid)
+	handlers, err := a.st.PaymentHandlers(r.Context(), req)
+	return err == nil && store.MayCloseBalance(a.auth.Permissions(u), u.ID, req, handlers[u.ID])
 }
 
 // requestHold puts a request on hold with a reason (the store requires one)
-// and notifies the requester.
+// and notifies the requester. Whoever raised or approved it is told why not
+// on the request's page, as requestUnhold does (ruling R5-1).
 func (a *App) requestHold(w http.ResponseWriter, r *http.Request) {
-	a.changeRequest(w, r, notify.EventRequestOnHold, "/requests/{id}", func(ctx context.Context, u store.User, id int64) error {
-		return a.st.HoldRequest(ctx, u, id, r.FormValue("reason"))
-	})
+	req, ok := a.loadViewableRequest(w, r)
+	if !ok {
+		return
+	}
+	if err := a.st.HoldRequest(r.Context(), auth.CurrentUser(r), req.ID, r.FormValue("reason")); errors.Is(err, store.ErrHoldOwn) {
+		a.renderRequestRefusal(w, r, req.ID, err)
+		return
+	} else if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	a.fire(r, notify.EventRequestOnHold, req.ID)
+	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
 }
 
 // requestUnhold lifts a hold, putting the request back in the payable queue,
-// and notifies the requester. No reason is needed.
+// and notifies the requester. No reason is needed. Whoever raised or
+// approved it is told why not on the request's page (ruling R5-1).
 func (a *App) requestUnhold(w http.ResponseWriter, r *http.Request) {
-	a.changeRequest(w, r, notify.EventRequestUnheld, "/requests/{id}", func(ctx context.Context, u store.User, id int64) error {
-		return a.st.UnholdRequest(ctx, u, id)
-	})
+	req, ok := a.loadViewableRequest(w, r)
+	if !ok {
+		return
+	}
+	if err := a.st.UnholdRequest(r.Context(), auth.CurrentUser(r), req.ID); errors.Is(err, store.ErrHoldOwn) {
+		a.renderRequestRefusal(w, r, req.ID, err)
+		return
+	} else if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	a.fire(r, notify.EventRequestUnheld, req.ID)
+	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
 }
 
 // requestStale is the "reserved too long" screen for a reservation open past
