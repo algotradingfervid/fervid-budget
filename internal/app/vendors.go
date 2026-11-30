@@ -362,8 +362,15 @@ func (a *App) renderVendorForm(w http.ResponseWriter, r *http.Request, status in
 			unknownMode = mode
 		}
 	}
+	// A stored TDS section the form no longer offers is shown selected and
+	// marked, and the store refuses it on that field (R5-11, QUA-05).
+	unknownTDS := ""
+	if v.TDSSection != "" && !store.IsVendorTDSSection(v.TDSSection) {
+		unknownTDS = v.TDSSection
+	}
 	a.renderStatus(w, r, status, "vendor_detail", PageData{
 		VendorModeOptions: modes, VendorUnknownMode: unknownMode, VendorFieldErrors: fields,
+		VendorTDSOptions: store.VendorTDSSections(), VendorUnknownTDS: unknownTDS,
 		Title:          title,
 		Vendor:         v,
 		VendorEditable: editable,

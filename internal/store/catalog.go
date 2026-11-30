@@ -139,6 +139,13 @@ func (s *Store) UpsertProjectAtRevision(ctx context.Context, id int64, revision,
 	if err := requireNameFreeTx(ctx, tx, "project", name, `SELECT name FROM projects WHERE id<>?`, id); err != nil {
 		return 0, err
 	}
+	after := map[string]any{"name": name, "active": boolInt(active), "sort_order": sortOrder}
+	// A save that changes nothing writes nothing (R5-11).
+	if id != 0 {
+		if same, err := sameAudit(before, after); err != nil || same {
+			return id, err
+		}
+	}
 	action := "update"
 	if id == 0 {
 		res, e := tx.ExecContext(ctx, `INSERT INTO projects(name,active,sort_order) VALUES(?,?,?)`, name, boolInt(active), sortOrder)
@@ -163,7 +170,6 @@ func (s *Store) UpsertProjectAtRevision(ctx context.Context, id int64, revision,
 	if actor.ID != 0 {
 		actorID = &actor.ID
 	}
-	after := map[string]any{"name": name, "active": boolInt(active), "sort_order": sortOrder}
 	if err = recordAuditTx(ctx, tx, AuditInput{ActorID: actorID, ActorName: actor.Name, Action: action, EntityType: "project", EntityID: &id, Summary: auditVerb(action) + " project " + name, Before: before, After: after}); err != nil {
 		return 0, err
 	}
@@ -278,6 +284,13 @@ func (s *Store) UpsertHeadAtRevision(ctx context.Context, id int64, revision str
 	if err := requireNameFreeTx(ctx, tx, "head", name, `SELECT name FROM heads WHERE project_id=? AND id<>?`, projectID, id); err != nil {
 		return 0, err
 	}
+	after := map[string]any{"project_id": projectID, "name": name, "due_day": dueDay, "active": boolInt(active), "sort_order": sortOrder}
+	// A save that changes nothing writes nothing (R5-11).
+	if id != 0 {
+		if same, err := sameAudit(before, after); err != nil || same {
+			return id, err
+		}
+	}
 	action := "update"
 	if id == 0 {
 		res, e := tx.ExecContext(ctx, `INSERT INTO heads(project_id,name,due_day,active,sort_order) VALUES(?,?,?,?,?)`, projectID, name, dueDay, boolInt(active), sortOrder)
@@ -302,7 +315,6 @@ func (s *Store) UpsertHeadAtRevision(ctx context.Context, id int64, revision str
 	if actor.ID != 0 {
 		actorID = &actor.ID
 	}
-	after := map[string]any{"project_id": projectID, "name": name, "due_day": dueDay, "active": boolInt(active), "sort_order": sortOrder}
 	if err = recordAuditTx(ctx, tx, AuditInput{ActorID: actorID, ActorName: actor.Name, Action: action, EntityType: "head", EntityID: &id, Summary: auditVerb(action) + " head " + name, Before: before, After: after}); err != nil {
 		return 0, err
 	}

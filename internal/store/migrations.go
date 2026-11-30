@@ -124,6 +124,9 @@ type migration struct {
 //	    idx_audit_entity, its prefix (R4 PERF-04)
 //	v48 the "balance kept payable" notification rule, to the requester and
 //	    the Accounts group (R4 USR-10)
+//	v50 stored users whose names are one NameKey (twins an approver picker
+//	    cannot tell apart) are each listed once in the audit log for the
+//	    admin; no user row changes (R5-11, ADM-03)
 var migrations = []migration{
 	{
 		Version: 1,
@@ -474,6 +477,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 45, Name: "notification_tidy", Up: upNotificationTidy},
 	{Version: 47, Name: "audit_filter_index", Up: upAuditFilterIndex},
 	{Version: 48, Name: "balance_payable_notification", Up: upBalancePayableNotification},
+	{Version: 50, Name: "user_name_twins", Up: upUserNameTwins},
 }
 
 // upCleanRequestPayees is migration v42 (R3-15), safe to re-run. New requests
@@ -685,6 +689,63 @@ func upVendorNameKey(tx *sql.Tx) error {
 	}
 	_, err = tx.Exec(`CREATE INDEX IF NOT EXISTS idx_vendors_name_key ON vendors(name_key)`)
 	return err
+}
+
+// upUserNameTwins is migration v50 (R5-11). A new or renamed user may not
+// take another user's name once case, spacing and invisible characters are
+// ignored (NameKey). Users stored before that rule are kept exactly as they
+// are: each user with a twin is listed once in the audit log (action
+// name_clash) for the admin to rename. Safe to re-run.
+func upUserNameTwins(tx *sql.Tx) error {
+	type user struct {
+		id          int64
+		name, email string
+	}
+	rows, err := tx.Query(`SELECT id, name, email FROM users ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	var all []user
+	byKey := map[string][]user{}
+	for rows.Next() {
+		var u user
+		if err := rows.Scan(&u.id, &u.name, &u.email); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, u)
+		byKey[NameKey(u.name)] = append(byKey[NameKey(u.name)], u)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	ctx := context.Background()
+	for _, u := range all {
+		var twins []string
+		for _, other := range byKey[NameKey(u.name)] {
+			if other.id != u.id {
+				twins = append(twins, fmt.Sprintf("%q (%s)", other.name, other.email))
+			}
+		}
+		if len(twins) == 0 {
+			continue
+		}
+		var listed bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM audit_log WHERE entity_type='user' AND entity_id=? AND action='name_clash')`, u.id).Scan(&listed); err != nil {
+			return err
+		}
+		if listed {
+			continue
+		}
+		id := u.id
+		if err := recordAuditTx(ctx, tx, AuditInput{ActorName: "Fervid Budget", Action: "name_clash", EntityType: "user", EntityID: &id,
+			Summary: fmt.Sprintf("User %q (%s) has the same name as %s once case, spacing and invisible characters are ignored, so approver lists cannot tell them apart. Rename all but one of them, for example with an initial or a surname.",
+				u.name, u.email, strings.Join(twins, ", "))}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // upCapsIndexes is migration v32, safe to re-run. The request-creation

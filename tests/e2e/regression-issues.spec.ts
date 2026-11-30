@@ -412,7 +412,7 @@ test.describe('documented issue regression guards', () => {
     await openNewUserSheet(page);
     const sheet = page.locator('#user-new');
     await sheet.getByLabel('Email').fill(email);
-    await sheet.getByLabel('Name').fill('Lock Test');
+    await sheet.getByLabel('Name').fill(`Lock Test ${runId}`);
     await sheet.getByRole('checkbox', { name: /^Admin/ }).check();
     await sheet.getByLabel('Password').fill('LockPassword42');
     await sheet.getByRole('button', { name: 'Add User' }).click();

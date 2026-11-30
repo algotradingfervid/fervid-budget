@@ -21,7 +21,7 @@ func (s *Store) HasUsers(ctx context.Context) (bool, error) {
 // Its role assignment commits together with the account.
 func (s *Store) BootstrapAdminIfEmpty(ctx context.Context, email, name, hash string) error {
 	email = strings.ToLower(CleanToken(email))
-	name = strings.TrimSpace(name)
+	name = CleanLine(name)
 	if err := validateUserFields(email, name, "admin"); err != nil {
 		return err
 	}
