@@ -20,7 +20,9 @@ async function isMobile(page: Page) {
 // Granting through the roles matrix, which renders twice — a desktop table and
 // a mobile accordion, with fervid-app.js disabling whichever does not belong at
 // that width. Ticking the wrong one submits nothing, so the helper picks by
-// viewport exactly as a person would.
+// viewport exactly as a person would. The Accounts role holds
+// vendor_bank:view by default (v53), so the helper unticks it: the test needs
+// a reader of vendors who cannot see bank details.
 async function grantVendorViewToAccounts(page: Page) {
   await page.goto('/roles');
   await page.locator('.segmented a', { hasText: 'Accounts' }).first().click();
@@ -32,8 +34,14 @@ async function grantVendorViewToAccounts(page: Page) {
     });
     await row.locator('.pa-head').click();
     await row.locator('input[name="cell"][value="vendors:view"]').check();
+    const bank = page.locator('.perm-acc .pa-item').filter({
+      has: page.getByText('Vendor bank details', { exact: true })
+    });
+    await bank.locator('.pa-head').click();
+    await bank.locator('input[name="cell"][value="vendor-bank:view"]').uncheck();
   } else {
     await page.locator('.perm-table input[name="cell"][value="vendors:view"]').check();
+    await page.locator('.perm-table input[name="cell"][value="vendor-bank:view"]').uncheck();
   }
   await page.getByRole('button', { name: 'Save role' }).click();
   await expect(page).toHaveURL(/\/roles\?role=\d+$/);
@@ -129,7 +137,7 @@ test.describe('vendor master', () => {
     const user = await createDataEntryUser(adminPage, runId);
 
     // Same browser, different person: the data-entry user holds vendor:view
-    // through the Accounts role and no vendor_bank permission at all.
+    // through the Accounts role, and the helper took vendor_bank:view away.
     await adminPage.context().clearCookies();
     await login(adminPage, user.email, user.password);
 

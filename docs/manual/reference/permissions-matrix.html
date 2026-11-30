@@ -114,8 +114,8 @@
 <div class="table-wrap"><table><caption>The five built-in roles, as they stand in this system today. Both the descriptions and the counts are read from the live data.</caption><thead><tr><th scope="col">Role</th><th scope="col">What it is for</th><th scope="col">Permissions held</th><th scope="col">People holding it</th></tr></thead><tbody>
 <tr><td>Requester</td><td>Raise and manage your own payment requests.</td><td>9 of 73</td><td>30</td></tr>
 <tr><td>Manager</td><td>Review and decide on payment requests.</td><td>11 of 73</td><td>12</td></tr>
-<tr><td>Accounts</td><td>Process approved requests and record payments.</td><td>20 of 73</td><td>10</td></tr>
-<tr><td>Accounts Manager</td><td>Review approved requests, record deductions and assign them to Accounts; raise statutory payments.</td><td>30 of 73</td><td>0</td></tr>
+<tr><td>Accounts</td><td>Process approved requests and record payments.</td><td>21 of 73</td><td>10</td></tr>
+<tr><td>Accounts Manager</td><td>Review approved requests, record deductions and assign them to Accounts; raise statutory payments.</td><td>33 of 73</td><td>0</td></tr>
 <tr><td>Admin</td><td>Full administrative access.</td><td>All 73</td><td>4</td></tr>
 </tbody></table></div>
 <aside class="callout callout-note"><p>A person can hold more than one role, and their permissions are the union of all of them. These five are only the ones the product ships with — an administrator can create others, so your organisation may have roles this page does not name.</p></aside>
@@ -136,7 +136,7 @@
 <tr><td><code>backup</code></td><td><code>create</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
 <tr><td><code>backup</code></td><td><code>view</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
 <tr><td><code>budget</code></td><td><code>edit</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
-<tr><td><code>budget</code></td><td><code>view</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
+<tr><td><code>budget</code></td><td><code>view</code></td><td>—</td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
 <tr><td><code>config</code></td><td><code>edit</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
 <tr><td><code>config</code></td><td><code>view</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
 <tr><td><code>grid</code></td><td><code>export</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
@@ -146,7 +146,7 @@
 <tr><td><code>head</code></td><td><code>view</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
 <tr><td><code>month</code></td><td><code>create</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
 <tr><td><code>month</code></td><td><code>lock</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
-<tr><td><code>month</code></td><td><code>view</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
+<tr><td><code>month</code></td><td><code>view</code></td><td>—</td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
 <tr><td><code>notification</code></td><td><code>edit</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
 <tr><td><code>notification</code></td><td><code>view</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
 <tr><td><code>payment</code></td><td><code>create</code></td><td>—</td><td>—</td><td>✓</td><td>✓</td><td>✓</td></tr>
@@ -194,7 +194,7 @@
 <tr><td><code>vendor</code></td><td><code>edit</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
 <tr><td><code>vendor</code></td><td><code>view</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
 <tr><td><code>vendor_bank</code></td><td><code>edit</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
-<tr><td><code>vendor_bank</code></td><td><code>view</code></td><td>—</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
+<tr><td><code>vendor_bank</code></td><td><code>view</code></td><td>—</td><td>—</td><td>✓</td><td>✓</td><td>✓</td></tr>
 </tbody></table></div>
 <p>The roles screen does not draw all 73 rows. It groups them into nine pages and seven action columns, so one tick there can stand for several permissions at once — the <strong>Approve</strong> cell on the Payment requests row covers five <code>approval</code> actions together (approve, reject, return, reassign and accept_partial), while the sixth, <code>approval:cancel</code>, sits in the <strong>Cancel</strong> cell with <code>request:withdraw</code> and <code>request:cancel</code>. Every row carries an Advanced disclosure listing its individual permissions, which is where you go when you need one of them and not the rest.</p>
 <figure class="shot">
@@ -237,9 +237,10 @@
 </figure>
 <h3 id="accounts">Accounts</h3>
 <p>The accounts role adds <strong>Accounts queue</strong>, <strong>Recoverables</strong> and <strong>Payments ledger</strong>, and keeps the variance grid and reports. It cannot reach the approvals queue — no approval permission at all — nor budgets, monthly plans, the masters or administration. It can export reports and the recoverables list, but not the variance grid.</p>
+<p>It can read a vendor's bank details (<code>vendor_bank:view</code>), so the payment screen shows the vendor's UPI ID and bank account to pay into. It cannot change them — <code>vendor_bank:edit</code> stays with Admin — and it does not open the vendor master itself (<code>vendor:view</code>). If an administrator takes the grant away, the payment screen says &quot;Bank details are hidden for your role. An administrator can grant 'Vendor bank details: View'.&quot; where the destination would be.</p>
 <aside class="callout callout-warning"><p><code>reservation:reassign</code> belongs to the Admin and Accounts Manager roles, not to Accounts. An accountant can release a claim they hold themselves, but taking one off a colleague is not theirs to do. Somebody who opens the release screen for a colleague's claim is told &quot;Only the person holding this reservation can release it.&quot;; a release sent from a page that went out of date while the claim changed hands is refused with &quot;Only the assignee may release this request&quot;.</p></aside>
 <h3 id="accounts-manager">Accounts Manager</h3>
-<p>The Accounts Manager role holds every permission the Accounts role holds, and ten more: it can approve or return a request at accounts review (<code>accounts_review:approve</code> and <code>accounts_review:return</code>), assign and reassign a request to somebody in Accounts (<code>reservation:assign</code> and <code>reservation:reassign</code>), raise statutory payment requests (<code>request:create_statutory</code>, with <code>request:create</code>, <code>request:edit</code>, <code>request:withdraw</code> and <code>request:reraise</code>), and read the statutory categories (<code>statutory_category:view</code>). Like Accounts, it holds no approval permission, no <code>request:cancel</code> and nothing in administration; editing the statutory categories is left to Admin.</p>
+<p>The Accounts Manager role holds every permission the Accounts role holds, and twelve more: it can approve or return a request at accounts review (<code>accounts_review:approve</code> and <code>accounts_review:return</code>), assign and reassign a request to somebody in Accounts (<code>reservation:assign</code> and <code>reservation:reassign</code>), raise statutory payment requests (<code>request:create_statutory</code>, with <code>request:create</code>, <code>request:edit</code>, <code>request:withdraw</code> and <code>request:reraise</code>), read the statutory categories (<code>statutory_category:view</code>), and open <strong>Monthly plans</strong> and <strong>Budgets</strong> read only (<code>month:view</code> and <code>budget:view</code>). It cannot create a month, edit a budget or lock a month: those screens show it no Create, Edit or Lock control, and the budget editor answers 403. Like Accounts, it holds no approval permission, no <code>request:cancel</code> and nothing in administration; editing the statutory categories is left to Admin.</p>
 <h3 id="admin">Admin</h3>
 <p>The administrator holds all 73 permissions and reaches every screen. The full menu is what that looks like.</p>
 <figure class="shot">

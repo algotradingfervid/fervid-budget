@@ -63,6 +63,13 @@
         <p>Use the destination that matches the payment mode. Confirm current details with the vendor before making a transfer.</p>
       </div>
     </section>
+  {{else if .Vendor.ID}}
+    <section class="banner" data-bank-hidden>
+      <div>
+        <b>Vendor payment destination · {{.Vendor.Name}}</b>
+        <p>{{bankHiddenNotice}}</p>
+      </div>
+    </section>
   {{end}}
   <fieldset>
     <legend>Payment</legend>

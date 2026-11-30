@@ -492,6 +492,40 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 50, Name: "user_name_twins", Up: upUserNameTwins},
 	{Version: 51, Name: "audit_actor_index", Up: upAuditActorIndex},
 	{Version: 52, Name: "approval_to_record_index", Up: upApprovalToRecordIndex},
+	{Version: 53, Name: "accounts_read_grants", Up: upAccountsReadGrants},
+}
+
+// upAccountsReadGrants is migration v53, safe to re-run. It gives the system
+// Accounts role and the Accounts Manager role vendor_bank:view, so the pay
+// screen shows the vendor's payment destination, and gives the Accounts
+// Manager month:view and budget:view together, so Monthly plans and Budgets
+// (which link to each other) open read only. It adds grants and nothing else,
+// the way v5 and v21 did, so an administrator's other changes to either role
+// survive. Editing bank details, budgets and months stays with whoever already
+// holds those grants.
+//
+// Roles have no key column. The Accounts role is a system role, and
+// updateRoleTx refuses to rename a system role, so is_system plus its name is
+// stable (v5 and v21 find it the same way). The Accounts Manager role is an
+// editable role an administrator may have renamed, so it is found by what it
+// does: a non-system role holding accounts_review:approve, the grant that
+// defines it (CR-03/05), or one still named Accounts Manager.
+func upAccountsReadGrants(tx *sql.Tx) error {
+	const accounts = `SELECT id FROM roles WHERE is_system=1 AND lower(name)='accounts'`
+	const accountsManager = `SELECT id FROM roles WHERE is_system=0 AND (lower(name)='accounts manager'
+		OR id IN (SELECT role_id FROM role_permissions WHERE resource='accounts_review' AND action='approve'))`
+	for _, g := range []struct{ roles, resource, action string }{
+		{accounts, "vendor_bank", "view"},
+		{accountsManager, "vendor_bank", "view"},
+		{accountsManager, "month", "view"},
+		{accountsManager, "budget", "view"},
+	} {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO role_permissions(role_id,resource,action)
+			SELECT id,?,? FROM (`+g.roles+`)`, g.resource, g.action); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // upInvoiceKeyControls is migration v49 (R5-12, INP-01, INP-04), safe to
@@ -1153,6 +1187,9 @@ var accountsManagerExtraGrants = []Grant{
 	{"request", "create_statutory"}, {"statutory_category", "view"},
 	{"request", "create"}, {"request", "edit"}, {"request", "withdraw"}, {"request", "reraise"},
 	{"payment", "pay_verbal"},
+	// Monthly plans and Budgets, read only (v53 adds them to a role created
+	// before they were here). Creating, editing and locking stay with Admin.
+	{"month", "view"}, {"budget", "view"},
 }
 
 // createAccountsManagerRole creates the editable "Accounts Manager" starter
@@ -1414,6 +1451,10 @@ var systemRoleDefaults = []systemRoleDef{
 			{"attachment", "view"}, {"attachment", "create"},
 			{"grid", "view"}, {"report", "view"}, {"report", "export"},
 			{"recoverable_report", "view"}, {"recoverable_report", "export"},
+			// The vendor's payment destination on the pay screen, read only;
+			// v53 adds it to databases seeded before it was here. Editing bank
+			// details stays with an administrator.
+			{"vendor_bank", "view"},
 		},
 		Scopes: []ScopeGrant{{"request", "all"}, {"payment", "all"}},
 	},
