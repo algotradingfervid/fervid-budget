@@ -1068,8 +1068,10 @@ body {
 .legend .sw.warn { background: var(--warn); }
 .legend .sw.none { background: var(--surface-2); border: 1px solid var(--line-2); }
 
+/* No side padding: .page-inner already insets the column by the page gutter,
+   so the grid card lines up with the notes above it and keeps that width. */
 .gridwrap {
-  padding: 18px 28px 22px;
+  padding: 18px 0 22px;
 }
 
 .card.scroll {

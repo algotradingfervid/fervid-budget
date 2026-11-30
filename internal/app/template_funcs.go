@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"html/template"
+	"strings"
 
 	"fervidbudget/internal/money"
 	"fervidbudget/internal/notify"
@@ -38,6 +39,7 @@ func templateFuncs() template.FuncMap {
 		"remainingText":    remainingText,
 		"dueClass":         dueClass,
 		"dueText":          dueText,
+		"trim":             strings.TrimSpace,
 		"boolText":         boolText,
 		"actionText":       actionText,
 		"actionClass":      actionClass,
