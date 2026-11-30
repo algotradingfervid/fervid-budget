@@ -22,6 +22,7 @@ func TestR1ListDecidedTabPagesNewestFirst(t *testing.T) {
 			"vendor_payee": "Payee", "requester_id": requester.ID, "manager_id": admin.ID,
 			"submitted_at": sqlNow, "created_at": fmt.Sprintf("2026-01-01 00:%02d:%02d", i/60, i%60),
 		})
+		decidedAuditRow(t, s, ids[i], admin.ID, "reject")
 	}
 	s.loginAdmin()
 

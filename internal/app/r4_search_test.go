@@ -91,7 +91,7 @@ func TestR4SearchApprovalsExportFollowsItsTab(t *testing.T) {
 	s.seedPendingRequest(9101, requester.ID, admin.ID, headID, 1000)
 	s.seedPendingRequest(9102, admin.ID, other.ID, headID, 2000)
 	rejected := s.seedPendingRequest(9103, requester.ID, admin.ID, headID, 3000)
-	if _, err := s.st.DB().Exec(`UPDATE payment_requests SET status='rejected', decision_reason='no' WHERE id=?`, rejected); err != nil {
+	if err := s.st.RejectRequest(s.ctx, admin, rejected, "no"); err != nil {
 		t.Fatal(err)
 	}
 	s.loginAdmin()

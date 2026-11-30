@@ -433,6 +433,12 @@ test.describe('the approvals queue', () => {
     succeeded(await decideCancel(mgrA, req.id, 'accept', ''), 'accepting the cancellation');
     expect(await queueCards(mgrA, 'cancellations', req.title), 'a cancelled request needs no decision').toBe(0);
     expect(await queueCards(mgrA, 'decided', req.title), 'and reads as decided').toBe(1);
+
+    // Decided is the approver's history, whatever the status now: a request
+    // returned to its requester stays in it.
+    const returned = await returnedRequest();
+    expect(await queueCards(mgrA, 'to-approve', returned.title), 'a returned request is not waiting on the approver').toBe(0);
+    expect(await queueCards(mgrA, 'decided', returned.title), 'but is in their history').toBe(1);
   });
 
   test('TC-C-008 — an unrecognised bucket falls back to "To approve" rather than emptying the queue', async () => {

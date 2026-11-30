@@ -225,9 +225,20 @@ func (a *App) workQueueBadges(r *http.Request, user store.User, perms store.Perm
 
 // approvalTabOptions is the filter of one /approvals tab: requests routed to
 // the viewer within their request scope, in the tab's statuses. Only the "To
-// approve" tab also lists verbal approvals still to be recorded. The approvals
-// page and the nav badge both build their filters here.
+// approve" tab also lists verbal approvals still to be recorded. Decided is
+// the viewer's history instead: every request they decided as approver,
+// whatever its status now, less those waiting on them in another tab, so none
+// is listed twice. The approvals page, its CSV export and the nav badge all
+// build their filters here.
 func approvalTabOptions(tab approvalTab, scope string, viewerID int64, query string) store.RequestListOptions {
+	if tab.Key == "decided" {
+		var waiting []string
+		for _, t := range approvalTabs {
+			waiting = append(waiting, t.Statuses...)
+		}
+		return store.RequestListOptions{Scope: scope, ViewerID: viewerID, DecidedByViewer: true,
+			WaitingStatuses: waiting, Query: query}
+	}
 	return store.RequestListOptions{Scope: scope, ViewerID: viewerID, RoutedToViewer: true,
 		Statuses: tab.Statuses, OrApprovalToRecord: tab.Key == "to-approve", Query: query}
 }

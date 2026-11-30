@@ -63,11 +63,22 @@ func (r Request) RaisedOrApprovedBy(uid int64) bool {
 // approved it: the actor of an approval or a recorded approval, and for a
 // verbal pay-out the approver it was taken on.
 const (
-	approvalRowsSQL = `FROM audit_log a WHERE a.entity_type='payment_request'
-	AND a.action IN ('approve','record_approval','reserve_verbal')`
+	approvalActionsSQL = `'approve','record_approval','reserve_verbal'`
+	approvalRowsSQL    = `FROM audit_log a WHERE a.entity_type='payment_request'
+	AND a.action IN (` + approvalActionsSQL + `)`
 	approvalOfSQL    = approvalRowsSQL + ` AND a.entity_id=r.id`
 	approvalActorSQL = `CASE WHEN a.action='reserve_verbal' THEN json_extract(a.after_json,'$.approved_by') ELSE a.actor_id END`
 )
+
+// decidedBySQL is the requests (aliased r) the viewer decided as approver:
+// approved by them (approvalActorSQL, as PastApprovers counts it), or
+// rejected, returned or cancelled by them (only a request's approver can,
+// so the actor is the approver). It takes the viewer's id once. The rows are
+// found through idx_audit_decider (migration v56), which holds exactly these
+// actions keyed by approvalActorSQL, so the audit_log columns are written
+// unaliased there and must stay the same expression here.
+const decidedBySQL = `r.id IN (SELECT a.entity_id FROM audit_log a WHERE a.entity_type='payment_request'
+	AND a.action IN (` + approvalActionsSQL + `,'reject','return','cancel') AND ` + approvalActorSQL + `=?)`
 
 // pastApproversSQL lists, for the request ids it is given (one ? each, in
 // place of %s), each request id and one person who approved it.

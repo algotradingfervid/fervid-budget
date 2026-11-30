@@ -61,8 +61,8 @@ export default page({
        later can see why it went back.`,
     ),
     note(
-      `A returned request does not appear on the **Decided** tab of your queue. Decided holds only
-       approved, rejected and cancelled requests. A returned one is genuinely still in flight.`,
+      `A returned request appears on the **Decided** tab of your queue, showing its status as
+       returned. When the requester sends it back to you, it leaves Decided for **To approve**.`,
     ),
 
     section('When returning is refused'),

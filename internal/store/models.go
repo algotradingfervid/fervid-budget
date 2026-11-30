@@ -699,6 +699,14 @@ type RequestListOptions struct {
 	// HeldByViewer keeps only the requests the viewer has reserved for payment:
 	// the accountant's "concerns to answer" list. Also a filter inside the scope.
 	HeldByViewer bool
+	// DecidedByViewer keeps only the requests the viewer decided as approver
+	// (decidedBySQL: approved, rejected, returned or cancelled), whatever
+	// their status now, less those waiting on the viewer again: routed to
+	// them in one of WaitingStatuses, or a verbal pay-out of theirs still to
+	// record. The approvals queue's Decided tab, its count and its export.
+	// Also a filter inside the scope.
+	DecidedByViewer bool
+	WaitingStatuses []string
 	Status       string   // "" or "all" = any status; otherwise exact status
 	Statuses     []string // optional explicit set; wins over Status when non-empty
 	Bucket       string   // "" | "open" | "closed" | "needs-me" | "all"
