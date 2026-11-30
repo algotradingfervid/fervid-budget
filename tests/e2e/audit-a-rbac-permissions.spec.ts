@@ -810,13 +810,13 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     // Three, not one. `navItemVisible` shows an item with no Resource to
     // everyone. The Notifications entry has none — every row that screen can
     // return is already scoped to the signed-in user by the store, which is why
-    // its route needs no verb either — and neither do the setup videos, which
+    // its route needs no verb either — and neither do the help videos, which
     // are help for everyone. The rule this case pins: the sidebar offers
     // exactly the screens the route layer will open, and all three are
     // RequireLogin-only screens asserted as reachable in the second loop below.
     await expect(
       none.page.locator('.sidebar .side-nav a:not(.soon)'),
-      'a role-less user is offered only the screens that need no verb: Home, Notifications and Setup videos'
+      'a role-less user is offered only the screens that need no verb: Home, Notifications and Help videos'
     ).toHaveCount(3);
     await expect(none.page.locator('.sidebar a[href="/"]'), 'the first is Home').toHaveCount(1);
     await expect(
@@ -825,7 +825,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     ).toHaveCount(1);
     await expect(
       none.page.locator('.sidebar a[href="/help/tutorials"]'),
-      'the third is the setup videos, which are help for everyone'
+      'the third is the help videos, which are for everyone'
     ).toHaveCount(1);
 
     for (const path of ['/requests', '/payments', '/users', '/roles', '/configuration', '/audit', '/approvals',

@@ -7,7 +7,7 @@ The app stores business data in SQLite and payment files on disk. The paths belo
 - Database: `FERVID_DB`, default `data/fervid.db`
 - Attachments: `FERVID_ATTACHMENT_DIR`, default `data/attachments`
 - Backups: `FERVID_BACKUP_DIR`, default `data/backups`. It must not be inside the attachment folder, nor the attachment folder inside it (every backup copies the attachments, so it would copy itself); the server refuses to start if they overlap.
-- Setup videos: `FERVID_TUTORIALS_DIR`, default `data/tutorials`. Read only; see [Setup videos](#setup-videos).
+- Help videos: `FERVID_TUTORIALS_DIR`, default `data/tutorials`. Read only; see [Help videos](#help-videos).
 - Daily backup hour: `FERVID_BACKUP_HOUR`, local hour 0-23, default `2`
 - Retention: `FERVID_BACKUP_KEEP_DAYS`, default `30`; `FERVID_BACKUP_KEEP_MONTHS`, default `12`
 
@@ -21,9 +21,11 @@ The full list of security-related settings is in `docs/SECURITY-DEPLOYMENT.md`. 
 
 These limits are the only sign-in throttle: a wrong password never locks the account itself, and every failure gets the same "Invalid email or password". Both limits must be whole numbers above zero; anything else (zero, negative, text) falls back to the default, so a typo cannot switch the limit off. Leave them at the defaults in production. The Playwright suites (`playwright.config.ts`, `playwright.audit.config.ts`, which `scripts/run-audit.sh` uses) set both to `100000` because every test signs in from `127.0.0.1`. A local server that the manual capture run (`tests/manual/playwright.manual.config.ts`) points at needs the same two settings if the run hits "Too many attempts".
 
-## Setup videos
+## Help videos
 
-The **Setup videos** page (`/help/tutorials`, in the sidebar's Help group for every signed-in user) plays the tutorial videos from `FERVID_TUTORIALS_DIR`. Each video is four files sharing one name, `NN-slug.mp4`, `.vtt` (captions), `.jpg` (poster) and `.json` (title, summary, chapters). The server only reads the folder; only names of that shape are served, to signed-in users. A missing or empty folder shows "No setup videos yet", and a `.json` that cannot be read is skipped and logged as `setup video skipped`.
+The **Help videos** page (`/help/tutorials`, in the sidebar's Help group for every signed-in user) plays the tutorial videos from `FERVID_TUTORIALS_DIR`. Each video is four files sharing one name, `NN-slug.mp4`, `.vtt` (captions), `.jpg` (poster) and `.json` (title, summary, chapters). The server only reads the folder; only names of that shape are served, to signed-in users. A missing or empty folder shows "No help videos yet", and a `.json` that cannot be read is skipped and logged as `setup video skipped`.
+
+The page shows two series, in this order: **Using DOSA day to day** (videos `21`–`39`) and **Setting up DOSA for a new company** (`01`–`19`). A `.json` may name its series with `"series": "using"` or `"series": "setup"`; without it, or with any other value (the first videos carry a free-text title there), the number decides, and `20` or `40` and above count as setup. A series heading shows only when it has videos, previous and next stay within a series, and the setup checklist belongs to the setup series.
 
 The videos (about 130 MB) are not in git and `deploy.sh` does not ship them. Copy them from a checkout that has `output/tutorials/videos/` with:
 
@@ -32,14 +34,14 @@ scripts/ops/sync-tutorials.sh --dry-run deploy@server <folder>   # shows what wo
 scripts/ops/sync-tutorials.sh deploy@server <folder>
 ```
 
-It copies only the `NN-*.mp4/.vtt/.jpg/.json` files (never `stems/`) and removes `NN-*` files the checkout no longer has; nothing else in the folder is touched. Run it again whenever the videos change; no restart is needed.
+It copies only the `NN-*.mp4/.vtt/.jpg/.json` files of both series (never `stems/`) and removes `NN-*` files the checkout no longer has; nothing else in the folder is touched. Run it again whenever the videos change; no restart is needed.
 
 The folder must be writable by the account that copies the videos and readable by the service account. Use one outside the server's private `data` folder, and set `FERVID_TUTORIALS_DIR` to it in that site's environment file. The two sites on the server each have their own folder:
 
 - **Production** (`fervid-budget.service`, runs as `fervid`): for example `/opt/fervid-budget/tutorials`, readable by `fervid`. Set it in `/etc/fervid-budget.env`.
 - **QA** (`fervid-budget-qa.service`, runs as `fervid-qa`): `/opt/fervid-budget-qa/tutorials`, readable by `fervid-qa`, set in `/etc/fervid-budget-qa.env`. QA's unit has `ProtectSystem=strict`, so the folder is read-only to the service. That is fine: the server only ever reads it. The QA folder is owned by root, so `sync-tutorials.sh`, which refuses `root@`, cannot copy into it as it stands; copy as root with the same `NN-*` filters, or give the folder to a non-root account first.
 
-A wrong folder does not show an error on the page: a missing or unreadable folder shows "No setup videos yet", like an empty one. At start-up the server logs `setup videos folder cannot be read` with the `FERVID_TUTORIALS_DIR` value and the error when the folder is set but missing or unreadable, so check the service log (`journalctl -u <service>`) after changing it.
+A wrong folder does not show an error on the page: a missing or unreadable folder shows "No help videos yet", like an empty one. At start-up the server logs `setup videos folder cannot be read` with the `FERVID_TUTORIALS_DIR` value and the error when the folder is set but missing or unreadable, so check the service log (`journalctl -u <service>`) after changing it.
 
 Each video streams for up to 30 minutes per request (the media route lifts the server's 2-minute write timeout for itself). Caddy's `reverse_proxy` sets no read or write timeout by default, and `encode` does not compress `video/mp4` by default, so Range requests (seeking) pass through; neither needs a change. If a proxy in front sets a response timeout, allow at least as long.
 
