@@ -221,7 +221,7 @@ defineTutorial({
         ),
         say(
           'This month is still running, so leave it open.',
-          'But Sunrise did not use Fervid Budget last month, so locking it now stops anyone dating a payment there by mistake.'
+          'But Sunrise did not use DOSA last month, so locking it now stops anyone dating a payment there by mistake.'
         ),
         act(async (t) => {
           await setMonth(t, t.page.locator('input[name="month"]').first(), lastMonth);
