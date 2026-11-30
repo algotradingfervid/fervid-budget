@@ -306,6 +306,7 @@ type PageData struct {
 	RecoveryEvents       []store.RecoveryEvent
 	RecoveryInput        store.RecoveryInput
 	CanRecordRecovery    bool
+	CanAdjustRecovery    bool
 	RecoveryError        string
 	Recoverable          store.RecoverableRow
 	RecPayment           store.Payment

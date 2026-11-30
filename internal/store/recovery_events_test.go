@@ -66,7 +66,9 @@ func TestRecoveryLifecyclePreservesPaymentsAndAggregatesInstallments(t *testing.
 	in = recoveryInput("recovery-event-adjust-token", 300000)
 	in.Kind = "adjustment"
 	in.OccurredOn = "2026-03-02"
-	if _, err = s.RecordRecovery(ctx, u, id, in); err != nil {
+	// u paid the advance, so a colleague records the adjustment (ruling R5-1).
+	colleague := seedUser(t, s, "adjuster@example.com", "Adi Adjuster", "admin")
+	if _, err = s.RecordRecovery(ctx, colleague, id, in); err != nil {
 		t.Fatal(err)
 	}
 	rows, err = s.RecoverableReport(ctx, RecoverableReportOptions{Ageing: "recovered", Viewer: RecoverableViewerAll()})
