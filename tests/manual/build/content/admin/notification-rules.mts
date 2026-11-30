@@ -6,7 +6,7 @@ export default page({
   title: 'Notification rules and email',
   summary: 'Deciding who is told what, and pointing the product at a mail server.',
   blocks: [
-    prose(`The product announces 28 things that can happen to a request. Each announcement has a rule
+    prose(`The product announces 33 things that can happen to a request. Each announcement has a rule
        behind it saying who is told and what the message says, and this screen is where those rules
        live.
 
@@ -54,12 +54,12 @@ export default page({
     ]),
 
     tip(`Send the test before you enable email on any event. A test that fails costs you nothing;
-       twenty-eight events quietly failing to deliver costs you a week of people saying they were
+       thirty-three events quietly failing to deliver costs you a week of people saying they were
        never told.`),
 
     section(`The events`),
 
-    prose(`The table below the mail settings has one row per event. There are 28 of them.`),
+    prose(`The table below the mail settings has one row per event. There are 33 of them.`),
 
     table(
       [`Column`, `What it shows`],
@@ -67,13 +67,13 @@ export default page({
         [`Event`, `The event in words, with its internal name underneath — \`request_submitted\` and so on.`],
         [`In-app`, `Always \`On\`. It is a fixed pill, not a control, because in-app delivery always fires and a switch that did nothing would be a lie.`],
         [`Email`, `\`On\` or \`Off\` for this event.`],
-        [`Goes to`, `Who is told, in words: \`Approver\`, \`Requester\`, \`Requester + approver\`, \`Approver + assigned accountant\`, and so on.`],
+        [`Goes to`, `Who is told, in words, built from the rule's three audience tick boxes: \`Approver\`, \`Requester + approver\`, \`Approver + assigned accountant\`, and so on. It changes as soon as you save a different audience. It reads \`Nobody\` with every box clear, or \`Only the fixed addresses\` when its email is on and it still has To or Cc addresses.`],
         [`Fixed To / CC`, `Any addresses this event always emails on top of the audience, To and Cc separated by a slash, or an em dash.`],
         [`Edit`, `Opens the rule editor for that event. Without permission to edit notification rules, this cell shows an em dash.`],
       ],
     ),
 
-    subsection(`What the 28 events are`),
+    subsection(`What the 33 events are`),
 
     table(
       [`Event`, `Internal name`, `Goes to`],
@@ -83,31 +83,36 @@ export default page({
         [`Returned for correction`, `\`request_returned\``, `Requester`],
         [`Rejected`, `\`request_rejected\``, `Requester`],
         [`Approved`, `\`request_approved\``, `Requester + Accounts group`],
-        [`Urgent request raised`, `\`request_urgent\``, `Approver immediately, Accounts on approval`],
+        [`Urgent request raised`, `\`request_urgent\``, `Approver while pending + Accounts group once approved`],
         [`Put on hold`, `\`request_on_hold\``, `Requester`],
         [`Cancellation requested`, `\`request_cancellation_requested\``, `Approver + assigned accountant`],
         [`Payment recorded and settled`, `\`payment_settled\``, `Requester + approver`],
         [`Partial payment sent for review`, `\`payment_partial_review\``, `Approver`],
-        [`Pending reminder`, `\`reminder_pending\``, `Whoever it is waiting on`],
+        [`Pending reminder`, `\`reminder_pending\``, `Approver`],
         [`Stale reservation`, `\`reminder_stale_reservation\``, `Assigned accountant`],
         [`Withdrawn by the requester`, `\`request_withdrawn\``, `Approver`],
         [`Raised again after a rejection`, `\`request_reraised\``, `Approver`],
         [`Hold lifted`, `\`request_unheld\``, `Requester`],
         [`Reservation released`, `\`reservation_released\``, `Requester + approver`],
-        [`Reservation handed to someone else`, `\`reservation_reassigned\``, `Requester + approver + the new assignee`],
+        [`Reservation handed to someone else`, `\`reservation_reassigned\``, `Requester + approver + assigned accountant`],
         [`Partial payment accepted`, `\`payment_partial_accepted\``, `Requester + assigned accountant`],
         [`Concern raised about a partial payment`, `\`payment_partial_concern\``, `Assigned accountant`],
         [`Cancellation accepted`, `\`request_cancellation_accepted\``, `Requester + assigned accountant`],
         [`Cancellation declined`, `\`request_cancellation_declined\``, `Requester + assigned accountant`],
-        [`Sent to a different approver`, `\`approval_reassigned\``, `The new approver`],
+        [`Sent to a different approver`, `\`approval_reassigned\``, `Approver`],
         [`Cancelled by the approver`, `\`request_cancelled\``, `Requester`],
-        [`Verbal approval recorded`, `\`request_verbal_approval\``, `Approver + Accounts group`],
-        [`Paid on verbal approval — approval to record`, `\`approval_to_record\``, `Approver + requester`],
+        [`Verbal approval recorded`, `\`request_verbal_approval\``, `Approver + those who may pay on a verbal approval`],
+        [`Paid on verbal approval — approval to record`, `\`approval_to_record\``, `Requester + approver`],
         [`Approved — Accounts review needed`, `\`accounts_review_needed\``, `Accounts Managers`],
         [`Assigned for payment`, `\`request_assigned\``, `Assigned accountant`],
-        [`Sent back from Accounts review`, `\`request_sent_back\``, `Approver + requester`],
+        [`Sent back from Accounts review`, `\`request_sent_back\``, `Requester + approver`],
+        [`Accounts review reminder`, `\`reminder_accounts_review\``, `Accounts Managers`],
+        [`Hold answered`, `\`request_hold_answered\``, `Accounts group`],
+        [`Balance closed unpaid`, `\`payment_balance_closed\``, `Requester + approver`],
+        [`Approval to record reminder`, `\`reminder_approval_to_record\``, `Approver`],
+        [`Balance kept payable`, `\`payment_balance_payable\``, `Requester + Accounts group`],
       ],
-      `The event catalogue, in the order the screen lists it. The "Goes to" column is the seeded audience — you can change it.`,
+      `The event catalogue, in the order the screen lists it. The "Goes to" column is the audience each rule starts with; it changes when you tick a different one. It names the usual audience: some events narrow it by the request's state at the time, such as an urgent request telling the approver only while it is pending.`,
     ),
 
     section(`Editing one rule`),
@@ -126,7 +131,7 @@ export default page({
     subsection(`Writing the subject and message`),
 
     prose(`The wording is yours. Placeholders in double braces are replaced with the request’s own
-       values when the message goes out. The sixteen available are listed under the message box on
+       values when the message goes out. The eighteen available are listed under the message box on
        the screen itself:`),
 
     table(
@@ -141,19 +146,21 @@ export default page({
         [`\`{{project}}\``, `The project.`],
         [`\`{{head}}\``, `The expense head.`],
         [`\`{{purpose}}\``, `What the request is for.`],
-        [`\`{{status}}\``, `Where the request has got to.`],
+        [`\`{{status}}\``, `Where the request has got to, in the words the screens use, such as \`Awaiting approval\` or \`Accounts review\`.`],
         [`\`{{needed_by}}\``, `The required-by date.`],
         [`\`{{submitted_on}}\``, `When it was submitted.`],
         [`\`{{processing_on}}\``, `When it was taken for processing.`],
         [`\`{{paid_amount}}\``, `What has actually left the bank against the request — every payment recorded on it so far, installments included. Empty until the first payment is recorded.`],
         [`\`{{paid_on}}\``, `The date of the most recent payment recorded against it.`],
+        [`\`{{bank_amount}}\``, `The part of the amount paid that was transferred to the bank.`],
+        [`\`{{deductions}}\``, `What was withheld from the payment, by kind, such as \`₹2,000.00 TDS + ₹500.00 GST\`, or \`none\`.`],
         [`\`{{link}}\``, `A link straight to the request, built from the Base URL above.`],
       ],
     ),
 
     note(`Anything else in double braces is rejected when you save. The editor reopens with what you
        typed and a "That did not save" banner naming the bad field, for example
-       \`unknown template field(s): amout\`. A typo cannot reach an inbox as an empty gap that nobody
+       \`Unknown template field(s): amout.\` A typo cannot reach an inbox as an empty gap that nobody
        can debug afterwards — it fails here, while you are looking at it.`, `A typo fails on save`),
 
     tip(`Always put \`{{link}}\` in the message. An email telling somebody a request needs them, with

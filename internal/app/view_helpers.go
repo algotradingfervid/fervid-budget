@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -185,30 +184,9 @@ func pillClass(status string) string {
 	return status
 }
 
-// requestStatusTexts are the words a person reads for each request status.
-var requestStatusTexts = map[string]string{
-	"pending":                "Awaiting approval",
-	"returned":               "Returned for correction",
-	"approved":               "Approved — awaiting payment",
-	"accounts_review":        "Accounts review",
-	"rejected":               "Rejected — final",
-	"withdrawn":              "Withdrawn",
-	"cancellation_requested": "Cancellation requested",
-	"cancelled":              "Cancelled",
-	"processing":             "With Accounts",
-	"partial_review":         "Partial — manager review",
-	"completed":              "Completed",
-	"completed_partial":      "Completed — partly paid",
-}
-
-// requestStatusText is the status as a person reads it; an unknown status is
-// shown as stored. (statusText is a different helper, for the budget grid.)
-func requestStatusText(status string) string {
-	if text, ok := requestStatusTexts[status]; ok {
-		return text
-	}
-	return status
-}
+// requestStatusText is the status as a person reads it (store.RequestStatusText).
+// (statusText is a different helper, for the budget grid.)
+func requestStatusText(status string) string { return store.RequestStatusText(status) }
 
 // Pill is a status pill: its CSS class and its text.
 type Pill struct{ Class, Text string }
@@ -266,13 +244,8 @@ func rowStatusPill(row store.RecoverableRow, viewerID int64) Pill {
 }
 
 // heldStatusText is requestStatusText for a list or export row, which reads
-// "On hold" while a hold is in effect, as its pill does (ruling R4-12).
-func heldStatusText(status string, onHold bool) string {
-	if activeHold(store.Request{Status: status, OnHold: onHold}) {
-		return "On hold"
-	}
-	return requestStatusText(status)
-}
+// "On hold" while a hold is in effect, as its pill does (store.HeldStatusText).
+func heldStatusText(status string, onHold bool) string { return store.HeldStatusText(status, onHold) }
 
 // typeLabel is the label of a request type, or the type itself if unknown.
 func typeLabel(t string) string {
@@ -509,7 +482,7 @@ func deref(p *int64) int64 {
 // older rows may still carry it.) The pill, the waiting line and the controls
 // all ask this rather than reading the flag.
 func activeHold(req store.Request) bool {
-	return req.OnHold && slices.Contains(store.HoldStatuses, req.Status)
+	return store.HoldInEffect(req.Status, req.OnHold)
 }
 
 // approvedOf is the amount payments are measured against: the approved amount,

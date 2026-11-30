@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"fervidbudget/internal/store"
@@ -94,8 +95,8 @@ func (s *Service) queue(ctx context.Context, m store.OutboxMail) error {
 //   - accounts_review_needed: in Accounts review since this approval
 //     (approved_at).
 //   - reminder_accounts_review: as above and not on hold.
-//   - request_assigned, reminder_stale_reservation: reserved by this holder
-//     since processing_at.
+//   - request_assigned: reserved by this holder since processing_at.
+//   - reminder_stale_reservation: as above and not on hold (R5-5).
 //   - payment_partial_review: in partial review.
 //   - payment_partial_concern: in partial review with the concern open.
 //   - request_cancellation_requested: this cancellation request still to be
@@ -135,7 +136,11 @@ func (s *Service) mailState(ctx context.Context, event string, req store.Request
 		if req.ProcessingBy != nil {
 			holder = *req.ProcessingBy
 		}
-		return fmt.Sprintf("status %s, held by %d, since %s", req.Status, holder, stamp(req.ProcessingAt)), nil
+		state := fmt.Sprintf("status %s, held by %d, since %s", req.Status, holder, stamp(req.ProcessingAt))
+		if event == EventReminderStaleReservation {
+			state += fmt.Sprintf(", on hold %t", req.OnHold)
+		}
+		return state, nil
 	case EventPaymentPartialReview:
 		return "status " + req.Status, nil
 	case EventPaymentPartialConcern:
@@ -151,6 +156,17 @@ func (s *Service) mailState(ctx context.Context, event string, req store.Request
 		return fmt.Sprintf("on hold %t, %s", req.OnHold, mark), err
 	}
 	return "", nil
+}
+
+// storedMailState is a stored mail state as mailState writes it now. A
+// stale-reservation reminder queued before R5-5 has no hold in its state; it
+// was queued only for a reservation that was not on hold, so it reads as
+// such.
+func storedMailState(event, state string) string {
+	if event == EventReminderStaleReservation && state != "" && !strings.Contains(state, ", on hold ") {
+		return state + ", on hold false"
+	}
+	return state
 }
 
 // stamp writes a stored time for a state marker, "none" when unset.
@@ -191,7 +207,7 @@ func (s *Service) staleReason(ctx context.Context, m *store.OutboxMail, now time
 	if err != nil {
 		return "", err
 	}
-	if current != m.RequestState {
+	if current != storedMailState(m.Event, m.RequestState) {
 		return fmt.Sprintf("Not sent: %s is no longer in the state this email is about (queued at %q, now %q).", req.Number, m.RequestState, current), nil
 	}
 	return "", nil
