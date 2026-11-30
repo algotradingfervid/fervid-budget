@@ -1,6 +1,6 @@
 # Video 2 — Company rules
 
-Series: *Setting up Fervid Budget for a new company* · Spec: `tests/tutorials/02-company-rules.spec.ts`
+Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/02-company-rules.spec.ts`
 Output: `output/tutorials/videos/02-company-rules.*` · Target length: 4½–5½ minutes · Port 4222
 
 **Starting state** (`companyAfter(page, 1)`): only Priya Sharma, password `Priya#Sunrise2026`. The
@@ -14,14 +14,18 @@ prefix `SIP`, Financial year, width 5, attachments required, 10 MiB, *Requires a
 approver choice off, `NEFT, RTGS, UPI, Cheque`, reminders 3 / 2 / 5. Accounts review stays off
 (not shown; it needs an Accounts Manager, who does not exist yet).
 
-Facts checked against the running app (port 4222) and the code:
+Facts checked against the running app (port 4222, 2026-11-30) and the code:
 - Six blocks, labels exactly: Request numbering (Prefix, Year segment, Number width), Attachments
   (*Require a supporting document on every request*, *Maximum file size (MiB)*), Urgency (*Marking a
   request urgent*), Approvals (*Let the employee choose a different approver*, *Block self-approval*
   ticked and greyed, *Second approval above a threshold* greyed), Payments (*Payment modes offered*),
   Reminders and ageing (*Remind after (days pending)*, *Then repeat every (days)*, *Reservation goes
-  stale after (days)*). One **Save configuration** button; beside it *Every change here is written to
-  the audit log.*
+  stale after (days)*). One **Save configuration** button just below those six blocks (with *Discard*);
+  to its left *Every change here is written to the audit log.* Since the last recording the page goes on
+  below the button with three more blocks that save on their own (*Recoverable categories*, *Accounts
+  review*, *Statutory categories*), so the button is no longer at the bottom of the page.
+- Home: *Good day, Priya Sharma*; the Administration card's first link is *Configuration* (the card now
+  also lists *Setup videos*). The sidebar shows the DOSA logo; no "Fervid" text anywhere on these screens.
 - Financial year segment is `2026-27` (April start, `internal/store/requests.go` `yearSegment`), and the
   running number is kept per year segment (`request_number_seq` keyed by year), so it starts again each
   financial year. With width 5 the first number is `SIP-2026-27-00001`. The caption writes it as
@@ -41,7 +45,7 @@ Facts checked against the running app (port 4222) and the code:
 Bullets: Set how request numbers look · Decide what proof, urgency and approvals each request needs ·
 Choose payment modes and reminders, and see the change in the audit log
 
-> Welcome back to Setting up Fervid Budget for a new company.
+> Welcome back to Setting up DOSA for a new company.
 > In this video, you set the company rules for Sunrise Infra: request numbers, documents, urgency, approvals, payments, and reminders.
 > These rules apply to everyone, so set them before anyone raises a request.
 
@@ -54,7 +58,7 @@ Choose payment modes and reminders, and see the change in the audit log
 
 *Click Configuration on the Administration card.*
 > This screen holds the rules every request follows, in six blocks, from Request numbering down to Reminders and ageing.
-> One button at the bottom saves them all.
+> One button, just below those six blocks, saves them all.
 
 ## Step 2 — Request numbering
 

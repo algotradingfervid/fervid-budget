@@ -52,7 +52,7 @@ defineTutorial({
         }),
         say(
           'This screen holds the rules every request follows, in six blocks, from Request numbering down to Reminders and ageing.',
-          'One button at the bottom saves them all.'
+          'One button, just below those six blocks, saves them all.'
         )
       ]
     },
