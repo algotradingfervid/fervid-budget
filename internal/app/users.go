@@ -282,6 +282,11 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 		refuseStoreError(err)
 		return
 	}
+	// A new password ends every session of that user. When the administrator
+	// set their own, this browser is signed in again so they stay signed in.
+	if id != 0 && id == auth.CurrentUser(r).ID && hash != "" && !a.reissueSession(w, r, id) {
+		return
+	}
 	http.Redirect(w, r, "/users", http.StatusSeeOther)
 }
 

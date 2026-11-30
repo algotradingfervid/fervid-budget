@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -149,4 +150,37 @@ func (s *Store) ValidPasswordReset(ctx context.Context, hash string, now time.Ti
 	var valid bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM password_resets r JOIN users u ON u.id=r.user_id WHERE token_hash=? AND expires_at>? AND u.active=1)`, hash, now.Unix()).Scan(&valid)
 	return valid, err
+}
+
+// ChangeOwnPassword sets u's password to newHash, but only while the stored
+// hash is still oldHash, the one the caller checked the current password
+// against: a change that lost a race with another is refused with
+// ErrValidation and writes nothing. In the same transaction it ends every
+// session of u (session_version), cancels u's password-reset links and
+// audits password_changed, without either hash. The caller re-issues the
+// session of the browser that made the change.
+func (s *Store) ChangeOwnPassword(ctx context.Context, u User, oldHash, newHash string) error {
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `UPDATE users SET password_hash=?,session_version=session_version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND password_hash=? AND active=1`, newHash, u.ID, oldHash)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("%w: your password was changed somewhere else in the meantime. Sign in again with the new password", ErrValidation)
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM password_resets WHERE user_id=?`, u.ID); err != nil {
+		return err
+	}
+	if err = recordAuditTx(ctx, tx, auditBy(u, "password_changed", "user", &u.ID, "Changed their own password")); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

@@ -145,6 +145,8 @@ var auditActionTable = []auditActionInfo{
 	{"login", "Logged in", "neutral", true, "", "", ""},
 	{"logout", "Logged out", "neutral", true, "", "", ""},
 	{"login_failed", "Login failed", "bad", true, "", "", ""},
+	{"password_changed", "Password changed", "info", false, "", "", ""},
+	{"password_change_failed", "Password change failed", "bad", false, "", "", ""},
 	{"edit", "Updated", "info", false, "", "", ""},
 	{"reserve", "Reserved", "info", false, "", "", ""},
 	{"view", "Viewed", "neutral", false, "", "", ""},

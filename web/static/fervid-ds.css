@@ -936,6 +936,17 @@ body {
   font-weight: 800;
 }
 
+.side-account {
+  padding: 2px 10px;
+  color: #d5cec5;
+  font-size: 12px;
+}
+
+.side-account:hover,
+.side-account:focus-visible {
+  color: #fff;
+}
+
 .side-logout {
   padding: 0 10px;
 }

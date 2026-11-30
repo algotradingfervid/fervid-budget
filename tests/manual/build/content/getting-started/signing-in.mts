@@ -39,6 +39,21 @@ export default page({
        may arrive from one place; past that limit it answers "Too many attempts. Try again later."
        Wait a minute and try again.`),
 
+    section(`Change your password`),
+
+    steps([
+      { text: `Select **Change password** under your name in the sidebar. On a phone or tablet it is in the **More** sheet, above **Log out**.` },
+      { text: `Type your **Current password**, then the **New password** twice.`, note: `At least 12 characters, with at least one letter and one number, and different from your current password.` },
+      { text: `Select **Change password**.`, note: `You stay signed in on this browser. Every other device and browser you are signed in on is signed out, and any reset link you asked for stops working.` },
+    ]),
+
+    prose(`A refused change shows the form again, empty, with the reason at the top: "Your current
+       password is not correct.", "The new password and its confirmation do not match.", "Choose a
+       new password that is different from your current one." or one of the password rules. After
+       five wrong current passwords in 15 minutes the page answers "Too many attempts. Try again
+       later." until the 15 minutes are up. Wrong current passwords are recorded in the audit
+       trail as **Password change failed**; a change is recorded as **Password changed**.`),
+
     section(`Access depends on roles`),
 
     prose(`Successful sign-in does not grant access to every screen. Your menu and records depend on
