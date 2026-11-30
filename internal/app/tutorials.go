@@ -66,10 +66,16 @@ const tutorialMaxSeconds = 24 * 60 * 60
 // slow line, or one paused while the browser is still reading it.
 const tutorialMediaDeadline = 30 * time.Minute
 
-// tutorialSeriesList is the page's series, in the order shown.
-var tutorialSeriesList = []struct{ Key, Title string }{
-	{"using", "Using DOSA day to day"},
-	{"setup", "Setting up DOSA for a new company"},
+// tutorialSeriesList is the page's series, in the order shown. First is the
+// number of the series' first video: the recordings count from it on screen
+// ("Video 4 of 8" is 24 in the using series). Short names the series on
+// a video card.
+var tutorialSeriesList = []struct {
+	Key, Title, Short string
+	First             int
+}{
+	{"using", "Using DOSA day to day", "Day to day", 21},
+	{"setup", "Setting up DOSA for a new company", "Setup", 1},
 }
 
 // tutorialSeriesOf is the series a video belongs to: the one its .json
@@ -110,10 +116,13 @@ var tutorialChecklist = map[int][]string{
 		"Pay it, and see it counted against the budget"},
 }
 
-// TutorialSeries is one series of videos, in file-name order.
+// TutorialSeries is one series of videos, in file-name order. HasChecklist
+// is true when one of its videos has setup checklist steps.
 type TutorialSeries struct {
-	Key, Title string
-	Videos     []Tutorial
+	Key, Title   string
+	Short        string
+	Videos       []Tutorial
+	HasChecklist bool
 }
 
 // Tutorial is one video as the page shows it.
@@ -121,8 +130,10 @@ type Tutorial struct {
 	// ID is the two-digit number ("01"), also the page anchor (#01).
 	ID string
 	N  int
-	// Series is "using" or "setup"; Pos is the video's place in it (from 1)
-	// and Of the number of videos in it, as shown ("Video 2 of 5").
+	// Series is "using" or "setup". Pos is the video's number counted from
+	// the series' first number (01 and 21 are 1, 24 is 4), as the recording
+	// shows it, so a folder missing some videos still matches the video. Of
+	// is the highest Pos in the series or its number of videos, if larger.
 	Series                  string
 	Pos, Of                 int
 	Title, Summary          string
@@ -268,15 +279,21 @@ func (a *App) loadTutorials(r *http.Request) ([]TutorialSeries, error) {
 	}
 	var series []TutorialSeries
 	for _, s := range tutorialSeriesList {
-		group := TutorialSeries{Key: s.Key, Title: s.Title}
+		group := TutorialSeries{Key: s.Key, Title: s.Title, Short: s.Short}
 		for _, video := range videos {
 			if video.Series == s.Key {
 				group.Videos = append(group.Videos, video)
 			}
 		}
 		list := group.Videos
+		of := len(list)
 		for i := range list {
-			list[i].Pos, list[i].Of = i+1, len(list)
+			list[i].Pos = tutorialPos(list[i].N, s.First)
+			of = max(of, list[i].Pos)
+			group.HasChecklist = group.HasChecklist || len(list[i].Checklist) > 0
+		}
+		for i := range list {
+			list[i].Of = of
 		}
 		for i := range list {
 			if i > 0 {
@@ -291,6 +308,16 @@ func (a *App) loadTutorials(r *http.Request) ([]TutorialSeries, error) {
 		}
 	}
 	return series, nil
+}
+
+// tutorialPos is video n's place in a series whose first video is first: 1
+// for the first. A number below first (a .json that names a series its
+// number is not in) keeps its own number.
+func tutorialPos(n, first int) int {
+	if n < first {
+		return n
+	}
+	return n - first + 1
 }
 
 // readTutorial reads and checks one details file (name matches
