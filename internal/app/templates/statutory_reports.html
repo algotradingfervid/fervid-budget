@@ -9,8 +9,10 @@
     <div class="eyebrow">Analysis</div>
     <h1>Reports</h1>
     <p class="sub muted">{{.RangeLabel}} · statutory view</p>
+    <h2 class="print-heading">Statutory · {{.RangeLabel}}</h2>
   </div>
   <div class="head-actions">
+    <button class="btn outline" type="button" data-print hidden>Print</button>
     {{/* The register CSV is all individual payments, so it also needs payment:view (R5). */}}
     {{if and (eq .View "register") ($.Perms.Can "report" "export") ($.Perms.Can "payment" "view")}}<a class="btn outline" href="{{.ExportURL}}">Export register CSV</a>{{end}}
   </div>

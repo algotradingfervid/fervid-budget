@@ -67,7 +67,7 @@ function fileCard(name: string, csv: string) {
       { tag: '⤓', title: 'Columns', text: header.split(',').join(' · ') },
       ...rows.map((r) => {
         const [period, , , budget, actual, remaining] = r.split(',');
-        return { tag: '✓', title: period, text: `Budget ${budget} · Actual ${actual} · Variance ${remaining}` };
+        return { tag: '✓', title: period, text: `Budget ${budget} · Actual ${actual} · Remaining ${remaining}` };
       })
     ]
   });

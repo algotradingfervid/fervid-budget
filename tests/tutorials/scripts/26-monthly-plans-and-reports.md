@@ -49,7 +49,7 @@ Narration says "last month", "this month", never a month name. Amounts come from
   opens on the current month. Links **View projects** / **View heads** / **View budget and payments**; a head's view
   has "Payments behind these actuals". **Export CSV** (becomes "Export full … report CSV" when drilled down).
 - Export CSV downloads `report-<from>-to-<to>.csv` (UTF-8 BOM; columns Period, Project, Head, Budget, Actual,
-  Variance, Variance %), covering every row of the range; every export is written to the audit log
+  Remaining, Used %), covering every row of the range; every export is written to the audit log
   (`reports.go`, `statutory_reports.go`). Playwright catches the download; the video shows the file as a card built
   from the real file.
 - There is **no PDF export** anywhere in the app; exports are CSV only. The narration does not mention PDF.
@@ -152,7 +152,7 @@ Under the card: Reports, Monthly tab, last month to this month.
 
 > To take a report into Excel, open it, and select Export CSV.
 
-*Click Export CSV; Playwright catches the download; the card shows its real file name, columns and rows (Budget, Actual, Variance as in the file).*
+*Click Export CSV; Playwright catches the download; the card shows its real file name, columns and rows (Budget, Actual, Remaining as in the file).*
 > The file arrives in your downloads folder, named for its range, and opens in Excel.
 > It holds every row of the range, not just the ones on screen. Each download is noted in the audit log.
 

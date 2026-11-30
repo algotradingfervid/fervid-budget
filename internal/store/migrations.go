@@ -492,6 +492,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 50, Name: "user_name_twins", Up: upUserNameTwins},
 	{Version: 51, Name: "audit_actor_index", Up: upAuditActorIndex},
 	{Version: 52, Name: "approval_to_record_index", Up: upApprovalToRecordIndex},
+	{Version: 55, Name: "accounts_queue_wording", Up: upAccountsQueueWording},
 }
 
 // upInvoiceKeyControls is migration v49 (R5-12, INP-01, INP-04), safe to

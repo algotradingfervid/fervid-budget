@@ -62,7 +62,7 @@ func TestSettlementPreviewWithDeductions(t *testing.T) {
 	mustContain(t, "confirm window", body, "Approved (gross)", "Sent to the bank", "TDS 194C at 2%", "set by Priya Nair",
 		"Completed at ₹1,00,000.00", "₹98,000.00 bank &#43; ₹2,000.00 TDS", "Nothing is short, so no reason is needed.",
 		`name="settlement" value="settled"`)
-	mustNotContain(t, "confirm window", body, "handled outside this system")
+	mustNotContain(t, "confirm window", body, "recorded with this payment")
 }
 
 // Paying the net completes the request at the gross; the request page shows

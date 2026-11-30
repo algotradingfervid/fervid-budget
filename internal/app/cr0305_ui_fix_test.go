@@ -89,7 +89,7 @@ func TestFXCPaymentDetailShowsBankAndDeductions(t *testing.T) {
 	mustContain(t, "payment page", page, `<span class="rh-amt">₹98,000.00</span>`,
 		`<span class="l">Settled by this payment</span><span class="v">₹1,00,000.00</span>`,
 		"Fully settled at ₹1,00,000.00 (₹98,000.00 bank &#43; ₹2,000.00 TDS)")
-	mustNotContain(t, "payment page", page, "handled outside this system", `<span class="l">Paid</span>`)
+	mustNotContain(t, "payment page", page, "recorded with this payment", `<span class="l">Paid</span>`)
 }
 
 // Item 4: the over-net banner is worded from the Wording table and the

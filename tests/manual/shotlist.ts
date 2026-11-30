@@ -553,7 +553,7 @@ export const SHOTS: Shot[] = [
   {
     id: 'accounts/queue-approved',
     role: 'accounts',
-    title: 'The payment queue',
+    title: 'The Accounts queue',
     shows: 'Approved requests nobody has claimed yet — the accounts team’s starting point.',
     url: '/accounts-queue?tab=approved',
   },

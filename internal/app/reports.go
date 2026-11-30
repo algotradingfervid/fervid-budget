@@ -211,6 +211,8 @@ func reportDetailURL(row store.ReportRow, back string) string {
 
 // exportGrid downloads the variance grid for a month (with the grid's
 // status and search filters) as variance-YYYY-MM.csv. The export is audited.
+// Its columns read as the screen does: Remaining (budget less actual) and
+// Used % (actual as a share of budget, usedText).
 func (a *App) exportGrid(w http.ResponseWriter, r *http.Request) {
 	month := validMonthOrCurrent(r.URL.Query().Get("month"))
 	grid, err := a.st.Grid(r.Context(), month, r.URL.Query().Get("status"), r.URL.Query().Get("q"))
@@ -222,10 +224,10 @@ func (a *App) exportGrid(w http.ResponseWriter, r *http.Request) {
 	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export", EntityType: "report", Summary: "Exported grid " + month})
 	rows := make([][]string, 0, len(grid.Rows))
 	for _, row := range grid.Rows {
-		rows = append(rows, []string{csvText(row.Project), csvText(row.Head), csvAmount(row.Budget), csvAmount(row.Actual), csvAmount(row.Variance), row.VariancePercent, csvText(row.Status)})
+		rows = append(rows, []string{csvText(row.Project), csvText(row.Head), csvAmount(row.Budget), csvAmount(row.Actual), csvAmount(row.Variance), usedText(row.Budget, row.Actual), csvText(row.Status)})
 	}
 	a.sendCSV(w, r, "variance-"+month+".csv",
-		[]string{"Project", "Head", "Budget", "Actual", "Variance", "Variance %", "Status"}, rows)
+		[]string{"Project", "Head", "Budget", "Actual", "Remaining", "Used %", "Status"}, rows)
 }
 
 // reportLevels are the three groupings store.Report knows, which are also the
@@ -234,7 +236,8 @@ var reportLevels = map[string]bool{"monthly": true, "projects": true, "heads": t
 
 // exportYTD downloads a report as CSV for a month range (default: the whole
 // of ?year=, or this year) at the ?level= of the tab it was pressed from
-// (default "heads"). The export is audited.
+// (default "heads"). The export is audited. Remaining and Used % are the
+// screen's columns, worked out the same way.
 func (a *App) exportYTD(w http.ResponseWriter, r *http.Request) {
 	year := queryDefault(r, "year", time.Now().Format("2006"))
 	from := validMonthOrFallback(r.URL.Query().Get("from"), year+"-01")
@@ -255,10 +258,10 @@ func (a *App) exportYTD(w http.ResponseWriter, r *http.Request) {
 	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export", EntityType: "report", Summary: "Exported " + level + " report " + from + " to " + to})
 	cells := make([][]string, 0, len(rows))
 	for _, row := range rows {
-		cells = append(cells, []string{csvText(row.Period), csvText(row.Project), csvText(row.Head), csvAmount(row.Budget), csvAmount(row.Actual), csvAmount(row.Variance), row.VariancePercent})
+		cells = append(cells, []string{csvText(row.Period), csvText(row.Project), csvText(row.Head), csvAmount(row.Budget), csvAmount(row.Actual), csvAmount(row.Variance), usedText(row.Budget, row.Actual)})
 	}
 	a.sendCSV(w, r, "report-"+from+"-to-"+to+".csv",
-		[]string{"Period", "Project", "Head", "Budget", "Actual", "Variance", "Variance %"}, cells)
+		[]string{"Period", "Project", "Head", "Budget", "Actual", "Remaining", "Used %"}, cells)
 }
 
 // nonEmptyReportRows drops rows with neither budget nor spend.

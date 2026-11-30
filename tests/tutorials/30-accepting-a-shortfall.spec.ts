@@ -38,7 +38,7 @@ defineTutorial({
       before: async (t) => {
         await signIn(t.page, meera.email, teamPassword);
         await t.goto('/accounts-queue');
-        await expect(t.page.getByRole('heading', { name: 'Payment queue' })).toBeVisible();
+        await expect(t.page.getByRole('heading', { name: 'Accounts queue' })).toBeVisible();
       },
       steps: [
         act(async (t) => {

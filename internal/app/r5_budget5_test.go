@@ -167,7 +167,7 @@ func TestBudget5RetireConfirmationMentionsFutureBudgets(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustContain(t, "head confirmation with a locked month", responseBody(t, s.postForm("/heads", headForm)),
-		"It also has budgets in 1 future month, ₹12,90,000.00 in all: "+budget5Month(1)+" ₹12,90,000.00. "+
+		"It also has a budget in 1 future month, ₹12,90,000.00 in all: "+budget5Month(1)+" ₹12,90,000.00. "+
 			"1 locked future month also holds a budget; a locked month can&#39;t be changed until it is unlocked.")
 
 	// Positive control: a head with no future budget says nothing about one.
@@ -196,9 +196,9 @@ func TestBudget5HeadWithOnlyFutureBudgetsAsksBeforeRetiring(t *testing.T) {
 		t.Fatalf("retiring a head with a future budget = %d, want 200 with a confirmation page", resp.StatusCode)
 	}
 	mustContain(t, "head confirmation", body, "Deactivate Rent Planned?",
-		"This head has budgets in 1 future month, ₹12,90,000.00 in all: "+budget5Month(2)+" ₹12,90,000.00.",
-		"They stay in those months&#39; totals until you release them: set each to ₹0 on the Budgets screen.",
-		"I understand these budgets stay until I release them", `name="confirm"`, `action="/heads"`)
+		"This head has a budget in 1 future month, ₹12,90,000.00 in all: "+budget5Month(2)+" ₹12,90,000.00.",
+		"It stays in that month&#39;s total until you release it: set it to ₹0 on the Budgets screen.",
+		"I understand this budget stays until I release it", `name="confirm"`, `action="/heads"`)
 	mustNotContain(t, "head confirmation", body, "unfinished request")
 	if !s.headActive(headID) {
 		t.Fatal("the head was retired before anyone confirmed")
@@ -246,8 +246,8 @@ func TestBudget5ProjectWithOnlyFutureBudgetsAsksBeforeRetiring(t *testing.T) {
 		t.Fatalf("retiring a project with a future budget = %d, want 200 with a confirmation page", resp.StatusCode)
 	}
 	mustContain(t, "project confirmation", body, "Deactivate Operations Expansion?",
-		"This project&#39;s heads have budgets in 1 future month, ₹10,000.00 in all: "+budget5Month(1)+" ₹10,000.00.",
-		"I understand these budgets stay until I release them", `action="/projects"`)
+		"This project&#39;s heads have a budget in 1 future month, ₹10,000.00 in all: "+budget5Month(1)+" ₹10,000.00.",
+		"I understand this budget stays until I release it", `action="/projects"`)
 	if !budget5ProjectActive(t, s, projectID) {
 		t.Fatal("the project was retired before anyone confirmed")
 	}

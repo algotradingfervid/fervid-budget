@@ -1077,6 +1077,44 @@ function moneyValue(value) {
   }
 
   /* ---------------------------------------------------------------- */
+  /* data-hides-with-file — "say why there is no document"             */
+  /* ---------------------------------------------------------------- */
+
+  /* The reason for having no document is asked only while no file is
+     chosen; the store ignores it once a document comes. Without
+     JavaScript the field simply stays. */
+  function syncNoDocumentReason(form) {
+    const field = form && form.querySelector("[data-hides-with-file]");
+    if (!field) return;
+    const file = form.querySelector('input[type="file"][name="attachment"]');
+    field.hidden = Boolean(file && file.files && file.files.length > 0);
+  }
+
+  function initNoDocumentReasons(root) {
+    for (const field of root.querySelectorAll("[data-hides-with-file]")) syncNoDocumentReason(field.closest("form"));
+  }
+
+  document.addEventListener("change", (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement && target.type === "file") syncNoDocumentReason(target.form);
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* data-print — Print or Save as PDF                                 */
+  /* ---------------------------------------------------------------- */
+
+  /* The button is served hidden, because it needs JavaScript; the
+     browser's own Print does the same without it. */
+  function initPrintButtons(root) {
+    for (const button of root.querySelectorAll("[data-print][hidden]")) button.hidden = false;
+  }
+
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (target instanceof Element && target.closest("[data-print]")) window.print();
+  });
+
+  /* ---------------------------------------------------------------- */
   /* Start-up, and again after every htmx swap                         */
   /* ---------------------------------------------------------------- */
 
@@ -1136,6 +1174,8 @@ function moneyValue(value) {
     initDifferenceBanner(document);
     initRoleMatrix(document);
     initFollowSelects(document);
+    initNoDocumentReasons(document);
+    initPrintButtons(document);
     adoptPopoverSheets(document);
     openServedDialogs(document);
     focusErrorSummary(document);

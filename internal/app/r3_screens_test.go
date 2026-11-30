@@ -432,7 +432,7 @@ func TestR3ScreensExactSettlementReadsFullySettled(t *testing.T) {
 	if err := s.st.DB().QueryRow(`SELECT id FROM payments WHERE request_id=?`, short).Scan(&shortPay); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, "settled shortfall", s.get(fmt.Sprintf("/payments/%d", shortPay)), "Fully settled — deductions handled outside this system")
+	mustContain(t, "settled shortfall", s.get(fmt.Sprintf("/payments/%d", shortPay)), "Fully settled — deductions recorded with this payment")
 }
 
 // USR-09: a list row names the approved amount when it differs from the

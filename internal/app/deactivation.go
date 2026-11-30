@@ -133,7 +133,7 @@ func (a *App) projectRetirementNeedsConfirm(w http.ResponseWriter, r *http.Reque
 		RequestsTotal: open.Total,
 	}
 	if open.Total == 0 {
-		c.Lead, c.Consequence, c.ConfirmText = futureBudgetsText("This project's heads have", future), futureBudgetsKeep, futureBudgetsConfirm
+		c.Lead, c.Consequence, c.ConfirmText = futureBudgetsText("This project's heads have", future), futureBudgetsKeep(future), futureBudgetsConfirm(future)
 	} else {
 		consequence := "Each is paid against a head in this project, so none of them can be paid while the project is inactive. Reactivate the project to pay them."
 		if open.Total == 1 {
@@ -141,7 +141,7 @@ func (a *App) projectRetirementNeedsConfirm(w http.ResponseWriter, r *http.Reque
 		}
 		c.Lead = fmt.Sprintf("%s still %s.", countRequests(open.Total, "is", "are"), filedUnder("project", open.Rows))
 		c.Consequence = consequence + " Requests not charged to a head in this project can still be paid, so they are not listed." + futureBudgetsNote("Its heads also have", future)
-		c.ConfirmText = "I understand these requests cannot be paid until the project is active again"
+		c.ConfirmText = "I understand " + plural(open.Total, "this request", "these requests") + " cannot be paid until the project is active again"
 	}
 	a.confirmDeactivation(w, r, c)
 	return true, nil
@@ -175,11 +175,12 @@ func (a *App) headDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Reques
 		RequestsTotal: open.Total,
 	}
 	if open.Total == 0 {
-		c.Lead, c.Consequence, c.ConfirmText = futureBudgetsText("This head has", future), futureBudgetsKeep, futureBudgetsConfirm
+		c.Lead, c.Consequence, c.ConfirmText = futureBudgetsText("This head has", future), futureBudgetsKeep(future), futureBudgetsConfirm(future)
 	} else {
 		c.Lead = fmt.Sprintf("%s still %s.", countRequests(open.Total, "is", "are"), filedUnder("head", open.Rows))
-		c.Consequence = "A payment needs an active head, so none of these can be paid while it is inactive. Reactivate the head to pay them." + futureBudgetsNote("It also has", future)
-		c.ConfirmText = "I understand these requests cannot be paid until the head is active again"
+		c.Consequence = plural(open.Total, "A payment needs an active head, so it cannot be paid while the head is inactive. Reactivate the head to pay it.",
+			"A payment needs an active head, so none of these can be paid while it is inactive. Reactivate the head to pay them.") + futureBudgetsNote("It also has", future)
+		c.ConfirmText = "I understand " + plural(open.Total, "this request", "these requests") + " cannot be paid until the head is active again"
 	}
 	a.confirmDeactivation(w, r, c)
 	return true, nil
@@ -278,16 +279,18 @@ func strandedConfirm(st store.Stranded, deactivating bool) DeactivationConfirm {
 	c.RequestsTotal, c.ApproverForTotal = waiting+held, approverFor
 	c.Requests = c.Requests[:min(len(c.Requests), store.ConfirmListLimit)]
 	c.ApproverFor = c.ApproverFor[:min(len(c.ApproverFor), store.ConfirmListLimit)]
+	n := waiting + held
+	these, stays, openThem := plural(n, "this request", "these requests"), plural(n, "stays", "stay"), plural(n, "Open it", "Open each one")
 	switch {
 	case waiting > 0 && held > 0:
 		c.Consequence = why + " these requests stay stuck until someone reassigns them. Open each one and use Reassign approval, or Reassign for the ones held to pay."
 		c.ConfirmText = "I will reassign these requests"
 	case waiting > 0:
-		c.Consequence = why + " these requests stay stuck until someone reassigns them. Open each one and use Reassign approval."
-		c.ConfirmText = "I will reassign these requests to another approver"
+		c.Consequence = why + " " + these + " " + stays + " stuck until someone reassigns " + plural(n, "it", "them") + ". " + openThem + " and use Reassign approval."
+		c.ConfirmText = "I will reassign " + these + " to another approver"
 	case held > 0:
-		c.Consequence = why + " nobody will pay these until someone reassigns them. Open each one and use Reassign."
-		c.ConfirmText = "I will have these requests reassigned to another accountant"
+		c.Consequence = why + " nobody will pay " + plural(n, "it", "these") + " until someone reassigns " + plural(n, "it", "them") + ". " + openThem + " and use Reassign."
+		c.ConfirmText = "I will have " + these + " reassigned to another accountant"
 	}
 	if inReview {
 		c.Consequence += " A request in Accounts review can still be approved for payment. If it is sent back, the Accounts Manager chooses a new approver."
@@ -326,16 +329,24 @@ func filedUnder(kind string, open []store.OpenRequest) string {
 	return "filed under this " + kind
 }
 
-// What a retirement confirmation says about the budgets a retired head or
-// project keeps in future months (ADM-02, R5-10).
-const (
-	futureBudgetsKeep    = "They stay in those months' totals until you release them: set each to ₹0 on the Budgets screen."
-	futureBudgetsConfirm = "I understand these budgets stay until I release them"
-)
+// futureBudgetsKeep and futureBudgetsConfirm are what a retirement
+// confirmation says about the budgets a retired head or project keeps in
+// future months (ADM-02, R5-10), in the singular for one month's budget.
+func futureBudgetsKeep(f store.FutureBudgets) string {
+	return plural(futureBudgetMonths(f), "It stays in that month's total until you release it: set it to ₹0 on the Budgets screen.",
+		"They stay in those months' totals until you release them: set each to ₹0 on the Budgets screen.")
+}
+
+func futureBudgetsConfirm(f store.FutureBudgets) string {
+	return plural(futureBudgetMonths(f), "I understand this budget stays until I release it", "I understand these budgets stay until I release them")
+}
+
+// futureBudgetMonths counts the future months holding a budget, locked or not.
+func futureBudgetMonths(f store.FutureBudgets) int { return len(f.Months) + f.Locked }
 
 // futureBudgetsText names the unlocked future months that are budgeted, with
 // each month's amount and the total, starting with subject: "This head has
-// budgets in 2 future months, ₹13,00,000.00 in all: 2026-12 ₹12,90,000.00;
+// budgets in 2 future months" ("a budget in 1 future month"), ₹13,00,000.00 in all: 2026-12 ₹12,90,000.00;
 // 2027-01 ₹10,000.00." Locked future months are counted apart, because
 // their budgets cannot be released until the month is unlocked.
 func futureBudgetsText(subject string, f store.FutureBudgets) string {
@@ -345,13 +356,13 @@ func futureBudgetsText(subject string, f store.FutureBudgets) string {
 		for i, m := range f.Months {
 			months[i] = m.Month + " " + money.FormatPaise(m.Amount)
 		}
-		text = append(text, fmt.Sprintf("%s budgets in %d future %s, %s in all: %s.",
-			subject, n, plural(n, "month", "months"), money.FormatPaise(f.Total), strings.Join(months, "; ")))
+		text = append(text, fmt.Sprintf("%s %s in %d future %s, %s in all: %s.",
+			subject, plural(n, "a budget", "budgets"), n, plural(n, "month", "months"), money.FormatPaise(f.Total), strings.Join(months, "; ")))
 	}
 	if f.Locked > 0 {
 		locked := fmt.Sprintf("%d locked future %s", f.Locked, plural(f.Locked, "month", "months"))
 		if len(text) == 0 {
-			text = append(text, fmt.Sprintf("%s budgets in %s; a locked month can't be changed until it is unlocked.", subject, locked))
+			text = append(text, fmt.Sprintf("%s %s in %s; a locked month can't be changed until it is unlocked.", subject, plural(f.Locked, "a budget", "budgets"), locked))
 		} else {
 			text = append(text, fmt.Sprintf("%s also %s a budget; a locked month can't be changed until it is unlocked.",
 				locked, plural(f.Locked, "holds", "hold")))
@@ -367,7 +378,7 @@ func futureBudgetsNote(subject string, f store.FutureBudgets) string {
 	if !f.Any() {
 		return ""
 	}
-	return " " + futureBudgetsText(subject, f) + " " + futureBudgetsKeep
+	return " " + futureBudgetsText(subject, f) + " " + futureBudgetsKeep(f)
 }
 
 // countRequests says "1 unfinished request <one>" or "N unfinished requests

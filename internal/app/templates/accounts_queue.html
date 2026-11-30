@@ -11,7 +11,7 @@
 <section class="page-banner">
   <div>
     <div class="eyebrow">Accounts</div>
-    <h1>Payment queue</h1>
+    <h1>Accounts queue</h1>
     <p class="sub">{{if eq .Tab "mine"}}{{template "accounts_assigned_sub" .}}{{else}}{{.Linkable.Counts.Approved}} approved and unclaimed · {{money .Linkable.Counts.ApprovedAmount}} · one approval, linked payments{{end}}</p>
   </div>
   <div class="pb-actions">
@@ -61,7 +61,7 @@
 
 <form class="m-filters" method="get" action="/accounts-queue">
   <input type="hidden" name="tab" value="{{.Tab}}">{{if .Linkable.ConcernsMine}}<input type="hidden" name="concerns" value="mine">{{end}}
-  <span class="m-search"><input name="q" value="{{.Query}}" placeholder="Number, payee, requester…" aria-label="Search the payment queue"></span>
+  <span class="m-search"><input name="q" value="{{.Query}}" placeholder="Number, payee, requester…" aria-label="Search the Accounts queue"></span>
   <button class="btn filter-btn" type="submit">Search</button>
 </form>
 

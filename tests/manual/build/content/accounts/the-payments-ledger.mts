@@ -97,8 +97,8 @@ export default page({
 
     prose(`Marked **Read-only**, because it is: the date, the mode, the reference, who recorded it and
        when, the payee and the invoice number. **Recorded settlement** reads \`Fully settled\` when
-       the request was paid its whole approved amount, \`Fully settled — deductions handled outside
-       this system\` when you settled it for less, or \`Partial payment recorded\`; the last covers
+       the request was paid its whole approved amount, \`Fully settled — deductions recorded with
+       this payment\` when you settled it for less, or \`Partial payment recorded\`; the last covers
        both an installment and a shortfall sent for review, so read the balance line above to tell
        them apart. Any explanation you gave shows as **Settlement reason**, and your note as
        **Processing note**.`),

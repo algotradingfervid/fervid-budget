@@ -50,7 +50,7 @@ Facts checked against the running app (port 4228, after `companyAfter(page, 7)`,
   today), so the Backups list already has one row before *Create Backup*; the spec counts the rows first
   and expects one more, newest at the top.
 - Accounts review is off in the story (`story.ts` `accountsReview: false`, the app's default), so Anita's
-  approval goes straight to the Accounts queue (page heading *Payment queue*). The pay screen has no
+  approval goes straight to the Accounts queue (page heading *Accounts queue*). The pay screen has no
   deductions block in this case. The variance grid's columns are now Due, Budget, Actual, Remaining ₹,
   Used, Status, Action (no *Remaining %*); the status pill fits without scrolling sideways.
 

@@ -87,7 +87,7 @@
 {{if $f.Category.CountsInBudget}}
 <fieldset>
   <legend>Split across projects</legend>
-  <p class="hint" style="margin:0 0 10px">{{$f.Short}} counts on the project budgets. Charge each project's head its share. Head-office staff go to Headquarters.</p>
+  <p class="hint" style="margin:0 0 10px">{{$f.Short}} counts on the project budgets. Charge each project's head its share. Charge head-office staff to the project that carries head-office costs.</p>
   <div class="split-head" aria-hidden="true"><span>Project</span><span>Head</span><span style="text-align:right">Amount</span><span></span></div>
   {{range $i, $row := $f.Splits}}
   <div class="split-row">
@@ -200,11 +200,15 @@
       <input id="ureason" name="urgency_reason" {{if $required}}aria-required="true" {{end}}value="{{.Request2.UrgencyReason}}" maxlength="2000">{{template "you_typed" (dict "Page" $ "Field" "urgency_reason")}}
     </div>
     {{end}}
-    {{/* Also drawn when the request keeps a reason the store would refuse, so
-         it can be seen and corrected (ruling R3-12). */}}
+    {{/* Asked only while the request has no document; a stored reason is
+         kept by the store only then. Also drawn when the request keeps a
+         reason the store would refuse, so it can be seen and corrected
+         (ruling R3-12). Otherwise fervid-app.js hides it once a file is
+         chosen. */}}
     {{$docsRequired := eq (index .Settings "require_attachments") "1"}}
-    {{if or $docsRequired .Stored.AttachmentReasonRefused}}
-    <div class="field span-12">
+    {{$refused := .Stored.AttachmentReasonRefused}}
+    {{if or (and $docsRequired (not .RequestAtts)) $refused}}
+    <div class="field span-12"{{if not $refused}} data-hides-with-file{{end}}>
       <label for="att-exception">If you cannot attach a document, say why {{if $docsRequired}}<span class="req" aria-hidden="true">*</span>{{else}}<span class="opt">optional</span>{{end}}</label>
       <input id="att-exception" name="attachment_exception_reason" {{if $docsRequired}}aria-required="true" {{end}}value="{{.Request2.AttachmentExceptionReason}}" maxlength="2000">{{template "you_typed" (dict "Page" $ "Field" "attachment_exception_reason")}}
     </div>

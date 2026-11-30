@@ -74,7 +74,7 @@ export default page({
     tip(
       `Reading a notification is not the same as dealing with the request behind it. Clearing the
        list changes only what you have looked at. Use the queues — your home screen, the approvals
-       queue, the payment queue — to know what is actually outstanding.`,
+       queue, the Accounts queue — to know what is actually outstanding.`,
     ),
 
     section('The four tabs'),

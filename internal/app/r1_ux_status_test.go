@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -189,19 +190,26 @@ func TestR1UXSubmittedMyRequestsLinkOpensOwnRequests(t *testing.T) {
 }
 
 // USR-10: on the edit and returned screens the duplicate-override reason sits
-// above the action bar, as it does on the new-request form.
+// above the action bar, as it does on the new-request form. It is drawn only
+// when it is needed: a save refused as a duplicate of a real earlier invoice.
 func TestR1UXDuplicateOverrideSitsAboveTheActions(t *testing.T) {
 	s := newAppTestServer(t)
 	_, headID := s.seedHead("DupOverride")
 	managerID := seedSecondApprover(t, s)
 	requester := s.seedRequester("dup-override@example.test", "Dup Requester", "RequesterPass123")
 	vendorID := s.seedVendor(store.VendorInput{Name: "Dup Override Vendor", VendorType: "company", Status: "active"})
-	id, err := s.st.CreateRequest(s.ctx, requester, store.RequestInput{Treatment: "budget", Type: "vendor_invoice",
-		ShortTitle: "Dup override", ProjectID: 1, HeadID: headID, Amount: 12345,
-		Purpose: "Check the override placement", ManagerID: managerID, VendorID: vendorID, InvoiceNo: "DUP-OVR-1", InvoiceDate: "2026-09-26"})
-	if err != nil {
-		t.Fatal(err)
+	raise := func(invoice string) int64 {
+		t.Helper()
+		id, err := s.st.CreateRequest(s.ctx, requester, store.RequestInput{Treatment: "budget", Type: "vendor_invoice",
+			ShortTitle: "Dup override", ProjectID: 1, HeadID: headID, Amount: 12345,
+			Purpose: "Check the override placement", ManagerID: managerID, VendorID: vendorID, InvoiceNo: invoice, InvoiceDate: "2026-09-26"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
 	}
+	raise("DUP-OVR-1") // the earlier invoice the edit is changed onto
+	id := raise("DUP-OVR-2")
 	s.login(requester.Email, "RequesterPass123")
 	above := func(what, page string) {
 		t.Helper()
@@ -210,11 +218,32 @@ func TestR1UXDuplicateOverrideSitsAboveTheActions(t *testing.T) {
 			t.Errorf("%s: duplicate-override reason at %d, action bar at %d; want the reason first", what, reason, bar)
 		}
 	}
-	above("edit screen", s.get(fmt.Sprintf("/requests/%d/edit", id)))
+	editPath := fmt.Sprintf("/requests/%d/edit", id)
+	// refusedEdit posts the edit form with the invoice changed onto the
+	// earlier one, which the store refuses as a duplicate.
+	refusedEdit := func(what string) string {
+		t.Helper()
+		page := s.get(editPath)
+		m := regexp.MustCompile(`name="revision" value="([^"]+)"`).FindStringSubmatch(page)
+		if m == nil {
+			t.Fatalf("%s: no revision on the form", what)
+		}
+		resp := s.postForm(editPath, url.Values{"revision": {m[1]}, "type": {"vendor_invoice"}, "treatment": {"budget"},
+			"short_title": {"Dup override"}, "amount": {"123.45"}, "purpose": {"Check the override placement"},
+			"vendor_id": {strconvFormat(vendorID)}, "invoice_no": {"DUP-OVR-1"}, "invoice_date": {"2026-09-26"},
+			"project_id": {"1"}, "head_id": {strconvFormat(headID)}, "manager_id": {strconvFormat(managerID)}})
+		requireStatus(t, resp, http.StatusBadRequest)
+		return responseBody(t, resp)
+	}
+
+	// Nothing duplicates yet, so the edit screen does not ask for a reason.
+	mustNotContain(t, "edit screen without a duplicate", s.get(editPath), `id="duplicate-reason"`)
+	above("refused edit screen", refusedEdit("edit"))
 	if _, err := s.st.DB().Exec(`UPDATE payment_requests SET status='returned', decision_reason='Fix it' WHERE id=?`, id); err != nil {
 		t.Fatal(err)
 	}
-	above("returned screen", s.get(fmt.Sprintf("/requests/%d", id)))
+	mustNotContain(t, "returned screen without a duplicate", s.get(fmt.Sprintf("/requests/%d", id)), `id="duplicate-reason"`)
+	above("refused returned screen", refusedEdit("returned"))
 	above("new form", s.get("/requests/new?type=vendor_invoice"))
 }
 

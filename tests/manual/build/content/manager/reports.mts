@@ -50,6 +50,13 @@ export default page({
     prose(`The approver role cannot export reports, so there is no export button at the top of the
        screen for you. Colleagues who hold the export permission see **Export CSV** there (or
        **Export full … report CSV** on a drilldown, because the export covers the full grouping for
-       the selected dates). Ask one of them — usually the accounts team — for a spreadsheet.`),
+       the selected dates). Ask one of them — usually the accounts team — for a spreadsheet. The file
+       has the screen's columns: Budget, Actual, **Remaining** (budget less actual) and **Used %**
+       (actual as a share of budget).`),
+
+    prose(`**Print** at the top right prints the report as it stands, or saves it as a PDF from the
+       print window. The menu, tabs and filters are left off, the dates covered print as a heading,
+       and the table keeps its column headings on every page. The variance grid has the same
+       button.`),
   ],
 });

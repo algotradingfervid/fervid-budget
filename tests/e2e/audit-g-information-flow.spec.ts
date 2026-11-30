@@ -4513,7 +4513,7 @@ test.describe('G · referential integrity', () => {
       adminPage.locator('main input[name="password"]'),
       'no password was typed in the sheet, so none is asked for'
     ).toHaveCount(0);
-    const confirmBox = adminPage.getByRole('checkbox', { name: /reassign these requests/ });
+    const confirmBox = adminPage.getByRole('checkbox', { name: /reassign this request/ });
     await expect(confirmBox, 'the confirmation must be ticked to go on').toHaveAttribute('required', '');
     await adminPage.goto(`/users?q=${encodeURIComponent(approver.subject.email)}`);
     await expect(statusPill, 'the approver is still active: the warning saved nothing').toHaveText('Active');
