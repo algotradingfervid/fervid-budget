@@ -91,7 +91,7 @@ def main():
         manifest = json.loads((package / 'manifest.json').read_text())
         evidence['backup_manifest_roots_match_local_source'] = manifest['source_attachment_dir'] == str(source_attachments) and manifest['source_db_path'] == str(source_db)
         restored = work / 'restored/data'
-        run('restore', ['--restore', str(package)], cli_env(restored, work / 'restored/backups'))
+        run('restore', ['--restore', str(package), '--new-database'], cli_env(restored, work / 'restored/backups'))
         before, after = ro(source_db), ro(restored / 'fervid.db')
         tables = [r[0] for r in before.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
         evidence['schema_version_20_preserved'] = before.execute('PRAGMA user_version').fetchone() == after.execute('PRAGMA user_version').fetchone() == (20,)

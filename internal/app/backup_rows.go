@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"fervidbudget/internal/store"
 )
 
 // BackupRow is one backup folder as the Backups screen lists it.
@@ -53,7 +55,7 @@ func (a *App) backupRows(names []string) []BackupRow {
 		if manifestValid && de == nil && ae == nil && !db.IsDir() && at.IsDir() {
 			row.Status = "Files present · not restore-tested"
 		}
-		row.RestoreCommand = "FERVID_DB=" + shellQuote(a.cfg.DBPath) + " FERVID_ATTACHMENT_DIR=" + shellQuote(a.cfg.AttachmentDir) + " " + shellQuote(binary) + " --restore " + shellQuote(path)
+		row.RestoreCommand = "FERVID_DB=" + shellQuote(store.AbsOrSame(a.cfg.DBPath)) + " FERVID_ATTACHMENT_DIR=" + shellQuote(store.AbsOrSame(a.cfg.AttachmentDir)) + " " + shellQuote(binary) + " --restore " + shellQuote(store.AbsOrSame(path))
 		rows = append(rows, row)
 	}
 	return rows

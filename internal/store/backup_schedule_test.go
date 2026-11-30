@@ -43,6 +43,9 @@ func backupNames(t *testing.T, dir string) []string {
 	}
 	var names []string
 	for _, e := range entries {
+		if e.Name() == dailyBackupLockName { // the daily backup's lock, not a backup
+			continue
+		}
 		names = append(names, e.Name())
 	}
 	return names

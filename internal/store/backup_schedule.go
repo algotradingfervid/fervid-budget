@@ -2,10 +2,17 @@ package store
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"syscall"
 	"time"
 )
+
+// dailyBackupLockName is the lock file the daily backup holds in the backup
+// folder while it checks for and makes the day's backup (ruling R4-14).
+const dailyBackupLockName = ".daily-backup.lock"
 
 // DailyBackup is the automated daily backup. The server runs it in
 // serve mode beside the reminder scheduler, in its own goroutine: the backup
@@ -29,11 +36,25 @@ type DailyBackup struct {
 // a day. A backup stamped after now (a clock that ran ahead or jumped back,
 // or a folder copied from a host whose time is ahead) is not today's: it is
 // logged as a warning and kept (PruneBackups).
+//
+// The check and the backup run under a lock in the backup folder, so two
+// server processes on one backup folder (two releases overlapping during a
+// swap, say) make one backup between them: the second skips its tick, and
+// its next tick finds the finished backup.
 func (d DailyBackup) RunIfDue(ctx context.Context, now time.Time) (BackupInfo, bool, error) {
 	due := time.Date(now.Year(), now.Month(), now.Day(), d.Hour, 0, 0, 0, now.Location())
 	if now.Before(due) {
 		return BackupInfo{}, false, nil
 	}
+	unlock, err := lockDailyBackup(d.BackupDir)
+	if errors.Is(err, errDailyBackupLocked) {
+		d.logger().InfoContext(ctx, "daily backup skipped: another process is making it", "backup_dir", d.BackupDir)
+		return BackupInfo{}, false, nil
+	}
+	if err != nil {
+		return BackupInfo{}, false, err
+	}
+	defer unlock()
 	made, err := d.backupBetween(ctx, due, now)
 	if err != nil || made {
 		return BackupInfo{}, false, err
@@ -50,6 +71,41 @@ func (d DailyBackup) RunIfDue(ctx context.Context, now time.Time) (BackupInfo, b
 		d.logger().WarnContext(ctx, "daily backup created but pruning failed", "backup_path", info.Path, "error", err)
 	}
 	return info, true, nil
+}
+
+// errDailyBackupLocked says another process holds the daily-backup lock.
+var errDailyBackupLocked = errors.New("the daily backup lock is held by another process")
+
+// lockDailyBackup takes the daily-backup lock in backupDir, creating the
+// folder and lock file if needed, and returns the function that lets go. It
+// returns errDailyBackupLocked when another process holds it.
+//
+// The lock is flock(2) on the file, not the file's existence. The system lets
+// go of it when its holder's file is closed, which happens however the
+// process ends (a crash, SIGKILL, the out-of-memory killer), so a lock left
+// by a process that died never blocks backups and needs no age or process-ID
+// guess: a lock file on disk with no live holder is taken at once. The file
+// itself stays, because removing it would let a process that opened the old
+// file and one that creates a new one both hold "the" lock. The backup folder
+// must be on a local file system, where flock is honoured. syscall.Flock does
+// not build on Windows; accepted, since production is Linux and nothing builds
+// for Windows.
+func lockDailyBackup(backupDir string) (func(), error) {
+	if err := os.MkdirAll(backupDir, 0700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(backupDir, dailyBackupLockName), os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, errDailyBackupLocked
+		}
+		return nil, err
+	}
+	return func() { f.Close() }, nil
 }
 
 // backupBetween reports whether a finished backup stamped from start to end

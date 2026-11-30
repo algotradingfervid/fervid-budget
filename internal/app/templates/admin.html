@@ -275,9 +275,9 @@
   <ol>
     <li>Agree the recovery point and expected data loss. Newer changes will be replaced.</li>
     <li>Copy the selected backup folder to protected storage. Verify it contains <code>fervid.db</code>, <code>attachments/</code> and <code>manifest.json</code>.</li>
-    <li>Test the restore into a separate database and attachment directory. Compare expected records, totals and attachment downloads before touching production.</li>
+    <li>Test the restore into a separate database and attachment directory: in the command, point <code>FERVID_DB</code> and <code>FERVID_ATTACHMENT_DIR</code> at an empty test folder and add <code>--new-database</code>. Compare expected records, totals and attachment downloads before touching production.</li>
     <li>Stop the application and its schedulers. Preserve the current database, SQLite sidecar files and attachment directory together as a rollback copy.</li>
-    <li>Run the selected command on the server. The command targets database <code>{{.BackupDBPath}}</code> and attachments <code>{{.BackupAttachmentPath}}</code>.</li>
+    <li>Run the selected command on the server. The command targets database <code style="overflow-wrap:anywhere">{{.BackupDBPath}}</code> and attachments <code style="overflow-wrap:anywhere">{{.BackupAttachmentPath}}</code>.</li>
     <li>Restart with the same configuration. Sign in and verify totals, requests and attachments. If validation fails, stop and have the operator restore the preserved rollback copy.</li>
   </ol>
   <p>Configuration and external secrets are managed separately. Record the last successful restore test in your operations log; “files present” is not evidence of recoverability.</p>

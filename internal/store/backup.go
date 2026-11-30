@@ -77,6 +77,10 @@ type RestoreOptions struct {
 	BackupPath    string
 	DBPath        string
 	AttachmentDir string
+	// NewDatabase says the target has no database yet: a first restore onto
+	// a new server. Its folders are then created. Without it a missing
+	// database is refused and no folder is created (ruling R4-14).
+	NewDatabase bool
 }
 
 // Backup is CreateBackup with positional arguments and the real clock.
@@ -191,16 +195,21 @@ func RestoreBackup(ctx context.Context, opts RestoreOptions) error {
 	} else if err != nil {
 		return err
 	}
+	if err := checkRestoreTarget(opts); err != nil {
+		return err
+	}
 	unlock, err := lockLiveDB(ctx, opts.DBPath)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if err := os.MkdirAll(filepath.Dir(opts.DBPath), 0700); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(opts.AttachmentDir), 0700); err != nil {
-		return err
+	if opts.NewDatabase {
+		if err := os.MkdirAll(filepath.Dir(opts.DBPath), 0700); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(opts.AttachmentDir), 0700); err != nil {
+			return err
+		}
 	}
 
 	stamp := time.Now().Format(backupStampLayout)
@@ -256,9 +265,40 @@ func RestoreBackup(ctx context.Context, opts RestoreOptions) error {
 	return errors.Join(cleanupErrs...)
 }
 
+// checkRestoreTarget refuses a restore whose target database does not exist,
+// unless opts.NewDatabase says that is expected, and one with NewDatabase over
+// a database that does exist (ruling R4-14). A FERVID_DB that names no
+// database is most often a relative path read from the wrong folder: the
+// restore would land beside it and leave the live database as it was.
+func checkRestoreTarget(opts RestoreOptions) error {
+	_, err := os.Stat(opts.DBPath)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && !opts.NewDatabase:
+		return &RestoreRefusedError{Reason: fmt.Sprintf("there is no database at %s, so nothing was restored. Check FERVID_DB: a relative path is read from the folder the command runs in. If this is a new server with no database yet, add --new-database and run the restore again.", AbsOrSame(opts.DBPath))}
+	case err == nil && opts.NewDatabase:
+		return &RestoreRefusedError{Reason: fmt.Sprintf("--new-database is for a server with no database, but %s exists. Nothing was changed. Run the restore again without --new-database to replace it.", AbsOrSame(opts.DBPath))}
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	return nil
+}
+
+// AbsOrSame is path made absolute against the working folder, or path itself
+// when that fails. The restore refusals and the Backups screen's restore
+// command and steps use it, so the command works from any folder (ruling
+// R4-14); a path it cannot make absolute is shown as configured, and the
+// restore refuses a database it cannot find rather than restoring beside it.
+func AbsOrSame(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
+}
+
 // RestoreRefusedError refuses a restore because the backup is incomplete:
-// restoring it would lose attachment files (ruling R3-2). Nothing live has
-// been changed when it is returned. Reason is a sentence for the operator.
+// restoring it would lose attachment files (ruling R3-2), or because its
+// target is not the expected one (ruling R4-14). Nothing live has been
+// changed when it is returned. Reason is a sentence for the operator.
 type RestoreRefusedError struct{ Reason string }
 
 func (e *RestoreRefusedError) Error() string { return "restore refused: " + e.Reason }
