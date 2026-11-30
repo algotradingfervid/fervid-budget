@@ -1,5 +1,6 @@
-{{/* "tutorials" is the Setup videos page (/help/tutorials), for every
-     signed-in user. It works without JavaScript: each video's player is a
+{{/* "tutorials" is the Help videos page (/help/tutorials), for every
+     signed-in user. .Tutorials holds the series that have videos ("using"
+     then "setup"). It works without JavaScript: each video's player is a
      section whose id is its number (#01), shown by CSS :target when a card,
      a checklist heading or prev/next links to it. tutorials.js adds chapter
      seeking, the current-chapter highlight, focus on the opened video and
@@ -9,28 +10,20 @@
 <section class="page-banner">
   <div>
     <div class="eyebrow">Help</div>
-    <h1>Setup videos</h1>
-    <p class="sub">Setting up DOSA for a new company{{with .Tutorials}} · {{len .}} video{{if gt (len .) 1}}s{{end}}{{end}}</p>
+    <h1>Help videos</h1>
+    <p class="sub">Short videos on using DOSA and on setting it up for a new company</p>
   </div>
 </section>
 {{if .Tutorials}}
-{{$count := len .Tutorials}}
 <div class="tutorials" id="tutorials" data-user="{{.User.ID}}">
-  <section class="card tut-intro" aria-label="About these videos">
-    <div class="card-body">
-      <p>These short videos are for the person getting DOSA ready for their company: usually a project manager, a business analyst or someone in finance. No technical knowledge is needed. They follow one example company from an empty system to its first paid request.</p>
-      <p><strong>Watch them in order.</strong> Each step builds on the one before it. Pause and do each step as you go, then tick it off in the <a href="#checklist">setup checklist</a> below.</p>
-    </div>
-  </section>
-
-  {{range .Tutorials}}
+  {{range .Tutorials}}{{$series := .Title}}{{range .Videos}}
   <section class="card tut-player" id="{{.ID}}" aria-labelledby="tut-title-{{.ID}}">
     <div class="tut-player-head">
       <div>
-        <div class="eyebrow">Video {{.N}} of {{$count}}{{with .DurationText}} · {{.}}{{end}}</div>
+        <div class="eyebrow">{{$series}} · <span class="nowrap">Video {{.Pos}} of {{.Of}}</span>{{with .DurationText}} · <span class="nowrap">{{.}}</span>{{end}}</div>
         <h2 id="tut-title-{{.ID}}" tabindex="-1">{{.Title}}</h2>
       </div>
-      <a class="btn outline" href="#videos">← All videos</a>
+      <a class="btn outline" href="#videos-{{.Series}}">← All videos</a>
     </div>
     {{with .Summary}}<p class="tut-summary">{{.}}</p>{{end}}
     <div class="tut-player-grid">
@@ -39,7 +32,7 @@
         {{with .Captions}}<track kind="captions" label="English" srclang="en" src="{{.}}">{{end}}
         Your browser can't play this video. <a href="{{.Video}}">Open the video file</a>.
       </video>
-      {{if .Chapters}}<nav class="tut-chapters" aria-label="Chapters of video {{.N}}">
+      {{if .Chapters}}<nav class="tut-chapters" aria-label="Chapters of {{.Title}}">
         <h3>Chapters</h3>
         <ol>{{range .Chapters}}
           <li><button type="button" data-start="{{.Start}}"><span class="t">{{.Time}}</span><span>{{.Title}}</span></button></li>{{end}}
@@ -51,20 +44,29 @@
       {{with .Recap}}<div><h3>Recap: what you'll have done</h3><ul>{{range .}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
     </div>{{end}}
     <div class="tut-nav">
-      {{with .Prev}}<a class="btn outline" href="#{{.ID}}"><small>← Previous</small><span>{{.N}}. {{.Title}}</span></a>{{end}}
-      {{with .Next}}<a class="btn primary" href="#{{.ID}}"><small>Next →</small><span>{{.N}}. {{.Title}}</span></a>{{end}}
+      {{with .Prev}}<a class="btn outline" href="#{{.ID}}"><small>← Previous</small><span>{{.Pos}}. {{.Title}}</span></a>{{end}}
+      {{with .Next}}<a class="btn primary" href="#{{.ID}}"><small>Next →</small><span>{{.Pos}}. {{.Title}}</span></a>{{end}}
     </div>
   </section>
-  {{end}}
+  {{end}}{{end}}
 
-  <section class="tut-series" id="videos" aria-labelledby="tut-videos-h">
-    <div class="section-head"><h2 id="tut-videos-h">The videos</h2><span class="muted small">Choose a video to watch it here.</span></div>
+  {{range .Tutorials}}{{$short := .Short}}
+  <section class="tut-series" id="videos-{{.Key}}" aria-labelledby="tut-series-{{.Key}}">
+    <div class="section-head"><h2 id="tut-series-{{.Key}}">{{.Title}}</h2><span class="muted small">{{if gt (len .Videos) 1}}{{len .Videos}} videos · choose one to watch it here.{{else}}1 video · choose it to watch it here.{{end}}</span></div>
+    <div class="tut-intro">
+    {{if eq .Key "setup"}}
+      <p>For the person getting DOSA ready for their company: usually a project manager, a business analyst or someone in finance. No technical knowledge is needed. They follow one example company from an empty system to its first paid request.</p>
+      <p><strong>Watch them in order.</strong> Each step builds on the one before it. Pause and do each step as you go{{if .HasChecklist}}, then tick it off in the <a href="#checklist">setup checklist</a> below{{end}}.</p>
+    {{else}}
+      <p>For everyone who raises, approves or pays requests: how to do the everyday work in DOSA.</p>
+    {{end}}
+    </div>
     <ol class="tut-cards">
-      {{range .Tutorials}}
+      {{range .Videos}}
       <li><a class="card tut-card" href="#{{.ID}}" data-id="{{.ID}}">
         {{with .Poster}}<img src="{{.}}" alt="" loading="lazy" width="1280" height="800">{{end}}
         <span class="tut-card-body">
-          <span class="tut-card-meta"><b>Video {{.N}}</b>{{with .DurationText}}<span>{{.}}</span>{{end}}</span>
+          <span class="tut-card-meta"><b>{{$short}} · Video {{.Pos}}</b>{{with .DurationText}}<span>{{.}}</span>{{end}}</span>
           <span class="tut-card-title">{{.Title}}</span>
           {{with .Summary}}<span class="tut-card-sum">{{.}}</span>{{end}}
         </span>
@@ -72,29 +74,32 @@
       {{end}}
     </ol>
   </section>
+  {{end}}
 
+  {{range .Tutorials}}{{if and (eq .Key "setup") .HasChecklist}}
   <section class="card tut-checklist" id="checklist" aria-labelledby="tut-check-h">
     <div class="card-head"><h2 id="tut-check-h">Your setup checklist</h2></div>
     <div class="card-body">
       <p class="muted">Tick each step once it's done in your own DOSA. Your ticks are kept in this browser, on this computer.</p>
       <p class="tut-progress" hidden><span id="tut-progress" aria-live="polite"></span><button type="button" class="btn outline" id="tut-clear" hidden>Clear all ticks</button></p>
       <div class="tut-check-groups">
-        {{range .Tutorials}}{{if .Checklist}}
+        {{range .Videos}}{{if .Checklist}}
         <div class="tut-check-group">
-          <h3><a href="#{{.ID}}">Video {{.N}} · {{.Title}}</a></h3>
+          <h3><a href="#{{.ID}}">Video {{.Pos}} · {{.Title}}</a></h3>
           <ul>{{range .Checklist}}<li><label class="checkline"><input type="checkbox" data-key="{{.Key}}"> <span>{{.Text}}</span></label></li>{{end}}</ul>
         </div>
         {{end}}{{end}}
       </div>
     </div>
   </section>
+  {{end}}{{end}}
 </div>
 <script src="{{static "tutorials.js"}}" defer></script>
 {{else}}
 <section class="card">
   <div class="empty">
-    <p><b>No setup videos yet.</b></p>
-    <p>The videos on setting up DOSA have not been added to this server. Ask whoever runs DOSA for your company to add them.</p>
+    <p><b>No help videos yet.</b></p>
+    <p>The videos on using and setting up DOSA have not been added to this server. Ask whoever runs DOSA for your company to add them.</p>
   </div>
 </section>
 {{end}}
