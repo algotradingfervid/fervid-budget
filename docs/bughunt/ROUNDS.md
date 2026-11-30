@@ -704,7 +704,7 @@ Against round 3 close, at 10 / 25 / 40 users:
 
 Main at 4e6e374, after round 4. Nine fresh hunters worked without the earlier rounds' findings, and every finding was reproduced. Raw reports are in `.work/bughunt/r5/<AREA>.md`.
 
-Status: triaged; fixes running. This is the last round the loop allows.
+Status: fixed and merged to main (6e4b783). This is the last round the loop allows.
 
 ### Triage
 
@@ -804,3 +804,77 @@ Load at hunt time, 40 users: page p95 51 ms, bulk p95 203 ms. PERF-01 found that
 | BUDGET5 | ADM-01, ADM-02, INP-03 (budget lines) | — |
 | ACCESS5 | ACC-03, INP-06 | — |
 | PERFDB | PERF-01 | — |
+
+### Fixes
+
+Same shape as round 4: one rolling wave of up to 10 tasks, each in its own worktree with its files named at triage, and a fresh reviewer per task. The lead merged each approved task into `r5/fixes` one at a time and ran the whole Go suite after each merge (PERFDB, a one-line DSN change, and WORKQ shared one run). Migrations are v49 (TEXT5), v50 (ADMIN5), v51 (AUDIT5) and v52 (WORKQ); three merges collided in `migrations.go`, and the lead kept the entries in version order.
+
+All fourteen tasks merged into `r5/fixes`.
+
+| Task | Findings | Merge |
+|---|---|---|
+| PAYEDIT | QUA-01, QUA-04 | da4c754 |
+| RECOV5 | DAT-02, DAT-04 (adjustment), INP-05 (recovery form), INP-03 (recovery reference) | 0b65d05 |
+| TEXT5 | INP-01, INP-04 | cdb83c7 (v49) |
+| BACKUP5 | INT-03, INT-04 (= JOB-05), INT-08, JOB-04 | 4468f55 |
+| ADMIN5 | ADM-03..08, INP-03 (users, roles, categories), QUA-05 | bf6be81 (v50) |
+| PERFDB | PERF-01 | b3bb23b |
+| WORKQ | USR-01..04, PERF-02, PERF-03 | 9e9eb3f (v52) |
+| STATREP | INT-01 (= INP-02), PERF-04 | 65ca80a |
+| AUDIT5 | QUA-02, ACC-02, PERF-05 | f29afbc (v51) |
+| NOTIF5 | JOB-02, JOB-03, INT-05, INT-06, INP-05 (rule sheet) | 99c69ac |
+| MAIL5 (high) | JOB-01, INT-02, INT-07, QUA-03 | c43e6c5 |
+| ACCESS5 | ACC-03, INP-06 | 3b62186 |
+| BUDGET5 | ADM-01, ADM-02, INP-03 (budget lines) | 2c3e610 |
+| SOD5 (high) | ACC-01, DAT-01, DAT-03, DAT-04 | db795d5 |
+
+Every finding was fixed. Rulings added during the fixes:
+- **R5-1 widened:** "approved" means anyone who ever approved the request: `approved_by`, the actors of `approve` and `record_approval` audit rows, and whoever gave the verbal approval. This also widens R3-5's "no paying your own". The raiser or an approver may not release a reservation someone else holds, nor send back a held request. `PastApprovers` is loaded only where a separation decision is made, never per list row.
+- **R5-5:** history is written per batch for every reminder, including email-only ones, as not emailed; the flag is set only after the end-of-pass queue. "Goes to" names the management copy on approvals and approved urgent requests.
+- **R5-10:** future budgets also trigger the retire confirmation, which lists the unlocked months and counts locked ones apart.
+- **R5-12:** `CleanToken` strips filler characters as well as controls.
+
+Issues the reviewers caught before merge include:
+- Retry all decided which failed emails were copies from one snapshot, so a single retry or dismiss by another admin during it could queue a second copy or drop the only one. The fix is a failed-mail generation counter checked by every batch, with a bound of three re-plans so a burst of give-ups can't starve it.
+- An approver whose approval was later moved stopped counting as the approver, reopening hold, reassign and pay for them; and release was a second way to take a reservation off someone.
+- An email-only reminder pass that crashed lost the whole pass's history.
+- A request-thread change that silently dropped comments from three history panels.
+- `json_extract` on a malformed mail audit row breaking `/audit` for every scoped reader.
+- Restore checking the wrong names for kept `-wal`/`-shm` files, accepting an empty backup, and opening the backup read-write.
+- A list of 72 plan shapes that a narrow plan test didn't guard; the final test compares 334 shapes with and without the new index.
+
+One reviewer finding was a false positive: audit specs said to have the admin raise requests it then held. Their wrappers raise with a separate Requester and approve with `ensureApprover`; a stale spec comment misled the reviewer. The lead checked the wrappers before ruling.
+
+### Carried over
+- The recovery note (multi-line) still keeps control characters; it needs a cleaner that keeps line breaks.
+- The verbal-to-record rule is still written in four places (`approvalToRecordSQL`, `catalog.go`, `reminders.go`, `Request.ApprovalToRecord`).
+- An attachment-only user gets 409, not 404, on `/requests/{id}/reservation`, which tells them the request exists.
+- Two edge cases in Needs me: an approver who lost `approval:approve`, or a requester who is also the approver, still sees their unrecorded verbal approvals.
+- "Goes to" can't express audiences narrowed by the request's state at send time; the manual says so.
+- After an upgrade, a device cookie for an email stored with a filler character stops matching once.
+
+### Gate
+
+On `r5/fixes` at db795d5, logs in `.work/bughunt/r5-gate/`:
+- `make vet test`: all 8 packages ok.
+- `npm run typecheck`: ok.
+- e2e: 273 passed, 0 failed.
+- `make test-audit`: 582 passed, 0 failed, all 9 areas (run while the race suite was still going; no flakes).
+- `make test-race`: every package ok, 0 DATA RACE (`internal/app` 3,767 s).
+
+### Round 5 close
+
+- **Stress** (`go test -race -count=3 -run 'Concurren|Parallel|Race|Stress|Twice|Double|Claim|Simultan|Both'` on store, app and notify): all ok, 0 DATA RACE.
+- **Load** on the 150k seed, 60 s per level. Another session's tutorial recording was running; machine load was about 5 (round 4 closed at 7.3). All targets met, 0 errors.
+
+| Users | Pages p50/p95 | Bulk p95 | Writes p95 | Round 4 pages p95 / bulk p95 |
+|---:|---|---:|---:|---|
+| 10 | 5/30 ms | 102 ms | 10 ms | 46 / 142 ms |
+| 25 | 5/27 ms | 106 ms | 10 ms | 40 / 128 ms |
+| 40 | 5/29 ms | 112 ms | 10 ms | 47 / 187 ms |
+
+  Throughput at 40 users was 87.7 requests/s. Pages fell by about 40% and bulk reads by about 40% at 40 users, mostly from memory-mapped reads (PERFDB). Bulk p99 is about 1.6 s at every level: a few whole-history exports, unchanged in kind from round 4.
+
+**The loop ends here:** five rounds is the maximum. Real findings by round: 33, 45, 37, 24, 20. Page p95 at 40 users: 2,737, 251, 83, 47, 29 ms.
+
+**Production note:** after round 5, the user chose to run the app without email, alongside their email-based approvals, until switch-over. A follow-up change makes the app queue no email while no mail server is set up.

@@ -29,6 +29,7 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
   Wrap the existing one instead.
 - **Copy paths drop fields.** A re-raise or copy rebuilt from stored columns loses anything never stored (attachments, the duplicate override reason). List every `RequestInput` field the create path reads and say where the copy gets it.
 - **A stored override or exception reason belongs to the field values it was given for.** Clear it when those fields change.
+- **Separation-of-duties checks ask who ever acted, not who the columns name now.** `approved_by` is overwritten when an approval moves, so "approved" means `Request.PastApprovers` (approve and record-approval audit actors, the verbal approver) as well. It is loaded only where a separation decision is made, never per list row; lists use the SQL form.
 - **Bad stored values are shown, then refused on the next save.** Never quietly replace or clear them, for example by dropping an unknown option from a select.
 
 **SQL and performance**
@@ -55,16 +56,21 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
 
 **Side effects**
 - **Don't send mail on the request's context, or synchronously in a request.** Use the outbox (`mail_outbox`). It delivers at least once, and claims are tied to a token.
+- **A plan read from a snapshot and applied in later write batches must re-check that nothing changed.** Retry all once double-queued or dropped emails when an admin retried one mid-run. Bump a generation counter on every write to the set, check it in each batch, re-plan when it moved, and bound the re-plans.
+- **Record "not done" first, then flip it when the side effect happens.** A reminder pass wrote "emailed" before queueing, so a crash left history claiming mail that never went out.
+- **No email is configured on QA or production yet** (the user's choice: the app runs beside their email approvals). In-app notices are the only channel until they say otherwise.
 
 **Working in parallel**
 - **A behaviour change must update the audit specs that drive the old behaviour.** Workers can't run `make test-audit`, so grep `tests/e2e/audit-*.spec.ts` for the changed flow before hand-in. A new confirm step on deactivating a vendor broke TC-G-082.
 - **Parallel tasks clash on test helper names** in a shared package (`queryPlan` was declared three times). Prefix new test helpers with the task name.
 - **Prove every refusal or sanitising test.** Show it failing with the fix reverted before hand-in. A test that loops forever when reverted proves nothing; bound it.
 - **Check CSS after merging.** Resolving conflicts in `web/static/fervid-ds.css` once lost a closing `}` and broke the desktop layout. Check that `{` and `}` counts match.
-- **Migrations from parallel branches collide on version numbers.** The lead renumbers at merge, so keep each `Up` function self-contained and update the version pins in `migrations_v22_test.go` and `cr0305_migration_adversarial_test.go`.
+- **Migrations from parallel branches collide on version numbers.** The lead renumbers at merge, so keep each `Up` function self-contained and update the version pins in `migrations_v22_test.go` and `cr0305_migration_adversarial_test.go`. Keep the list in version order when resolving: `migrate()` skips a lower version once a higher one has run, so v52 merged before v51 would leave v51 unapplied on any database that already had v52.
 - **Race-suite timeouts are not data races, but they leave tests unchecked.** Check for `DATA RACE` in the log, then re-run the timed-out package alone with a longer limit before you merge. After round 4, `internal/app` alone takes about 60 minutes under `-race`, so `make test-race` allows 90. Timing tests (for example `TestR1VendListVendorsIsQuickOnALargeLedger`) can fail under parallel `-race`; run them alone. Other projects' test runs on the same machine count as load too.
 - **Two parallel tasks may build the same feature.** In round 2, ADMFORM and NOJS each built a "refused user edit redraws in place" with different types under one name. When a task adds a mechanism to a shared screen (users, configuration, request detail), name the owner at triage and have the other task build on it.
 - **Workers never run the full load test.** The lead runs it at round close on a quiet machine. A worker's load test skews everyone else's timings.
+- **Browser checks from parallel tasks use their own host name** (`http://<task>.localhost:<port>`). Cookies are not per port, so tasks on plain `localhost` sign each other out and fail CSRF.
+- **Check a reviewer's BLOCKER before sending it back.** Round 5 flagged audit specs as having the admin raise its own requests; the spec wrappers raise with a separate Requester, and a stale comment had misled the reviewer.
 - **Two notification events from parallel tasks share a sort order.** When two branches each add an event, the later migration's seed must count the earlier one's settings, and the catalogue counts in `migrations_notifications_test.go`, `events_test.go` and audit-f TC-F-010/010b/034 change together.
 - **Run the whole Go suite after each merge, not a `-run` subset.** In round 4, MAIL's SMTP-host allowlist broke a LOGIN test whose host was `localhost`, and the subset after the merge didn't include it. Tests that expect mail queued must save an allowlisted host (`smtp.example.test`).
 - **Static files are fingerprinted at startup.** After editing anything under `web/static/`, restart the server. A browser that cached the old fingerprint keeps the old file until then.
