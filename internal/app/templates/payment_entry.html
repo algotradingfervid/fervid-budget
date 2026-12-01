@@ -27,6 +27,15 @@
   {{if .Perms.Can "reservation" "release"}}<span class="rb-actions"><a class="btn small outline" href="/requests/{{.Request2.ID}}/reservation">Release</a></span>{{end}}
 </div>
 {{template "verbal_pay_banner" .}}
+{{with .Bud.RetiredCharges}}
+<div class="banner warn" role="status" data-retired-charges>
+  <span class="b-ico" aria-hidden="true">⚠</span>
+  <div>
+    <b>This payment cannot be saved yet</b>
+    <p>{{sentence .}} The payment will be refused until an administrator reactivates it. If that will take a while, release the reservation so the request goes back to the queue.</p>
+  </div>
+</div>
+{{end}}
 
 {{if .PayDeductions}}{{template "payment_what_to_transfer" .}}{{else}}
 <div class="card" style="margin-bottom:14px">

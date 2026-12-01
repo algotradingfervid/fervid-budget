@@ -88,7 +88,7 @@ export default page({
       {
         name: 'New payments',
         required: false,
-        note: 'A payment against a head whose project is retired is refused with `This project/head is inactive.` The check is on both the head and its project.',
+        note: 'A payment against a head whose project is retired is refused with "The project *Project* was retired. Ask an administrator to reactivate it before paying." The check is on both the head and its project.',
       },
       {
         name: 'History',

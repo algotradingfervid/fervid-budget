@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -21,6 +22,11 @@ import (
 func (a *App) grid(w http.ResponseWriter, r *http.Request) {
 	month := validMonthOrCurrent(r.URL.Query().Get("month"))
 	status := r.URL.Query().Get("status")
+	// A status the filter does not offer shows every row, as the select (which
+	// then reads All) says, rather than an empty grid (V-bud-21).
+	if !gridStatuses[status] {
+		status = ""
+	}
 	q := r.URL.Query().Get("q")
 	grid, err := a.st.Grid(r.Context(), month, status, q)
 	if err != nil {
@@ -53,12 +59,24 @@ func (a *App) grid(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	data := PageData{Title: "Variance Grid", Grid: grid, CloseGrid: closeGrid, Month: month, Status: status, Query: q, Payments: payments,
+		Error: a.lockErrorMessage(r, r.URL.Query().Get("lock_error"), month)}
+	if !grid.Locked && month >= currentMonth() && a.auth.Can(u, "month", "lock") {
+		data.Bud.LockRunning = true
+		if data.Bud.LockWaiting, err = a.st.AwaitingPaymentCount(r.Context()); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+	}
 	// The filters swap the grid in over htmx and the same URL serves the full
 	// page, so a cache must key on the header that tells them apart.
 	w.Header().Add("Vary", "HX-Request")
-	a.render(w, r, "grid", PageData{Title: "Variance Grid", Grid: grid, CloseGrid: closeGrid, Month: month, Status: status, Query: q, Payments: payments,
-		Error: a.lockErrorMessage(r, r.URL.Query().Get("lock_error"), month)})
+	a.render(w, r, "grid", data)
 }
+
+// gridStatuses are the grid's status filter values ("" and "all" show every
+// row).
+var gridStatuses = map[string]bool{"": true, "all": true, "unbudgeted": true, "over": true, "under": true, "on-track": true, "no-activity": true, "not-paid": true}
 
 // monthsPageData is the monthly plans screen: one page of plans, newest
 // first, from ?offset=.
@@ -133,7 +151,14 @@ func (a *App) budgetsPageData(ctx context.Context, month string) (PageData, erro
 	if err != nil {
 		return PageData{}, err
 	}
-	return PageData{Title: "Budgets", Month: month, Grid: grid, Heads: heads, BudgetLineHeads: lineHeads, BudgetReleasable: a.st.IsFutureMonth(month)}, nil
+	data := PageData{Title: "Budgets", Month: month, Grid: grid, Heads: heads, BudgetLineHeads: lineHeads, BudgetReleasable: a.st.IsReleaseMonth(month)}
+	for _, row := range grid.Rows {
+		if (row.Active && !lineHeads[row.HeadID]) || (!row.Active && data.BudgetReleasable && row.Budget > 0 && row.Actual == 0) {
+			data.Bud.AnyEditable = true
+			break
+		}
+	}
+	return data, nil
 }
 
 // budgets shows the budgets screen for the month in ?month= (default: now).
@@ -156,8 +181,20 @@ func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 		a.respondError(w, r, http.StatusBadRequest, "A valid month is required.", nil)
 		return
 	}
+	// What is stored now, so the summary counts only the amounts that really
+	// change (V-bud-16): the form posts every box, changed or not.
+	before, err := a.st.Grid(r.Context(), month, "", "")
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	stored := make(map[int64]int64, len(before.Rows))
+	for _, row := range before.Rows {
+		stored[row.HeadID] = row.Budget
+	}
 	inputs := make(map[int64]string)
 	fieldErrors := make(map[int64]string)
+	changed := make(map[int64]bool)
 	var updates []store.BudgetInput
 	for k, v := range r.Form {
 		if !strings.HasPrefix(k, "budget_") {
@@ -177,6 +214,9 @@ func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 			fieldErrors[headID] = amountErr.Error()
 			continue
 		}
+		if amt != stored[headID] {
+			changed[headID] = true
+		}
 		updates = append(updates, store.BudgetInput{HeadID: headID, Amount: amt})
 	}
 	var saveErr error
@@ -194,12 +234,18 @@ func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 	}
 	data.Error = friendly(saveErr)
 	if saveErr == nil {
-		// The valid amounts were saved; say how many, and how many were not.
-		data.Error = fmt.Sprintf("%d budget %s saved. %d invalid budget %s not saved; correct the marked fields below.",
-			len(updates), plural(len(updates), "amount", "amounts"), len(fieldErrors), plural(len(fieldErrors), "amount was", "amounts were"))
+		// The valid amounts were saved; say how many really changed, and how
+		// many were not saved (V-bud-16).
+		saved := "No other budget changed."
+		if n := len(changed); n > 0 {
+			saved = fmt.Sprintf("%d budget %s saved.", n, plural(n, "change was", "changes were"))
+		}
+		data.Error = fmt.Sprintf("%s %d invalid budget %s not saved; correct the marked %s below.",
+			saved, len(fieldErrors), plural(len(fieldErrors), "amount was", "amounts were"), plural(len(fieldErrors), "field", "fields"))
 	}
 	data.BudgetInputs, data.BudgetErrors = inputs, fieldErrors
-	data.BudgetSaved, data.BudgetSaveFailed = len(updates), saveErr != nil
+	data.BudgetSaved, data.BudgetSaveFailed = len(changed), saveErr != nil
+	data.Bud.BudgetChanged = changed
 	a.renderStatus(w, r, reRenderStatus(saveErr), "budgets", data)
 }
 
@@ -213,15 +259,23 @@ func budgetInputValue(inputs map[int64]string, headID, amount int64) string {
 }
 
 // parseBudgetPaise reads a budget amount. Unlike a payment, a budget may be
-// zero (the screen shows ₹0.00 for a head with no budget), so an empty or
-// zero field means 0. Anything else goes through money.ParsePaise, which also
-// refuses a negative amount.
+// zero, but only when 0 is typed: an emptied box is refused, so a budget is
+// never wiped by accident (decision 17, V-bud-05). Anything else goes through
+// money.ParsePaise, which also refuses a negative amount; its reason is shown
+// as a sentence under the box (V-bud-16).
 func parseBudgetPaise(raw string) (int64, error) {
 	s := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "₹"))
-	if s == "" || s == "0" || s == "0.0" || s == "0.00" {
+	if s == "" {
+		return 0, errors.New("Enter an amount, or 0 to clear this budget.")
+	}
+	if s == "0" || s == "0.0" || s == "0.00" {
 		return 0, nil
 	}
-	return money.ParsePaise(raw)
+	amt, err := money.ParsePaise(raw)
+	if err != nil {
+		return 0, errors.New(sentence("Enter the budget in rupees, such as 250000 or 2,50,000.50 (" + err.Error() + ")"))
+	}
+	return amt, nil
 }
 
 // reRenderStatus is the status for a screen shown again with an error: the
@@ -243,6 +297,12 @@ func reRenderStatus(err error) int {
 func (a *App) setMonthLock(change func(ctx context.Context, u store.User, month, reason string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		month := r.PathValue("month")
+		// With JavaScript off the confirm dialog never ran, so the form's
+		// noscript part asks for a tick instead (V-bud-18).
+		if r.FormValue("noscript") == "1" && r.FormValue("confirm") != "1" {
+			http.Redirect(w, r, "/grid?month="+url.QueryEscape(month)+"&lock_error=confirm", http.StatusSeeOther)
+			return
+		}
 		err := change(r.Context(), auth.CurrentUser(r), month, r.FormValue("reason"))
 		switch {
 		case errors.Is(err, store.ErrLockReasonRequired):
@@ -270,6 +330,8 @@ func (a *App) lockErrorMessage(r *http.Request, code, month string) string {
 		return "Give a reason to lock or unlock " + month + "."
 	case "reason-long":
 		return fmt.Sprintf("Keep the reason to lock or unlock %s within %d characters.", month, store.MaxReasonRunes)
+	case "confirm":
+		return "Tick the box to confirm, then press the button again. Nothing was changed."
 	case "not-locked":
 		return month + " is not locked, so there is nothing to unlock."
 	case "already-locked":

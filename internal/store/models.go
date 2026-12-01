@@ -190,6 +190,11 @@ type Payment struct {
 	// then that head's or project's share, and SplitTotal is the whole bank
 	// payment, for the "share of ₹X split payment" marker. It is 0 otherwise.
 	SplitTotal int64
+	// SplitHeads is how many heads a split statutory payment is charged to
+	// (its payment_splits lines); 0 for an ordinary payment. Lists show such
+	// a payment as "Split across N heads", not under its first line's head
+	// (V-bud-07).
+	SplitHeads int
 }
 
 // BankAmount is the money that actually left the bank: the settled amount
@@ -555,6 +560,7 @@ type Request struct {
 	PreCancelStatus   string // where a declined cancellation returns it: 'accounts_review', or 'approved' ('' on older rows)
 	OnHold            bool
 	HoldReason        string
+	ChargesRetired    bool `json:"-"` // charges a head or project retired since (retiredChargeSQL): approvable with a warning, not payable until reactivated
 	HoldAnswered      bool // on hold, and the requester has commented or added a document since; it now waits on Accounts
 	ProcessingBy      *int64
 	ProcessingAt      *time.Time

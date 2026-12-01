@@ -38,6 +38,7 @@ func templateFuncs() template.FuncMap {
 		"usedText":         usedText,
 		"dueClass":         dueClass,
 		"dueText":          dueText,
+		"dueDayIn":         dueDayIn,
 		"trim":             strings.TrimSpace,
 		"boolText":         boolText,
 		"actionText":       actionText,
@@ -147,6 +148,8 @@ func templateFuncs() template.FuncMap {
 		"waitingOn":     waitingOn,
 		"sentence":      sentence,
 		"notifAudience": notify.AudienceText,
+		// V-bud-02: whether a retired head is worth a mark on this request.
+		"retiredMatters": retiredChargeMatters,
 		// The requests list's pager arithmetic. `sub` is already taken by the money
 		// subtraction the settlement screens use, and an offset can never go
 		// negative, so these two are their own pair.

@@ -26,6 +26,13 @@ func (a *App) routes(mux *http.ServeMux) {
 	write := func(pattern, resource, action string, h http.HandlerFunc) {
 		mux.Handle(pattern, a.auth.RequirePermission(resource, action, http.HandlerFunc(a.withCSRF(h))))
 	}
+	// writeSeen is write for a form that lives on another screen: the caller
+	// must also hold the permission that shows that screen, so a custom role
+	// cannot post a form it can never see (V-bud-13).
+	writeSeen := func(pattern, resource, action, seenResource, seenAction string, h http.HandlerFunc) {
+		mux.Handle(pattern, a.auth.RequirePermission(seenResource, seenAction,
+			a.auth.RequirePermission(resource, action, http.HandlerFunc(a.withCSRF(h)))))
+	}
 	signedIn := func(pattern string, h http.HandlerFunc) {
 		mux.Handle(pattern, a.auth.RequireLogin(h))
 	}
@@ -60,7 +67,7 @@ func (a *App) routes(mux *http.ServeMux) {
 
 	// Months and payments.
 	read("GET /months", "month", "view", a.months)
-	write("POST /months", "month", "create", a.monthCreate)
+	writeSeen("POST /months", "month", "create", "month", "view", a.monthCreate)
 	read("GET /payments/new", "payment", "create", a.paymentForm)
 	write("POST /payments/new", "payment", "create", a.paymentForm)
 	read("GET /payments/new/options", "payment", "create", a.paymentPickerOptions)
@@ -135,9 +142,10 @@ func (a *App) routes(mux *http.ServeMux) {
 	read("GET /budgets/plan-data", "budget", "view", a.budgetPlannerData)
 	write("POST /budgets/plan", "budget", "edit", a.budgetPlannerSave)
 	read("GET /budgets", "budget", "view", a.budgets)
-	write("POST /budgets", "budget", "edit", a.budgetSave)
-	write("POST /months/{month}/lock", "month", "lock", a.setMonthLock(a.st.LockMonth))
-	write("POST /months/{month}/unlock", "month", "lock", a.setMonthLock(a.st.UnlockMonth))
+	writeSeen("POST /budgets", "budget", "edit", "budget", "view", a.budgetSave)
+	// Lock and unlock are posted from the grid's Month Close panel.
+	writeSeen("POST /months/{month}/lock", "month", "lock", "grid", "view", a.setMonthLock(a.st.LockMonth))
+	writeSeen("POST /months/{month}/unlock", "month", "lock", "grid", "view", a.setMonthLock(a.st.UnlockMonth))
 	read("GET /projects", "project", "view", a.projects)
 	signedInForm("POST /projects", a.projectSave)
 	read("GET /heads", "head", "view", a.heads)

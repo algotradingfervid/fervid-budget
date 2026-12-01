@@ -108,7 +108,9 @@ func TestBudget5RetiredHeadFutureBudgetCanBeZeroed(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
 	actor, headID := seedActorAndHead(t, s)
-	future, later, current := budget5Month(1), budget5Month(2), budget5Month(0)
+	// "current" is last month: this month may be released while nothing is
+	// paid against it (decision 18, TestFix2BudReleaseRetiredHeadThisMonth).
+	future, later, current := budget5Month(1), budget5Month(2), budget5Month(-1)
 	for _, m := range []string{current, future, later} {
 		if err := s.SetBudget(ctx, actor, headID, m, 129000000); err != nil {
 			t.Fatal(err)
@@ -284,8 +286,10 @@ func TestBudget5FutureMonthRuleAtMonthBoundary(t *testing.T) {
 	if f, err := s.FutureBudgetsForHead(ctx, water); err != nil || f.Any() {
 		t.Errorf("at %v: FutureBudgetsForHead = %+v, %v; want none", firstOfNext, f, err)
 	}
-	if err := s.SetBudget(ctx, actor, water, next, 0); !errors.Is(err, ErrValidation) {
-		t.Errorf("at %v: releasing %s, now this month = %v, want a refusal", firstOfNext, next, err)
+	// Now this month, it may still be released while nothing is paid against
+	// it (decision 18, V-bud-06).
+	if err := s.SetBudget(ctx, actor, water, next, 0); err != nil {
+		t.Errorf("at %v: releasing %s, now this month with nothing paid = %v, want it released", firstOfNext, next, err)
 	}
 }
 

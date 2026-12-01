@@ -122,12 +122,12 @@ export default page({
       {
         name: 'New requests and payments',
         required: false,
-        note: 'The request form no longer offers the head, and a request that still names it is refused with `That budget head has been retired — choose a head that is still open.` A payment booked against a retired head is refused with `This project/head is inactive.`',
+        note: 'The request form no longer offers the head, and a request that still names it is refused with `That budget head has been retired — choose a head that is still open.` An approved request on a retired head is marked **Retired head** on the Accounts queue and cannot be taken for processing until the head is reactivated; a payment booked against a retired head is refused with "The head *Project* / *Head* was retired. Ask an administrator to reactivate it before paying."',
       },
       {
         name: 'Budgets',
         required: false,
-        note: 'A retired head keeps its row on [Budgets](page:admin/budgets) for any month in which it has a budget figure or a payment. It carries a `Retired` pill and its budget box is disabled. In a past month or this month the hint reads "Retired: kept for history, not editable." In a future month that is not locked, a head with a budget instead shows **Release this budget (set to ₹0)**: tick it and select **Save Budgets** to take the budget to ₹0, so it no longer counts in that month\'s total. Nothing else about the budget can change.',
+        note: 'A retired head keeps its row on [Budgets](page:admin/budgets) for any month in which it has a budget figure or a payment. It carries a `Retired` pill and its budget box is disabled. In a past month the hint reads "Retired: kept for history, not editable." In this month, while nothing has been paid against the head this month, and in a future month that is not locked, a head with a budget instead shows **Release this budget (set to ₹0)**: tick it and select **Save Budgets** to take the budget to ₹0, so it no longer counts in that month\'s total. Once something has been paid against it this month, the hint reads "Retired: payments were made against it this month, so its budget is kept." Nothing else about the budget can change. A head ticked Active whose project is retired reads "(project retired)" on this screen.',
       },
       {
         name: 'The variance grid',

@@ -58,11 +58,12 @@ func TestBudget5UntouchedBudgetsSaveOpensNoPlan(t *testing.T) {
 
 // ADM-02: on the budgets screen a retired head's budget in a future month
 // can be released to ₹0 (with JavaScript off: a checkbox posts the zero). In
-// the current month it stays history, not editable.
+// a past month it stays history, not editable. (This month: decision 18,
+// TestFix2BudRetiredHeadCurrentMonthRelease.)
 func TestBudget5RetiredHeadFutureBudgetReleasedOnBudgetsScreen(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Retiring")
-	future, current := budget5Month(1), budget5Month(0)
+	future, current := budget5Month(1), budget5Month(-1)
 	for _, m := range []string{future, current} {
 		if err := s.st.SetBudget(s.ctx, admin, headID, m, 129000000); err != nil {
 			t.Fatal(err)

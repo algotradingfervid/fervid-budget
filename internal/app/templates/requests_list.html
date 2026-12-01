@@ -24,6 +24,7 @@
   <span class="rc-foot">
     {{$p := statusPill $r .ViewerID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>
     {{template "verbal_pill" $r}}
+    {{if and $r.ChargesRetired (retiredMatters $r.Status)}}<span class="pill warn no-dot">Retired head</span>{{end}}
     <span class="waiting {{$w.Class}}">{{$w.Text}}</span>
   </span>
 </a>

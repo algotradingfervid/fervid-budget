@@ -26,6 +26,13 @@ func (a *App) canSave(r *http.Request, resource string, id int64) bool {
 	return a.auth.Can(auth.CurrentUser(r), resource, action)
 }
 
+// canSaveMaster is canSave for a project or head: the form is on the
+// resource's own screen, so saving also needs the view that draws it
+// (V-bud-13).
+func (a *App) canSaveMaster(r *http.Request, resource string, id int64) bool {
+	return a.auth.Can(auth.CurrentUser(r), resource, "view") && a.canSave(r, resource, id)
+}
+
 // projects lists every project, active and retired.
 func (a *App) projects(w http.ResponseWriter, r *http.Request) {
 	projects, err := a.st.ListProjects(r.Context(), false)
@@ -41,15 +48,24 @@ func (a *App) projects(w http.ResponseWriter, r *http.Request) {
 // shows the screen again with what was typed.
 func (a *App) projectSave(w http.ResponseWriter, r *http.Request) {
 	id := parseID(r.FormValue("id"))
-	if !a.canSave(r, "project", id) {
+	if !a.canSaveMaster(r, "project", id) {
 		a.respondStoreError(w, r, store.ErrForbidden)
 		return
 	}
-	if asked, err := a.projectRetirementNeedsConfirm(w, r, id); err != nil {
-		a.respondStoreError(w, r, err)
+	// A form drawn before the project changed is refused by the save below
+	// without first asking to confirm a retirement (V-bud-24).
+	current, curErr := a.st.MasterFormIsCurrent(r.Context(), "project", id, r.FormValue("revision"))
+	if curErr != nil {
+		a.respondStoreError(w, r, curErr)
 		return
-	} else if asked {
-		return
+	}
+	if current {
+		if asked, err := a.projectRetirementNeedsConfirm(w, r, id); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		} else if asked {
+			return
+		}
 	}
 	form := postedMasterForm(r, id)
 	err := form.orderErr
@@ -186,22 +202,40 @@ func (a *App) headsPageData(ctx context.Context) (PageData, error) {
 	if err != nil {
 		return PageData{}, err
 	}
-	return PageData{Title: "Heads", Heads: heads, Projects: projects, AllProjects: allProjects}, nil
+	data := PageData{Title: "Heads", Heads: heads, Projects: projects, AllProjects: allProjects}
+	// A head ticked Active under a retired project is retired all the same;
+	// the screen says so (V-bud-19).
+	data.Bud.RetiredProjects = map[int64]bool{}
+	for _, p := range allProjects {
+		if !p.Active {
+			data.Bud.RetiredProjects[p.ID] = true
+		}
+	}
+	return data, nil
 }
 
 // headSave creates (no id) or updates a head. Deactivating a head that open
 // requests still use first shows a confirmation screen.
 func (a *App) headSave(w http.ResponseWriter, r *http.Request) {
 	id := parseID(r.FormValue("id"))
-	if !a.canSave(r, "head", id) {
+	if !a.canSaveMaster(r, "head", id) {
 		a.respondStoreError(w, r, store.ErrForbidden)
 		return
 	}
-	if asked, err := a.headDeactivationNeedsConfirm(w, r, id); err != nil {
-		a.respondStoreError(w, r, err)
+	// A form drawn before the head changed is refused by the save below
+	// without first asking to confirm a retirement (V-bud-24).
+	current, curErr := a.st.MasterFormIsCurrent(r.Context(), "head", id, r.FormValue("revision"))
+	if curErr != nil {
+		a.respondStoreError(w, r, curErr)
 		return
-	} else if asked {
-		return
+	}
+	if current {
+		if asked, err := a.headDeactivationNeedsConfirm(w, r, id); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		} else if asked {
+			return
+		}
 	}
 	form := postedMasterForm(r, id)
 	err := form.orderErr

@@ -196,7 +196,7 @@ const paymentSelect = `SELECT py.id,COALESCE(py.head_id,0),COALESCE(h.project_id
 		py.request_id,COALESCE(py.settlement,''),COALESCE(py.partial_reason,''),COALESCE(pr.treatment,''),
 		COALESCE(pr.paid_on_verbal,0),pr.approval_recorded_at,
 		COALESCE((SELECT MIN(fp.paid_on) FROM payments fp WHERE fp.request_id=py.request_id AND fp.voided_at IS NULL),''),
-		py.deductions_total ` + paymentFrom
+		py.deductions_total,(SELECT COUNT(*) FROM payment_splits sc WHERE sc.payment_id=py.id) ` + paymentFrom
 
 // paymentFrom is the FROM clause behind paymentSelect, which the ledger's
 // count and total reuse so they match exactly the rows listed.
@@ -208,7 +208,7 @@ func scanPayment(sc rowScanner) (Payment, error) {
 	var p Payment
 	var paidOnVerbal int
 	err := sc.Scan(&p.ID, &p.HeadID, &p.ProjectID, &p.Project, &p.Head, &p.PaidOn, &p.Amount, &p.VendorPayee, &p.PaymentMode, &p.InvoiceNo, &p.ReferenceNo, &p.Remarks, &p.EnteredBy, &p.EnteredByName, &p.UpdatedBy, &p.VoidedBy, &p.VoidReason, &p.VoidedAt, &p.CreatedAt, &p.UpdatedAt, &p.RequestID, &p.Settlement, &p.PartialReason, &p.Treatment,
-		&paidOnVerbal, &p.ApprovalRecordedAt, &p.RequestFirstPaidOn, &p.DeductionsTotal)
+		&paidOnVerbal, &p.ApprovalRecordedAt, &p.RequestFirstPaidOn, &p.DeductionsTotal, &p.SplitHeads)
 	p.PaidOnVerbal = paidOnVerbal == 1
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
@@ -695,12 +695,18 @@ func validatePaymentTx(ctx context.Context, q rowQuerier, in PaymentInput, headO
 	if in.HeadID == 0 {
 		return nil
 	}
-	var active int
-	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.id=? AND h.active=1 AND p.active=1`, in.HeadID).Scan(&active); err != nil {
+	var c RetiredCharge
+	err = q.QueryRowContext(ctx, `SELECT p.name, h.name, p.active=0, h.active=0 FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.id=?`, in.HeadID).
+		Scan(&c.Project, &c.Head, &c.ProjectRetired, &c.HeadRetired)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrInactiveHead
+	}
+	if err != nil {
 		return err
 	}
-	if active == 0 {
-		return ErrInactiveHead
+	if c.ProjectRetired || c.HeadRetired {
+		// The refusal names what was retired and who can undo it (V-bud-02).
+		return fmt.Errorf("%w: %s. Ask an administrator to reactivate it before paying.", ErrInactiveHead, upperFirstASCII(RetiredChargesText([]RetiredCharge{c})))
 	}
 	return nil
 }

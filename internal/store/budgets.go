@@ -71,13 +71,13 @@ func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs
 		// fails the whole batch even when it arrives at ₹0 with no budget behind
 		// it. The label names the head in the audit summary; detailed counts the
 		// budget lines behind this month's budget.
-		var label string
+		var label, projectName string
 		var detailed int
-		var active bool
-		if err := tx.QueryRowContext(ctx, `SELECT p.name || ' / ' || h.name,
+		var headActive, projectActive bool
+		if err := tx.QueryRowContext(ctx, `SELECT p.name || ' / ' || h.name, p.name,
 			(SELECT COUNT(*) FROM budget_lines l JOIN budgets b ON b.id=l.budget_id WHERE b.head_id=h.id AND b.month=?),
-			h.active=1 AND p.active=1
-			FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.id=?`, month, input.HeadID).Scan(&label, &detailed, &active); err != nil {
+			h.active=1, p.active=1
+			FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.id=?`, month, input.HeadID).Scan(&label, &projectName, &detailed, &headActive, &projectActive); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: unknown budget head", ErrValidation)
 			}
@@ -90,11 +90,26 @@ func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs
 		if (before != nil && before.Amount == input.Amount) || (before == nil && input.Amount == 0) {
 			continue
 		}
-		// A retired head's budget in a future month is a plan nobody can spend
-		// against, so it may be released to zero. Its lines, if any, keep
-		// their descriptions and drop to zero, so they still add up.
-		release := !active && input.Amount == 0 && s.IsFutureMonth(month)
+		// A retired head's budget in a future month, or in this month while
+		// nothing has been paid against it (decision 18, V-bud-06), is a plan
+		// nobody can spend against, so it may be released to zero. Its lines,
+		// if any, keep their descriptions and drop to zero, so they still add
+		// up.
+		active := headActive && projectActive
+		release := false
+		if !active && input.Amount == 0 && month >= s.thisMonth() {
+			spent, err := headSpendInMonth(ctx, tx, input.HeadID, month)
+			if err != nil {
+				return err
+			}
+			release = spent == 0
+		}
 		if !active && !release {
+			// Word it for whichever was retired: the head's project, or the
+			// head itself (V-bud-19).
+			if !projectActive {
+				return fmt.Errorf("%w: %s is in the retired project %s. Reactivate the project before changing its budget.", ErrValidation, label, projectName)
+			}
 			return fmt.Errorf("%w: %s is inactive. Reactivate it before changing its budget.", ErrValidation, label)
 		}
 		if detailed > 0 && !release {
@@ -134,7 +149,9 @@ func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs
 			summary = label + " " + month + ": " + money.FormatPaise(before.Amount) + " → " + money.FormatPaise(input.Amount)
 		}
 		entry := auditBy(actor, action, "budget", &after.ID, summary).withChange(before, after)
-		if release {
+		if release && !projectActive {
+			entry.Summary += " (released: the project is retired)"
+		} else if release {
 			entry.Summary += " (released: the head is retired)"
 		}
 		if linesBefore != nil {
@@ -158,6 +175,22 @@ func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs
 // app's local time.
 func (s *Store) thisMonth() string {
 	return s.now().In(time.Local).Format("2006-01")
+}
+
+// headSpendInMonth is what has been paid against headID in month, by the
+// grid's spend rule (spendRowsSQL), voided payments counting nothing.
+func headSpendInMonth(ctx context.Context, q rowQuerier, headID int64, month string) (int64, error) {
+	from, to := monthBounds(month)
+	var spent int64
+	err := q.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM (`+spendRowsSQL+`) WHERE head_id=? AND paid_on>=? AND paid_on<?`, headID, from, to).Scan(&spent)
+	return spent, err
+}
+
+// IsReleaseMonth reports whether a retired head's budget in month may be
+// released: this month or a later one. In this month the head must also have
+// nothing paid against it, which SetBudgets checks per head (V-bud-06).
+func (s *Store) IsReleaseMonth(month string) bool {
+	return month >= s.thisMonth()
 }
 
 // IsFutureMonth reports whether month comes after this month (thisMonth). A
@@ -561,7 +594,12 @@ var (
 // reason, or with a reason over the reason limit.
 func checkLockInput(month, reason string) error {
 	if !validMonth(month) {
-		return fmt.Errorf("%w: a valid month is required", ErrValidation)
+		return fmt.Errorf("%w: Choose a valid month, such as 2026-04.", ErrValidation)
+	}
+	// The same range a budget month may take (V-bud-17): a lock on 1999-12 or
+	// a month years ahead is a slip in the year.
+	if err := checkBudgetMonth(month, time.Now()); err != nil {
+		return err
 	}
 	if IsBlank(reason) {
 		return ErrLockReasonRequired

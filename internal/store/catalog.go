@@ -226,6 +226,11 @@ func (s *Store) UpsertHeadAtRevision(ctx context.Context, id int64, revision str
 	if !validDueDay(dueDay) {
 		return 0, fmt.Errorf("%w: due day must be a day from 1 to 31", ErrValidation)
 	}
+	// "05" is stored as "5", as " 5 " already is, so the grid never shows
+	// "Upcoming 05" (V-bud-25). validDueDay has just read it as a number.
+	if day, err := strconv.Atoi(dueDay); err == nil {
+		dueDay = strconv.Itoa(day)
+	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return 0, err
@@ -278,7 +283,7 @@ func (s *Store) UpsertHeadAtRevision(ctx context.Context, id int64, revision str
 			return 0, err
 		}
 		if used {
-			return 0, fmt.Errorf("%w: a head with financial history cannot move between projects; create a new head", ErrValidation)
+			return 0, fmt.Errorf("%w: a head with financial history cannot move between projects; create a new head instead.", ErrValidation)
 		}
 	}
 	if err := requireNameFreeTx(ctx, tx, "head", name, `SELECT name FROM heads WHERE project_id=? AND id<>?`, projectID, id); err != nil {

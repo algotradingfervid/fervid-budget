@@ -79,7 +79,7 @@ export default page({
       },
       {
         text: 'Select **Lock Month** and confirm.',
-        note: 'The browser asks "Lock 2026-03? Budgets and payments will become read-only." first.',
+        note: 'The browser asks "Lock 2026-03? Budgets and payments will become read-only." first. With JavaScript off, tick the confirmation box under the reason instead. Locking this month or a later one is allowed, with a second warning that counts the approved requests still waiting for payment; while this month is locked, the Accounts queue tells Accounts so, and heads not yet due read **Locked** rather than **Not paid (closed)**. A month before January 2000 or more than five years ahead cannot be locked.',
       },
     ]),
     prose(

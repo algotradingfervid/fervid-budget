@@ -128,3 +128,28 @@ func vendorRevision(v Vendor) string {
 	}
 	return formRevision(parts...)
 }
+
+// MasterFormIsCurrent reports whether a project's or head's form, drawn at
+// posted, still matches the stored row (kind "project" or "head"). A blank
+// posted revision counts as current, as requireFormRevision does. The
+// retire confirmation asks it first, so a stale tab is told the row changed
+// before it is asked to confirm anything (V-bud-24).
+func (s *Store) MasterFormIsCurrent(ctx context.Context, kind string, id int64, posted string) (bool, error) {
+	if posted == "" || id == 0 {
+		return true, nil
+	}
+	var current string
+	var err error
+	switch kind {
+	case "project":
+		current, err = projectRevisionQ(ctx, s.db, id)
+	case "head":
+		current, err = headRevisionQ(ctx, s.db, id)
+	default:
+		return false, fmt.Errorf("%w: unknown record kind", ErrValidation)
+	}
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return current == posted, err
+}

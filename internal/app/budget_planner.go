@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"fervidbudget/internal/auth"
+	"fervidbudget/internal/money"
 	"fervidbudget/internal/store"
 )
 
@@ -54,6 +55,7 @@ type plannerConfig struct {
 	SavedHeadIDs     []int64                 `json:"savedHeadIds"`
 	Saved            bool                    `json:"saved"`
 	Error            string                  `json:"error,omitempty"`
+	MaxAmount        int64                   `json:"maxAmount"` // the most one head may be budgeted, in paise (V-bud-15)
 }
 
 // plannerRender draws the planner page for draft with the given status. It
@@ -89,7 +91,7 @@ func (a *App) plannerRender(w http.ResponseWriter, r *http.Request, status int, 
 		Catalog:          activeCatalog(projects, heads),
 		CanCreateProject: perms.Can("project", "create"), CanCreateHead: perms.Can("head", "create"),
 		SavedProjectIDs: []int64{}, SavedHeadIDs: []int64{},
-		Saved: r.URL.Query().Get("saved") == "1", Error: message}
+		Saved: r.URL.Query().Get("saved") == "1", Error: message, MaxAmount: money.MaxAmount}
 	if edit {
 		saved, err := a.st.BudgetPlan(r.Context(), draft.Month)
 		if err != nil {
@@ -206,11 +208,20 @@ func (a *App) budgetPlannerEdit(w http.ResponseWriter, r *http.Request) {
 }
 
 // budgetPlannerData returns one saved month's plan as JSON, for the planner's
-// "copy an existing budget" option. A month with no budget answers 404.
+// "copy an existing budget" option. A month with no budget answers 404. With
+// ?state=1 it answers only whether the month is locked and whether it has a
+// budget, for any valid month, so step 1 can say so before any work goes into
+// a plan that would be refused (V-bud-08).
 func (a *App) budgetPlannerData(w http.ResponseWriter, r *http.Request) {
 	p, err := a.st.BudgetPlan(r.Context(), r.URL.Query().Get("month"))
 	if err != nil {
 		a.respondStoreError(w, r, err)
+		return
+	}
+	if r.URL.Query().Get("state") == "1" {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]bool{"locked": p.Locked, "exists": p.Exists})
 		return
 	}
 	if !p.Exists {
@@ -254,11 +265,12 @@ func (a *App) budgetPlannerSave(w http.ResponseWriter, r *http.Request) {
 	if err := a.st.SaveBudgetPlan(r.Context(), auth.CurrentUser(r), draft, edit); err != nil {
 		message := friendly(err)
 		// Refresh the stored flags but keep the submitted lines. A locked month
-		// is shown read-only, so its values come from storage instead.
+		// is shown read-only, still with what was typed, so the work is not
+		// thrown away (V-bud-08).
 		if fresh, e := a.st.BudgetPlan(r.Context(), draft.Month); e == nil {
 			if fresh.Locked {
-				draft = fresh
-				message = "Your changes were not saved because this month is locked. The saved budget is shown below. Unlock the month with a reason before editing."
+				draft.Locked, draft.Exists = true, fresh.Exists
+				message = "Your changes were not saved because this month is locked. What you entered is shown below, read-only. Unlock the month with a reason, then enter it again."
 			} else {
 				draft.Locked = fresh.Locked
 				draft.Exists = fresh.Exists

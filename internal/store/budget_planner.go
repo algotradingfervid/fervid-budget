@@ -14,6 +14,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"fervidbudget/internal/money"
 )
 
 // Limits on one saved plan. maxPlanTotal keeps every amount and sum below
@@ -33,7 +35,7 @@ const (
 // year cannot open a month nobody will look at. Months compare as strings.
 func checkBudgetMonth(month string, now time.Time) error {
 	if month < "2000-01" || month > now.AddDate(5, 0, 0).Format("2006-01") {
-		return fmt.Errorf("%w: choose a budget month from January 2000 to five years from now", ErrValidation)
+		return fmt.Errorf("%w: Choose a month from January 2000 to five years from now.", ErrValidation)
 	}
 	return nil
 }
@@ -99,6 +101,10 @@ func (s *Store) BudgetPlan(ctx context.Context, month string) (BudgetPlan, error
 	return p, tx.Commit()
 }
 
+// planAllocationLine is the description of the one line the planner shows
+// for a head budgeted as a single amount, with no line items.
+const planAllocationLine = "Monthly allocation"
+
 // readBudgetPlan loads a month's plan through q. A head budgeted without line
 // items shows its budget as one "Monthly allocation" line. Revision is the
 // SHA-256 of the plan's JSON, so any change to the plan changes it.
@@ -121,7 +127,7 @@ func readBudgetPlan(ctx context.Context, q querier, month string) (BudgetPlan, e
 		return p, err
 	}
 	rows, err := q.QueryContext(ctx, `SELECT p.id,p.name,p.active,h.id,h.name,h.active,b.id,b.amount,
- COALESCE(l.description,'Monthly allocation'),COALESCE(l.amount,b.amount)
+ COALESCE(l.description,'`+planAllocationLine+`'),COALESCE(l.amount,b.amount)
  FROM budgets b JOIN heads h ON h.id=b.head_id JOIN projects p ON p.id=h.project_id
  LEFT JOIN budget_lines l ON l.budget_id=b.id WHERE b.month=?
  ORDER BY p.sort_order,p.name,p.id,h.sort_order,h.name,h.id,l.sort_order,l.id`, month)
@@ -352,7 +358,12 @@ func (w *planWriter) resolveProject(ctx context.Context, project PlanProject) (i
 		return 0, false, fmt.Errorf("%w: duplicate project name", ErrValidation)
 	}
 	w.names[key] = true
-	res, err := w.tx.ExecContext(ctx, `INSERT INTO projects(name) VALUES(?)`, project.Name)
+	// A new project goes after the existing ones, not to the top (V-bud-20).
+	var order int
+	if err := w.tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sort_order),0)+1 FROM projects`).Scan(&order); err != nil {
+		return 0, false, err
+	}
+	res, err := w.tx.ExecContext(ctx, `INSERT INTO projects(name,sort_order) VALUES(?,?)`, project.Name, order)
 	if err != nil {
 		return 0, false, classify(err)
 	}
@@ -363,7 +374,7 @@ func (w *planWriter) resolveProject(ctx context.Context, project PlanProject) (i
 	// The same row UpsertProject writes, so the project's own history shows
 	// its creation (ADM-10).
 	if err := recordAuditTx(ctx, w.tx, auditBy(w.actor, "create", "project", &pid, "Created project "+project.Name).withChange(nil,
-		map[string]any{"name": project.Name, "active": 1, "sort_order": 0})); err != nil {
+		map[string]any{"name": project.Name, "active": 1, "sort_order": order})); err != nil {
 		return 0, false, err
 	}
 	return pid, true, nil
@@ -405,6 +416,16 @@ func (w *planWriter) saveHead(ctx context.Context, pid int64, projectActive bool
 		amount += l.Amount
 		w.total += l.Amount
 	}
+	if amount > money.MaxAmount {
+		// One head's budget is one budgets row, which holds at most
+		// money.MaxAmount; the refusal names the head (V-bud-15).
+		var label string
+		if err := w.tx.QueryRowContext(ctx, `SELECT p.name || ' / ' || h.name FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.id=?`, hid).Scan(&label); err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: %s comes to %s, but one head can be budgeted at most %s. Reduce its lines.",
+			ErrValidation, label, money.FormatPaise(amount), money.FormatPaise(money.MaxAmount))
+	}
 	if !active || !projectActive {
 		return nil
 	}
@@ -440,7 +461,12 @@ func (w *planWriter) resolveHead(ctx context.Context, pid int64, projectActive b
 	if exists {
 		return 0, false, fmt.Errorf("%w: head %q already exists; choose it from existing heads", ErrValidation, head.Name)
 	}
-	res, err := w.tx.ExecContext(ctx, `INSERT INTO heads(project_id,name) VALUES(?,?)`, pid, head.Name)
+	// A new head goes after the project's existing heads (V-bud-20).
+	var order int
+	if err := w.tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sort_order),0)+1 FROM heads WHERE project_id=?`, pid).Scan(&order); err != nil {
+		return 0, false, err
+	}
+	res, err := w.tx.ExecContext(ctx, `INSERT INTO heads(project_id,name,sort_order) VALUES(?,?,?)`, pid, head.Name, order)
 	if err != nil {
 		return 0, false, classify(err)
 	}
@@ -450,7 +476,7 @@ func (w *planWriter) resolveHead(ctx context.Context, pid int64, projectActive b
 	}
 	// The same row UpsertHead writes (ADM-10).
 	if err := recordAuditTx(ctx, w.tx, auditBy(w.actor, "create", "head", &hid, "Created head "+head.Name).withChange(nil,
-		map[string]any{"project_id": pid, "name": head.Name, "due_day": "", "active": 1, "sort_order": 0})); err != nil {
+		map[string]any{"project_id": pid, "name": head.Name, "due_day": "", "active": 1, "sort_order": order})); err != nil {
 		return 0, false, err
 	}
 	return hid, true, nil
@@ -465,6 +491,17 @@ func (w *planWriter) writeHeadBudget(ctx context.Context, hid, amount int64, lin
 	var bid int64
 	if err := w.tx.QueryRowContext(ctx, `SELECT id FROM budgets WHERE head_id=? AND month=?`, hid, w.month).Scan(&bid); err != nil {
 		return err
+	}
+	// A head budgeted as one amount is shown by the planner as a single made-up
+	// "Monthly allocation" line (readBudgetPlan). Saving it back as that one
+	// line keeps it a plain amount, so the Budgets screen can still edit it;
+	// storing it as a real line made every head "detailed" (V-bud-04).
+	var stored int
+	if err := w.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM budget_lines WHERE budget_id=?`, bid).Scan(&stored); err != nil {
+		return err
+	}
+	if stored == 0 && len(lines) == 1 && lines[0].Description == planAllocationLine {
+		return nil
 	}
 	if _, err := w.tx.ExecContext(ctx, `DELETE FROM budget_lines WHERE budget_id=?`, bid); err != nil {
 		return err

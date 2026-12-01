@@ -128,7 +128,8 @@ func (a *App) requestRecordPayment(w http.ResponseWriter, r *http.Request) {
 	if err := a.st.ReserveRequest(r.Context(), u, id); err != nil {
 		// Their own request is not a conflict with anybody: the request's
 		// page says why, in a sentence (ruling R3-5).
-		if errors.Is(err, store.ErrPayOwnRaised) || errors.Is(err, store.ErrPayOwnApproved) {
+		// So is a request charging a retired head or project (V-bud-02).
+		if errors.Is(err, store.ErrPayOwnRaised) || errors.Is(err, store.ErrPayOwnApproved) || errors.Is(err, store.ErrRetiredCharge) {
 			a.renderRequestRefusal(w, r, id, err)
 			return
 		}
@@ -248,6 +249,13 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.AccountsReview.MayPayVerbal = a.mayPayVerbal(r)
+	switch lock, err := a.st.MonthLock(r.Context(), currentMonth()); {
+	case err == nil:
+		data.Bud.LockedNow = lock
+	case !errors.Is(err, store.ErrNotFound):
+		a.respondStoreError(w, r, err)
+		return
+	}
 	if tab == "verbal" {
 		ps, review := a.auth.Permissions(u), a.reviewEnabled(r)
 		data.AccountsReview.VerbalPayable = map[int64]bool{}
@@ -374,6 +382,14 @@ func (a *App) paymentEntry(w http.ResponseWriter, r *http.Request, linkedID int6
 			VendorPayee: req.Vendor,
 			InvoiceNo:   req.InvoiceNo,
 		},
+	}
+	if req.ChargesRetired {
+		charges, cerr := a.st.RetiredCharges(r.Context(), req.ID)
+		if cerr != nil {
+			a.respondStoreError(w, r, cerr)
+			return
+		}
+		data.Bud.RetiredCharges = store.RetiredChargesText(charges)
 	}
 	data.AccountsReview.MayPayVerbal = a.mayPayVerbal(r) // offers "Paid earlier on verbal approval" (B4)
 	if data.PayDeductions, err = a.pendingDeductionsView(r, req); err != nil {

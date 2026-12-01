@@ -16,6 +16,7 @@ export default page({
       { text: `Open the request from [the approvals queue](page:manager/the-approvals-queue) and read it.` },
       { text: `Select **Approve ₹80,700.00** — the control carries the amount that was asked for, so you can see what you are agreeing to before the panel opens.`, note: `Nothing is written yet. This opens the approve panel.` },
       { text: `Check **Amount approved**. It is filled in with the requested figure, and the line under it spells the requested amount out in words.`, shot: 'manager/approve-sheet' },
+      { text: `Read the line about the head, if there is one.`, note: `It gives the head's budget this month, what is paid, and what is already approved but not yet paid. It is information only and never stops the approval. If the head or its project was retired since the request was raised, the panel says so: you can still approve, but Accounts cannot pay it until an administrator reactivates it.` },
       { text: `Change the amount if you are approving less than was asked for. See below.` },
       { text: `Add a **Note** if you want to record why. It is optional, and everybody on the request will see it.` },
       { text: `Select **Approve request**.`, note: `You land back on the approvals queue, and the request has left the **To approve** tab.` },

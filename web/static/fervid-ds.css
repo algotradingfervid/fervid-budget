@@ -1580,8 +1580,10 @@ tr.total .pctxt {
   border-color: var(--ok-line);
 }
 
-/* A locked month with the head never paid: closed, not a live alarm. */
-.duepill.closed {
+/* A locked month with the head never paid: closed, not a live alarm. A
+   locked month that has not ended reads "Locked" in the same quiet style. */
+.duepill.closed,
+.duepill.locked {
   color: var(--muted);
   background: var(--surface-2);
   border-color: var(--line-2);
@@ -4840,4 +4842,32 @@ td .net-big ~ .btn { margin-top: 6px; font-family: var(--font-ui); }
   .project-toggle .chev {
     display: none;
   }
+
+  /* V-bud-23: forms and per-row actions mean nothing on paper; a filtered
+     grid's unfiltered payments panel would not match the rows printed. */
+  .month-close,
+  .grid-action,
+  .recent-payments.is-filtered,
+  .budget-editor .hint,
+  .budget-editor .checkline {
+    display: none !important;
+  }
+
+  .matrix,
+  .t-cards {
+    font-size: 9pt;
+  }
+}
+
+/* The phone grid card's due line and Add button (V-bud-22). */
+.head-row .hr-due {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+
+.head-row .hr-add {
+  margin-top: 8px;
 }

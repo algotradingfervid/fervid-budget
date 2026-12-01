@@ -80,6 +80,8 @@
       <div class="field">
         <label for="ap-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="ap-note" name="note" placeholder="Recorded in the history and visible to everyone." maxlength="2000">{{.ApprovalNote}}</textarea>
       </div>
+      {{with .Bud.HeadCommitment}}<p class="hint" style="margin:0" data-head-commitment><b>{{$.Request2.Project}} / {{$.Request2.Head}}:</b> {{.}}. For information; it does not stop the approval.</p>{{end}}
+      {{with .Bud.RetiredCharges}}<p class="hint" style="margin:0" role="status"><b>{{sentence .}}</b> You can still approve it, but Accounts cannot pay it until an administrator reactivates it.</p>{{end}}
       <p class="hint" style="margin:0">{{if .AccountsReview.Enabled}}It goes to the Accounts Manager for review before Accounts can pay it.{{else}}Accounts will be able to reserve this immediately.{{end}} {{.Request2.RequesterName}} can no longer edit it.</p>
     </div>
     {{template "sheet_foot" (dict "ID" "approve-sheet" "Href" $apHref "Back" "Cancel" "Tone" "primary" "Submit" "Approve request")}}
@@ -134,6 +136,19 @@
 {{/* The request head: number, amount, title, status and a plain sentence naming
      whoever owes the next action. Shared by every screen about one request so
      they all describe it the same way. */}}
+{{/* A request charging a head or project retired since it was raised
+     (decision 15, V-bud-02): it may still be approved, but Accounts cannot take
+     it for processing, or pay it, until an administrator reactivates it. */}}
+{{define "retired_charges_banner"}}{{with .Bud.RetiredCharges}}
+<div class="banner warn" role="status" data-retired-charges>
+  <span class="b-ico" aria-hidden="true">⚠</span>
+  <div>
+    <b>This request charges something that was retired</b>
+    <p>{{sentence .}} {{if eq $.Request2.Status "pending"}}It can still be approved, but Accounts{{else}}Accounts{{end}} cannot take it for processing or pay it until an administrator reactivates it.</p>
+  </div>
+</div>
+{{end}}{{end}}
+
 {{define "request_head"}}
 <div class="req-head">
   <div class="rh-top">
@@ -175,6 +190,7 @@
 {{template "top" .}}
 {{template "request_head" .}}
 {{template "verbal_record_banner" .}}
+{{template "retired_charges_banner" .}}
 
 {{/* Not shown while the request is on hold: the hold banner below is the only
      banner in that state, and this one would wrongly say the approver is

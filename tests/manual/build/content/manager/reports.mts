@@ -52,7 +52,9 @@ export default page({
        **Export full … report CSV** on a drilldown, because the export covers the full grouping for
        the selected dates). Ask one of them — usually the accounts team — for a spreadsheet. The file
        has the screen's columns: Budget, Actual, **Remaining** (budget less actual) and **Used %**
-       (actual as a share of budget).`),
+       (actual as a share of budget), and, like the screen, leaves out heads and projects with no
+       budget and no spend. Without dates the export covers the financial year to date, April to
+       this month.`),
 
     prose(`**Print** at the top right prints the report as it stands, or saves it as a PDF from the
        print window. The menu, tabs and filters are left off, the dates covered print as a heading,

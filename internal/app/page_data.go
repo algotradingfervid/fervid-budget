@@ -368,6 +368,8 @@ type PageData struct {
 	// its sheet comes back open with NotifDraftError inside it.
 	NotifDraft      *store.NotificationSetting
 	NotifDraftError string
+	// Bud is what the budget fixes (V-bud-*) add to screens: see BudgetView.
+	Bud BudgetView
 }
 
 // Initials renders the signed-in user's avatar text. Two letters at most, so

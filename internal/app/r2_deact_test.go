@@ -178,7 +178,7 @@ func TestR2DeactNoHeadOrBudgetOnRetiredMasters(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("budget change on a retired head = %d, want 400", resp.StatusCode)
 	}
-	mustContain(t, "budgets refusal", body, "Operations Depot / Rent Depot is inactive. Reactivate it before changing its budget.")
+	mustContain(t, "budgets refusal", body, "Operations Depot / Rent Depot is in the retired project Operations Depot. Reactivate the project before changing its budget.")
 
 	// Positive control: an active project takes a new head.
 	_, other := s.seedHead("Open")
