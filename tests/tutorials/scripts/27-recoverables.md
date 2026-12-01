@@ -52,6 +52,11 @@ advance submitted, awaiting Anita.
   The outstanding balance and dated history have been updated." A nil balance shows Recovery **Reconciled**.
 - **Budget:** `spendRowsSQL` leaves out every payment on a recoverable request; recovery entries never touch payments
   or budgets. The Variance grid's **Actual** stays ₹0.00 after ₹5,00,000 of recoverables are paid.
+- **Re-checked 2026-12-02 (round 2, port 21103, main a41cf56):** payment modes are the company list (NEFT used);
+  payment and recovery references are real values (the app now refuses "N/A", "-", "0000" on payments and a blank
+  recovery reference); ageing reads "12 days overdue" / "20 days to go" (singular "1 day overdue" exists, not shown);
+  the stale-save check applies to admin category rows only, which this video does not edit; the menu now shows
+  "Change password", "Accounts queue" and a Notifications count, none narrated. No narration line changed.
 - Spoken words: "PWD" is not in the voice's word list, so the narration says "the public works department".
 
 ---
