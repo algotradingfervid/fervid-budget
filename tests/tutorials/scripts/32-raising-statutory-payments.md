@@ -16,7 +16,7 @@ Viewer: the accounts manager (Suresh Menon, role Accounts Manager).
 - GST for the month before last, due the 20th of last month, ₹1,86,900 including ₹1,400 interest:
   raised by Suresh, approved by Rajesh, assigned to Meera, paid today → **Paid late**.
 
-**Ending state:** TDS for last month paid by Meera (Paid on time); EPF ₹68,400 split Pune Metro ₹41,600 /
+**Ending state:** TDS for last month reviewed by Suresh himself (the only Accounts Manager) and paid by Meera off camera (Paid on time); EPF ₹68,400 split Pune Metro ₹41,600 /
 Nashik Highway ₹26,800, waiting for Rajesh (Due). Nothing later depends on it.
 
 Facts checked in the running app (port 4242), not only the manual:
@@ -33,10 +33,24 @@ Facts checked in the running app (port 4242), not only the manual:
   Button: **Submit for approval**; then "Submitted. Rajesh Iyer has been notified."
 - The due date may be in the past: the store accepts any date (CLAUDE.md: a statutory `needed_by` is a due
   date and may be past); the register marks a payment made after it **Paid late**.
-- With Accounts review on, the approved TDS comes back to Suresh, who cannot assign it to himself (he
-  raised it); Meera finds it in **Accounts queue → Assigned to me**, **Resume** → **Record the payment**,
-  **Payment mode**, **Transaction / UTR reference**, **Payment settled →**, **Confirm and save payment** →
-  "Payment saved. The request is completed."
+- With Accounts review on, the approved TDS comes back to Suresh. He raised it, but he is the only
+  Accounts Manager, so he may review it (decision 14): the review page says "You raised this statutory
+  request. No other Accounts Manager can review it, so you may; its history will say it was raised and
+  reviewed by the same person." The history line reads "Suresh Menon approved it for payment and assigned
+  it to Meera Nair. Raised and reviewed by the same person: no other Accounts Manager could review it".
+  **Assign to** lists Meera Nair and Priya Sharma, not Suresh (a raiser never pays his own request; opening
+  /payments/new for it as Suresh is refused). **Approve & assign to Meera** → "… is approved for payment and
+  assigned to Meera Nair." Meera then pays it off camera (her pay screen is video 24).
+- Round-2 re-checks (probe on port 21108, 2026-12-02):
+  - Duplicate warning: a second EPF for the same month charging only Nashik Highway Widening is warned:
+    "EPF for November 2026 was already raised as SIP-2026-27-00006, which also charges Nashik Highway
+    Widening. Give a reason to raise it again." A second EPF charging only Head Office (no shared project)
+    is not warned.
+  - Split hint: "EPF counts on the project budgets. Charge each project's head its share. Charge
+    head-office staff to the project that carries head-office costs."
+  - A ₹0 line: "Each project line's amount must be more than ₹0; remove a line that has nothing to pay."
+  - A line with another project's head: the head list only offers the line's project's heads, so it can't
+    be chosen on screen (not shown). A forged form refused it, but not "by line" on line 1 (see report).
 - **Reports → Statutory**: **Register** (tiles Due in <month>, Overdue, Paid late this year, Interest and
   penalties; Status pills Due / Overdue / Paid late / Paid on time) and **TDS/TCS comparison** (deducted on
   vendor payments vs paid to government, "Not due yet" before the due date, "deducted and paid match").
@@ -60,7 +74,7 @@ Card: "Seven categories, in two kinds" — Outside the budget · Split across pr
 > A statutory payment is a tax or contribution owed to the government. DOSA has seven categories, in two kinds.
 
 *(first item lit)*
-> TDS, TCS, GST and income tax sit outside the budget. The vendor bills were already counted in full.
+> TDS, TCS, GST and income tax sit outside the budget.
 
 *(second item lit)*
 > EPF, ESI and professional tax count on the budgets, so you split them across projects.
@@ -89,10 +103,7 @@ Under the card: Home.
 
 *(Period: last month; Due by: the 7th of this month)*
 > Period is the month the tax belongs to: last month. Due by is the legal due date, the 7th.
-> If you are paying late, enter the real due date anyway, even though it has passed.
-
-*(ring Challan or reference)*
-> No challan number yet? Leave it empty. The bank reference takes its place.
+> Paying late? Still enter the real due date, even if it has passed.
 
 *(type 23560; ring the interest box and "Outside the budget")*
 > The amount is ₹23,560. Any interest or penalty is part of it, and shown in the next box.
@@ -111,8 +122,9 @@ Under the card: a new statutory form.
 
 > Provident fund has one extra step. Choose EPF, the period, the due date, and the amount: ₹68,400.
 
-*(EPF, last month, the 15th, 68400; ring Split across projects)*
+*(EPF, last month, the 15th, 68400; ring the hint under Split across projects)*
 > Now Split across projects appears. Charge each project’s staff cost head with its share.
+> Head-office staff go to the project that carries head-office costs.
 
 *(line 1: Pune Metro Package 4 / Staff salaries and PF / 41600; ring the total bar)*
 > Pune Metro, Staff salaries and PF: ₹41,600. The bar shows what is left to split.
@@ -122,29 +134,29 @@ Under the card: a new statutory form.
 
 *(purpose, "EPF ECR working.pdf", Submit for approval)*
 > Add the purpose and the working, and it goes to Rajesh too.
+> If that month’s EPF already charges any of these projects, DOSA warns you and names them.
 
-## Step 5 — Approved and paid
+## Step 5 — Checking your own TDS
 
-Under the card, off camera: Rajesh approves the TDS; Suresh, in Accounts review, assigns it to Meera; the
-window signs in as Meera and opens Accounts queue → Assigned to me.
+Under the card, off camera: Rajesh approves the TDS; the window (still Suresh) opens its Accounts review page.
 
-> Rajesh approved the TDS. It came back to you in Accounts review, and you assigned it to Meera Nair.
-> You can never pay a request you raised yourself.
+> Rajesh approved the TDS, so it comes back to you in Accounts review.
+> You raised it, but you are the only accounts manager, so DOSA lets you check it.
 
-*(ring the TDS row)*
-> In Meera’s Accounts queue, it waits under Assigned to me.
+*(ring the self-review hint)*
+> Its history will say it was raised and reviewed by the same person.
 
-*(Resume → Record the payment)*
-> She pays the Income Tax Department from the bank, then records the date, the mode and the bank’s reference.
+*(choose Meera Nair; ring the Assign to list)*
+> Choose who pays it: Meera Nair. You are not offered, because you can never pay a request you raised yourself.
 
-*(NEFT, HDFCN26120104735, Payment settled →, Confirm and save payment)*
-> Payment settled, then Confirm and save payment. The TDS is paid.
+*(Approve & assign to Meera; ring the success line)*
+> Approve and assign. Meera pays it from the bank, and records it.
 
 ## Step 6 — The statutory register
 
-Under the card: signed in as Suresh, Reports → Statutory (Register).
+Under the card, off camera: Meera pays the TDS today (NEFT, HDFCN26120104735). Window: Suresh, Reports → Statutory (Register).
 
-> Back as Suresh, the register lists every statutory payment, its due date, and the day it was paid.
+> The register lists every statutory payment, its due date, and the day it was paid.
 
 > The TDS went before the 7th: Paid on time.
 
@@ -158,8 +170,8 @@ Under the card: signed in as Suresh, Reports → Statutory (Register).
 ## Recap card (narrated)
 
 Ticks: Checked how much TDS was kept back last month · Raised the TDS, outside the budget, with its period
-and due date · Split EPF across two projects’ staff cost heads · Followed the TDS through approval to
-Meera’s payment · Read the register: Due, Paid on time and Paid late. Next: 33 — When someone is away or leaves.
+and due date · Split EPF across two projects’ staff cost heads · Checked your own TDS in Accounts review and assigned it
+to Meera · Read the register: Due, Paid on time and Paid late. Next: 33 — When someone is away or leaves.
 
 > In this video, you raised TDS and provident fund, followed the TDS to payment, and read the statutory register.
 > Next: when someone is away, or leaves. See you there.

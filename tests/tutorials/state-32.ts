@@ -86,7 +86,7 @@ export async function review32(page: Page, id: number) {
   await expect(page.locator('.alert.success'), `review request ${id}`).toContainText('assigned to Meera Nair');
 }
 
-async function pay32(page: Page, id: number, paidOn: string, mode: string, utr: string) {
+export async function pay32(page: Page, id: number, paidOn: string, mode: string, utr: string) {
   await signInAs32(page, 'meera');
   await page.goto(`/payments/new?request=${id}`);
   await page.getByLabel('Paid on').fill(paidOn);
