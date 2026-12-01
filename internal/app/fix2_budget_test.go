@@ -95,7 +95,7 @@ func TestFix2BudRetiredHeadCurrentMonthRelease(t *testing.T) {
 	fix2budRetire(t, s, headID)
 	s.loginAdmin()
 	release := fmt.Sprintf(`type="checkbox" name="budget_%d" value="0"`, headID)
-	mustContain(t, "this month", s.get("/budgets?month="+month), release, "Retired, with nothing paid against it this month")
+	mustContain(t, "this month", s.get("/budgets?month="+month), release, "Retired, with nothing paid against it in "+monthLong(month))
 	requireStatus(t, s.postForm("/budgets", url.Values{"month": {month}, fmt.Sprintf("budget_%d", headID): {"0"}}), http.StatusSeeOther)
 	if b, err := s.st.Budget(s.ctx, headID, month); err != nil || b.Amount != 0 {
 		t.Fatalf("budget after release = %+v (%v), want 0", b, err)

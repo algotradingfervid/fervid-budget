@@ -158,13 +158,26 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 		if opts.RoutedToViewer || opts.HeldByViewer || opts.DecidedByViewer {
 			read = searchLikeOnly
 		}
+		// An invoice number is also found by its InvoiceKey, the form the
+		// duplicate check compares, so "SE-2026-0412" and "SE20260412" find
+		// "SE/2026/0412". The key is matched whole, never as a substring, and
+		// read off idx_requests_invoice_key (vendor_id, invoice_key, …): once
+		// per vendor, and once for the requests with none. A search with no
+		// key (only punctuation) matches no invoice by key.
+		key := InvoiceKey(opts.Query)
 		if text := strings.TrimSpace(opts.Query); opts.Scope == ScopeAll && read != searchLikeOnly && utf8.RuneCountInString(text) >= 3 && !strings.ContainsRune(text, 0) {
-			match := `r.id IN (SELECT rowid FROM request_search WHERE request_search MATCH ?)`
+			ids := `SELECT rowid FROM request_search WHERE request_search MATCH ?`
+			args = append(args, `"`+strings.ReplaceAll(text, `"`, `""`)+`"`)
+			if key != "" {
+				ids += ` UNION SELECT id FROM payment_requests WHERE vendor_id IN (SELECT id FROM vendors) AND invoice_key=?
+ UNION SELECT id FROM payment_requests WHERE vendor_id IS NULL AND invoice_key=?`
+				args = append(args, key, key)
+			}
+			match := `r.id IN (` + ids + `)`
 			if read == searchChecks {
 				match = `+` + match
 			}
 			where = append(where, match)
-			args = append(args, `"`+strings.ReplaceAll(text, `"`, `""`)+`"`)
 		}
 		// LIKE alone ignores ASCII case, as lowering the column did. No SQL
 		// string function is called on the columns: lower and substr allocate
@@ -177,13 +190,21 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 		// two more rows for each. A request with a vendor is searched by the
 		// vendor's name, as COALESCE(v.name, r.vendor_payee) did, since the
 		// vendor row always exists (foreign keys) and its name is never NULL.
+		keyMatch := ""
+		if key != "" {
+			keyMatch = `
+ OR r.invoice_key=?`
+		}
 		where = append(where, `(r.number LIKE ? ESCAPE '\' OR r.purpose LIKE ? ESCAPE '\'
  OR r.short_title LIKE ? ESCAPE '\' OR r.invoice_no LIKE ? ESCAPE '\'
  OR r.requester_id IN (SELECT id FROM users WHERE name LIKE ? ESCAPE '\')
  OR r.vendor_id IN (SELECT id FROM vendors WHERE name LIKE ? ESCAPE '\')
- OR (r.vendor_id IS NULL AND r.vendor_payee LIKE ? ESCAPE '\'))`)
+ OR (r.vendor_id IS NULL AND r.vendor_payee LIKE ? ESCAPE '\')`+keyMatch+`)`)
 		needle := "%" + q + "%"
 		args = append(args, needle, needle, needle, needle, needle, needle, needle)
+		if key != "" {
+			args = append(args, key)
+		}
 	}
 	clause := ""
 	if len(where) > 0 {

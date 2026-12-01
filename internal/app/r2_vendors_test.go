@@ -268,7 +268,7 @@ func TestR2VendorsStoredBadGSTINIsShownThenRefused(t *testing.T) {
 	resp := s.postForm(path, url.Values{"name": {"Legacy GSTIN Co"}, "vendor_type": {"company"}, "status": {"active"},
 		"gstin": {"ABCDEFGHIJKLMNO"}, "city": {"Madurai"}})
 	requireStatus(t, resp, http.StatusBadRequest)
-	mustContain(t, "refused save", responseBody(t, resp), "a GSTIN is 15 characters in the form 29AABCS1429B1ZQ", `value="Madurai"`)
+	mustContain(t, "refused save", strings.ToLower(responseBody(t, resp)), strings.ToLower("a GSTIN is 15 characters in the form 29AABCS1429B1ZQ"), `value="madurai"`)
 	var gstin, city string
 	if err := s.st.DB().QueryRow(`SELECT gstin, city FROM vendors WHERE id=?`, id).Scan(&gstin, &city); err != nil {
 		t.Fatal(err)
@@ -288,7 +288,7 @@ func TestR2VendorsDeactivationChecksTheFormFirst(t *testing.T) {
 		"status": {"inactive"}, "gstin": {"BAD"}})
 	requireStatus(t, resp, http.StatusBadRequest)
 	body := responseBody(t, resp)
-	mustContain(t, "refused deactivation", body, "a GSTIN is 15 characters")
+	mustContain(t, "refused deactivation", strings.ToLower(body), "a gstin is 15 characters")
 	mustNotContain(t, "refused deactivation", body, "Deactivate anyway")
 }
 

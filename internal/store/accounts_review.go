@@ -320,7 +320,7 @@ func selfReviewPhrase(actor User, req Request) string {
 	if req.RequesterID != actor.ID {
 		return ""
 	}
-	return ". Raised and reviewed by the same person: no other Accounts Manager could review it"
+	return ". Raised and reviewed by the same person: no other Accounts Manager could review it."
 }
 
 // AccountsApprove is the Accounts Manager approving a request in Accounts

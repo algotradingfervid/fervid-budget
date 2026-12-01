@@ -260,7 +260,7 @@
 {{if and (eq .Request2.Status "rejected") .Request2.DecisionReason}}
 <div class="banner bad">
   <span class="b-ico" aria-hidden="true">✕</span>
-  <div><b>{{.Request2.ManagerName}} rejected this</b><p>“{{.Request2.DecisionReason}}”</p></div>
+  <div><b>{{with .DecidedBy}}{{.}} rejected this{{else}}This was rejected{{end}}</b><p>“{{.Request2.DecisionReason}}”</p></div>
 </div>
 {{end}}
 {{/* The reason was given for having no document (DAT-02); rows saved

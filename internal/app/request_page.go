@@ -158,6 +158,9 @@ func (a *App) decidedBy(ctx context.Context, req store.Request) (string, error) 
 	switch {
 	case req.Status == "returned":
 		action = "return"
+	case req.Status == "rejected":
+		// The approver, or an administrator rescuing a returned request.
+		action = "reject"
 	case req.ConcernOpen:
 		action = "concern"
 	default:

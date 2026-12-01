@@ -195,6 +195,15 @@ func longDateOf(ts string) string {
 	return formatLongDate(ts[:10])
 }
 
+// monthLong is "November 2026" for a YYYY-MM month, or the text as given
+// when it is not one.
+func monthLong(month string) string {
+	if long := monthLongOf(month + "-01"); long != "" {
+		return long
+	}
+	return month
+}
+
 // monthLongOf is "November 2026" for a YYYY-MM-DD day.
 func monthLongOf(day string) string {
 	t, err := time.Parse(time.DateOnly, day)

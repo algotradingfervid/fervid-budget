@@ -178,7 +178,7 @@ func TestVendorModesValidationHistoryAndBackupHelp(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = s.get("/backups")
-	for _, want := range []string{"25 Sep 2026", "--restore", "not restore-tested", "Restore safely", "Test Admin"} {
+	for _, want := range []string{"25 Sep 2026", "--restore", "not restore-tested", "For the operator: restore safely", "Test Admin"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("backup missing %s", want)
 		}

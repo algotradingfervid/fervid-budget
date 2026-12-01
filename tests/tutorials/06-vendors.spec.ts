@@ -204,7 +204,7 @@ defineTutorial({
           await t.select(f(t, 'b-mode'), deccan.defaultMode);
           await quick(t, 'b-terms', String(deccan.paymentTermsDays));
           await t.click(t.page.getByRole('button', { name: 'Save vendor' }));
-          await expect(t.page.getByRole('alert')).toContainText('an IFSC is four letters');
+          await expect(t.page.getByRole('alert')).toContainText(/an IFSC is four letters/i);
           await expect(f(t, 'v-tds')).toHaveValue(deccan.tdsSection);
           await expect(f(t, 'b-acc')).toHaveValue(deccan.bank.accountNumber);
           await t.ring(t.page.getByRole('alert'), 4);

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -226,6 +227,10 @@ func (s *Store) RequestThread(ctx context.Context, requestID int64) ([]ThreadEnt
 		}
 		return audit[i].ID < audit[j].ID
 	})
+	talkSeq, err := s.requestTalkSeq(ctx, requestID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]ThreadEntry, 0, len(audit)+len(comments)+len(atts))
 	for _, a := range audit {
 		var actorID int64
@@ -238,16 +243,84 @@ func (s *Store) RequestThread(ctx context.Context, requestID int64) ([]ThreadEnt
 		}
 		out = append(out, ThreadEntry{Kind: "event", Action: a.Action, ActorID: actorID,
 			ActorName: a.ActorName, Initials: initials(a.ActorName), Title: a.Summary,
-			Body: RequestAuditNote(a), Changes: changes, CreatedAt: a.CreatedAt})
+			Body: RequestAuditNote(a), Changes: changes, CreatedAt: a.CreatedAt, seq: a.ID})
 	}
 	for _, c := range comments {
+		seq, ok := talkSeq["comment"][c.ID]
+		if !ok {
+			seq = math.MaxInt64
+		}
 		out = append(out, ThreadEntry{Kind: "comment", ActorID: c.AuthorID, ActorName: c.AuthorName,
-			Initials: initials(c.AuthorName), Body: c.Body, CreatedAt: c.CreatedAt})
+			Initials: initials(c.AuthorName), Body: c.Body, CreatedAt: c.CreatedAt, seq: seq})
 	}
 	for _, a := range atts {
+		seq, ok := talkSeq["attach"][a.ID]
+		if !ok {
+			// Attached with the request itself (or copied by a re-raise): no
+			// upload row of its own, so it follows the first event of its
+			// second, the submit that wrote it.
+			seq = math.MaxInt64
+			for _, e := range audit {
+				if e.CreatedAt.Equal(a.CreatedAt) {
+					seq = e.ID
+					break
+				}
+			}
+		}
 		out = append(out, ThreadEntry{Kind: "attachment", ActorID: a.UploadedBy, Title: "Attachment added",
-			FileName: a.OriginalName, FileSize: a.SizeBytes, CreatedAt: a.CreatedAt})
+			FileName: a.OriginalName, FileSize: a.SizeBytes, CreatedAt: a.CreatedAt, seq: seq})
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	// Time first; within one second (CURRENT_TIMESTAMP's resolution) the
+	// audit id of what wrote each line, so a document attached at submit is
+	// not drawn after everything else that happened that second. A line with
+	// no audit row of its own comes last in its second, as before.
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.Before(out[j].CreatedAt)
+		}
+		return out[i].seq < out[j].seq
+	})
+	return out, nil
+}
+
+// requestTalkSeq maps each of a request's comments and uploads to the id of
+// the audit row that recorded it ("comment" by comment id, "attach" by
+// attachment id), read from those rows' after JSON. At most ThreadEventsMax
+// of each are read, newest first; an older one falls back to its time alone.
+func (s *Store) requestTalkSeq(ctx context.Context, requestID int64) (map[string]map[int64]int64, error) {
+	out := map[string]map[int64]int64{"comment": {}, "attach": {}}
+	for _, action := range []string{"comment", "attach"} {
+		rows, err := s.db.QueryContext(ctx, `SELECT id, COALESCE(after_json,'') FROM audit_log
+ WHERE entity_type='payment_request' AND entity_id=? AND action=? ORDER BY created_at DESC, id DESC LIMIT ?`, requestID, action, ThreadEventsMax)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			var after string
+			if err := rows.Scan(&id, &after); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			var ref struct {
+				CommentID int64 `json:"comment_id"`
+				ID        int64 `json:"id"`
+			}
+			if json.Unmarshal([]byte(after), &ref) != nil {
+				continue
+			}
+			key := ref.CommentID
+			if action == "attach" {
+				key = ref.ID
+			}
+			if key > 0 {
+				out[action][key] = id
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }

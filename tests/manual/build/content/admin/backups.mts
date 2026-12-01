@@ -23,8 +23,9 @@ export default page({
 
     section(`Recover through the operator`),
 
-    prose(`The page gives the operator's name and email, the server folder, and for each copy an
-       **Operator restore command** you can open under **Recovery**. There is no browser restore action. Hand the operator the exact backup folder and the recovery
+    prose(`The page gives the operator's name and email and, for each copy, an
+       **Operator restore command** you can open under **Recovery**. The server folder and the step-by-step
+       restore checks sit under **For the operator: restore safely**, closed until you open it. There is no browser restore action. Hand the operator the exact backup folder and the recovery
        date you intend.`),
 
     steps([

@@ -22,8 +22,8 @@ import (
 )
 
 // vendorAuditFields are the vendor fields the audit log describes, in display
-// order, as {JSON key, label}.
-var vendorAuditFields = [][2]string{{"name", "Vendor name"}, {"display_name", "Short name"}, {"vendor_type", "Type"}, {"status", "Status"}, {"categories", "Categories"}, {"gstin", "GSTIN"}, {"pan", "PAN"}, {"msme_udyam", "MSME / Udyam"}, {"tds_section", "TDS section"}, {"tds_rate", "TDS rate"}, {"contact_person", "Contact person"}, {"phone", "Phone"}, {"email", "Email"}, {"address", "Address"}, {"city", "City"}, {"state", "State"}, {"state_code", "State code"}, {"notes", "Internal notes"}}
+// order, as {JSON key, label}: the vendor form's own labels.
+var vendorAuditFields = [][2]string{{"name", "Vendor name"}, {"display_name", "Short name"}, {"vendor_type", "Type"}, {"status", "Status"}, {"categories", "Categories"}, {"gstin", "GSTIN"}, {"pan", "PAN"}, {"msme_udyam", "MSME / Udyam number"}, {"tds_section", "TDS section"}, {"tds_rate", "Default TDS rate"}, {"contact_person", "Contact person"}, {"phone", "Phone"}, {"email", "Email"}, {"address", "Billing address"}, {"city", "City"}, {"state", "State"}, {"state_code", "State code"}, {"notes", "Internal notes"}}
 
 // vendorAuditChanges lists what a vendor audit row recorded: every set field
 // for a create, and each changed field as "old → new" for an update. Bank and
@@ -43,12 +43,22 @@ func vendorAuditChanges(entry store.AuditEntry) []string {
 		}
 		return "“" + value + "”"
 	}
+	// Type and Status are stored as codes; the history shows the form's words.
+	labelled := map[string]func(string) string{"vendor_type": vendorTypeText, "status": vendorStatusText}
 	out := []string{}
 	for _, field := range vendorAuditFields {
 		old, oldKnown := before[field[0]].(string)
 		value, newKnown := after[field[0]].(string)
 		if !newKnown {
 			continue
+		}
+		if label := labelled[field[0]]; label != nil {
+			if old != "" {
+				old = label(old)
+			}
+			if value != "" {
+				value = label(value)
+			}
 		}
 		if entry.Action == "create" {
 			if value != "" {
@@ -72,6 +82,11 @@ func vendorAuditChanges(entry store.AuditEntry) []string {
 			}
 		}
 		switch destination, _ := after["bank_destination_changed"].(bool); {
+		case entry.Action == "create" && len(parts) == 0:
+			// A new vendor was given its payment details; nothing changed.
+			out = append(out, "Payment details given. Bank and UPI values are kept out of the audit log.")
+		case entry.Action == "create":
+			out = append(out, "Payment details given: "+strings.Join(parts, ", ")+". Bank and UPI values are kept out of the audit log.")
 		case len(parts) == 0:
 			out = append(out, "Payment details changed. Bank and UPI values are kept out of the audit log.")
 		case destination:

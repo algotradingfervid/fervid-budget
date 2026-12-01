@@ -915,6 +915,7 @@ type ThreadEntry struct {
 	FileSize  int64
 	Changes   []ThreadChange
 	CreatedAt time.Time
+	seq       int64 // RequestThread's order within one second
 }
 
 // ThreadChange is one field an event changed, shown as "was → now".
