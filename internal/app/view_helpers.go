@@ -377,7 +377,7 @@ func threadDot(e store.ThreadEntry) string {
 		return "ok"
 	case "return", "accounts_return", "cancel_request", "cancel_decline", "hold", "mark_urgent":
 		return "warn"
-	case "reject", "cancel", "withdraw", "reverse":
+	case "reject", "cancel", "withdraw", "reverse", "dispute_verbal":
 		return "bad"
 	default:
 		return ""
@@ -400,7 +400,7 @@ func threadGlyph(e store.ThreadEntry) string {
 		return "✓"
 	case "settle": // "recorded ₹98,000.00 paid to the bank" (mock-up E)
 		return "₹"
-	case "mark_urgent":
+	case "mark_urgent", "dispute_verbal":
 		return "!"
 	case "return", "accounts_return", "reverse":
 		return "↩"
@@ -453,7 +453,9 @@ var threadFieldLabels = map[string]string{
 	"amount": "Amount", "approved_amount": "Approved amount", "needed_by": "Needed by",
 	"invoice_no": "Invoice number", "invoice_date": "Invoice date", "expense_date": "Expense date",
 	"manager_id": "Approver", "short_title": "Short title", "purpose": "Purpose",
-	"urgent": "Urgency",
+	"urgent": "Urgency", "vendor": "Vendor", "project": "Project", "head": "Head",
+	"treatment": "Treatment", "recoverable_category": "Recoverable category", "counterparty": "Counterparty",
+	"expected_return_date": "Expected return date", "verbal_approval": "Verbal approval",
 }
 
 // fileKind is the file-type tag shown on a document icon: the file extension

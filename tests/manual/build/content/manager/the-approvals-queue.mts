@@ -43,6 +43,28 @@ export default page({
        twice.`,
     ),
 
+    section('Paid on your verbal approval'),
+    prose(
+      `When Accounts pays an urgent request on a verbal approval in your name, it appears on
+       **To approve** with *Paid on … on your verbal approval. Record your approval.* Open it and
+       choose one of two things.`,
+    ),
+    table(
+      ['Choose', 'What happens'],
+      [
+        ['**Record approval**', 'Your approval goes on the history, with how many days after payment it was recorded.'],
+        ['**I did not approve this**', 'Say what happened (the note is required). The request is marked **Verbal approval disputed**, leaves your queue, and Accounts, the Accounts Managers and the administrators are told at once. What was already paid stays recorded, nothing more is paid on it, and the dispute shows on the request, in lists and in the CSV export.'],
+      ],
+    ),
+    note(
+      `Only the person who gave a verbal approval can record it, so its approval cannot be
+       reassigned to somebody else: the refusal reads *… gave the verbal approval this request was
+       paid on, so only … can record it. It cannot be reassigned.* If that person has left and their
+       account is deactivated, an administrator can reassign it, and the new approver records it in
+       their place. If the payment was reversed, the request reads *Verbal approval given; payment
+       reversed* until it is paid again.`,
+    ),
+
     section('Partial reviews'),
     prose(
       `When Accounts pays less than you approved, the request lands on the **Partial review** tab.

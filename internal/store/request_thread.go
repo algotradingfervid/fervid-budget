@@ -43,6 +43,31 @@ var threadDiffFields = []struct{ col, key string }{
 	{"amount", "Amount"}, {"approved_amount", "ApprovedAmount"}, {"needed_by", "NeededBy"},
 	{"invoice_no", "InvoiceNo"}, {"invoice_date", "InvoiceDate"}, {"expense_date", "ExpenseDate"},
 	{"manager_id", "ManagerID"}, {"short_title", "ShortTitle"}, {"purpose", "Purpose"}, {"urgent", "Urgent"},
+	// Who is paid and which budget is charged (V-req-16): the names the
+	// snapshot joined in, so no id needs resolving.
+	{"vendor", "Vendor"}, {"project", "Project"}, {"head", "Head"}, {"treatment", "Treatment"},
+	{"recoverable_category", "RecoverableCategory"}, {"counterparty", "Counterparty"},
+	{"expected_return_date", "ExpectedReturnDate"},
+}
+
+// verbalVoidedText is the "Now" side of the history line saying a verbal
+// approval no longer stands (diffRequestAudit's verbal_approval change).
+const verbalVoidedText = "no longer stands"
+
+// verbalSnapshot is the verbal approval in an audit snapshot, as the history
+// line names it: "Anita Desai, by phone, 18 Nov 2026", or "" when there is
+// none. Snapshots from before v59 have no giver; the approver gave it.
+func verbalSnapshot(m map[string]any) string {
+	on, _ := m["VerbalOn"].(string)
+	if on == "" {
+		return ""
+	}
+	who, _ := m["VerbalApproverName"].(string)
+	if who == "" {
+		who, _ = m["ManagerName"].(string)
+	}
+	how, _ := m["VerbalHow"].(string)
+	return strings.TrimPrefix(who+", ", ", ") + VerbalHowPhrase(how) + ", " + longDay(on)
 }
 
 // diffRequestAudit compares the before and after JSON of one audit row and
@@ -62,6 +87,13 @@ func diffRequestAudit(beforeJSON, afterJSON string) []ThreadChange {
 		if was != now {
 			out = append(out, ThreadChange{Field: f.col, Was: was, Now: now})
 		}
+	}
+	// A verbal approval the change forgot (V-req-16): the edit, return,
+	// send-back or reassignment says so.
+	// Only a whole snapshot on both sides can say so.
+	if _, whole := after["VerbalOn"]; whole && verbalSnapshot(before) != "" && verbalSnapshot(after) == "" {
+		was := verbalSnapshot(before)
+		out = append(out, ThreadChange{Field: "verbal_approval", Was: was, Now: verbalVoidedText})
 	}
 	return out
 }

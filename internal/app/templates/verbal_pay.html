@@ -91,6 +91,9 @@
       {{end}}
       {{if and (eq $r.Status "pending") $r.Urgent}}
       <div class="compare">
+        <div class="cmp-row"><span class="l">Paid to</span><span class="v">{{$r.Vendor}}</span></div>
+        {{if gt (len .SplitLines) 1}}<div class="cmp-row"><span class="l">Charged to</span><span class="v">{{len .SplitLines}} project lines</span></div>
+        {{else if $r.Project}}<div class="cmp-row"><span class="l">Charged to</span><span class="v">{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}</span></div>{{end}}
         <div class="cmp-row"><span class="l">Requested</span><span class="v">{{money $r.Amount}}</span></div>
         <div class="cmp-row"><span class="l">To be paid on the verbal approval</span><span class="v">{{money $r.Amount}}</span></div>
       </div>
@@ -117,11 +120,19 @@
 {{/* The payment entry's warning for a request being paid on a verbal
      approval the approver has not yet recorded. */}}
 {{define "verbal_pay_banner"}}
-{{if .Request2.ApprovalToRecord}}
+{{if and .Request2.VerbalDisputedAt (not .Request2.ApprovalRecordedAt)}}
+<div class="banner bad">
+  <span class="b-ico" aria-hidden="true">!</span>
+  <div>
+    <b>{{.Request2.VerbalGiverName}} says they did not give the verbal approval this request was taken on</b>
+    <p>“{{.Request2.VerbalDisputeNote}}” Nothing more can be paid on it. Release it so it goes back for approval.</p>
+  </div>
+</div>
+{{else if .Request2.ApprovalToRecord}}
 <div class="banner warn">
   <span class="b-ico" aria-hidden="true">!</span>
   <div>
-    <b>{{.Request2.ManagerName}} hasn't recorded their approval in the app yet</b>
+    <b>{{.Request2.VerbalGiverName}} hasn't recorded their approval in the app yet</b>
     <p>Verbal approval: {{template "verbal_pay_said" .Request2}}{{if .Request2.VerbalCheckedByName}} · checked by {{.Request2.VerbalCheckedByName}}{{end}}.{{if .Request2.VerbalNote}} “{{.Request2.VerbalNote}}”{{end}} The payment date can be on or after the verbal approval.</p>
   </div>
 </div>

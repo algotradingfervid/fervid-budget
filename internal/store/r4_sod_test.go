@@ -150,6 +150,7 @@ func TestSODReassignVerbalPayOutRefusesThePayer(t *testing.T) {
 	w := sodSetup(t)
 	ctx := t.Context()
 	id := w.verbalPaid(t)
+	verbalGiverSetActive(t, w.s, w.mgr.ID, false) // only then may it move (decision 7)
 	if err := w.s.ReassignRequest(ctx, w.mgr, id, w.x.ID, "on leave this week", false); !errors.Is(err, ErrReassignToPayer) {
 		t.Fatalf("reassigning a verbal pay-out's approval to its payer = %v, want ErrReassignToPayer", err)
 	}
@@ -186,6 +187,7 @@ func TestSODReassignRefusesTheHolderAndTheVerbalChecker(t *testing.T) {
 	if len(handlers) != 2 || !handlers[w.x.ID] || !handlers[w.y.ID] {
 		t.Fatalf("PaymentHandlers = %v, want the checker %d and the holder %d", handlers, w.x.ID, w.y.ID)
 	}
+	verbalGiverSetActive(t, w.s, w.mgr.ID, false) // only then may it move (decision 7)
 	for _, u := range []User{w.x, w.y} {
 		if err := w.s.ReassignRequest(ctx, w.mgr, id, u.ID, "on leave this week", false); !errors.Is(err, ErrReassignToPayer) {
 			t.Fatalf("reassigning to %s = %v, want ErrReassignToPayer", u.Name, err)

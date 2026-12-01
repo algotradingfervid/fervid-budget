@@ -39,6 +39,9 @@ func TestAllEventsIsTheFullCatalogueInSeededOrder(t *testing.T) {
 		"payment_balance_payable",
 		// v54 — a payment recorded against a request was reversed.
 		"payment_reversed",
+		// v59 — a verbal approval disputed by its giver, and a request
+		// withdrawn after a verbal approval.
+		"verbal_approval_disputed", "request_withdrawn_verbal",
 	}
 	if len(AllEvents) != len(want) {
 		t.Fatalf("AllEvents = %d events, want %d", len(AllEvents), len(want))

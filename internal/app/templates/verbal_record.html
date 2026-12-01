@@ -4,31 +4,74 @@
      by the approvals queue's "To approve" tab. */}}
 
 {{/* The approver's banner while their approval is still to be recorded. Only
-     the request's approver sees it; everyone else reads the pills and history. */}}
-{{define "verbal_record_banner"}}{{if and (eq .Request2.ManagerID .User.ID) .Request2.ApprovalToRecord}}
+     the person who gave the verbal approval sees it (store
+     Request.MayRecordVerbal), or, once they have left, the approver recording
+     it in their place; everyone else reads the pills and history. A request
+     whose verbal approval was disputed shows everyone the dispute instead. */}}
+{{define "verbal_record_banner"}}{{if .Request2.VerbalDisputedAt}}
+<div class="banner bad">
+  <span class="b-ico" aria-hidden="true">!</span>
+  <div>
+    <b>{{.Request2.VerbalGiverName}} says they did not give the verbal approval this request was paid on</b>
+    <p>Disputed on {{dayLong .Request2.VerbalDisputedAt}}: “{{.Request2.VerbalDisputeNote}}”</p>
+    <p>Accounts, the Accounts Managers and the administrators were told. What was paid stays recorded{{if not .Request2.ApprovalRecordedAt}}, and nothing more is paid on this approval{{end}}.</p>
+  </div>
+</div>
+{{else if .Request2.MayRecordVerbal .User.ID}}
 {{$paidOn := firstPaidOn .RequestPayments}}
+{{$standIn := .Request2.StandsInForVerbalGiver .User.ID}}
 <div class="banner warn">
   <span class="b-ico" aria-hidden="true">₹</span>
   <div>
-    <b>{{if $paidOn}}Paid {{money .Request2.PaidAmount}} on {{dateLong $paidOn}} on your verbal approval{{else}}Accounts is paying this on your verbal approval{{end}}</b>
-    <p>{{if .Request2.VerbalOn}}{{with .Request2.VerbalRecordedByName}}{{.}}{{else}}Accounts{{end}} recorded that you approved {{verbalHow .Request2.VerbalHow}} on {{dateLong .Request2.VerbalOn}}{{if .Request2.VerbalNote}}: “{{.Request2.VerbalNote}}”{{else}}.{{end}}{{end}}
+    <b>{{if $standIn}}{{if $paidOn}}Paid {{money .Request2.PaidAmount}} on {{dateLong $paidOn}} on {{.Request2.VerbalGiverName}}'s verbal approval{{else if .Request2.VerbalPaymentReversed}}Verbal approval given by {{.Request2.VerbalGiverName}}; payment reversed{{else}}Accounts is paying this on {{.Request2.VerbalGiverName}}'s verbal approval{{end}}
+    {{else}}{{if $paidOn}}Paid {{money .Request2.PaidAmount}} on {{dateLong $paidOn}} on your verbal approval{{else if .Request2.VerbalPaymentReversed}}Verbal approval given; payment reversed{{else}}Accounts is paying this on your verbal approval{{end}}{{end}}</b>
+    <p>{{if .Request2.VerbalOn}}{{with .Request2.VerbalRecordedByName}}{{.}}{{else}}Accounts{{end}} recorded that {{if $standIn}}{{.Request2.VerbalGiverName}}{{else}}you{{end}} approved {{verbalHow .Request2.VerbalHow}} on {{dateLong .Request2.VerbalOn}}{{if .Request2.VerbalNote}}: “{{.Request2.VerbalNote}}”{{else}}.{{end}}{{end}}
       {{with .Request2.VerbalCheckedByName}}{{.}} checked it{{if $paidOn}} and paid{{end}}.{{end}}</p>
-    <p>Record your approval to complete the request.</p>
+    <p>{{if $standIn}}{{.Request2.VerbalGiverName}} has left, so you record the approval in their place.{{else}}Record your approval to complete the request. If you did not give this approval, say so with “I did not approve this”.{{end}}</p>
   </div>
 </div>
 {{end}}{{end}}
 
 {{/* Record approval, added to the approver's usual action bar while their
      approval is to be recorded, so the bar's other actions (a partial review,
-     a cancellation decision, the payment, reassigning) stay. */}}
-{{define "verbal_record_button"}}{{if and (eq .Request2.ManagerID .User.ID) .Request2.ApprovalToRecord (.Perms.Can "approval" "approve")}}
+     a cancellation decision, the payment) stay; with it, "I did not approve
+     this" for the person who gave the verbal approval (decision 9). */}}
+{{define "verbal_record_button"}}{{if and (.Request2.MayRecordVerbal .User.ID) (.Perms.Can "approval" "approve")}}
+    {{if .Request2.MayDisputeVerbal .User.ID}}<button class="btn outline danger" type="button" data-open="dispute-verbal-sheet" popovertarget="dispute-verbal-sheet">I did not approve this</button>{{end}}
     <button class="btn approve" type="button" data-open="record-approval-sheet" popovertarget="record-approval-sheet">Record approval</button>
 {{end}}{{end}}
 
 {{/* Record approval's confirmation sheet (mock F), outside the action bar. */}}
 {{define "verbal_record_sheet"}}
 {{$paidOn := firstPaidOn .RequestPayments}}
-{{if and (eq .Request2.ManagerID .User.ID) .Request2.ApprovalToRecord (.Perms.Can "approval" "approve")}}
+{{if and (.Request2.MayRecordVerbal .User.ID) (.Perms.Can "approval" "approve")}}
+{{if .Request2.MayDisputeVerbal .User.ID}}
+<div class="overlay" id="dispute-verbal-sheet" {{template "decision_sheet_open" (dict "Page" . "ID" "dispute-verbal-sheet")}}>
+  <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/dispute-verbal">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="sh-head">
+      <div>
+        <h2>I did not approve this</h2>
+        <p class="sh-sub">{{.Request2.Number}} · {{.Request2.Vendor}}</p>
+      </div>
+      {{template "sheet_close" (dict "ID" "dispute-verbal-sheet")}}
+    </div>
+    <div class="sh-body stack-12">
+      <div class="compare">
+        {{if .Request2.VerbalOn}}<div class="cmp-row"><span class="l">Verbal approval in your name{{with .Request2.VerbalRecordedByName}} (recorded by {{.}}){{end}}</span><span class="v">{{verbalHow .Request2.VerbalHow}} · {{dateLong .Request2.VerbalOn}}</span></div>{{end}}
+        {{if $paidOn}}<div class="cmp-row"><span class="l">Paid{{with .Request2.VerbalCheckedByName}} by {{.}}{{end}}</span><span class="v">{{money .Request2.PaidAmount}} · {{dateLong $paidOn}}</span></div>
+        {{else}}<div class="cmp-row"><span class="l">Paid</span><span class="v">Not yet</span></div>{{end}}
+      </div>
+      <div class="field">
+        <label for="dv-note">What happened <span class="req" aria-hidden="true">*</span></label><textarea id="dv-note" name="note" required maxlength="2000" placeholder="e.g. I was not called about this payment.">{{if eq .DecisionSheet "dispute-verbal-sheet"}}{{.DecisionText}}{{end}}</textarea>
+        {{template "decision_sheet_error" (dict "Page" . "ID" "dispute-verbal-sheet")}}
+      </div>
+      <p class="hint" style="margin:0">The request is marked “Verbal approval disputed” with your note, and Accounts, the Accounts Managers and the administrators are told at once. What was already paid stays recorded; nothing more is paid on this approval.</p>
+    </div>
+    {{template "sheet_foot" (dict "ID" "dispute-verbal-sheet" "Back" "Go back" "Tone" "danger" "Submit" "Mark as disputed")}}
+  </form>
+</div>
+{{end}}
 <div class="overlay" id="record-approval-sheet" popover>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/record-approval">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -64,7 +107,7 @@
 <div class="req-card{{if $r.Urgent}} is-urgent{{end}}">
   <span class="rc-top"><a class="rc-no" href="/requests/{{$r.ID}}">{{$r.Number}}</a><span class="rc-amt">{{money $r.Amount}}</span></span>
   <span class="rc-title">{{$r.ShortTitle}}</span>
-  <span class="rc-meta">{{template "requester_who" (dict "Req" $r "ViewerID" .ViewerID)}}{{if .PaidOn}}Paid on {{dateLong .PaidOn}} on your verbal approval.{{else}}Accounts is paying this on your verbal approval.{{end}} Record your approval.</span>
+  <span class="rc-meta">{{template "requester_who" (dict "Req" $r "ViewerID" .ViewerID)}}{{if .PaidOn}}Paid on {{dateLong .PaidOn}} on your verbal approval.{{else if $r.VerbalPaymentReversed}}Verbal approval given; payment reversed.{{else}}Accounts is paying this on your verbal approval.{{end}} Record your approval.</span>
   <span class="rc-foot">
     {{if $r.Urgent}}<span class="pill urgent">Urgent</span>{{end}}
     {{$p := statusPill $r .ViewerID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>

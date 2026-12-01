@@ -14,7 +14,8 @@ import (
 
 // r2VerbalColumns are every payment_requests column that holds a verbal
 // approval or a pay-out on one (migration v21).
-var r2VerbalColumns = []string{"verbal_how", "verbal_on", "verbal_note", "verbal_recorded_by", "verbal_checked_by", "paid_on_verbal", "approval_recorded_at"}
+var r2VerbalColumns = []string{"verbal_how", "verbal_on", "verbal_note", "verbal_recorded_by", "verbal_checked_by", "paid_on_verbal", "approval_recorded_at",
+	"verbal_approver_id", "verbal_disputed_at", "verbal_dispute_note"} // v59
 
 // r2VerbalLeftovers names the verbal columns of request id that still hold
 // something.

@@ -159,13 +159,13 @@ func TestMarkUrgentRefusedInputReopensTheSheet(t *testing.T) {
 	requireStatus(t, resp, http.StatusBadRequest)
 	body := responseBody(t, resp)
 	mustContain(t, "refused mark-urgent", body, `id="mark-urgent-sheet" data-open-on-load`,
-		"the verbal approval date cannot be in the future", `value="Generator down"`, `value="typed note"`,
+		"The verbal approval date cannot be in the future", `value="Generator down"`, `value="typed note"`,
 		`name="verbal" checked`, `value="`+tomorrow+`"`)
 
 	// A missing reason ties the message to the reason field.
 	resp = s.postForm(fmt.Sprintf("/requests/%d/mark-urgent", id), url.Values{"urgency_reason": {"  "}})
 	requireStatus(t, resp, http.StatusBadRequest)
-	mustContain(t, "missing reason", responseBody(t, resp), "say why this is urgent", `id="mu-reason" name="urgency_reason"`, `aria-invalid="true"`)
+	mustContain(t, "missing reason", responseBody(t, resp), "Say why this is urgent.", `id="mu-reason" name="urgency_reason"`, `aria-invalid="true"`)
 
 	var urgent int
 	if err := s.st.DB().QueryRow(`SELECT urgent FROM payment_requests WHERE id=?`, id).Scan(&urgent); err != nil {

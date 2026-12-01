@@ -174,7 +174,7 @@ func reminderDue(kind ReminderKind, now time.Time, th ReminderThresholds) (where
 			  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ?)`,
 			[]any{firstDue, repeatDue}, `r.submitted_at, r.id`
 	case ReminderApprovalToRecord:
-		return `r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'
+		return `r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.verbal_disputed_at IS NULL AND r.status<>'cancelled'
 			  AND r.approved_at IS NOT NULL AND MAX(r.approved_at, COALESCE(r.reminder_wait_from, r.approved_at)) <= ?
 			  AND (r.reminder_last_sent IS NULL OR r.reminder_last_sent <= ? OR r.reminder_last_sent < r.approved_at)
 			  AND NOT (r.status='processing'

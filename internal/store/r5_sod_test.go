@@ -428,12 +428,16 @@ func TestSOD5AnApproverWhoseApprovalMovedStaysBarred(t *testing.T) {
 	if _, err := w.s.RecordPaymentForRequest(ctx, w.acc2, id, PaymentInput{PaidOn: today, Amount: 3000000, PaymentMode: "neft", ReferenceNo: "UTR-MV"}, "installment", "", nil); err != nil {
 		t.Fatal(err)
 	}
+	// The approval to record moves only once its giver has left (decision 7);
+	// Ajay is back afterwards.
+	verbalGiverSetActive(t, w.s, w.admin.ID, false)
 	if err := w.s.ReassignRequest(ctx, w.admin2, id, w.mgr.ID, "Ajay is travelling", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.s.RecordApproval(ctx, w.mgr, id, "", w.rev(t, id), true); err != nil {
 		t.Fatal(err)
 	}
+	verbalGiverSetActive(t, w.s, w.admin.ID, true)
 	r := sod5Request(t, w.s, id)
 	if r.ManagerID == w.admin.ID || (r.ApprovedBy != nil && *r.ApprovedBy == w.admin.ID) || r.Status != "approved" {
 		t.Fatalf("fixture: manager %d, approved_by %v, status %s", r.ManagerID, r.ApprovedBy, r.Status)

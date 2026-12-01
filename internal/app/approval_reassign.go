@@ -36,6 +36,18 @@ func (a *App) requestReassignApprover(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// A verbal approval still to be recorded stays with the person who gave
+	// it (decision 7): said as a sentence on the request page.
+	if err := store.VerbalReassignRefusal(req); err != nil {
+		data, derr := a.requestDetailData(r, req, req.Number)
+		if derr != nil {
+			a.respondStoreError(w, r, derr)
+			return
+		}
+		data.Error = sentence(friendly(err))
+		a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
+		return
+	}
 	if !a.mayReassignApprover(u, req) {
 		a.respondError(w, r, http.StatusForbidden,
 			"Only the approver this request was sent to, or an administrator, can reassign it.", nil)

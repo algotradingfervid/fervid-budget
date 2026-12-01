@@ -74,14 +74,15 @@ func (s *Store) MarkUrgent(ctx context.Context, actor User, id int64, reason str
 		v = &checked
 		after.VerbalHow, after.VerbalOn, after.VerbalNote = checked.How, checked.On, checked.Note
 		after.VerbalRecordedBy, after.VerbalRecordedByName = &actor.ID, actor.Name
+		after.VerbalApproverID, after.VerbalApproverName = &before.ManagerID, before.ManagerName
 	}
 	var res sql.Result
 	if v == nil {
 		res, err = tx.ExecContext(ctx, `UPDATE payment_requests SET urgent=1, urgency_reason=?, updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status='pending' AND requester_id=?`, reason, id, actor.ID)
 	} else {
-		res, err = tx.ExecContext(ctx, `UPDATE payment_requests SET urgent=1, urgency_reason=?, verbal_how=?, verbal_on=?, verbal_note=?, verbal_recorded_by=?, updated_at=CURRENT_TIMESTAMP
- WHERE id=? AND status='pending' AND requester_id=?`, reason, v.How, v.On, v.Note, actor.ID, id, actor.ID)
+		res, err = tx.ExecContext(ctx, `UPDATE payment_requests SET urgent=1, urgency_reason=?, verbal_how=?, verbal_on=?, verbal_note=?, verbal_recorded_by=?, verbal_approver_id=manager_id, updated_at=CURRENT_TIMESTAMP
+ WHERE id=? AND status='pending' AND requester_id=? AND manager_id=?`, reason, v.How, v.On, v.Note, actor.ID, id, actor.ID, before.ManagerID)
 	}
 	if err != nil {
 		return false, err
@@ -135,7 +136,8 @@ func VerbalHowPhrase(how string) string {
 // verbalPayoutResetSQL is the SET fragment that forgets a pay-out on a
 // verbal approval: the paid-on-verbal flag, who checked it and the
 // approver's recording of it.
-const verbalPayoutResetSQL = `paid_on_verbal=0, verbal_checked_by=NULL, approval_recorded_at=NULL, `
+// A dispute of the approval paid on goes with it.
+const verbalPayoutResetSQL = `paid_on_verbal=0, verbal_checked_by=NULL, approval_recorded_at=NULL, verbal_disputed_at=NULL, verbal_dispute_note='', `
 
 // clearVerbalApprovalSQL is the one SET fragment that forgets a verbal
 // approval: every verbal column (migration v21). A return, a send back from
@@ -144,12 +146,14 @@ const verbalPayoutResetSQL = `paid_on_verbal=0, verbal_checked_by=NULL, approval
 // stale: it was given by somebody else, for a different sum or payee, or for
 // an urgency that no longer holds (ruling R2-5). Whatever was paid or
 // recorded on it goes with it, so a later pay-out asks the approver again.
-const clearVerbalApprovalSQL = `verbal_how='', verbal_on=NULL, verbal_note='', verbal_recorded_by=NULL, ` + verbalPayoutResetSQL
+const clearVerbalApprovalSQL = `verbal_how='', verbal_on=NULL, verbal_note='', verbal_recorded_by=NULL, verbal_approver_id=NULL, ` + verbalPayoutResetSQL
 
 // clearVerbal is r with its verbal approval forgotten, as
 // clearVerbalApprovalSQL leaves it, for an audit After snapshot.
 func clearVerbal(r Request) Request {
 	r.VerbalHow, r.VerbalOn, r.VerbalNote, r.VerbalRecordedBy, r.VerbalRecordedByName = "", "", "", nil, ""
 	r.PaidOnVerbal, r.VerbalCheckedBy, r.VerbalCheckedByName, r.ApprovalRecordedAt = false, nil, "", nil
+	r.VerbalApproverID, r.VerbalApproverName, r.VerbalApproverInactive = nil, "", false
+	r.VerbalDisputedAt, r.VerbalDisputeNote, r.VerbalPaymentReversed = nil, "", false
 	return r
 }

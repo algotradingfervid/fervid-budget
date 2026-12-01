@@ -451,6 +451,11 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 	if err != nil {
 		return err
 	}
+	// Only the giver of a verbal approval still to be recorded may record it
+	// (decision 7).
+	if err := VerbalReassignRefusal(before); err != nil {
+		return err
+	}
 	if !ReassignableRequest(before) {
 		return fmt.Errorf("%w: %s cannot be reassigned", ErrValidation, statusPhrase(before.Status))
 	}

@@ -137,6 +137,7 @@ func templateFuncs() template.FuncMap {
 		"verbalHow":        store.VerbalHowPhrase,
 		"approvalRecorded": approvalRecordedText,
 		"verbalLedgerPill": verbalLedgerPill,
+		"verbalPill":       verbalPill,
 		// Configuration. The screen renders this table, so adding a section
 		// means appending to it and nothing else.
 		"configSections": func() []ConfigSection { return configSections },

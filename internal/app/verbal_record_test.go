@@ -72,10 +72,12 @@ func TestRecordApprovalFromTheRequestPage(t *testing.T) {
 		"Test Admin checked it and paid.",
 		`data-open="record-approval-sheet"`, `id="record-approval-sheet"`,
 		`action="/requests/`+fmt.Sprint(id)+`/record-approval"`)
-	// Record approval joins the approver's usual action bar rather than
-	// replacing it: reassigning the approval is still offered.
+	// Record approval joins the approver's action bar with "I did not
+	// approve this" (decision 9); reassigning is not offered, since only
+	// the person who gave the verbal approval records it (decision 7).
 	bar := between(t, page, `<div class="action-bar">`, `<div class="overlay"`)
-	mustContain(t, "approver's action bar", bar, `data-open="record-approval-sheet"`, "Reassign approval")
+	mustContain(t, "approver's action bar", bar, `data-open="record-approval-sheet"`, `data-open="dispute-verbal-sheet"`, "I did not approve this")
+	mustNotContain(t, "approver's action bar", bar, "Reassign approval")
 
 	resp := s.postForm(path+"/record-approval", url.Values{"note": {"Confirmed on my return."}, "revision": {requestRevisionFromPage(t, page)}})
 	requireStatus(t, resp, http.StatusSeeOther)

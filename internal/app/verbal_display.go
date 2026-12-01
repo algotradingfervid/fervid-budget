@@ -23,12 +23,13 @@ func verbalHowText(how string) string { return labelOr(verbalHowTexts, how) }
 
 // verbalApprovalText is the verbal approval on one line, "Kavita Rao · Phone
 // call · 18 November 2026", or "" when none was recorded. The verbal approver
-// is always the request's approver.
+// is the person who gave it (store.Request.VerbalGiverName), whoever the
+// request's approver is now.
 func verbalApprovalText(req store.Request) string {
 	if req.VerbalHow == "" {
 		return ""
 	}
-	return req.ManagerName + " · " + verbalHowText(req.VerbalHow) + " · " + formatLongDate(req.VerbalOn)
+	return req.VerbalGiverName() + " · " + verbalHowText(req.VerbalHow) + " · " + formatLongDate(req.VerbalOn)
 }
 
 // approvalGap is the number of local calendar days from the request's first
@@ -69,6 +70,21 @@ func approvalRecordedText(recorded *time.Time, firstPaidOn string) string {
 	return recorded.Local().Format("2 January 2006") + " · " + approvalGapText(recorded, firstPaidOn)
 }
 
+// verbalPill is the pill of a request paid on a verbal approval, or a zero
+// Pill: disputed by its giver, every payment on it reversed (V-pay-18), or
+// paid on it.
+func verbalPill(req store.Request) Pill {
+	switch {
+	case !req.PaidOnVerbal:
+		return Pill{}
+	case req.VerbalDisputedAt != nil:
+		return Pill{Class: "bad", Text: "Verbal approval disputed"}
+	case req.VerbalPaymentReversed:
+		return Pill{Class: "verbal", Text: "Verbal approval given · payment reversed"}
+	}
+	return Pill{Class: "verbal", Text: "Paid on verbal approval"}
+}
+
 // verbalLedgerPill is the pill on a ledger row paid on a verbal approval:
 // still to be recorded, or recorded and how long after payment.
 func verbalLedgerPill(p store.Payment) Pill {
@@ -80,7 +96,7 @@ func verbalLedgerPill(p store.Payment) Pill {
 
 // verbalCSVHeader are the verbal-approval columns of the requests export.
 var verbalCSVHeader = []string{"Paid on verbal approval", "Verbal approver", "How", "Verbal approval date",
-	"Recorded by", "Checked by", "Approval recorded", "Gap (days)", "Verbal note"}
+	"Recorded by", "Checked by", "Approval recorded", "Gap (days)", "Verbal note", "Verbal approval disputed", "Dispute note"}
 
 // verbalCSVCells are req's verbal-approval cells, matching verbalCSVHeader:
 // all blank for a request with no verbal approval. firstPaidOn is the
@@ -94,7 +110,7 @@ func verbalCSVCells(req store.Request, firstPaidOn string) []string {
 		cells[0] = "Yes"
 	}
 	if req.VerbalHow != "" {
-		cells[1] = csvText(req.ManagerName)
+		cells[1] = csvText(req.VerbalGiverName())
 		cells[2] = verbalHowText(req.VerbalHow)
 		cells[3] = req.VerbalOn
 		cells[4] = csvText(req.VerbalRecordedByName)
@@ -105,9 +121,15 @@ func verbalCSVCells(req store.Request, firstPaidOn string) []string {
 		if days, ok := approvalGap(req.ApprovalRecordedAt, firstPaidOn); ok {
 			cells[7] = strconv.Itoa(days)
 		}
+	} else if req.VerbalDisputedAt != nil {
+		cells[6] = "Disputed"
 	} else if req.PaidOnVerbal {
 		cells[6] = "To be recorded"
 	}
 	cells[8] = csvText(req.VerbalNote)
+	if req.VerbalDisputedAt != nil {
+		cells[9] = req.VerbalDisputedAt.Local().Format(time.DateOnly)
+		cells[10] = csvText(req.VerbalDisputeNote)
+	}
 	return cells
 }

@@ -122,6 +122,8 @@ export default page({
         [`Balance closed unpaid`, `\`payment_balance_closed\``, `Requester + approver`],
         [`Approval to record reminder`, `\`reminder_approval_to_record\``, `Approver`],
         [`Balance kept payable`, `\`payment_balance_payable\``, `Requester + Accounts group`],
+        [`Verbal approval disputed`, `\`verbal_approval_disputed\``, `Accounts group, Accounts Managers and administrators`],
+        [`Withdrawn after a verbal approval — do not pay`, `\`request_withdrawn_verbal\``, `Those who may pay on a verbal approval`],
       ],
       `The event catalogue, in the order the screen lists it. The "Goes to" column is the audience each rule starts with; it changes when you tick a different one. It names the usual audience: some events narrow it by the request's state at the time, such as an urgent request telling the approver only while it is pending.`,
     ),

@@ -48,6 +48,14 @@ func (a *App) fireExcept(r *http.Request, event string, reqID, except int64) {
 	// recipients from the request's status. With Accounts review on, the
 	// approval tells the Accounts Managers; the assignee's own assignment
 	// notice says it is urgent (ruling R3-16).
+	// A withdrawn request that had a verbal approval was in the pay-on-verbal
+	// tab, so those who may pay on it are told not to (V-req-09).
+	if event == notify.EventRequestWithdrawn && req.VerbalOn != "" {
+		if err := a.notify.NotifyExcept(ctx, notify.EventVerbalWithdrawn, req, except); err != nil {
+			a.log.WarnContext(ctx, "withdrawn-verbal notification not delivered",
+				"request_id", requestID(r), "payment_request", req.Number, "error", err)
+		}
+	}
 	if req.Urgent && (event == notify.EventRequestSubmitted || event == notify.EventRequestReraised ||
 		event == notify.EventRequestApproved) {
 		if err := a.notify.Notify(ctx, notify.EventRequestUrgent, req); err != nil {

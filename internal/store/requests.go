@@ -159,6 +159,9 @@ const requestSelect = `SELECT r.id,r.number,r.status,r.treatment,r.type,r.recove
  r.decision_reason,r.cancel_reason,r.pre_cancel_status,r.on_hold,r.hold_reason,r.processing_by,COALESCE(pu.name,''),r.processing_at,r.concern_open,
  r.verbal_how,COALESCE(r.verbal_on,''),r.verbal_note,r.verbal_recorded_by,COALESCE(vru.name,''),
  r.verbal_checked_by,COALESCE(vcu.name,''),r.paid_on_verbal,r.approval_recorded_at,
+ r.verbal_approver_id,COALESCE(vau.name,''),COALESCE(vau.active=0,mu.active=0),r.verbal_disputed_at,r.verbal_dispute_note,
+ CASE WHEN r.paid_on_verbal=1 THEN EXISTS(SELECT 1 FROM payments pv WHERE pv.request_id=r.id AND pv.voided_at IS NOT NULL)
+  AND NOT EXISTS(SELECT 1 FROM payments pl WHERE pl.request_id=r.id AND pl.voided_at IS NULL) ELSE 0 END,
  r.accounts_reviewed_by,COALESCE(aru.name,''),COALESCE(r.accounts_reviewed_at,''),r.assigned_by,COALESCE(asu.name,''),r.assign_note,
  r.statutory_category,r.statutory_period,r.challan_ref,r.penalty_amount,
  r.reminder_last_sent,r.submitted_at,r.created_at,r.updated_at,
@@ -174,6 +177,7 @@ LEFT JOIN users au ON au.id=r.approved_by
 LEFT JOIN users pu ON pu.id=r.processing_by
 LEFT JOIN users vru ON vru.id=r.verbal_recorded_by
 LEFT JOIN users vcu ON vcu.id=r.verbal_checked_by
+LEFT JOIN users vau ON vau.id=r.verbal_approver_id
 LEFT JOIN users aru ON aru.id=r.accounts_reviewed_by
 LEFT JOIN users asu ON asu.id=r.assigned_by`
 
@@ -181,9 +185,9 @@ LEFT JOIN users asu ON asu.id=r.assigned_by`
 // become nil pointers, and a missing row becomes ErrNotFound.
 func scanRequest(sc rowScanner) (Request, error) {
 	var r Request
-	var catID, projID, headID, vendorID, approvedAmt, approvedBy, processingBy, verbalRecordedBy, verbalCheckedBy, reviewedBy, assignedBy sql.NullInt64
-	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt sql.NullTime
-	var urgent, onHold, holdAnswered, concernOpen, paidOnVerbal, requesterInactive, vendorInactive int
+	var catID, projID, headID, vendorID, approvedAmt, approvedBy, processingBy, verbalRecordedBy, verbalCheckedBy, verbalApprover, reviewedBy, assignedBy sql.NullInt64
+	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt, verbalDisputedAt sql.NullTime
+	var urgent, onHold, holdAnswered, concernOpen, paidOnVerbal, requesterInactive, vendorInactive, verbalApproverInactive, verbalReversed int
 	err := sc.Scan(&r.ID, &r.Number, &r.Status, &r.Treatment, &r.Type, &r.RecoverableCategory, &catID,
 		&projID, &r.Project, &headID, &r.Head,
 		&vendorID, &r.Vendor, &r.VendorGSTIN, &vendorInactive, &r.VendorPayee, &r.ShortTitle,
@@ -196,6 +200,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 		&r.DecisionReason, &r.CancelReason, &r.PreCancelStatus, &onHold, &r.HoldReason, &processingBy, &r.ProcessingByName, &processingAt, &concernOpen,
 		&r.VerbalHow, &r.VerbalOn, &r.VerbalNote, &verbalRecordedBy, &r.VerbalRecordedByName,
 		&verbalCheckedBy, &r.VerbalCheckedByName, &paidOnVerbal, &approvalRecordedAt,
+		&verbalApprover, &r.VerbalApproverName, &verbalApproverInactive, &verbalDisputedAt, &r.VerbalDisputeNote, &verbalReversed,
 		&reviewedBy, &r.AccountsReviewedByName, &r.AccountsReviewedAt, &assignedBy, &r.AssignedByName, &r.AssignNote,
 		&r.StatutoryCategory, &r.StatutoryPeriod, &r.ChallanRef, &r.PenaltyAmount,
 		&reminder, &submitted, &r.CreatedAt, &r.UpdatedAt, &r.PaidAmount, &holdAnswered)
@@ -212,12 +217,14 @@ func scanRequest(sc rowScanner) (Request, error) {
 	r.HoldAnswered = holdAnswered == 1
 	r.ConcernOpen = concernOpen == 1
 	r.PaidOnVerbal = paidOnVerbal == 1
+	r.VerbalApproverInactive = verbalApproverInactive == 1
+	r.VerbalPaymentReversed = verbalReversed == 1
 	for _, p := range []struct {
 		src sql.NullInt64
 		dst **int64
 	}{{catID, &r.RecoverableCategoryID}, {projID, &r.ProjectID}, {headID, &r.HeadID},
 		{vendorID, &r.VendorID}, {approvedAmt, &r.ApprovedAmount}, {approvedBy, &r.ApprovedBy},
-		{processingBy, &r.ProcessingBy}, {verbalRecordedBy, &r.VerbalRecordedBy}, {verbalCheckedBy, &r.VerbalCheckedBy},
+		{processingBy, &r.ProcessingBy}, {verbalRecordedBy, &r.VerbalRecordedBy}, {verbalCheckedBy, &r.VerbalCheckedBy}, {verbalApprover, &r.VerbalApproverID},
 		{reviewedBy, &r.AccountsReviewedBy}, {assignedBy, &r.AssignedBy}} {
 		if p.src.Valid {
 			v := p.src.Int64
@@ -228,7 +235,8 @@ func scanRequest(sc rowScanner) (Request, error) {
 		src sql.NullTime
 		dst **time.Time
 	}{{approvedAt, &r.ApprovedAt}, {processingAt, &r.ProcessingAt},
-		{reminder, &r.ReminderLastSent}, {submitted, &r.SubmittedAt}, {approvalRecordedAt, &r.ApprovalRecordedAt}} {
+		{reminder, &r.ReminderLastSent}, {submitted, &r.SubmittedAt}, {approvalRecordedAt, &r.ApprovalRecordedAt},
+		{verbalDisputedAt, &r.VerbalDisputedAt}} {
 		if p.src.Valid {
 			v := p.src.Time
 			*p.dst = &v
@@ -726,13 +734,26 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 		return err
 	}
 	// A verbal approval was given by this approver, for this amount, to this
-	// payee, for an urgent request; changing any of those makes it stale
-	// (CR-01, ruling R2-5). A stored payee is compared as CleanLine leaves it,
-	// so an edit that only cleans an old payee keeps the approval.
+	// payee, charged to this budget, for an urgent request; changing any of
+	// those makes it stale (CR-01, ruling R2-5; decision 8 adds the project,
+	// head, type and statutory project lines). A stored payee is compared as
+	// CleanLine leaves it, so an edit that only cleans an old payee keeps the
+	// approval.
 	clear := ``
+	beforeSplits, err := requestSplitsQ(ctx, tx, id)
+	if err != nil {
+		return err
+	}
 	if in.ManagerID != before.ManagerID || in.Amount != before.Amount || (before.Urgent && !in.Urgent) ||
-		!sameVendor(before.VendorID, in.VendorID) || in.VendorPayee != CleanLine(before.VendorPayee) {
+		!sameVendor(before.VendorID, in.VendorID) || in.VendorPayee != CleanLine(before.VendorPayee) ||
+		!sameVendor(before.ProjectID, in.ProjectID) || !sameVendor(before.HeadID, in.HeadID) ||
+		in.Treatment != before.Treatment || in.Type != before.Type || in.RecoverableCategory != before.RecoverableCategory ||
+		!sameSplitLines(beforeSplits, in.Splits) {
 		clear = clearVerbalApprovalSQL
+	}
+	voided := ``
+	if clear != `` && (before.VerbalOn != "" || before.PaidOnVerbal) {
+		voided = ". The verbal approval from " + before.VerbalGiverName() + " no longer stands: it was given for the request as it was."
 	}
 	// A duplicate override reason covers one invoice or statutory period. An
 	// edit that keeps it and gives no reason keeps the stored one; an edit that
@@ -774,7 +795,7 @@ func (s *Store) updateRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 	}
 	return recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
 		Action: "update", EntityType: "payment_request", EntityID: &id,
-		Summary: actor.Name + " edited request " + before.Number + duplicateNote(in),
+		Summary: actor.Name + " edited request " + before.Number + duplicateNote(in) + voided,
 		Before:  before, After: after})
 }
 
@@ -811,6 +832,20 @@ func sameVendor(stored *int64, id int64) bool {
 		return id == 0
 	}
 	return *stored == id
+}
+
+// sameSplitLines reports whether two lists of statutory project lines charge
+// the same projects and heads the same amounts, in the same order.
+func sameSplitLines(a, b []Split) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ProjectID != b[i].ProjectID || a[i].HeadID != b[i].HeadID || a[i].Amount != b[i].Amount {
+			return false
+		}
+	}
+	return true
 }
 
 // duplicateKeyChanged reports whether an edit changes anything the duplicate

@@ -247,10 +247,33 @@ func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.Not
 	case event == EventRequestAssigned,
 		event == EventRequestUrgent && req.Status == "processing" && req.AssignedBy != nil:
 		return nil, nil
-	case event == EventRequestVerbalApproval:
+	case event == EventRequestVerbalApproval, event == EventVerbalWithdrawn:
 		return s.st.VerbalPayers(ctx, req)
+	case event == EventVerbalDisputed:
+		return s.disputeAudience(ctx)
 	}
 	return s.st.UsersWithPermission(ctx, "payment", "process")
+}
+
+// disputeAudience is the Accounts side of verbal_approval_disputed: the
+// Accounts group (payment:process), the Accounts Managers
+// (accounts_review:approve) and the administrators (user:edit), each once.
+func (s *Service) disputeAudience(ctx context.Context) ([]store.User, error) {
+	var out []store.User
+	seen := map[int64]bool{}
+	for _, g := range [][2]string{{"payment", "process"}, {"accounts_review", "approve"}, {"user", "edit"}} {
+		users, err := s.st.UsersWithPermission(ctx, g[0], g[1])
+		if err != nil {
+			return nil, err
+		}
+		for _, u := range users {
+			if !seen[u.ID] {
+				seen[u.ID] = true
+				out = append(out, u)
+			}
+		}
+	}
+	return out, nil
 }
 
 // accountsManagerCopies are the people copied, on top of the rule's audience,
