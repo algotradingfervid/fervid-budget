@@ -803,7 +803,7 @@ it.describe('B · the required, forced and optional matrix', () => {
       world.requester.page,
       validBody(world, 'vendor_invoice', { needed_by: '31/07/2026' })
     );
-    expectRefused(probe, 'required-by date is invalid', 'bad needed_by');
+    expectRefused(probe, 'needed-by date is invalid', 'bad needed_by');
   });
 
   it('TC-B-026 — a vendor invoice without a project is refused', async ({ world }) => {
@@ -962,7 +962,7 @@ it.describe('B · the required, forced and optional matrix', () => {
   it('TC-B-042 — a needed-by date in the past is refused (R2-8)', async ({ world }) => {
     // The required-by date runs from today to five years ahead.
     const past = await raise(world.requester.page, validBody(world, 'vendor_invoice', { needed_by: '2019-01-01' }));
-    expectRefused(past, 'required-by date must be between today and five years from today', 'a past needed-by');
+    expectRefused(past, 'needed-by date must be between today and five years from today', 'a past needed-by');
     // Positive control: a date ahead is accepted and shown.
     const ahead = new Date();
     ahead.setFullYear(ahead.getFullYear() + 1, 0, 15);
@@ -1794,6 +1794,8 @@ it.describe('G · what the requester may still do', () => {
     try {
       await page.goto(`/requests/${id}`);
       await page.getByRole('button', { name: 'Withdraw' }).click();
+      // Withdrawing is final, so a sheet asks first (V-req-24).
+      await page.getByRole('button', { name: 'Withdraw request' }).click();
       await expect(page).toHaveURL(new RegExp(`/requests/${id}$`));
       await expect(page.locator('.rh-status .pill')).toHaveText('Withdrawn');
       await expect(page.locator('.rh-status .waiting')).toContainText('Withdrawn by the requester');

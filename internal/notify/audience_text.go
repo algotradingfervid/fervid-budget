@@ -47,7 +47,7 @@ func AudienceText(cfg store.NotificationSetting) string {
 		switch {
 		case cfg.Event == EventPaymentReversedAccounts:
 			parts = append(parts, "accountant who recorded the payment + accountant who held it")
-		case cfg.Event == EventRequestAssigned || cfg.Event == EventReminderStaleReservation:
+		case cfg.Event == EventRequestAssigned || cfg.Event == EventReminderStaleReservation || cfg.Event == EventRequestComment:
 			parts = append(parts, "assigned accountant")
 		case routesToHolder(cfg.Event):
 			// The holder when someone holds it, else the whole group (V-adm-23).

@@ -39,8 +39,20 @@ const (
 	// "approver" recipient is the new one, not their predecessor.
 	EventApproverReassigned = "approval_reassigned"
 	// EventRequestCancelled: the approver cancelled a request outright (nobody
-	// asked for it). Told to the requester, whose money is not coming.
+	// asked for it). Told to the requester, whose money is not coming, and
+	// the Accounts group, who were told it is waiting to be paid (V-req-10).
 	EventRequestCancelled = "request_cancelled"
+	// EventApprovalMovedAway: a request left its approver for another one
+	// (the requester changed the approver, or it was reassigned). Told to the
+	// approver it left; internal/app addresses the request to them.
+	EventApprovalMovedAway = "approval_moved_away"
+	// EventApprovalReassignedRequester: the requester's own notice that a
+	// request now waits on a different approver (V-adm-21).
+	EventApprovalReassignedRequester = "approval_reassigned_requester"
+	// EventRequestComment: someone commented on a request. Told to the
+	// requester, the approver and the accountant holding it, never the
+	// author (decision 13).
+	EventRequestComment = "request_comment"
 
 	// Paid on verbal approval (CR-01).
 
@@ -175,6 +187,7 @@ var AllEvents = []string{
 	EventVendorBankChanged,
 	EventVerbalDisputed, EventVerbalWithdrawn,
 	EventInstallmentPaid, EventAccountsReviewBalance, EventPaymentReversedAccounts,
+	EventRequestComment, EventApprovalMovedAway, EventApprovalReassignedRequester,
 }
 
 // reminderLabel names which reminder went out, for the history row

@@ -30,13 +30,13 @@ export default page({
       ['Condition', 'Why'],
       [
         ['You raised the request.', 'Only the person who raised a request may ask for it to be cancelled.'],
-        ['It reads **Approved — awaiting payment**.', 'Before approval you withdraw instead; after Accounts reserve it, it reads **With Accounts** and the button is gone.'],
+        ['It reads **Approved — awaiting payment**, or Accounts have started paying it.', 'Before approval you withdraw instead. Once Accounts have taken it for processing you can still ask: the accountant holding it is told at once, so a transfer not yet made can be stopped.'],
         ['Nothing has been paid against it.', 'Once an installment has been paid the request can come back to **Approved — awaiting payment**, but it can no longer be cancelled.'],
       ],
     ),
     prose(
-      `If Accounts has already reserved the request, ask them to release it first — the screen says so
-       too. A request on hold still shows the button: asking suspends the hold while your approver
+      `If Accounts has already started paying the request, you can still ask. The screen names the
+       accountant, who is told at once; if your approver declines, the request goes back to them. A request on hold still shows the button: asking suspends the hold while your approver
        decides, and if they decline, the hold comes back with the accountant's question still
        unanswered.`,
     ),
@@ -47,7 +47,7 @@ export default page({
       { text: 'Open the approved request and select **Request cancellation**.' },
       {
         text: 'Read the amber banner.',
-        note: '**Payment freezes the moment you ask** — *Accounts cannot reserve or pay this request while a cancellation is pending. If Accounts has already reserved a request, ask them to release it before requesting cancellation.*',
+        note: '**Payment freezes the moment you ask** — *Accounts cannot reserve or pay this request while a cancellation is pending.* On a request Accounts have started paying, it adds that the accountant is told at once.',
       },
       {
         text: 'Write the **Reason**.',

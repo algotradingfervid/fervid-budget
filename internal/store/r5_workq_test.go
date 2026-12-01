@@ -263,6 +263,9 @@ func TestWORKQRewrittenQueueFiltersKeepTheirRows(t *testing.T) {
 	plant("pending", other.ID, requestRow{"urgent": 1, "verbal_on": "2026-11-20"})
 	plant("pending", other.ID, requestRow{"urgent": 1})                             // no verbal approval
 	plant("approved", other.ID, requestRow{"urgent": 1, "verbal_on": "2026-11-20"}) // not pending
+	// With review on, as the verbal approval is then the Accounts Manager's
+	// (V-req-11).
+	setSetting(t, s, SettingAccountsReview, "1")
 	review, err := s.AccountsReviewBadge(t.Context(), viewer.ID, ScopeAll)
 	if err != nil || review != 2 {
 		t.Fatalf("Accounts review badge = %d, %v; want 2", review, err)

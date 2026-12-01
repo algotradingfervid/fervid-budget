@@ -279,18 +279,8 @@ func TestReraiseRefusesWhatANewRequestWouldRefuse(t *testing.T) {
 			},
 			want: "that vendor is no longer active",
 		},
-		{
-			name: "urgency switched off",
-			input: func(w routingWorld, _ int64) RequestInput {
-				in := w.reimbursement(w.def.ID)
-				in.Urgent, in.UrgencyReason = true, "travel tomorrow"
-				return in
-			},
-			stale: func(t *testing.T, w routingWorld, _ int64) {
-				setSetting(t, w.s, "urgency_mode", "disabled")
-			},
-			want: "urgent requests are switched off",
-		},
+		// Urgency switched off since is not refused: the copy is raised as
+		// a normal request (V-req-19, TestReqflowReraiseDropsUrgencyWhenSwitchedOff).
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

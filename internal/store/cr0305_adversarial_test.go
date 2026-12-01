@@ -228,7 +228,11 @@ func TestAdvRaceApproveVsSendBack(t *testing.T) {
 	cr5Writable(t, f.s, f.admin)
 }
 
-// The requester asks to cancel while the Accounts Manager approves it.
+// The requester asks to cancel while the Accounts Manager approves it. Either
+// the ask lands first, and the approval is refused, or the approval lands
+// first and the ask then freezes the assigned request (decision 12): the
+// assignee keeps it, and a declined cancellation hands it back to them. The
+// request is never half in one state and half in the other.
 func TestAdvRaceApproveVsCancellationRequest(t *testing.T) {
 	f := newReviewFixture(t)
 	f.enable(t, true)
@@ -243,29 +247,45 @@ func TestAdvRaceApproveVsCancellationRequest(t *testing.T) {
 				return f.s.RequestCancellation(context.Background(), f.requester, id, "Vendor cancelled the order")
 			},
 		)
-		win := cr5OneWinner(t, errs)
+		if errs[1] != nil {
+			t.Fatalf("the ask to cancel failed: %v", errs[1])
+		}
 		req, _ := f.s.Request(context.Background(), id)
 		var pre string
 		if err := f.s.DB().QueryRow(`SELECT pre_cancel_status FROM payment_requests WHERE id=?`, id).Scan(&pre); err != nil {
 			t.Fatal(err)
 		}
-		if win == 0 && (req.Status != "processing" || req.ProcessingBy == nil) {
-			t.Fatalf("approve won: %q", req.Status)
+		if req.Status != "cancellation_requested" {
+			t.Fatalf("after both: status %q", req.Status)
 		}
-		if win == 1 {
-			if req.Status != "cancellation_requested" || pre != "accounts_review" || req.ProcessingBy != nil || req.AssignedBy != nil {
-				t.Fatalf("cancel won: status %q pre %q holder %v", req.Status, pre, req.ProcessingBy)
+		if errs[0] == nil {
+			// Approved first: frozen while assigned, the holder kept.
+			if pre != "processing" || req.ProcessingBy == nil || *req.ProcessingBy != f.acc1.ID {
+				t.Fatalf("approve then ask: pre %q holder %v", pre, req.ProcessingBy)
 			}
-			if n := cr5Count(t, f.s, `SELECT COUNT(*) FROM request_deductions WHERE request_id=?`, id); n != 0 {
-				t.Fatalf("cancel won but deductions were saved")
-			}
-			// Declining puts it back in review, where it can still be approved.
 			if err := f.s.DecideCancellation(context.Background(), f.manager, id, false, "still owed"); err != nil {
 				t.Fatal(err)
 			}
-			if err := f.s.AccountsApprove(context.Background(), f.am, id, AccountsDecision{AssigneeID: f.acc1.ID, Revision: f.revision(t, id)}, true); err != nil {
-				t.Fatalf("approve after a declined cancellation: %v", err)
+			if back, _ := f.s.Request(context.Background(), id); back.Status != "processing" || back.ProcessingBy == nil || *back.ProcessingBy != f.acc1.ID {
+				t.Fatalf("declined: status %q holder %v, want processing with acc1", back.Status, back.ProcessingBy)
 			}
+			continue
+		}
+		if !errors.Is(errs[0], ErrValidation) {
+			t.Fatalf("approve after the ask failed with %v", errs[0])
+		}
+		if pre != "accounts_review" || req.ProcessingBy != nil || req.AssignedBy != nil {
+			t.Fatalf("cancel won: status %q pre %q holder %v", req.Status, pre, req.ProcessingBy)
+		}
+		if n := cr5Count(t, f.s, `SELECT COUNT(*) FROM request_deductions WHERE request_id=?`, id); n != 0 {
+			t.Fatalf("cancel won but deductions were saved")
+		}
+		// Declining puts it back in review, where it can still be approved.
+		if err := f.s.DecideCancellation(context.Background(), f.manager, id, false, "still owed"); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.s.AccountsApprove(context.Background(), f.am, id, AccountsDecision{AssigneeID: f.acc1.ID, Revision: f.revision(t, id)}, true); err != nil {
+			t.Fatalf("approve after a declined cancellation: %v", err)
 		}
 	}
 	cr5Integrity(t, f.s)

@@ -381,6 +381,7 @@
           {{range .Approvers}}<option value="{{.ID}}" {{if eq $.Request2.ManagerID .ID}}selected{{end}}>{{.Name}}{{if eq $.Request2.ManagerID .ID}} (your default){{end}}</option>{{end}}
         </select>
         {{if eq (index .Settings "allow_approver_choice") "0"}}<input type="hidden" name="manager_id" value="{{.Request2.ManagerID}}">{{end}}
+        {{if and .User.DefaultApproverID (not (approverAvailable .User.DefaultApproverID .Approvers)) (not $routingUnavailable)}}<span class="hint" id="default-approver-gone">Your default approver can no longer approve requests, so choose one here. Ask an administrator to update your default approver.</span>{{end}}
         <span class="hint">You cannot approve your own request. Your own name is never in this list.</span>
       </div>
       <div class="field span-6">
@@ -404,6 +405,19 @@
     </div>
   {{end}}
 
+  {{/* Back after Submit restores the typed form with a new one-time key, so
+       the server compares it with the requester's last few minutes of
+       requests and asks before raising the same one twice (V-req-07). */}}
+  {{if or .RecentRepeat .RepeatConfirmed}}
+    <div class="banner warn" id="recent-repeat">
+      <span class="b-ico" aria-hidden="true">⚠</span>
+      <div>
+        {{with .RecentRepeat}}<b>You already raised this request as <a href="/requests/{{.ID}}">{{.Number}}</a>.</b>
+        <p>If you pressed Back after submitting, there is nothing more to do. Submit again only if you need a second, separate request.</p>{{end}}
+        <label class="checkline"><input type="checkbox" name="repeat_confirmed" value="1" {{if .RepeatConfirmed}}checked{{end}}> This is a separate request</label>
+      </div>
+    </div>
+  {{end}}
   <div class="action-bar">
     <span class="ab-note d-only">Submitting sends it to your approver and creates the request number.</span>
     <span class="row-end"></span>

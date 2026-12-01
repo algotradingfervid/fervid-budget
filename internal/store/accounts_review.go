@@ -566,9 +566,13 @@ const accountsReviewOrder = ` ORDER BY (r.status='pending') DESC, r.urgent DESC,
 // time, in accountsReviewOrder.
 func (s *Store) AccountsReviewList(ctx context.Context, opts AccountsReviewOptions) (AccountsReviewPage, error) {
 	out := AccountsReviewPage{Offset: max(opts.Offset, 0), Limit: max(opts.Limit, 0)}
+	review, err := s.AccountsReviewEnabled(ctx)
+	if err != nil {
+		return out, err
+	}
 	scopeSQL, args := requestScopeSQL("r", opts.Scope, opts.ViewerID)
 	from := ` FROM payment_requests r`
-	where := ` WHERE ` + accountsReviewWaitingSQL + ` AND ` + scopeSQL
+	where := ` WHERE ` + accountsReviewWaitingFor(review) + ` AND ` + scopeSQL
 	if search := strings.TrimSpace(opts.Query); search != "" {
 		// Plain LIKE ignores ASCII case without calling lower() on every row
 		// (R2-25).
@@ -594,7 +598,7 @@ func (s *Store) AccountsReviewList(ctx context.Context, opts AccountsReviewOptio
 	out.Offset = PageOffset(out.Offset, out.Total, out.Limit) // past the end: the last page (R5-7)
 	// The wait runs from the approval, or from submission for a verbal one.
 	var approvedAt, submittedAt sql.NullTime
-	err := s.db.QueryRowContext(ctx, `SELECT r.number, r.approved_at, r.submitted_at`+from+where+
+	err = s.db.QueryRowContext(ctx, `SELECT r.number, r.approved_at, r.submitted_at`+from+where+
 		` ORDER BY COALESCE(r.approved_at, r.submitted_at), r.id LIMIT 1`, args...).Scan(&out.OldestNumber, &approvedAt, &submittedAt)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return out, err

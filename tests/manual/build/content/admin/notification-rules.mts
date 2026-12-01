@@ -65,7 +65,7 @@ export default page({
     ]),
 
     tip(`Send the test before you enable email on any event. A test that fails costs you nothing;
-       forty events quietly failing to deliver costs you a week of people saying they were
+       forty-three events quietly failing to deliver costs you a week of people saying they were
        never told.`),
 
     section(`The events`),
@@ -84,7 +84,7 @@ export default page({
       ],
     ),
 
-    subsection(`What the 40 events are`),
+    subsection(`What the 43 events are`),
 
     table(
       [`Event`, `Internal name`, `Goes to`],
@@ -111,7 +111,7 @@ export default page({
         [`Cancellation accepted`, `\`request_cancellation_accepted\``, `Requester + the accountant holding it (all of Accounts if nobody holds it)`],
         [`Cancellation declined`, `\`request_cancellation_declined\``, `Requester + the accountant holding it (all of Accounts if nobody holds it)`],
         [`Sent to a different approver`, `\`approval_reassigned\``, `Approver`],
-        [`Cancelled by the approver`, `\`request_cancelled\``, `Requester`],
+        [`Cancelled by the approver`, `\`request_cancelled\``, `Requester + Accounts group`],
         [`Verbal approval recorded`, `\`request_verbal_approval\``, `Approver + those who may pay on a verbal approval`],
         [`Paid on verbal approval — approval to record`, `\`approval_to_record\``, `Requester + approver`],
         [`Approved — Accounts review needed`, `\`accounts_review_needed\``, `Accounts Managers`],
@@ -129,6 +129,9 @@ export default page({
         [`Installment paid`, `\`payment_installment_paid\``, `Requester`],
         [`Balance back for Accounts review`, `\`accounts_review_balance\``, `Accounts Managers`],
         [`Payment reversed — told to Accounts`, `\`payment_reversed_accounts\``, `Payer + accountant who held it`],
+        [`Comment added`, `\`request_comment\``, `Requester + approver + assigned accountant (never the comment's author)`],
+        [`Moved to a different approver — previous approver told`, `\`approval_moved_away\``, `The approver it left`],
+        [`Sent to a different approver — requester told`, `\`approval_reassigned_requester\``, `Requester`],
       ],
       `The event catalogue, in the order the screen lists it. The "Goes to" column is the audience each rule starts with; it changes when you tick a different one. It names the usual audience: some events narrow it by the request's state at the time, such as an urgent request telling the approver only while it is pending.`,
     ),

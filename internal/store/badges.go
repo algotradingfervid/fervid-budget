@@ -161,14 +161,31 @@ func badgeFingerprint(specs []badgeSpec) string {
 // idx_requests_list_order (PERF-03, ruling R5-8).
 const accountsReviewWaitingSQL = `(r.status IN ('accounts_review','pending') AND (r.status='accounts_review' OR (r.urgent=1 AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>'')))`
 
+// accountsReviewWaitingFor is what waits for the Accounts Manager under the
+// Accounts review setting (V-req-11). With review on, that is
+// accountsReviewWaitingSQL. With it off, a verbal approval is Accounts' to
+// pay from their own verbal tab (store.MayPayVerbal), so the Accounts Manager
+// keeps only a request still in review from before the switch; the verbal
+// work is counted once, for one group.
+func accountsReviewWaitingFor(review bool) string {
+	if review {
+		return accountsReviewWaitingSQL
+	}
+	return `r.status='accounts_review'`
+}
+
 // AccountsReviewBadge counts the Accounts review list for viewerID: the rows
 // of AccountsReviewList (its Total) for the viewer's request scope. Like the
 // other work-queue badges it is counted on every page and never cached, so it
 // always equals the list (USR-11).
 func (s *Store) AccountsReviewBadge(ctx context.Context, viewerID int64, scope string) (int, error) {
+	review, err := s.AccountsReviewEnabled(ctx)
+	if err != nil {
+		return 0, err
+	}
 	scopeSQL, scopeArgs := requestScopeSQL("r", scope, viewerID)
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests r WHERE `+accountsReviewWaitingSQL+` AND `+scopeSQL, scopeArgs...).Scan(&n)
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests r WHERE `+accountsReviewWaitingFor(review)+` AND `+scopeSQL, scopeArgs...).Scan(&n)
 	return n, err
 }
 
@@ -176,12 +193,19 @@ func (s *Store) AccountsReviewBadge(ctx context.Context, viewerID int64, scope s
 // Approved tab (approved, unclaimed, not on hold: what may be taken) plus its
 // "Assigned to me" tab (what they hold and must pay), with the filters
 // LinkablePaymentRequests uses for those two tabs, within the viewer's request
-// scope. It is one count that idx_requests_status narrows to the two
+// scope. For a reader who may pay on a verbal approval now (verbal,
+// store.MayPayVerbal: with Accounts review off) it adds the "Urgent · verbal
+// approval" tab, the work the Accounts Manager's list leaves to them then
+// (V-req-11). It is one count that idx_requests_status narrows to the
 // statuses, cheap enough to run on every page, so it is never cached.
-func (s *Store) AccountsQueueBadge(ctx context.Context, viewerID int64, scope string) (int, error) {
+func (s *Store) AccountsQueueBadge(ctx context.Context, viewerID int64, scope string, verbal bool) (int, error) {
 	scopeSQL, scopeArgs := requestScopeSQL("r", scope, viewerID)
+	work := accountsQueueWorkSQL
+	if verbal {
+		work = `(` + accountsQueueWorkSQL + ` OR (r.status='pending' AND r.urgent=1))`
+	}
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests r WHERE `+accountsQueueWorkSQL+` AND `+scopeSQL,
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests r WHERE `+work+` AND `+scopeSQL,
 		append([]any{viewerID}, scopeArgs...)...).Scan(&n)
 	return n, err
 }

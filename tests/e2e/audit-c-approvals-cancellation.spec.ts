@@ -1550,8 +1550,10 @@ const transitionActions: TransitionAction[] = [
     run: id => approve(mgrA, id, '18400')
   },
   { key: 'return', legalFrom: ['pending'], run: id => sendBack(mgrA, id, 'Needs work.') },
-  { key: 'reject', legalFrom: ['pending'], run: id => reject(mgrA, id, 'No.') },
-  { key: 'withdraw', legalFrom: ['pending'], run: id => withdraw(requester, id) },
+  // Decision 10: a returned request may be rejected by its approver, or
+  // withdrawn by its requester.
+  { key: 'reject', legalFrom: ['pending', 'returned'], run: id => reject(mgrA, id, 'No.') },
+  { key: 'withdraw', legalFrom: ['pending', 'returned'], run: id => withdraw(requester, id) },
   { key: 'resubmit', legalFrom: ['returned'], run: (id, title) => resubmit(requester, id, title, mgrA.id) },
   { key: 'cancel-request', legalFrom: ['approved'], run: id => askCancel(requester, id, 'Please stop it.') },
   {

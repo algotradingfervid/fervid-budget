@@ -137,7 +137,7 @@
 <li>Select <strong>Save email settings</strong>.</li>
 <li>Type an address in <strong>Send a test email to</strong> and select <strong>Send a test email</strong>.<p class="step-note">Your own address is filled in already. A successful send reports &quot;Test email sent to …&quot; with the address. A failure reports &quot;The test email could not be sent. Check the operator SMTP configuration and server logs.&quot; rather than pretending it worked; the mail server's own error goes to the server log, not to the screen.</p></li>
 </ol>
-<aside class="callout callout-tip"><p>Send the test before you enable email on any event. A test that fails costs you nothing; forty events quietly failing to deliver costs you a week of people saying they were never told.</p></aside>
+<aside class="callout callout-tip"><p>Send the test before you enable email on any event. A test that fails costs you nothing; forty-three events quietly failing to deliver costs you a week of people saying they were never told.</p></aside>
 <h2 id="the-events">The events</h2>
 <p>The table below the mail settings has one row per event. There are 35 of them.</p>
 <div class="table-wrap"><table><thead><tr><th scope="col">Column</th><th scope="col">What it shows</th></tr></thead><tbody>
@@ -148,7 +148,7 @@
 <tr><td>Fixed To / CC</td><td>Any addresses this event always emails on top of the audience, To and Cc separated by a slash, or an em dash.</td></tr>
 <tr><td>Edit</td><td>Opens the rule editor for that event. Without permission to edit notification rules, this cell shows an em dash.</td></tr>
 </tbody></table></div>
-<h3 id="what-the-40-events-are">What the 40 events are</h3>
+<h3 id="what-the-43-events-are">What the 43 events are</h3>
 <div class="table-wrap"><table><caption>The event catalogue, in the order the screen lists it. The &quot;Goes to&quot; column is the audience each rule starts with; it changes when you tick a different one. It names the usual audience: some events narrow it by the request's state at the time, such as an urgent request telling the approver only while it is pending.</caption><thead><tr><th scope="col">Event</th><th scope="col">Internal name</th><th scope="col">Goes to</th></tr></thead><tbody>
 <tr><td>Request submitted</td><td><code>request_submitted</code></td><td>Approver</td></tr>
 <tr><td>Request edited before approval</td><td><code>request_edited</code></td><td>Approver</td></tr>
@@ -172,7 +172,7 @@
 <tr><td>Cancellation accepted</td><td><code>request_cancellation_accepted</code></td><td>Requester + the accountant holding it (all of Accounts if nobody holds it)</td></tr>
 <tr><td>Cancellation declined</td><td><code>request_cancellation_declined</code></td><td>Requester + the accountant holding it (all of Accounts if nobody holds it)</td></tr>
 <tr><td>Sent to a different approver</td><td><code>approval_reassigned</code></td><td>Approver</td></tr>
-<tr><td>Cancelled by the approver</td><td><code>request_cancelled</code></td><td>Requester</td></tr>
+<tr><td>Cancelled by the approver</td><td><code>request_cancelled</code></td><td>Requester + Accounts group</td></tr>
 <tr><td>Verbal approval recorded</td><td><code>request_verbal_approval</code></td><td>Approver + those who may pay on a verbal approval</td></tr>
 <tr><td>Paid on verbal approval — approval to record</td><td><code>approval_to_record</code></td><td>Requester + approver</td></tr>
 <tr><td>Approved — Accounts review needed</td><td><code>accounts_review_needed</code></td><td>Accounts Managers</td></tr>
@@ -190,6 +190,9 @@
 <tr><td>Installment paid</td><td><code>payment_installment_paid</code></td><td>Requester</td></tr>
 <tr><td>Balance back for Accounts review</td><td><code>accounts_review_balance</code></td><td>Accounts Managers</td></tr>
 <tr><td>Payment reversed — told to Accounts</td><td><code>payment_reversed_accounts</code></td><td>Payer + accountant who held it</td></tr>
+<tr><td>Comment added</td><td><code>request_comment</code></td><td>Requester + approver + assigned accountant (never the comment's author)</td></tr>
+<tr><td>Moved to a different approver — previous approver told</td><td><code>approval_moved_away</code></td><td>The approver it left</td></tr>
+<tr><td>Sent to a different approver — requester told</td><td><code>approval_reassigned_requester</code></td><td>Requester</td></tr>
 </tbody></table></div>
 <h2 id="editing-one-rule">Editing one rule</h2>
 <figure class="shot">

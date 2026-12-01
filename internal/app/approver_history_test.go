@@ -296,11 +296,11 @@ func TestIllegalTransitionRefusalsReadAsSentences(t *testing.T) {
 	}
 	s.login("rita@example.test", "RitaPass12345")
 	body := refusal(fmt.Sprintf("/requests/%d/withdraw", approvedID), url.Values{})
-	if !strings.Contains(body, "an approved request cannot be withdrawn") {
+	if !strings.Contains(strings.ToLower(body), "an approved request cannot be withdrawn") {
 		t.Errorf("withdraw refusal: %s", between(t, body, "<main", "</main>"))
 	}
 	body = refusal(fmt.Sprintf("/requests/%d/cancel-request", partialID), url.Values{"reason": {"x"}})
-	if !strings.Contains(body, "a completed (partly paid) request cannot be sent for cancellation") {
+	if !strings.Contains(strings.ToLower(body), "a completed (partly paid) request cannot be sent for cancellation") {
 		t.Errorf("cancel-request refusal: %s", between(t, body, "<main", "</main>"))
 	}
 }

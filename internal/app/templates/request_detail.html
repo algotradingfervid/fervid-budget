@@ -391,8 +391,11 @@
     <a class="btn outline" href="/requests/{{.Request2.ID}}/edit">Edit request</a>
   {{end}}
   {{template "mark_urgent_button" .}}
-  {{if and $mine (eq .Request2.Status "pending") (.Perms.Can "request" "withdraw")}}
-    <form method="post" action="/requests/{{.Request2.ID}}/withdraw"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn outline" type="submit">Withdraw</button></form>
+  {{if and $mine (or (eq .Request2.Status "pending") (eq .Request2.Status "returned")) (.Perms.Can "request" "withdraw")}}
+    <button class="btn outline" type="button" data-open="withdraw-sheet" popovertarget="withdraw-sheet">Withdraw</button>
+  {{end}}
+  {{if .MayRejectReturned}}
+    <button class="btn danger outline" type="button" data-open="reject-returned-sheet" popovertarget="reject-returned-sheet">Reject</button>
   {{end}}
   {{if .MayAskCancellation}}
     <a class="btn outline" href="/requests/{{.Request2.ID}}/cancel">Request cancellation</a>
@@ -562,7 +565,56 @@
 
 {{template "mark_urgent_sheet" .}}
 {{if and $mineToDecide (eq .Request2.Status "pending")}}{{template "request_sheets" .}}{{end}}
+{{if and $mine (or (eq .Request2.Status "pending") (eq .Request2.Status "returned")) (.Perms.Can "request" "withdraw")}}{{template "withdraw_sheet" .}}{{end}}
+{{if .MayRejectReturned}}{{template "reject_returned_sheet" .}}{{end}}
 {{template "bottom" .}}
+{{end}}
+
+{{/* Withdrawing is final, so it is confirmed first (V-req-24). A returned
+     request may be withdrawn too, when it is no longer needed (decision 10). */}}
+{{define "withdraw_sheet"}}
+<div class="overlay" id="withdraw-sheet" popover>
+  <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/withdraw">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="sh-head">
+      <div>
+        <h2>Withdraw {{.Request2.Number}}?</h2>
+        <p class="sh-sub">{{money .Request2.Amount}} · {{.Request2.ShortTitle}}</p>
+      </div>
+      {{template "sheet_close" (dict "ID" "withdraw-sheet")}}
+    </div>
+    <div class="sh-body stack-12">
+      <div class="banner bad" style="margin:0">
+        <span class="b-ico" aria-hidden="true">!</span>
+        <div><b>This cannot be undone</b><p>The request is closed and {{.Request2.ManagerName}} is told it needs nothing more. If you still need the money, raise a new request.</p></div>
+      </div>
+    </div>
+    {{template "sheet_foot" (dict "ID" "withdraw-sheet" "Back" "Keep it" "Tone" "danger" "Submit" "Withdraw request")}}
+  </form>
+</div>
+{{end}}
+
+{{/* A returned request its requester will not correct is closed by its
+     approver or an administrator, with a reason (decision 10). */}}
+{{define "reject_returned_sheet"}}
+<div class="overlay" id="reject-returned-sheet" {{template "decision_sheet_open" (dict "Page" . "ID" "reject-returned-sheet")}}>
+  <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/reject">
+    <input type="hidden" name="revision" value="{{.RequestRevision}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="sh-head">
+      <div>
+        <h2>Reject this returned request?</h2>
+        <p class="sh-sub">It is waiting on {{.Request2.RequesterName}}{{if .Request2.RequesterInactive}} (inactive){{end}} to correct it. Rejection closes it for good; {{.Request2.RequesterName}} would have to raise a new request.</p>
+      </div>
+      {{template "sheet_close" (dict "ID" "reject-returned-sheet")}}
+    </div>
+    <div class="sh-body stack-12">
+      <div class="field"><label for="rjr-reason">Reason for rejection <span class="req" aria-hidden="true">*</span></label><textarea id="rjr-reason" name="reason" required maxlength="2000">{{if eq .DecisionSheet "reject-returned-sheet"}}{{.DecisionText}}{{end}}</textarea>
+        {{template "decision_sheet_error" (dict "Page" . "ID" "reject-returned-sheet")}}</div>
+    </div>
+    {{template "sheet_foot" (dict "ID" "reject-returned-sheet" "Back" "Cancel" "Tone" "danger" "Submit" "Reject permanently")}}
+  </form>
+</div>
 {{end}}
 
 {{/* The returned-request screen. Returned is not rejected: the request keeps its
@@ -579,6 +631,8 @@
 {{template "top" .}}
 {{template "request_error_summary" .}}
 {{template "request_head" .}}
+{{$approverGone := not (approverAvailable .Request2.ManagerID .Approvers)}}
+{{$approverChoice := ne (index .Settings "allow_approver_choice") "0"}}
 
 <div class="banner warn">
   <span class="b-ico" aria-hidden="true">↩</span>
@@ -601,7 +655,12 @@
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="type" value="{{.FormType}}">
   <input type="hidden" name="treatment" value="{{.Request2.Treatment}}">
-  <input type="hidden" name="manager_id" value="{{.Request2.ManagerID}}">
+  {{/* An approver who can no longer approve (deactivated, or lost the
+       grant) is not offered again (V-req-18): with approver choice on, the
+       requester picks another below; with it off, it goes to their default
+       approver. */}}
+  {{if not $approverGone}}<input type="hidden" name="manager_id" value="{{.Request2.ManagerID}}">
+  {{else if not $approverChoice}}<input type="hidden" name="manager_id" value="{{.User.DefaultApproverID}}">{{end}}
   <input type="hidden" name="project_id" value="{{deref .Request2.ProjectID}}">
   <input type="hidden" name="head_id" value="{{deref .Request2.HeadID}}">
   <input type="hidden" name="needed_by" value="{{.Request2.NeededBy}}">
@@ -623,6 +682,19 @@
   <input type="hidden" name="vendor_payee" value="{{.Request2.VendorPayee}}">
   {{end}}
 
+  {{if $approverGone}}
+  <div class="banner warn" id="approver-gone">
+    <span class="b-ico" aria-hidden="true">!</span>
+    <div>
+      <b>{{.Request2.ManagerName}} can no longer approve requests.</b>
+      {{if $approverChoice}}<p>Choose who should approve it when you resubmit.</p>
+      <div class="field"><label for="rt-approver">Approver <span class="req" aria-hidden="true">*</span></label>
+        <select id="rt-approver" name="manager_id" required><option value="">Choose an approver</option>{{range .Approvers}}<option value="{{.ID}}"{{if eq $.User.DefaultApproverID .ID}} selected{{end}}>{{.Name}}{{if eq $.User.DefaultApproverID .ID}} (your default){{end}}</option>{{end}}</select></div>
+      {{else if approverAvailable .User.DefaultApproverID .Approvers}}<p>Resubmitting sends it to your default approver, {{range .Approvers}}{{if eq $.User.DefaultApproverID .ID}}{{.Name}}{{end}}{{end}}.</p>
+      {{else}}<p>Ask an administrator to set an active default approver on your user record, or to reassign this request, before you resubmit.</p>{{end}}
+    </div>
+  </div>
+  {{end}}
   <fieldset>
     <legend>Correct and resubmit</legend>
     <div class="form-grid">
@@ -677,8 +749,9 @@
 {{template "duplicate_override" .}}
 
   <div class="action-bar">
-    <span class="ab-note d-only">Saving keeps it with you; resubmitting sends it back to {{.Request2.ManagerName}}.</span>
+    <span class="ab-note d-only">Saving keeps it with you; {{if $approverGone}}resubmitting sends it to the approver chosen above{{else}}resubmitting sends it back to {{.Request2.ManagerName}}{{end}}.</span>
     <span class="row-end"></span>
+    {{if .Perms.Can "request" "withdraw"}}<button class="btn outline" type="button" data-open="withdraw-sheet" popovertarget="withdraw-sheet">Withdraw</button>{{end}}
     {{/* This screen replaces request_detail for a returned request, including its
          Edit request button. The inline fields cover the common correction; this
          link reaches the full edit form for everything else. */}}
@@ -695,6 +768,7 @@
   </div>
 </form>
 
+{{if .Perms.Can "request" "withdraw"}}{{template "withdraw_sheet" .}}{{end}}
 {{template "request_thread" .}}
 {{template "bottom" .}}
 {{end}}
@@ -717,8 +791,7 @@
   <span class="b-ico" aria-hidden="true">⏸</span>
   <div>
     <b>Payment freezes the moment you ask</b>
-    <p>Accounts cannot reserve or pay this request while a cancellation is pending. If Accounts
-      has already reserved a request, ask them to release it before requesting cancellation.</p>
+    <p>Accounts cannot reserve or pay this request while a cancellation is pending.{{if eq .Request2.Status "processing"}} {{with .Request2.ProcessingByName}}{{.}}{{else}}The accountant{{end}} has already started paying it and is told at once, so a transfer not yet made can be stopped.{{end}}</p>
   </div>
 </div>
 
@@ -735,7 +808,7 @@
     <div class="form-grid">
       <div class="field span-12">
         <label for="reason">Reason <span class="req" aria-hidden="true">*</span></label>
-        <textarea id="reason" name="reason" required placeholder="Say what changed. {{.Request2.ManagerName}} sees exactly this." maxlength="2000"></textarea>
+        <textarea id="reason" name="reason" required placeholder="Say what changed. {{.Request2.ManagerName}} sees exactly this." maxlength="2000">{{.DecisionText}}</textarea>
       </div>
       <div class="field span-12">
         <span class="flabel">What happens next</span>
@@ -743,7 +816,7 @@
           <li>{{.Request2.ManagerName}} is notified and the request shows <b>Cancellation requested</b>.</li>
           <li>If they accept, the request is cancelled and closed. Nothing can be paid against it.</li>
           {{/* A decline returns it to the status it is asked from (pre_cancel_status). */}}
-          <li>If they decline, it returns to {{if eq .Request2.Status "accounts_review"}}<b>Accounts review</b> and the Accounts Manager can proceed{{else}}<b>Approved — awaiting payment</b> and Accounts can proceed{{end}}.</li>
+          <li>If they decline, it returns to {{if eq .Request2.Status "accounts_review"}}<b>Accounts review</b> and the Accounts Manager can proceed{{else if eq .Request2.Status "processing"}}{{with .Request2.ProcessingByName}}{{.}}{{else}}the accountant holding it{{end}}, who can go on paying it{{else}}<b>Approved — awaiting payment</b> and Accounts can proceed{{end}}.</li>
         </ul>
       </div>
     </div>

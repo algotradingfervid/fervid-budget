@@ -84,3 +84,36 @@ func (a *App) fireVendorBankChanged(r *http.Request, id int64) {
 			"request_id", requestID(r), "event", notify.EventVendorBankChanged, "vendor_id", id, "error", err)
 	}
 }
+
+// fireApproverChanged tells the people a change of approver concerns, after
+// the request in reqID moved from approver previousID to its current one. The
+// new approver gets approval_reassigned; the approver it left gets
+// approval_moved_away (V-req-17), addressed by handing notify the request with
+// them as its approver; the requester gets their own wording of the change
+// (V-adm-21). except, the person who made the change, is told nothing.
+func (a *App) fireApproverChanged(r *http.Request, reqID, previousID, except int64) {
+	if a.notify == nil || reqID == 0 {
+		return
+	}
+	a.fireExcept(r, notify.EventApproverReassigned, reqID, except)
+	a.fireExcept(r, notify.EventApprovalReassignedRequester, reqID, except)
+	if previousID == 0 || previousID == except {
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	req, err := a.st.Request(ctx, reqID)
+	if err != nil || req.ManagerID == previousID {
+		return
+	}
+	prev, err := a.st.UserByID(ctx, previousID)
+	if err != nil {
+		a.log.WarnContext(ctx, "notification skipped: previous approver unreadable",
+			"request_id", requestID(r), "payment_request", req.Number, "error", err)
+		return
+	}
+	req.ManagerID, req.ManagerName = prev.ID, prev.Name
+	if err := a.notify.NotifyExcept(ctx, notify.EventApprovalMovedAway, req, except); err != nil {
+		a.log.WarnContext(ctx, "notification not delivered",
+			"request_id", requestID(r), "event", notify.EventApprovalMovedAway, "payment_request", req.Number, "error", err)
+	}
+}

@@ -90,7 +90,7 @@ func validateRequestInput(in RequestInput, rules map[string]recoverableRule) err
 		return fmt.Errorf("%w: unknown request type", ErrValidation)
 	}
 	for _, d := range []struct{ label, value string }{
-		{"required-by date", in.NeededBy},
+		{"needed-by date", in.NeededBy},
 		{"expected return date", in.ExpectedReturnDate},
 		{"invoice date", in.InvoiceDate},
 		{"expense date", in.ExpenseDate},
@@ -243,7 +243,7 @@ func validateRequestDates(in RequestInput, now time.Time, allowPassedRequiredBy 
 	}
 	passed := in.NeededBy < today && !allowPassedRequiredBy && in.Type != "statutory"
 	if in.NeededBy != "" && (passed || in.NeededBy > now.AddDate(5, 0, 0).Format("2006-01-02")) {
-		return DateRangeError{Field: "needed_by", Msg: "the required-by date must be between today and five years from today"}
+		return DateRangeError{Field: "needed_by", Msg: "the needed-by date must be between today and five years from today"}
 	}
 	fiveYears := now.AddDate(5, 0, 0).Format("2006-01-02")
 	if in.ExpectedReturnDate != "" && ((in.ExpectedReturnDate < today && !allowPassedRequiredBy) || in.ExpectedReturnDate > fiveYears) {

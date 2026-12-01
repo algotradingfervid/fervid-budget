@@ -58,10 +58,20 @@
     return Math.floor(amount / 100) + '.' + String(amount % 100).padStart(2, '0');
   };
 
-  /* Typed text -> integer paise, or null if it is not a plain amount with up
-     to two decimals within MAX. BigInt keeps large values exact. */
+  /* Typed text -> integer paise, or null if it is not an amount the server's
+     money.ParsePaise would read, within MAX: digits with up to two decimals,
+     optionally after "₹" and with digit-group commas (25,00,000 or
+     2,500,000). Scientific notation and "+" are refused, as on the Budgets
+     screen (V-bud-16). BigInt keeps large values exact. */
+  const groupedWhole = /^(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})$/;
   const readAmount = text => {
-    const value = String(text).trim();
+    let value = String(text).trim().replace(/^₹\s*/, '');
+    const comma = value.indexOf(',');
+    if (comma !== -1) {
+      const whole = value.split('.')[0];
+      if (!groupedWhole.test(whole)) return null;
+      value = value.replace(/,/g, '');
+    }
     if (!/^\d+(?:\.\d{1,2})?$/.test(value) || value.length > 20) return null;
     const [whole, fraction = ''] = value.split('.');
     const paise = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
@@ -558,7 +568,7 @@
           if (readAmount(line.text) === null) {
             const input = $('amount-' + line.key);
             input.setAttribute('aria-invalid', 'true');
-            error('Enter an amount of ₹0 or more, with up to two decimal places. Do not use commas or currency symbols.', input);
+            error('Enter the amount in rupees, ₹0 or more, for example 2,45,750.50 or 245750.50.', input);
             return false;
           }
         }

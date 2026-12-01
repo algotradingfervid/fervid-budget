@@ -560,12 +560,15 @@ type Request struct {
 	RequesterInactive bool
 	ManagerID         int64
 	ManagerName       string
-	ApprovedAmount    *int64
-	ApprovedBy        *int64
-	ApprovedByName    string
-	ApprovedAt        *time.Time
-	PastApprovers     []int64 `json:"-"` // everyone who approved it at any point, from its history (RaisedOrApprovedBy)
-	WrittenOffBy      string  `json:"-"` // who wrote off a completed_partial balance, from its history; only Request fills it, so revisions and audit snapshots leave it out
+	// ManagerInactive is true once the approver's account is deactivated, so
+	// the requester's pages say who it waits on is inactive (V-req-22).
+	ManagerInactive bool
+	ApprovedAmount  *int64
+	ApprovedBy      *int64
+	ApprovedByName  string
+	ApprovedAt      *time.Time
+	PastApprovers   []int64 `json:"-"` // everyone who approved it at any point, from its history (RaisedOrApprovedBy)
+	WrittenOffBy    string  `json:"-"` // who wrote off a completed_partial balance, from its history; only Request fills it, so revisions and audit snapshots leave it out
 	// WrittenOffHow is how that balance was written off: "accept_partial"
 	// (the approver accepted a shortfall) or "close_balance" (closed with the
 	// balance unpaid). Filled with WrittenOffBy.
@@ -752,6 +755,9 @@ type RequestInput struct {
 	// DuplicateReason explains why the requester went ahead although a similar
 	// request exists.
 	DuplicateReason string
+	// RepeatConfirmed says the requester means a second request although
+	// they raised the same one a few minutes ago (RecentRepeatError).
+	RepeatConfirmed bool
 	// RequesterID is filled by the store from the actor, never from the form,
 	// so validateRequestInput can reject a requester approving their own request.
 	RequesterID int64

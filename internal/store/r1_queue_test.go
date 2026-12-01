@@ -122,7 +122,7 @@ func TestR1QueueAccountsQueueBadgeEqualsTheQueue(t *testing.T) {
 				}
 				queued += len(set.Available) + len(set.Unavailable)
 			}
-			badge, err := s.AccountsQueueBadge(t.Context(), viewer.ID, c.scope)
+			badge, err := s.AccountsQueueBadge(t.Context(), viewer.ID, c.scope, false)
 			if err != nil {
 				t.Fatal(err)
 			}

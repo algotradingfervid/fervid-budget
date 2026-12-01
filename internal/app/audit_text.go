@@ -371,7 +371,7 @@ var auditEntityFields = map[string][]auditField{
 		// Joined from other records or derived when the snapshot was taken, so
 		// a change there is not a change to the request.
 		{"RecoverableCategoryID", "", "skip", ""}, {"VendorGSTIN", "", "skip", ""}, {"VendorInactive", "", "skip", ""},
-		{"RequesterInactive", "", "skip", ""}, {"ReminderLastSent", "", "skip", ""}, {"SubmittedAt", "Submitted at", "time", ""},
+		{"RequesterInactive", "", "skip", ""}, {"ManagerInactive", "", "skip", ""}, {"ReminderLastSent", "", "skip", ""}, {"SubmittedAt", "Submitted at", "time", ""},
 	},
 	"payment": {
 		{"ProjectID", "Project", "project", "Project"}, {"HeadID", "Head", "head", "Head"},

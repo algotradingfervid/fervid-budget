@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"fervidbudget/internal/auth"
-	"fervidbudget/internal/notify"
 	"fervidbudget/internal/store"
 )
 
@@ -48,6 +47,13 @@ func (a *App) requestReassignApprover(w http.ResponseWriter, r *http.Request) {
 		a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
 		return
 	}
+	// A request that has moved on is refused for what happened to it, not
+	// for who the reader is (V-req-25).
+	if !store.ReassignableRequest(req) && a.auth.Can(u, "approval", "reassign") &&
+		(req.ManagerID == u.ID || a.auth.Can(u, "user", "edit")) {
+		a.renderMovedOn(w, r, req, "a request that is "+strings.ToLower(requestStatusText(req.Status))+" cannot be reassigned")
+		return
+	}
 	if !a.mayReassignApprover(u, req) {
 		a.respondError(w, r, http.StatusForbidden,
 			"Only the approver this request was sent to, or an administrator, can reassign it.", nil)
@@ -72,8 +78,9 @@ func (a *App) requestReassignApprover(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	// Notify after the write, so the message goes to the new approver.
-	a.fire(r, notify.EventApproverReassigned, req.ID)
+	// Notify after the write, so the message goes to the new approver; the
+	// requester and the approver it left are told too, never the reader.
+	a.fireApproverChanged(r, req.ID, req.ManagerID, u.ID)
 	if !a.auth.Can(u, "approval", "approve") {
 		http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
 		return

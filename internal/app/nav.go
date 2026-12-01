@@ -213,7 +213,7 @@ func (a *App) workQueueBadges(r *http.Request, user store.User, perms store.Perm
 		}
 	}
 	if can(perms, "payment", "process") {
-		n, err := a.st.AccountsQueueBadge(r.Context(), user.ID, perms.Scope("request"))
+		n, err := a.st.AccountsQueueBadge(r.Context(), user.ID, perms.Scope("request"), store.MayPayVerbal(perms, a.reviewEnabled(r)))
 		if err != nil {
 			a.log.WarnContext(r.Context(), "accounts queue badge unavailable",
 				"request_id", requestID(r), "error", err)

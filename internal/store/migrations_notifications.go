@@ -164,7 +164,8 @@ var reassignmentNotificationSettings = []NotificationSetting{
 	{Event: "approval_reassigned", Label: "Sent to a different approver", Audience: "The new approver", IncludeManager: true,
 		SubjectTemplate: "{{number}} was reassigned to you as its approver",
 		BodyTemplate:    "{{number}} ({{amount}} to {{payee}}) was reassigned to you. You are its approver now: whatever it is waiting on from its approver — the approval itself, a cancellation request or a partial-settlement review — is yours to decide, and if it was returned for correction it comes to you once it is resubmitted.\n\nRequested by: {{requester}}\nProject: {{project}} / {{head}}\nNeeded by: {{needed_by}}\n\nOpen it: {{link}}"},
-	{Event: "request_cancelled", Label: "Cancelled by the approver", Audience: "Requester", IncludeRequester: true,
+	// v62 adds the Accounts group (V-req-10) on databases v11 already seeded.
+	{Event: "request_cancelled", Label: "Cancelled by the approver", Audience: "Requester + Accounts group", IncludeRequester: true, IncludeAccounts: true,
 		SubjectTemplate: "{{number}} was cancelled by {{approver}}",
 		BodyTemplate:    "{{approver}} cancelled {{number}} ({{amount}} to {{payee}}). Nothing will be paid against it, and it needs nothing further from you.\n\nOpen it: {{link}}"},
 }

@@ -38,10 +38,20 @@ func TestParsePaise(t *testing.T) {
 		{name: "refuses amount above the maximum (next paisa, float-unsafe)", input: "90071992547409.93", wantErr: true},
 		{name: "leading decimal point", input: ".5", want: 50},
 		{name: "trailing decimal point", input: "1.", want: 100},
-		{name: "exact decimal exponent", input: "1e1", want: 1000},
-		{name: "exponent one paisa", input: "1e-2", want: 1},
-		{name: "exponent decimal shift", input: "1.001e3", want: 100100},
+		// V-req-06: scientific notation and a leading "+" are refused; "2e5"
+		// is one slip from "205".
+		{name: "reject scientific notation 2e5", input: "2e5", wantErr: true},
+		{name: "reject exponent 1e1", input: "1e1", wantErr: true},
+		{name: "reject exponent one paisa", input: "1e-2", wantErr: true},
+		{name: "reject exponent decimal shift", input: "1.001e3", wantErr: true},
+		{name: "reject capital exponent", input: "1E6", wantErr: true},
 		{name: "reject subpaise exponent", input: "1e-3", wantErr: true},
+		{name: "reject leading plus", input: "+500", wantErr: true},
+		{name: "reject plus with grouping", input: "+25,00,000", wantErr: true},
+		{name: "international grouping", input: "2,500,000", want: 250000000},
+		{name: "indian grouping with paise", input: "25,00,000.5", want: 250000050},
+		{name: "bad grouping", input: "2,0,0,0", wantErr: true},
+		{name: "grouped amount with three decimals", input: "25,00,000.555", wantErr: true},
 		{name: "reject three decimal places (1.001)", input: "1.001", wantErr: true},
 		{name: "reject three decimal places (2.999)", input: "2.999", wantErr: true},
 		{name: "reject unicode minus", input: "−88.90", wantErr: true},
@@ -196,4 +206,19 @@ func FuzzFormatParsePositiveRoundTrip(f *testing.F) {
 			t.Fatalf("round trip = %d, want %d", got, paise)
 		}
 	})
+}
+
+// V-bud-16: a grouped amount with too many decimals is refused for its
+// decimals, the real problem, not for its grouping.
+func TestParsePaiseNamesTheRealProblem(t *testing.T) {
+	for input, want := range map[string]string{
+		"25,00,000.555": "amount must have at most two decimal places",
+		"2,0,0,0":       "invalid digit grouping",
+		"2e5":           "invalid amount",
+		"+500":          "invalid amount",
+	} {
+		if _, err := ParsePaise(input); err == nil || err.Error() != want {
+			t.Errorf("ParsePaise(%q) error = %v, want %q", input, err, want)
+		}
+	}
 }

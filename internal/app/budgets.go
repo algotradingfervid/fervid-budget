@@ -218,7 +218,7 @@ func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 		inputs[headID] = raw
 		amt, amountErr := parseBudgetPaise(raw)
 		if amountErr != nil {
-			fieldErrors[headID] = amountErr.Error()
+			fieldErrors[headID] = budgetAmountRefusal(amountErr)
 			continue
 		}
 		if amt != stored[headID] {
@@ -302,6 +302,24 @@ func parseBudgetPaise(raw string) (int64, error) {
 		return 0, errors.New(sentence("Enter the budget in rupees, such as 250000 or 2,50,000.50 (" + err.Error() + ")"))
 	}
 	return amt, nil
+}
+
+// budgetAmountRefusal words money.ParsePaise's refusal of a Budgets box as a
+// sentence that gives the real reason (V-bud-16). A budget may be 0, so a
+// minus sign is "can't be negative", not "must be positive".
+func budgetAmountRefusal(err error) string {
+	switch {
+	case errors.Is(err, money.ErrAmountNegative):
+		return "A budget can't be negative. Type 0 for no budget."
+	case errors.Is(err, money.ErrAmountPrecision):
+		return "Use no more than two decimal places; the amount has not been rounded."
+	case errors.Is(err, money.ErrAmountTooLarge):
+		return "A budget can be at most " + money.FormatPaise(money.MaxAmount) + "."
+	case errors.Is(err, money.ErrAmountGrouping):
+		return "Check the commas. Write the amount like 25,00,000 or 2500000."
+	default:
+		return "Enter the budget in rupees using digits, for example 25,00,000 or 2500000.50."
+	}
 }
 
 // reRenderStatus is the status for a screen shown again with an error: the

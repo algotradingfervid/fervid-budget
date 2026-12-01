@@ -34,6 +34,9 @@ func TestAccountsReviewBadgeFollowsRequestScope(t *testing.T) {
 	plant("pending", other.ID, other.ID, true)           // a verbal approval, neither
 	plant("approved", viewer.ID, other.ID, false)        // not waiting for review
 
+	// With Accounts review on, the verbal approval is the Accounts Manager's
+	// (V-req-11).
+	setSetting(t, s, SettingAccountsReview, "1")
 	all, err := s.AccountsReviewList(t.Context(), AccountsReviewOptions{Scope: ScopeAll})
 	if err != nil {
 		t.Fatal(err)

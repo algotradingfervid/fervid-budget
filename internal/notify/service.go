@@ -227,7 +227,7 @@ func (s *Service) deliver(ctx context.Context, event string, req store.Request, 
 //   - accounts_review_needed and reminder_accounts_review, and request_urgent
 //     on a request in Accounts review: the Accounts Managers, the people who
 //     can review (accounts_review:approve);
-//   - request_assigned: nobody, so the assignee (the holder, routesToHolder)
+//   - request_assigned and request_comment: nobody, so the holder (routesToHolder)
 //     is the only Accounts recipient and an unassigned request never falls
 //     back to the whole group;
 //   - request_urgent on a request an Accounts Manager has just taken on its
@@ -244,7 +244,7 @@ func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.Not
 	case event == EventAccountsReviewNeeded, event == EventReminderAccountsReview, event == EventAccountsReviewBalance,
 		event == EventRequestUrgent && req.Status == "accounts_review":
 		return s.st.UsersWithPermission(ctx, "accounts_review", "approve")
-	case event == EventRequestAssigned, event == EventPaymentReversedAccounts,
+	case event == EventRequestAssigned, event == EventPaymentReversedAccounts, event == EventRequestComment,
 		event == EventRequestUrgent && req.Status == "processing" && req.AssignedBy != nil:
 		return nil, nil
 	case event == EventRequestVerbalApproval, event == EventVerbalWithdrawn:
@@ -569,9 +569,13 @@ func routesToHolder(event string) bool {
 	//
 	// payment_reversed_accounts is sent once to each person it is for, the
 	// payer and the holder the reversal ended, each named as the holder.
+	//
+	// request_comment tells the accountant holding the request, and nobody
+	// else in Accounts (decision 13); accountsUsers leaves its group empty.
 	case EventCancellationRequested, EventReminderStaleReservation,
 		EventReservationReassigned, EventRequestAssigned, EventPaymentPartialAccepted, EventPaymentPartialConcern,
-		EventCancellationAccepted, EventCancellationDeclined, EventPaymentReversedAccounts:
+		EventCancellationAccepted, EventCancellationDeclined, EventPaymentReversedAccounts,
+		EventRequestComment:
 		return true
 	}
 	return false
