@@ -29,7 +29,7 @@ const checklist = () =>
       { tag: '✓', title: 'Projects and expense heads', text: 'Where every rupee is booked.' },
       { tag: '✓', title: 'Budgets', text: 'Set for this month and the next.' },
       { tag: '✓', title: 'Vendors', text: 'Added, with their bank details checked.' },
-      { tag: '✓', title: 'Recoverables and notifications', text: 'Deposits tracked; email settings saved.' },
+      { tag: '✓', title: 'Recoverables and notifications', text: 'Deposits tracked; email off for now, notices in the app.' },
       { tag: '✓', title: 'One request, end to end', text: 'Raised, approved, paid, and in the variance grid.' },
       { tag: '✓', title: 'Backups', text: 'Taken every night, with a copy kept elsewhere.' }
     ]
@@ -103,15 +103,12 @@ defineTutorial({
           await t.type(t.page.locator('#short-title'), firstRequest.shortTitle);
           await t.unring();
         }),
-        say(`Then where it is charged: ${firstRequest.project}, ${firstRequest.head}.`),
+        say(`Then where it is charged: ${firstRequest.project}, ${firstRequest.head}, and the amount.`),
         act(async (t) => {
           await t.select(t.page.locator('#project'), firstRequest.project);
           // Choosing a project narrows the heads to that project's own (a server swap).
           await expect(t.page.locator('#head option').filter({ hasNotText: `${firstRequest.project} /` })).toHaveCount(1);
           await t.select(t.page.locator('#head'), headLabel);
-        }),
-        say('Then the amount.'),
-        act(async (t) => {
           await t.type(t.page.locator('#amount'), String(firstRequest.amount));
           await expect(t.page.getByText('One lakh eighty five thousand rupees only')).toBeVisible();
           await t.ring(t.page.getByText('One lakh eighty five thousand rupees only'));
@@ -159,10 +156,7 @@ defineTutorial({
           await t.moveTo(t.page.locator('.req-head .rh-no'));
           await t.ring(t.page.locator('.req-head'));
         }),
-        say(
-          'It gets its number at once, in the shape you set in the company rules.',
-          'And Anita is told it is waiting for her.'
-        ),
+        say('It gets its number at once, in the shape you set in the company rules.'),
         act((t) => t.unring())
       ]
     },
@@ -262,11 +256,18 @@ defineTutorial({
           await expect(sheet).toBeVisible();
           await expect(sheet.locator('input[name="settlement"][value="settled"]')).toBeChecked();
           await t.pause(0.4);
-          await t.ring(sheet.locator('label', { hasText: 'Fully settled' }));
+          const payingTo = sheet.locator('[data-paying-to]');
+          await expect(payingTo).toContainText('••••5678');
+          await t.moveTo(payingTo);
+          await t.ring(payingTo);
+        }),
+        say('The sheet shows where the money goes: the vendor’s bank account, with only the last four digits.'),
+        act(async (t) => {
+          await t.ring(t.page.locator('.overlay .sheet label', { hasText: 'Fully settled' }));
         }),
         say(
-          'The payment matches the approved amount, so it is fully settled.',
-          'A saved payment cannot be changed, so she checks, then confirms.'
+          'The amount matches, so it is fully settled.',
+          'Once saved, it cannot be edited, so she checks, then confirms.'
         ),
         act(async (t) => {
           await t.unring();
@@ -283,9 +284,21 @@ defineTutorial({
       title: `Now signed in as ${admin.name}, the administrator`,
       before: async (t) => {
         await signIn(t.page, admin.email, admin.password);
-        await t.goto('/grid');
+        await t.goto('/');
       },
       steps: [
+        act(async (t) => {
+          const events = t.page.locator('section.area', { hasText: 'Budget events' });
+          await expect(events).toBeVisible();
+          await t.moveTo(events.locator('.a-list a').first());
+          await t.ring(events);
+        }),
+        say('Her home screen has a Budget events box: months to lock, heads over budget, and recent locks.'),
+        act(async (t) => {
+          await t.unring();
+          await t.click(t.page.locator('main a.metric[href="/grid"]'));
+          await expect(t.page).toHaveURL(/\/grid$/);
+        }),
         say('The Variance grid compares each head’s budget with what was paid this month.'),
         act(async (t) => {
           const row = t.page.locator('tr.head', { has: t.page.locator('.hname', { hasText: firstRequest.head }) });
@@ -317,11 +330,12 @@ defineTutorial({
           await t.select(t.page.getByLabel('Entity'), 'Payment Request');
           await t.click(t.page.getByRole('button', { name: 'Filter' }));
           await expect(t.page.locator('main tbody tr')).toHaveCount(4);
+          // Each row now lists what changed, so the rows are tall: bring Vikram's (the oldest, last) into view.
+          await t.scrollTo(t.page.locator('main tbody tr').last(), 'end');
           await t.ring(t.page.locator('main tbody tr td[data-label="Action"]'), 4);
         }),
         say('Vikram submitted it. Anita approved it. Meera reserved it, and settled it.'),
-        act((t) => t.unring()),
-        say('If anyone asks who approved a payment, this is where you look.')
+        act((t) => t.unring())
       ]
     },
     {
@@ -350,10 +364,7 @@ defineTutorial({
           await t.moveTo(t.page.locator('tbody tr td').first());
           await t.ring(t.page.locator('tbody tr').first());
         }),
-        say(
-          'If the computer fails, or something is deleted by mistake, a backup gets your records back.',
-          'Ask whoever installed the app to keep a copy elsewhere too, and to test a restore now and then.'
-        )
+        say('Ask whoever installed the app to keep a copy elsewhere too, and to test a restore now and then.')
       ]
     },
     {
