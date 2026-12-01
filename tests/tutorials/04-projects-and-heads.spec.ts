@@ -260,6 +260,7 @@ defineTutorial({
         }),
         say(
           'The head is now inactive. Nobody can choose it for a new request, but its history stays in the reports.',
+          'It saved straight away, because nothing uses it yet. Once a head has requests or future budgets, DOSA first lists them and asks you to confirm.',
           'Sunrise still needs it for now, so tick Active again, and select Save.'
         ),
         act(async (t) => {
