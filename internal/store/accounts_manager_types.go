@@ -111,6 +111,8 @@ type StatutoryCategory struct {
 	Code, Name, PeriodKind, BudgetScope, DefaultAuthority string
 	Active                                                bool
 	SortOrder                                             int
+	// Revision is the row's revision on the Configuration screen (R4-3).
+	Revision string
 }
 
 // CountsInBudget reports whether a payment in this category is charged to
@@ -239,6 +241,7 @@ func scanStatutoryCategory(sc rowScanner) (StatutoryCategory, error) {
 	var active int
 	err := sc.Scan(&c.ID, &c.Code, &c.Name, &c.PeriodKind, &c.BudgetScope, &c.DefaultAuthority, &active, &c.SortOrder)
 	c.Active = active == 1
+	c.Revision = statutoryCategoryRevision(c)
 	return c, err
 }
 

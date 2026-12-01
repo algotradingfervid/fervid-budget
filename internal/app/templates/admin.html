@@ -19,6 +19,7 @@
 
 <form method="post" action="/configuration">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="revision" value="{{.FormRevision}}"><input type="hidden" name="seen" value="{{.FormSeen}}">
   {{range configSections}}
   <fieldset>
     <legend>{{.Title}}</legend>
@@ -104,6 +105,7 @@
         <form id="rc-{{.ID}}" method="post" action="/configuration/recoverable-categories">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="id" value="{{.ID}}">
+          <input type="hidden" name="revision" value="{{if $draft}}{{$.CategoryDraft.Revision}}{{else}}{{.Revision}}{{end}}"><input type="hidden" name="seen" value="{{$.FormSeen}}">
           {{if $draft}}
           <input type="hidden" name="sort_order" value="{{$.CategoryDraft.SortOrder}}">
           <label class="checkline"><input type="checkbox" name="active" {{check $.CategoryDraft.Active}} data-auto-submit> <span class="sr-only">Active</span></label>
@@ -336,6 +338,7 @@
   {{$ro := not .MailAdmin}}
   <form method="post" action="/admin/notifications/smtp">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="revision" value="{{.FormRevision}}"><input type="hidden" name="seen" value="{{.FormSeen}}">
     {{if $ro}}<p class="hint" style="margin:0 0 10px">Only the Admin can change the email delivery settings: the SMTP server, sender, base URL and management copy list.</p>{{end}}
     <div class="form-grid">
       <div class="field span-6"><label for="smtp_host">SMTP host</label><input id="smtp_host" name="smtp_host" value="{{.MailCfg.SMTPHost}}" placeholder="smtp.example.com"{{if $ro}} readonly{{end}}></div>
@@ -388,6 +391,7 @@
 <div class="overlay" id="ev-{{.Event}}" {{if $refused}}data-open-on-load{{else}}popover{{end}}>
   <form class="sheet" method="post" action="/admin/notifications/events/{{.Event}}">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="revision" value="{{$d.Revision}}"><input type="hidden" name="seen" value="{{$.FormSeen}}">
     <div class="sh-head">
       <div><b>{{.Label}}</b><span class="sh-sub">{{notifAudience .}}</span></div>
       {{template "sheet_close" (dict "ID" (printf "ev-%s" .Event) "Href" (and $refused "/admin/notifications"))}}

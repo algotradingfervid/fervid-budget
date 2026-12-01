@@ -102,6 +102,18 @@ func requireBuiltInAdmin(ctx context.Context, q querier, actorID int64, msg stri
 // saved if one is refused. Only the built-in Admin may save them, checked
 // inside the write (R3-1).
 func (s *Store) SetMailSettings(ctx context.Context, actor User, in MailSettings) error {
+	return s.SetMailSettingsAtRevision(ctx, actor, in, "")
+}
+
+// MailSettingKeys are the settings the Email delivery form shows and saves,
+// for its revision (SettingsRevision).
+var MailSettingKeys = []string{keySMTPHost, keySMTPPort, keySMTPUsername, keySMTPFromName, keySMTPFromAddr, keyManagementList, keyBaseURL}
+
+// SetMailSettingsAtRevision is SetMailSettings from an Email delivery form
+// drawn at revision (SettingsRevision over MailSettingKeys): when the stored
+// settings have changed since, the save is refused with StaleRevisionError
+// and nothing is written (ruling R4-3). A blank revision is not checked.
+func (s *Store) SetMailSettingsAtRevision(ctx context.Context, actor User, in MailSettings, revision string) error {
 	if in.SMTPPort != 0 && in.SMTPPort != 587 && in.SMTPPort != 465 {
 		return fmt.Errorf("%w: %s", ErrValidation, MsgSMTPPort)
 	}
@@ -131,6 +143,15 @@ func (s *Store) SetMailSettings(ctx context.Context, actor User, in MailSettings
 	defer tx.Rollback()
 	if err := requireBuiltInAdmin(ctx, tx, actor.ID, MsgMailSettingsAdminOnly); err != nil {
 		return err
+	}
+	if revision != "" {
+		current, err := settingsRevisionQ(ctx, tx, MailSettingKeys)
+		if err != nil {
+			return err
+		}
+		if err := requireFormRevision("email delivery setup", revision, current); err != nil {
+			return err
+		}
 	}
 	if err := setAppSettingsTx(ctx, tx, actor, map[string]string{
 		keySMTPHost:       strings.TrimSpace(in.SMTPHost),
@@ -200,6 +221,9 @@ type NotificationSetting struct {
 	IncludeAccounts  bool
 	SubjectTemplate  string
 	BodyTemplate     string
+	// Revision is the rule sheet's revision (ruling R4-3), set when the rule
+	// is read; a refused sheet drawn again keeps the one it posted.
+	Revision string
 }
 
 const notificationSettingSelect = `SELECT event,label,audience,email_enabled,to_recipients,cc_recipients,
@@ -217,6 +241,7 @@ func scanNotificationSetting(sc rowScanner) (NotificationSetting, error) {
 		return n, ErrNotFound
 	}
 	n.EmailEnabled, n.IncludeRequester, n.IncludeManager, n.IncludeAccounts = email == 1, req == 1, mgr == 1, acct == 1
+	n.Revision = notificationRuleRevision(n)
 	return n, err
 }
 
@@ -251,6 +276,15 @@ func (s *Store) AllNotificationSettings(ctx context.Context) ([]NotificationSett
 // UPDATE (not an upsert) means an unknown event is rejected rather than
 // silently creating a rule nothing will ever fire.
 func (s *Store) SetNotificationSetting(ctx context.Context, actor User, in NotificationSetting) error {
+	return s.SetNotificationSettingAtRevision(ctx, actor, in, "")
+}
+
+// SetNotificationSettingAtRevision is SetNotificationSetting from a rule
+// sheet drawn at revision (NotificationSetting.Revision): a sheet older than
+// the rule is refused with StaleRevisionError and nothing is written (ruling
+// R4-3). A blank revision is a caller that drew no sheet and is not checked;
+// in.Revision is ignored.
+func (s *Store) SetNotificationSettingAtRevision(ctx context.Context, actor User, in NotificationSetting, revision string) error {
 	if err := validateRecipientList("Always also send To", in.ToRecipients); err != nil {
 		return err
 	}
@@ -267,6 +301,9 @@ func (s *Store) SetNotificationSetting(ctx context.Context, actor User, in Notif
 	defer tx.Rollback()
 	was, err := notificationRuleTx(ctx, tx, in.Event)
 	if err != nil {
+		return err
+	}
+	if err := requireFormRevision("notification rule", revision, was.Revision); err != nil {
 		return err
 	}
 	// The fixed recipients are the Admin's to change (R3-1); the switches and

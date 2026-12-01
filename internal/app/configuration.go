@@ -138,7 +138,7 @@ func (a *App) configuration(w http.ResponseWriter, r *http.Request) {
 // message. The categories are always re-read, so after a refused delete the
 // "In use" count shown is the one that refused it.
 func (a *App) renderConfiguration(w http.ResponseWriter, r *http.Request, status int, errMsg string) {
-	a.renderConfigurationWith(w, r, status, errMsg, nil, nil)
+	a.renderConfigurationWith(w, r, status, errMsg, nil, nil, nil)
 }
 
 // CategoryDraft is a recoverable category save the store refused, drawn back
@@ -149,23 +149,41 @@ type CategoryDraft struct {
 	ID                        int64
 	Name, Requires, SortOrder string
 	Active                    bool
+	// Revision is the row's revision as posted: a refused row keeps it, so
+	// a row older than the category stays refused until reloaded (R4-3).
+	Revision string
 }
 
 // renderConfigurationDraft is renderConfiguration with a refused category
 // save's draft, when there is one.
 func (a *App) renderConfigurationDraft(w http.ResponseWriter, r *http.Request, status int, errMsg string, draft *CategoryDraft) {
-	a.renderConfigurationWith(w, r, status, errMsg, nil, draft)
+	a.renderConfigurationWith(w, r, status, errMsg, nil, draft, nil)
 }
 
 // renderConfigurationTyped is renderConfiguration with typed laid over the
 // saved settings, so a refused save shows what the admin entered.
 func (a *App) renderConfigurationTyped(w http.ResponseWriter, r *http.Request, status int, errMsg string, typed map[string]string) {
-	a.renderConfigurationWith(w, r, status, errMsg, typed, nil)
+	a.renderConfigurationWith(w, r, status, errMsg, typed, nil, nil)
 }
 
 // renderConfigurationWith draws the screen with any typed settings laid over
-// the saved ones and any refused category draft.
-func (a *App) renderConfigurationWith(w http.ResponseWriter, r *http.Request, status int, errMsg string, typed map[string]string, draft *CategoryDraft) {
+// the saved ones, any refused category draft, and any refused statutory
+// category row (statutory, laid over its row).
+// The settings form is drawn at a fresh revision, except when it shows typed
+// values from a refused save: it then keeps the posted revision, so a form
+// older than the settings stays refused until reloaded (ruling R4-3).
+func (a *App) renderConfigurationWith(w http.ResponseWriter, r *http.Request, status int, errMsg string, typed map[string]string, draft *CategoryDraft, statutoryRow *store.StatutoryCategory) {
+	revision, seen, err := a.formStamp(r.Context(), func() (string, error) { return a.st.SettingsRevision(r.Context(), configKeys()) })
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if typed != nil {
+		revision = r.FormValue("revision")
+	}
+	if typed != nil || draft != nil || statutoryRow != nil {
+		seen = postedSeen(r)
+	}
 	settings, err := a.st.AppSettings(r.Context())
 	if err != nil {
 		a.respondStoreError(w, r, err)
@@ -187,9 +205,16 @@ func (a *App) renderConfigurationWith(w http.ResponseWriter, r *http.Request, st
 		a.respondStoreError(w, r, err)
 		return
 	}
+	for i := range statutory {
+		if statutoryRow != nil && statutory[i].ID == statutoryRow.ID {
+			statutory[i].Name, statutory[i].DefaultAuthority, statutory[i].Active, statutory[i].SortOrder, statutory[i].Revision =
+				statutoryRow.Name, statutoryRow.DefaultAuthority, statutoryRow.Active, statutoryRow.SortOrder, statutoryRow.Revision
+		}
+	}
 	a.renderStatus(w, r, status, "configuration", PageData{
 		Title: "Configuration", Config: settings, CategoryUsage: catUsage, Error: errMsg,
 		StatutoryCategories: statutory, CategoryDraft: draft,
+		FormRevision: revision, FormSeen: seen,
 	})
 }
 
@@ -203,7 +228,7 @@ func (a *App) renderConfigurationWith(w http.ResponseWriter, r *http.Request, st
 // kept.
 func (a *App) recoverableCategorySave(w http.ResponseWriter, r *http.Request) {
 	draft := &CategoryDraft{ID: parseID(r.FormValue("id")), Name: r.FormValue("name"), Requires: r.FormValue("requires"),
-		SortOrder: r.FormValue("sort_order"), Active: r.FormValue("active") == "on"}
+		SortOrder: r.FormValue("sort_order"), Active: r.FormValue("active") == "on", Revision: r.FormValue("revision")}
 	if !a.canSave(r, "recoverable_category", draft.ID) {
 		a.respondStoreError(w, r, store.ErrForbidden)
 		return
@@ -228,9 +253,20 @@ func (a *App) recoverableCategorySave(w http.ResponseWriter, r *http.Request) {
 		a.renderConfigurationDraft(w, r, http.StatusBadRequest, sortOrderMessage, draft)
 		return
 	}
-	_, err = a.st.UpsertRecoverableCategory(r.Context(), auth.CurrentUser(r), draft.ID,
+	_, err = a.st.UpsertRecoverableCategoryAtRevision(r.Context(), auth.CurrentUser(r), draft.ID, draft.Revision,
 		draft.Name, requiresProject, requiresCounterparty, draft.Active, sortOrder)
+	var stale store.StaleRevisionError
 	switch {
+	case errors.As(err, &stale):
+		msg, descErr := a.staleRefusal(r, "This recoverable category changed since you opened it",
+			"What you entered is shown in its row; reload the page to see the other change.",
+			func(store.AuditEntry) string { return "changed it" }, draft.ID, "recoverable_category")
+		if descErr != nil {
+			a.respondStoreError(w, r, descErr)
+			return
+		}
+		a.renderConfigurationDraft(w, r, http.StatusBadRequest, msg, draft)
+		return
 	case errors.Is(err, store.ErrDuplicate):
 		a.renderConfigurationDraft(w, r, http.StatusBadRequest,
 			"A recoverable category named "+strings.TrimSpace(draft.Name)+" already exists. Choose another name.", draft)
@@ -279,7 +315,9 @@ func (a *App) recoverableCategoryDelete(w http.ResponseWriter, r *http.Request) 
 // numberPrefixPattern (ADM-08), a select value that is not one of its options
 // (ADM-09), a payment mode the app cannot record (ADM-05), or a numbering
 // format that would repeat issued request numbers (R2-6) is refused with 400 and nothing is saved; the screen
-// is shown again with what was typed.
+// is shown again with what was typed. So is a save from a screen drawn before
+// one of its settings last changed, with a sentence naming the change
+// (ruling R4-3).
 func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 	values := map[string]string{}
 	for _, section := range configSections {
@@ -334,11 +372,45 @@ func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 			"Request numbering: this format would make request number "+clash+" again, and that number is already issued. Change the prefix, year segment or number width so new numbers differ from the ones already issued.", values)
 		return
 	}
-	if err := a.st.SetAppSettings(r.Context(), auth.CurrentUser(r), values); err != nil {
-		a.respondStoreError(w, r, err)
+	if err := a.st.SetAppSettingsAtRevision(r.Context(), auth.CurrentUser(r), values, configKeys(), r.FormValue("revision")); err != nil {
+		var stale store.StaleRevisionError
+		if !errors.As(err, &stale) {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		labels, order := configLabels()
+		msg, descErr := a.staleRefusal(r, "The configuration changed since you opened it",
+			"Your entries are shown below; reload the page to see the other change.",
+			func(e store.AuditEntry) string { return changedKeys(e, labels, order) }, 0, "app_setting")
+		if descErr != nil {
+			a.respondStoreError(w, r, descErr)
+			return
+		}
+		a.renderConfigurationTyped(w, r, storeErrorStatus(err), msg, values)
 		return
 	}
 	http.Redirect(w, r, "/configuration", http.StatusSeeOther)
+}
+
+// configKeys are the settings the Configuration form shows and saves, for
+// its revision.
+func configKeys() []string {
+	_, order := configLabels()
+	return order
+}
+
+// configLabels names each Configuration setting by its label, quoted, for a
+// stale refusal, with the keys in screen order.
+func configLabels() (map[string]string, []string) {
+	labels := map[string]string{}
+	var order []string
+	for _, section := range configSections {
+		for _, field := range section.Fields {
+			labels[field.Key] = "“" + field.Label + "”"
+			order = append(order, field.Key)
+		}
+	}
+	return labels, order
 }
 
 // numberFormatClash returns an issued request number that the numbering

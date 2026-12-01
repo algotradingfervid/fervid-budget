@@ -131,6 +131,11 @@ type PageData struct {
 	BudgetSaved          int
 	BudgetSaveFailed     bool
 	BudgetReleasable     bool // a future month: a retired head's budget may be released to ₹0
+	// FormRevision and FormSeen are the revision and audit mark the page's
+	// whole-screen form (Budgets, Configuration, Email delivery) is drawn at
+	// (formStamp); a refused save keeps the posted ones (ruling R4-3).
+	FormRevision string
+	FormSeen     int64
 	ReportProjectID      int64
 	ReportHeadID         int64
 	ReportBack           string

@@ -184,6 +184,7 @@ func scanRecoverableCategory(sc rowScanner) (RecoverableCategory, error) {
 		return c, err
 	}
 	c.RequiresProject, c.RequiresCounterparty, c.Active = rp == 1, rc == 1, active == 1
+	c.Revision = recoverableCategoryRevision(c)
 	return c, nil
 }
 
@@ -221,6 +222,14 @@ func listRecoverableCategories(ctx context.Context, q querier, activeOnly bool) 
 // returns its id. A new category's code is derived from its name; an existing
 // category keeps its code, because requests resolve their rules by it.
 func (s *Store) UpsertRecoverableCategory(ctx context.Context, actor User, id int64, name string, requiresProject, requiresCounterparty, active bool, sortOrder int) (int64, error) {
+	return s.UpsertRecoverableCategoryAtRevision(ctx, actor, id, "", name, requiresProject, requiresCounterparty, active, sortOrder)
+}
+
+// UpsertRecoverableCategoryAtRevision is UpsertRecoverableCategory from a row
+// drawn at revision (RecoverableCategory.Revision): an update from a row
+// older than the category is refused with StaleRevisionError and nothing is
+// written (ruling R4-3). A blank revision is not checked.
+func (s *Store) UpsertRecoverableCategoryAtRevision(ctx context.Context, actor User, id int64, revision, name string, requiresProject, requiresCounterparty, active bool, sortOrder int) (int64, error) {
 	name = CleanLine(name)
 	if err := checkName("recoverable category", name); err != nil {
 		return 0, err
@@ -237,6 +246,9 @@ func (s *Store) UpsertRecoverableCategory(ctx context.Context, actor User, id in
 		current, err := scanRecoverableCategory(tx.QueryRowContext(ctx, recoverableCategorySelect+` WHERE id=?`, id))
 		if err != nil {
 			return 0, notFound(err)
+		}
+		if err := requireFormRevision("recoverable category", revision, recoverableCategoryRevision(current)); err != nil {
+			return 0, err
 		}
 		before = recoverableCategoryAudit(current.Name, current.RequiresProject, current.RequiresCounterparty, current.Active, current.SortOrder)
 	}
@@ -380,6 +392,7 @@ func (s *Store) ListRecoverableCategoriesWithUsage(ctx context.Context) ([]Recov
 			return nil, err
 		}
 		u.RequiresProject, u.RequiresCounterparty, u.Active = rp == 1, rc == 1, active == 1
+		u.Revision = recoverableCategoryRevision(u.RecoverableCategory)
 		out = append(out, u)
 	}
 	return out, rows.Err()

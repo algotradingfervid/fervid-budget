@@ -7,6 +7,7 @@ package app
 // deactivated.
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -27,7 +28,8 @@ func (a *App) accountsReviewSwitch(w http.ResponseWriter, r *http.Request) {
 }
 
 // statutoryCategorySave saves one category's name, default authority, active
-// flag and sort order. Posted rule fields are ignored: they are fixed.
+// flag and sort order. Posted rule fields are ignored: they are fixed. A save
+// from a row drawn before the category last changed is refused (R4-3).
 func (a *App) statutoryCategorySave(w http.ResponseWriter, r *http.Request) {
 	// The order travels in a hidden field, so a refusal is the page alert.
 	sortOrder, err := parseSortOrder(r.FormValue("sort_order"))
@@ -35,8 +37,25 @@ func (a *App) statutoryCategorySave(w http.ResponseWriter, r *http.Request) {
 		a.configurationRefused(w, r, err)
 		return
 	}
-	_, err = a.st.UpsertStatutoryCategory(r.Context(), auth.CurrentUser(r), pathID(r),
+	_, err = a.st.UpsertStatutoryCategoryAtRevision(r.Context(), auth.CurrentUser(r), pathID(r), r.FormValue("revision"),
 		r.FormValue("name"), r.FormValue("default_authority"), r.FormValue("active") == "on", sortOrder)
+	var stale store.StaleRevisionError
+	if errors.As(err, &stale) {
+		// A row older than the category is drawn again with what was typed
+		// and the revision it posted, so it stays refused until reloaded
+		// (ruling R4-3).
+		msg, descErr := a.staleRefusal(r, "This statutory category changed since you opened it",
+			"What you entered is shown in its row; reload the page to see the other change.",
+			func(store.AuditEntry) string { return "changed it" }, pathID(r), "statutory_category")
+		if descErr != nil {
+			a.respondStoreError(w, r, descErr)
+			return
+		}
+		a.renderConfigurationWith(w, r, http.StatusBadRequest, msg, nil, nil, &store.StatutoryCategory{ID: pathID(r),
+			Name: r.FormValue("name"), DefaultAuthority: r.FormValue("default_authority"), Active: r.FormValue("active") == "on",
+			SortOrder: sortOrder, Revision: r.FormValue("revision")})
+		return
+	}
 	if err != nil {
 		a.configurationRefused(w, r, err)
 		return

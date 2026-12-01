@@ -27,6 +27,15 @@ func (s *Store) SetBudget(ctx context.Context, actor User, headID int64, month s
 // and a save that changes nothing writes nothing, not even the month plan
 // (R5-10).
 func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs []BudgetInput) error {
+	return s.SetBudgetsAtRevision(ctx, actor, month, "", inputs)
+}
+
+// SetBudgetsAtRevision is SetBudgets from a Budgets screen drawn at revision
+// (BudgetsRevision): when the month's budgets have moved since, the save is
+// refused with StaleRevisionError and nothing is written, so an old page
+// cannot put back an amount another admin changed (ruling R4-3). A blank
+// revision is a caller that drew no form and is not checked.
+func (s *Store) SetBudgetsAtRevision(ctx context.Context, actor User, month, revision string, inputs []BudgetInput) error {
 	if !validMonth(month) || len(inputs) == 0 {
 		return fmt.Errorf("%w: valid month and at least one budget are required", ErrValidation)
 	}
@@ -52,6 +61,15 @@ func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs
 		return err
 	} else if locked {
 		return ErrLockedMonth
+	}
+	if revision != "" {
+		current, err := budgetsRevisionQ(ctx, tx, month)
+		if err != nil {
+			return err
+		}
+		if err := requireFormRevision("month's budgets", revision, current); err != nil {
+			return err
+		}
 	}
 	var actorID any
 	if actor.ID != 0 {
