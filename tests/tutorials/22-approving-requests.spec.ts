@@ -11,7 +11,6 @@ const meera = person('meera');
 
 const card = (t: Tut, title: string) => t.page.locator('.req-card', { hasText: title });
 const menuApprovals = (t: Tut) => t.page.locator('aside.sidebar a[href="/approvals"]');
-const gridRow = (t: Tut, head: string) => t.page.locator('tr.head', { has: t.page.locator('.hname', { hasText: head }) });
 
 defineTutorial({
   number: 22,
@@ -65,14 +64,6 @@ defineTutorial({
           await t.ring(tile);
         }),
         say('Needs my action is wider. It also counts her own requests that were sent back to her.'),
-        act(async (t) => {
-          await t.click(t.page.locator('.metric-strip a[href="/requests?bucket=needs-me"]'));
-          await expect(t.page).toHaveURL(/bucket=needs-me/);
-          const tab = t.page.locator('a', { hasText: /^Needs me/ });
-          await t.moveTo(tab);
-          await t.ring(tab, 4);
-        }),
-        say('It opens the Needs me view of All requests: everything waiting on her, in one list.'),
         act((t) => t.unring())
       ]
     },
@@ -122,26 +113,7 @@ defineTutorial({
           await t.ring(file);
         }),
         say('Under Attachments is the invoice he attached. Download opens it, so she can check that it matches the amount.'),
-        act((t) => t.unring()),
-        say('Before saying yes, she checks how much is left on the Equipment hire budget this month. The Variance grid shows it.'),
-        act(async (t) => {
-          await t.click(t.page.locator('aside.sidebar a[href="/grid"]'));
-          const row = gridRow(t, toApprove.head);
-          await expect(row.locator('td.num').nth(2)).toHaveText('₹5,62,000.00');
-          await t.moveTo(row.locator('.hname'));
-          await t.ring(row);
-        }),
-        say(
-          'Equipment hire has ₹6,00,000 this month, and ₹38,000 is already paid.',
-          'That leaves ₹5,62,000, so ₹72,000 fits.'
-        ),
-        act(async (t) => {
-          await t.unring();
-          await t.page.goBack();
-          await t.page.waitForLoadState('domcontentloaded');
-          await expect(t.page.getByRole('button', { name: /^Approve ₹/ })).toBeVisible();
-          await t.pause(0.6);
-        })
+        act((t) => t.unring())
       ]
     },
     {
@@ -158,6 +130,18 @@ defineTutorial({
         say(
           'The amount is already filled in. She may approve a smaller amount, but never more than was asked for.',
           'A note is optional. It goes on the request’s history.'
+        ),
+        act(async (t) => {
+          const line = t.page.locator('#approve-sheet [data-head-commitment]');
+          await expect(line).toContainText('₹6,00,000.00 budget in');
+          await expect(line).toContainText('₹38,000.00 paid');
+          await expect(line).toContainText('₹0.00 approved, not yet paid');
+          await t.moveTo(line.locator('b'));
+          await t.ring(line, 4);
+        }),
+        say(
+          'Below, the sheet shows the Equipment hire budget for this month: ₹6,00,000.',
+          '₹38,000 is already paid, and nothing else is approved and waiting to be paid. So ₹72,000 fits.'
         ),
         act(async (t) => {
           await t.unring();
@@ -209,7 +193,10 @@ defineTutorial({
           await expect(t.page).toHaveURL(/\/approvals$/);
           await expect(t.page.locator('.req-card')).toHaveCount(1);
         }),
-        say('He can correct it and send it again. It keeps its number and its history.')
+        say(
+          'He can correct it and send it again. It keeps its number and its history.',
+          'If he cannot fix it, she can still open it and reject it.'
+        )
       ]
     },
     {
@@ -222,9 +209,8 @@ defineTutorial({
         }),
         say('The last card is different. It says Paid, approval to be recorded.'),
         say(
-          'Sometimes a request is urgent and you are away. You can give your go-ahead by phone, in person, or by message.',
-          'The person who raised it, or accounts, notes how and when you said yes. Accounts then checks it, and can pay before you approve in the app.',
-          'Only an urgent request can be paid this way.'
+          'When an urgent request cannot wait, you can say yes by phone, in person, or by message.',
+          'Accounts checks that, and can pay before you approve in the app. Only you can then record your approval.'
         ),
         act(async (t) => {
           await t.click(card(t, verbal.shortTitle).locator('a.btn', { hasText: 'Record approval' }));
@@ -234,6 +220,17 @@ defineTutorial({
           await t.ring(banner);
         }),
         say(`The banner says what happened: ${meera.name} noted that ${anita.name} approved by phone, checked it, and paid ₹38,000.`),
+        act(async (t) => {
+          await t.unring();
+          await expect(t.page.getByRole('button', { name: 'I did not approve this' })).toBeVisible();
+          const line = t.page.locator('.banner.warn p', { hasText: 'I did not approve this' });
+          await t.moveTo(line);
+          await t.ring(line, 4);
+        }),
+        say(
+          'If she never said yes, she selects I did not approve this. The request is marked as disputed, and Accounts is told at once.',
+          'Here, she did say yes by phone.'
+        ),
         act(async (t) => {
           await t.unring();
           await t.click(t.page.locator('button[data-open="record-approval-sheet"]'));
@@ -262,16 +259,31 @@ defineTutorial({
           await t.ring(tab, 4);
         }),
         say('Her queue is clear.'),
+        act(async (t) => {
+          await t.unring();
+          const tab = t.page.locator('a', { hasText: /^Decided/ });
+          await t.click(tab);
+          await expect(t.page.locator('.req-card')).toHaveCount(3);
+          await expect(card(t, toApprove.shortTitle)).toContainText('Approved — awaiting payment');
+          await expect(card(t, toReturn.shortTitle)).toContainText('Returned for correction');
+          await expect(card(t, verbal.shortTitle)).toContainText('Completed');
+          await t.moveTo(card(t, verbal.shortTitle).locator('.pill', { hasText: 'Completed' }));
+          await t.ring(t.page.locator('.req-card').first());
+        }),
+        say(
+          'Decided is her history. It keeps every request she decided, even after Accounts pays it, and shows where each one is now.'
+        ),
         act((t) => t.unring())
       ]
     }
   ],
   recap: [
-    'Found the requests waiting for you: Awaiting my approval, Approvals, and Needs me',
-    'Checked the details, the attachment and the budget left on the head',
+    'Found the requests waiting for you: Awaiting my approval and Approvals',
+    'Checked the details, the attachment, and the head’s budget on the approve sheet',
     'Approved a request in full',
     'Sent a request back with a clear reason, instead of rejecting it',
-    'Recorded an approval you gave by phone on an urgent request'
+    'Recorded an approval you gave by phone, and saw what to do if you did not give it',
+    'Looked back at everything you decided on the Decided tab'
   ],
   outro: [
     'In this video, you found what was waiting for you, checked a request, approved it, sent one back, and recorded an approval you gave by phone.',
