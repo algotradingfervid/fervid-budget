@@ -34,24 +34,32 @@ Facts checked in the code and the running app (port 4233):
   *Amount*, *Approver · waited*, *Action* (button **Review**). A statutory row carries the pill
   *Statutory · TDS* and *Outside the budget*.
 - Review page: **Check before you approve** with *Approved* (amount, approver, date, requested),
-  *Payee* (with "TDS 194Q at 0.1% on file" from the vendor record), *Invoice* (number, date, "1 file
+  *Payee* (with "Bank details on file · TDS 194Q at 0.1% on file": Accounts Managers see vendor bank
+  details, view only), *Invoice* (number, date, "1 file
   attached"), *Charge to* (with "₹… left in <month>"), and the duplicate check "No other request with
   this vendor and invoice number."
 - **Deductions**: *No deductions — transfer the full amount* / *Deduct from this payment*; one TDS line
   pre-filled from the vendor master ("Suggested from the vendor master: 194Q at 0.1% of ₹3,40,000.00.
   Change it if this invoice is different."), *＋ Add a deduction*. Net block: *Approved (gross)*
   ₹3,40,000.00, *TDS 194Q at 0.1%* − ₹340.00, *Net to transfer* ₹3,39,660.00; "The request completes at
-  ₹3,40,000.00. The budget counts ₹3,40,000.00."
+  ₹3,40,000.00. The budget counts ₹3,40,000.00." An amount that is not its rate of the gross shows a
+  warning under its line ("At 0.1% of … this would be …. Check the amount or the rate; it is saved as
+  typed."): a warning only, never a refusal (`rateMismatch`, fervid-app.js).
 - **Assign to** picker ("open = requests they hold now"): Meera Nair, Priya Sharma, You. Picking Meera
   turns the note label into *Note to Meera* and the button into **Approve & assign to Meera**. After
   saving: "… is approved for payment and assigned to Meera Nair." It shows in Meera's Accounts queue
   tab *Assigned to me* with the net and the note.
 - **Send back** opens *Send back to Rajesh Iyer?*, field *What needs fixing* (at least 10 characters),
   "It goes back to Awaiting approval with Rajesh Iyer, and Farhan Qureshi is told." After: "… went back
-  to Rajesh Iyer for approval." The Accounts Manager cannot reject: management owns the decision to pay.
+  to Rajesh Iyer for approval." The notice event *Sent back from Accounts review* goes to the approver
+  and the requester (both on by default; the approver's switch cannot be turned off). The Accounts Manager cannot reject: management owns the decision to pay.
 - Statutory: raised by the Accounts Manager (or an admin) and approved by management; it then goes
-  through review like any request. *No deductions* is pre-chosen. The person who raised it is left out
-  of *Assign to* (Suresh is not listed: "You" disappears).
+  through review like any request. *No deductions* is pre-chosen. An Accounts Manager's own statutory
+  request is reviewed by another Accounts Manager when one exists (the row then shows View and "You
+  raised it · <name> reviews it"). Suresh is the only Accounts Manager in the story, so the page lets
+  him review it and shows the hint "You raised this statutory request. No other Accounts Manager can
+  review it, so you may; its history will say it was raised and reviewed by the same person." The
+  person who raised it is still left out of *Assign to* ("You" disappears).
 - Request numbers are never in a caption (voice.ts reads only a 4-digit year segment). Month names are
   never said: the TDS period and "left in <month>" follow the recording date.
 
@@ -96,17 +104,17 @@ Under the transition: the sign-in page.
 > The tiles at the top show four requests waiting, worth ₹5,98,500 in all.
 
 *Ring the table.*
-> Each row shows who raised the request, whom to pay, where it is charged, the amount, and who approved it.
+> Each row shows the request, the payee, the amount, and who approved it.
 
 ## Step 3 — Checking a request
 
 > Let us start with Vikram's request for steel bars. Select Review.
 
 *Click Review on the steel row. Ring Approved.*
-> Check before you approve starts with who approved it, and for how much. Anita Desai approved the full ₹3,40,000.
+> First, who approved it, and for how much: Anita Desai, for the full ₹3,40,000.
 
 *Ring Payee.*
-> Whom you are paying, with the TDS section and rate kept on the vendor's record.
+> Whom you are paying, with their bank details and TDS rate on file.
 
 *Ring Invoice.*
 > The invoice number and date, and the bill attached. Open it, and compare it with the request.
@@ -122,6 +130,7 @@ Under the transition: the sign-in page.
 *Ring the deduction line and its hint.*
 > Next, the deductions. Deccan's record says TDS under section 194Q at 0.1%, so DOSA has filled in one TDS line of ₹340.
 > If this invoice is different, change the line, or select Add a deduction. If nothing should be cut, choose No deductions.
+> If an amount does not match its rate, DOSA warns you, but still saves what you typed.
 
 *Ring the net block.*
 > On the right, the net to transfer is ₹3,39,660. That is what goes to the bank.
@@ -151,7 +160,7 @@ Under the transition: the sign-in page.
 > Write what needs fixing, in plain words. The approver and the requester will both read it.
 
 *Type the comment.*
-> It goes back to Rajesh Iyer, waiting for approval again, and Farhan is told. Select Send back.
+> It goes back to Rajesh for approval. Select Send back.
 
 *Click Send back. Ring the message.*
 > When Rajesh approves it again, it comes back to you.
@@ -165,8 +174,12 @@ Under the transition: the sign-in page.
 *Click Review.*
 > Check it the same way. Nothing is cut from a tax payment, so No deductions is already chosen, and the net is the full ₹48,500.
 
+*Ring the hint above the buttons.*
+> You raised this one, so normally another accounts manager reviews it.
+> Suresh is the only one here, so DOSA lets you, and the history notes it.
+
 *Ring the picker.*
-> Notice that you are not in the list. You raised this request, so somebody else must pay it.
+> And you are not in the list of payers, so somebody else pays it.
 
 *Click Meera Nair, then Approve & assign to Meera.*
 > Choose Meera, and approve it.
@@ -186,4 +199,4 @@ Next: Video 4 — Paying approved requests
 > Next, we see how the accounts team pays approved requests. See you there.
 
 Typed on camera: the note "Pay by NEFT before Friday." and the send-back comment "The invoice says ₹1,12,000, not ₹1,20,000. Please check with Sahyadri." (story-23.ts).
-First take ran 387.7 s (over 360); the narration above is the trimmed second take.
+Round 1: first take 387.7 s, trimmed second take 348 s. Round 2 (2026-12-02) adds bank details, the rate-mismatch warning and the own-statutory-review hint.

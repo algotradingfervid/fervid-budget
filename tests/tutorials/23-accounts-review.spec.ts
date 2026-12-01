@@ -92,7 +92,7 @@ defineTutorial({
           await t.moveTo(row(t, steel.shortTitle), { dx: 400 });
           await t.ring(t.page.locator('table.t-cards'), 4);
         }),
-        say('Each row shows who raised the request, whom to pay, where it is charged, the amount, and who approved it.'),
+        say('Each row shows the request, the payee, the amount, and who approved it.'),
         act((t) => t.unring())
       ]
     },
@@ -105,9 +105,14 @@ defineTutorial({
           await expect(t.page.getByRole('heading', { name: 'Check before you approve' })).toBeVisible();
           await t.ring(checkCell(t, 'Approved'));
         }),
-        say('Check before you approve starts with who approved it, and for how much. Anita Desai approved the full ₹3,40,000.'),
-        act((t) => t.ring(checkCell(t, 'Payee'))),
-        say('Whom you are paying, with the TDS section and rate kept on the vendor’s record.'),
+        say('First, who approved it, and for how much: Anita Desai, for the full ₹3,40,000.'),
+        act(async (t) => {
+          const payee = checkCell(t, 'Payee');
+          await expect(payee).toContainText('Bank details on file');
+          await expect(payee).toContainText('TDS 194Q at 0.1% on file');
+          await t.ring(payee);
+        }),
+        say('Whom you are paying, with their bank details and TDS rate on file.'),
         act((t) => t.ring(checkCell(t, 'Invoice'))),
         say('The invoice number and date, and the bill attached. Open it, and compare it with the request.'),
         act((t) => t.ring(checkCell(t, 'Charge to'))),
@@ -129,7 +134,8 @@ defineTutorial({
         }),
         say(
           'Next, the deductions. Deccan’s record says TDS under section 194Q at 0.1%, so DOSA has filled in one TDS line of ₹340.',
-          'If this invoice is different, change the line, or select Add a deduction. If nothing should be cut, choose No deductions.'
+          'If this invoice is different, change the line, or select Add a deduction. If nothing should be cut, choose No deductions.',
+          'If an amount does not match its rate, DOSA warns you, but still saves what you typed.'
         ),
         act(async (t) => {
           await expect(t.page.locator('[data-net]')).toHaveText('₹3,39,660.00');
@@ -186,7 +192,7 @@ defineTutorial({
           await t.unring();
           await t.type(t.page.locator('#sb-comment'), sendBackComment);
         }),
-        say('It goes back to Rajesh Iyer, waiting for approval again, and Farhan is told. Select Send back.'),
+        say('It goes back to Rajesh for approval. Select Send back.'),
         act(async (t) => {
           await t.click(t.page.locator('#send-back-sheet').getByRole('button', { name: 'Send back' }));
           const notice = t.page.locator('.alert.success');
@@ -216,10 +222,20 @@ defineTutorial({
         }),
         say('Check it the same way. Nothing is cut from a tax payment, so No deductions is already chosen, and the net is the full ₹48,500.'),
         act(async (t) => {
+          const hint = t.page.locator('p.hint', { hasText: 'No other Accounts Manager can review it, so you may' });
+          await expect(hint).toBeVisible();
+          await t.scrollTo(hint);
+          await t.ring(hint);
+        }),
+        say(
+          'You raised this one, so normally another accounts manager reviews it.',
+          'Suresh is the only one here, so DOSA lets you, and the history notes it.'
+        ),
+        act(async (t) => {
           await expect(pick(t, 'You')).toHaveCount(0);
           await t.ring(picker(t));
         }),
-        say('Notice that you are not in the list. You raised this request, so somebody else must pay it.'),
+        say('And you are not in the list of payers, so somebody else pays it.'),
         act((t) => t.unring()),
         say('Choose Meera, and approve it.'),
         act(async (t) => {
