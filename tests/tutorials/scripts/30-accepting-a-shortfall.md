@@ -74,8 +74,8 @@ Under the card: signed in as Meera, Accounts queue. *Ring the Deccan row.*
 
 *Pick NEFT, type the reference, Payment settled; ring the three choices.*
 > She selects Payment settled. Now she must say what happens to the ₹16,000.
-> Installment keeps the balance payable, to be paid later.
-> Fully settled closes the request at once, with a reason, when the difference is already agreed.
+> Installment keeps the balance payable, to be paid later, and tells the requester what has been paid.
+> Fully settled closes the request at once, when the difference is already agreed. The history records what was written off, and why.
 > Ask manager to accept a shortfall puts the decision with the person who approved the request.
 
 > The bags will never come, so the approver should agree that the ₹16,000 is not owed.
