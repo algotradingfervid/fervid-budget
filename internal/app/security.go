@@ -24,9 +24,18 @@ import (
 	"time"
 )
 
-// maxRequestBodyBytes is the body cap for file uploads: the 20 MiB attachment
-// limit plus room for the other form fields.
-const maxRequestBodyBytes int64 = 21 << 20
+// maxRequestBodyBytes is the body cap for file uploads. It is well above the
+// largest attachment (maxAttachmentMB) so that a scan a little too large
+// still reaches the form: while the form is read a file is cut off at
+// maxAttachmentPartBytes and the rest of it is skipped, so the form's own
+// size check refuses it and the form is drawn again with what was typed
+// (V-adm-11). Only a body past this cap gets the 413 page.
+const maxRequestBodyBytes int64 = 64 << 20
+
+// maxAttachmentPartBytes is how much of one uploaded file is kept while the
+// form is read: one byte more than the largest attachment, so a longer file
+// is still refused as too large.
+const maxAttachmentPartBytes = maxAttachmentMB<<20 + 1
 
 // maxFormTextBytes caps a form's text: the whole body of an ordinary form, and
 // every part but the file of a multipart one (R2-7), so sending a form as
@@ -74,8 +83,9 @@ func parseCappedMultipart(r *http.Request) error {
 
 // copyCappedParts copies every part from in to out, refusing with
 // errFormTextTooLarge once the parts' headers (a file's included, since a
-// filename is text too) and the text parts' values pass remaining bytes. File
-// contents are copied whole; the body cap (requestBodyLimit) bounds them.
+// filename is text too) and the text parts' values pass remaining bytes. A
+// file's contents are copied up to maxAttachmentPartBytes and the rest is
+// read and dropped; the body cap (requestBodyLimit) bounds them.
 func copyCappedParts(in *multipart.Reader, out *multipart.Writer, remaining int64) error {
 	for {
 		part, err := in.NextRawPart()
@@ -98,7 +108,10 @@ func copyCappedParts(in *multipart.Reader, out *multipart.Writer, remaining int6
 			return err
 		}
 		if part.FileName() != "" {
-			if _, err := io.Copy(w, part); err != nil {
+			if _, err := io.Copy(w, io.LimitReader(part, maxAttachmentPartBytes)); err != nil {
+				return err
+			}
+			if _, err := io.Copy(io.Discard, part); err != nil {
 				return err
 			}
 			continue

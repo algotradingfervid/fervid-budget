@@ -339,13 +339,26 @@ func TestSecurityCSVAndAttachmentValidationQuotaAndContainment(t *testing.T) {
 	if csvText("Ordinary vendor") != "Ordinary vendor" {
 		t.Fatal("ordinary CSV changed")
 	}
-	// R4-5 accepts bytes after %%EOF within the last 1 KiB (scanner padding),
-	// so the appended payload here is longer than that.
-	appended := append([]byte(validTestPDF), []byte("<script>bad()</script>"+strings.Repeat(" ", 1024)+"x")...)
-	for _, data := range [][]byte{[]byte("%PDF-1.4\nnot a document\n%%EOF"), appended} {
+	for _, data := range [][]byte{[]byte("%PDF-1.4\nnot a document\n%%EOF"), []byte("<script>bad()</script>")} {
 		if _, _, err := validatedAttachmentType(context.Background(), bytes.NewReader(data), "file.pdf"); err == nil {
 			t.Fatal("invalid PDF accepted")
 		}
+	}
+	// V-adm-07/08: a valid PDF with a page put in front of it is accepted,
+	// but stored from its %PDF- on, so what is served never starts as
+	// anything but a PDF. (Bytes after it are kept: a PDF is always served as
+	// a download with nosniff, and portals append pages there.)
+	fronted := append([]byte("<html><script>bad()</script></html>\n"), validTestPDF...)
+	pdfType, _, err := validatedAttachmentType(context.Background(), bytes.NewReader(fronted), "file.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdfContent, _, err := storedContent(bytes.NewReader(fronted), pdfType, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if storedPDF, err := io.ReadAll(pdfContent); err != nil || !bytes.HasPrefix(storedPDF, []byte("%PDF-")) || bytes.Contains(storedPDF, []byte("<script>")) {
+		t.Fatalf("PDF stored with what was put in front of it: %q %v", storedPDF, err)
 	}
 	var encoded bytes.Buffer
 	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {

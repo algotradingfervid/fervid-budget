@@ -1100,6 +1100,31 @@ function moneyValue(value) {
   });
 
   /* ---------------------------------------------------------------- */
+  /* data-max-mb — a file over the attachment limit                    */
+  /* ---------------------------------------------------------------- */
+
+  /* The server refuses a file over the limit too, but only once it has all
+     been sent, which for a large scan takes many seconds. Say so as soon as
+     the file is chosen, beside the field, and keep the form from being sent
+     until a smaller file is chosen. */
+  function checkAttachmentSize(input) {
+    const maxMB = Number(input.getAttribute("data-max-mb"));
+    const file = input.files && input.files[0];
+    if (!maxMB || !file || file.size <= maxMB * 1024 * 1024) {
+      input.setCustomValidity("");
+      return;
+    }
+    const size = (file.size / (1024 * 1024)).toFixed(1);
+    input.setCustomValidity(`This file is ${size} MiB. Files must be ${maxMB} MiB or smaller, so choose a smaller copy (for example, print it to PDF or scan it at a lower resolution).`);
+    input.checkValidity();
+  }
+
+  document.addEventListener("change", (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement && target.type === "file" && target.hasAttribute("data-max-mb")) checkAttachmentSize(target);
+  });
+
+  /* ---------------------------------------------------------------- */
   /* data-print — Print or Save as PDF                                 */
   /* ---------------------------------------------------------------- */
 

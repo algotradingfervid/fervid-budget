@@ -43,7 +43,7 @@
     <label class="field span-2">Reference No<input name="reference_no" value="{{.Payment.ReferenceNo}}" maxlength="120"></label>
   </div></fieldset>
   <fieldset class="payment-section payment-proof" {{if .Locked}}disabled{{end}}><legend>Proof and notes</legend><div class="form-grid">
-    <label class="field span-5">Attachment<input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png"><small class="hint">Optional bill, receipt, or payment proof. PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB.</small></label>
+    <label class="field span-5">Attachment<input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png" data-max-mb="{{.AttachmentMaxMB}}"><small class="hint">Optional bill, receipt, or payment proof. PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB.</small></label>
     <label class="field span-7">Remarks<textarea name="remarks" maxlength="2000">{{.Payment.Remarks}}</textarea></label>
   </div></fieldset>
   <div class="form-actions">
@@ -365,7 +365,7 @@
     <h2>Attachments</h2>
     {{if and (not .Locked) (not (voided .Payment))}}
       <form class="cluster" method="post" enctype="multipart/form-data" action="/payments/{{.Payment.ID}}/attachments">
-        <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png" aria-label="Attachment" required><small class="hint">PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB</small><button>Upload</button>
+        <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png" data-max-mb="{{.AttachmentMaxMB}}" aria-label="Attachment" required><small class="hint">PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB</small><button>Upload</button>
       </form>
     {{end}}
     <ul class="file-list">

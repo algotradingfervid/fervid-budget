@@ -199,8 +199,9 @@ export default page({
        page produces the same refusal, because the page itself is what has gone out of date.`),
 
     note(`Two neighbours of the same check: a form carrying more than the size limit answers "The
-       submitted form is too large.", and a form the server cannot parse at all answers "The
-       submitted form could not be read."`),
+       submitted form is too large." (for a file far over the attachment limit, "The file you
+       attached is too large to send", naming the limit), and a form the server cannot parse at all
+       answers "The submitted form could not be read."`),
 
     section(`Form validation`),
 

@@ -25,6 +25,7 @@ import (
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/filter"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/fault"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
@@ -72,19 +73,33 @@ const (
 	maxImagePixels     = 50_000_000
 	maxDecodeBytes     = 300 << 20
 	maxStoredImageSide = 4096
-	pdfEOFSearchWindow = 1 << 10
 )
+
+// pdfHeaderWindow is how far into a file %PDF- may start (V-adm-08). PDF
+// readers accept bytes before it there: a printer's PJL header, a UTF-8 BOM,
+// a blank line.
+const pdfHeaderWindow = 1 << 10
+
+// costlyRefusal marks a refusal of a file that ran into one of checkPDF's
+// bounds (too much data or time, too many pages or objects). Only such
+// refusals count towards refusedUploadLimit (V-adm-10).
+type costlyRefusal struct{ error }
+
+func (e costlyRefusal) Unwrap() error { return e.error }
 
 // validatedAttachmentType checks an upload before it is stored and returns its
 // MIME type and, for an image, the decoded image, so it is decoded only once.
 // The browser's file filter and Content-Type are only hints, so the
-// extension must be .pdf, .jpg, .jpeg or .png, the file's first bytes must
-// match that type, an image must decode (at most maxImagePixels, and within
-// maxDecodeBytes by its header) and a PDF must end with %%EOF in its last
-// 1 KiB, not counting trailing whitespace (R4-5), and pass pdfcpu validation
-// within the bounds of checkPDF. An image over either bound is refused with
-// its own sentence; any other failure is a validation error asking for a
-// matching file. The file is rewound before returning.
+// extension must be .pdf, .jpg, .jpeg or .png and the file must not be
+// empty. An image's first bytes must match its type and it must decode (at
+// most maxImagePixels, and within maxDecodeBytes by its header). A PDF must
+// have %PDF- in its first pdfHeaderWindow bytes, and from there pass pdfcpu
+// validation within the bounds of checkPDF; bytes after %%EOF are left to
+// pdfcpu, which finds the last startxref by itself (V-adm-07). An image over
+// either bound, a PDF over a checkPDF bound, a PDF that needs a password and
+// an empty file are each refused with their own sentence; any other failure
+// is a validation error asking for a matching file. A refusal for a checkPDF
+// bound is marked costly. The file is rewound before returning.
 func validatedAttachmentType(ctx context.Context, file io.ReadSeeker, filename string) (string, image.Image, error) {
 	expected := map[string]string{".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}[strings.ToLower(filepath.Ext(filename))]
 	invalid := func() (string, image.Image, error) {
@@ -94,19 +109,21 @@ func validatedAttachmentType(ctx context.Context, file io.ReadSeeker, filename s
 		return invalid()
 	}
 	var prefix [512]byte
-	n, err := file.Read(prefix[:])
-	if err != nil && !errors.Is(err, io.EOF) {
+	n, err := io.ReadFull(file, prefix[:])
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return "", nil, fmt.Errorf("read attachment content: %w", err)
 	}
-	actual := http.DetectContentType(prefix[:n])
-	if actual != expected {
-		return invalid()
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return "", nil, fmt.Errorf("rewind attachment: %w", err)
+	if n == 0 {
+		return "", nil, fmt.Errorf("%w: the file is empty. Choose the file again", store.ErrValidation)
 	}
 	var img image.Image
-	if strings.HasPrefix(actual, "image/") {
+	if expected != "application/pdf" {
+		if http.DetectContentType(prefix[:n]) != expected {
+			return invalid()
+		}
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return "", nil, fmt.Errorf("rewind attachment: %w", err)
+		}
 		cfg, _, err := image.DecodeConfig(file)
 		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 			return invalid()
@@ -118,7 +135,7 @@ func validatedAttachmentType(ctx context.Context, file io.ReadSeeker, filename s
 		if _, err := file.Seek(0, io.SeekStart); err != nil {
 			return "", nil, fmt.Errorf("rewind attachment: %w", err)
 		}
-		header, err := readImageHeader(file, actual)
+		header, err := readImageHeader(file, expected)
 		if errors.Is(err, errImageHeader) {
 			return invalid()
 		}
@@ -132,22 +149,34 @@ func validatedAttachmentType(ctx context.Context, file io.ReadSeeker, filename s
 			return invalid()
 		}
 	} else {
+		start, err := pdfStart(file)
+		if err != nil {
+			return "", nil, err
+		}
+		if start < 0 {
+			return invalid()
+		}
 		data, err := io.ReadAll(io.LimitReader(file, (20<<20)+1))
-		if err != nil || len(data) > 20<<20 || !pdfEndsWithEOF(data) {
+		if err != nil || len(data) > 20<<20 {
 			return invalid()
 		}
 		if err = checkPDF(ctx, data); err != nil {
 			if errors.Is(err, errPDFTooComplex) {
-				return "", nil, fmt.Errorf("%w: this PDF holds too much data to check (more than %d MiB in one part, %d MiB in all, or %d seconds of checking). Save or print it as a new PDF and attach that instead", store.ErrValidation, pdfMaxStreamBytes>>20, pdfMaxTotalBytes>>20, int(pdfCheckTime.Seconds()))
+				return "", nil, costlyRefusal{fmt.Errorf("%w: this PDF holds too much data to check (more than %d MiB in one part, %d MiB in all, or %d seconds of checking). Save or print it as a new PDF and attach that instead", store.ErrValidation, pdfMaxStreamBytes>>20, pdfMaxTotalBytes>>20, int(pdfCheckTime.Seconds()))}
 			}
 			if errors.Is(err, errPDFTooManyPages) {
-				return "", nil, fmt.Errorf("%w: this PDF has more than %d pages, which is more than an attachment can have. Attach only the pages that are needed", store.ErrValidation, pdfMaxPages)
+				return "", nil, costlyRefusal{fmt.Errorf("%w: this PDF has more than %d pages, which is more than an attachment can have. Attach only the pages that are needed", store.ErrValidation, pdfMaxPages)}
 			}
 			if errors.Is(err, errPDFTooManyObjects) {
-				return "", nil, fmt.Errorf("%w: this PDF is made of more than %d objects, far more than an invoice or statement has. Save or print only the pages that are needed as a new PDF and attach that instead", store.ErrValidation, pdfMaxObjects)
+				return "", nil, costlyRefusal{fmt.Errorf("%w: this PDF is made of more than %d objects, far more than an invoice or statement has. Save or print only the pages that are needed as a new PDF and attach that instead", store.ErrValidation, pdfMaxObjects)}
 			}
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return "", nil, ctxErr
+			}
+			// pdfcpu's own named error for a file it cannot open without
+			// the user (open) password (V-adm-09).
+			if errors.Is(err, pdfcpu.ErrWrongPassword) {
+				return "", nil, fmt.Errorf("%w: this PDF needs a password to open. Save or print it without the password (for example Print → Save as PDF) and attach that copy", store.ErrValidation)
 			}
 			return invalid()
 		}
@@ -155,16 +184,28 @@ func validatedAttachmentType(ctx context.Context, file io.ReadSeeker, filename s
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return "", nil, fmt.Errorf("rewind attachment: %w", err)
 	}
-	return actual, img, nil
+	return expected, img, nil
 }
 
-// pdfEndsWithEOF reports whether %%EOF falls in the last 1 KiB of a PDF once
-// trailing whitespace is set aside. Readers look for it near the end, so
-// scanners and mail gateways that add NUL padding or a stray byte after it
-// still produce a valid PDF (R4-5).
-func pdfEndsWithEOF(data []byte) bool {
-	data = bytes.TrimRight(data, " \t\r\n\f")
-	return bytes.Contains(data[max(0, len(data)-pdfEOFSearchWindow):], []byte("%%EOF"))
+// pdfStart is the offset of %PDF- in the first pdfHeaderWindow bytes of
+// file, or -1 when it is not there. It leaves file at that offset (at the
+// start when there is none). What is checked and stored begins there, so
+// nothing put in front of a PDF is ever stored or served: a stored PDF always
+// starts with %PDF-, whatever a content sniffer makes of it.
+func pdfStart(file io.ReadSeeker) (int64, error) {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return 0, fmt.Errorf("rewind attachment: %w", err)
+	}
+	head := make([]byte, pdfHeaderWindow)
+	n, err := io.ReadFull(file, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return 0, fmt.Errorf("read attachment content: %w", err)
+	}
+	start := int64(bytes.Index(head[:n], []byte("%PDF-")))
+	if _, err := file.Seek(max(start, 0), io.SeekStart); err != nil {
+		return 0, fmt.Errorf("rewind attachment: %w", err)
+	}
+	return start, nil
 }
 
 // Bounds on checking one PDF (R3-11). A small file can hold streams that
@@ -306,8 +347,8 @@ func decodePDFStreams(ctx context.Context, pctx *model.Context) error {
 var jpegQualities = []int{90, 75, 60, 45, 30, 15, 1}
 
 // storedContent is what is stored for an upload, and its size. A PDF is
-// stored as uploaded. An image is re-encoded, so metadata and any
-// data hidden after the image never reach storage (R2-11). Before it is
+// stored as uploaded, from its %PDF- on. An image is re-encoded, so metadata
+// and any data hidden after the image never reach storage (R2-11). Before it is
 // re-encoded, a JPEG is turned upright by its EXIF Orientation tag, which
 // re-encoding would drop, and an image is scaled so its long side is at most
 // maxStoredImageSide (R4-5). It is stored:
@@ -331,7 +372,15 @@ func storedContent(in io.ReadSeeker, mimeType string, img image.Image) (io.Reade
 		return nil, 0, err
 	}
 	if !strings.HasPrefix(mimeType, "image/") {
-		return in, original, nil
+		// A PDF is stored from its %PDF- (V-adm-08), as it was checked.
+		start, err := pdfStart(in)
+		if err != nil {
+			return nil, 0, err
+		}
+		if start < 0 {
+			return nil, 0, errors.New("stored PDF has no %PDF- header")
+		}
+		return in, original - start, nil
 	}
 	orientation := 1
 	if mimeType == "image/jpeg" {
