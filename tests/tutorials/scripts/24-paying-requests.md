@@ -19,7 +19,7 @@ requester's default approver:
 **Ending state:** 00001 paid in full by NEFT (completed); 00002 paid ₹2,00,000 by RTGS as an installment,
 ₹1,60,000 still approved and back in *Approved, unclaimed*; 00003 untouched. No later video depends on it.
 
-## Facts checked (code and the running app, port 4234)
+## Facts checked (code and the running app, port 4234; re-checked 2026-12-02 on bf70101 + 0b0f370, port 21012)
 
 - Meera (Accounts) sees **Accounts queue**, **Payments ledger** and **Variance grid** in her menu. Home has an
   *Approved and unclaimed* card. The queue page is titled **Accounts queue**; tiles *Approved, unclaimed* ·
@@ -36,15 +36,24 @@ requester's default approver:
   approved amount exactly* or *₹1,60,000.00 less than approved*; **Paid on** (defaults to today; a locked
   month refuses it); **Payment mode** (Choose… / NEFT / RTGS / UPI / Cheque, from the company rules);
   **Transaction / UTR reference**; *Add the bank advice*; *Processing note*. Button **Payment settled →**
-  opens *Confirm the payment*, which saves nothing until **Confirm and save payment**. Saved payments cannot
-  be edited or cancelled.
+  opens *Confirm the payment*, which saves nothing until **Confirm and save payment**. The sheet has a
+  **Paying to** card (account name, account masked to the last four digits, IFSC). When the vendor's bank
+  details changed after approval or in the last 30 days, the form and the sheet show a warning and the sheet
+  asks for the tick *I confirmed the new bank details with the vendor* (`store.BankChange.NeedsConfirm`); the
+  setup vendors' details never changed, so no tick appears in this video. The sheet's note: *It cannot be
+  edited afterwards; an Admin or Accounts Manager can reverse it if it was wrong.* Mode and reference are
+  both required; a reference of only spaces is refused (*Check the highlighted fields*).
+- The running month is not locked in this company, so the Accounts queue has no lock banner and *Paid on*
+  shows no lock warning.
 - **Part payments:** for a payment short of the balance the sheet offers *Installment — pay the balance
   later* (Keep payable), *Fully settled* (Completed; a reason is required when short) and *Ask manager to
   accept a shortfall* (Manager review: goes to the approver, who decides whether to write off the rest).
   An installment returns the request to *approved* and clears the reservation (`RecordRequestPayment`:
   `releaseHolder`), so it reappears under *Approved, unclaimed* with the remaining amount. Saved banner:
   *Payment saved. The request is still payable for the remaining balance.*; the payment page shows *Still
-  owed to the payee · remaining approved balance ₹1,60,000.00*.
+  owed to the payee · remaining approved balance ₹1,60,000.00*. The requester (Farhan) gets the notice
+  *SIP-…-00002: part of it was paid — ₹2,00,000.00 of ₹3,60,000.00 so far* ("the balance will be paid later
+  on the same approval").
 - **Payments ledger** (`/payments`): heading *Payments*, one month at a time with *N entries · active total*,
   filters Month, Status, Show, Search.
 - **Budget:** the grid's actual is the sum of payments by head in the month of their **Paid on** date
@@ -61,7 +70,7 @@ Bullets: Find approved requests in your Accounts queue, and take one to pay · R
 part · See it in the Payments ledger and against the budget
 
 > This video is for the accounts team. We follow Meera Nair, who pays the bills at Sunrise Infra.
-> You will see where approved requests wait, how to take one so nobody pays it twice, and how to record the payment, in full or in part.
+> You will see where approved requests wait, how to take one, and how to record the payment.
 
 ## Step 1 — Your Accounts queue (on the sign-in page)
 
@@ -106,7 +115,7 @@ part · See it in the Payments ledger and against the budget
 > Paid on is today. If the bank paid on another day, change it here.
 > This date decides which month's budget the payment counts in.
 
-> Next, the payment mode, and the transaction reference from the bank.
+> Next, the payment mode, and the transaction reference from the bank. Both are required.
 
 *Pick NEFT; type HDFCN26334104720; glide to Payment settled.*
 > You can also attach the bank advice. Then select Payment settled.
@@ -114,7 +123,12 @@ part · See it in the Payments ledger and against the budget
 *Click → Confirm the payment sheet, Fully settled ticked. Ring the comparison.*
 > Nothing is saved yet. The amounts match, so Fully settled is chosen for her.
 
-> A saved payment cannot be edited or cancelled, so check it, then confirm.
+*Ring the Paying to card.*
+> Paying to shows the vendor’s bank account, with only its last four digits.
+> If those details changed recently, she must also tick that she checked them with the vendor.
+
+> A saved payment cannot be edited. If it was wrong, an Admin or Accounts Manager must reverse it.
+> So check it, then confirm.
 
 *Confirm and save payment → payment page; ring the green banner.*
 > Saved. The request is completed, and the payment gets its own number.
@@ -130,7 +144,7 @@ Under the transition: the Accounts queue.
 > The form spells out the amount, and warns that it is ₹1,60,000 less than approved.
 
 *Pick RTGS; type ICICR52026113000418; Payment settled; ring the three choices.*
-> Now she must say what happens to the rest. There are three choices.
+> Now she says what happens to the rest.
 
 > Installment means the balance is still owed, and will be paid later.
 > Fully settled closes the request with less paid, with a reason.
@@ -141,13 +155,14 @@ Under the transition: the Accounts queue.
 *Tick Installment; Confirm and save payment; ring "Still owed to the payee".*
 > Saved. ₹1,60,000 is still owed on the same approval.
 > The request goes back to Approved, unclaimed, and the reservation ends, so anyone in accounts can pay the rest.
+> Farhan, who raised it, gets a notice that part was paid, and the rest will follow.
 
 ## Step 5 — The Payments ledger
 
 Under the transition: the Accounts queue, Sahyadri back under Approved, unclaimed with ₹1,60,000.00 remaining.
 *Click Payments ledger; ring the two rows.*
 > The Payments ledger lists every payment recorded: the date, the head, the amount, the payee, and the bank reference.
-> It shows one month at a time, with its total at the top. The filters find another month, or a payee.
+> It shows one month at a time, with its total at the top.
 
 ## Step 6 — How a payment counts against the budget
 
@@ -171,7 +186,7 @@ Under the transition: Variance grid.
 - Recorded one payment in full, and one in part as an installment
 - Saw both in the Payments ledger and in the Variance grid
 
-> In this video, Meera took two requests from the Accounts queue, paid one in full and one in part, and saw both in the ledger and against the budget.
+> Meera paid one request in full and one in part, and saw both in the ledger and against the budget.
 > Next, a closer look at the variance grid and budgets.
 
 Next card: Video 5 — The variance grid, Home and Budgets (title taken from the video 25 worktree's spec;
