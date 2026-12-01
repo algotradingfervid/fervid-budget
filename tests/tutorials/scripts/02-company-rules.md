@@ -14,7 +14,7 @@ prefix `SIP`, Financial year, width 5, attachments required, 10 MiB, *Requires a
 approver choice off, `NEFT, RTGS, UPI, Cheque`, reminders 3 / 2 / 5. Accounts review stays off
 (not shown; it needs an Accounts Manager, who does not exist yet).
 
-Facts checked against the running app (port 4222, 2026-11-30) and the code:
+Facts checked against the running app (port 4222, 2026-11-30; re-checked on port 21002 at bf70101, 2026-12-02) and the code:
 - Six blocks, labels exactly: Request numbering (Prefix, Year segment, Number width), Attachments
   (*Require a supporting document on every request*, *Maximum file size (MiB)*), Urgency (*Marking a
   request urgent*), Approvals (*Let the employee choose a different approver*, *Block self-approval*
@@ -25,15 +25,24 @@ Facts checked against the running app (port 4222, 2026-11-30) and the code:
   below the button with three more blocks that save on their own (*Recoverable categories*, *Accounts
   review*, *Statutory categories*), so the button is no longer at the bottom of the page.
 - Home: *Good day, Priya Sharma*; the Administration card's first link is *Configuration* (the card now
-  also lists *Setup videos*). The sidebar shows the DOSA logo; no "Fervid" text anywhere on these screens.
+  also lists *Help videos*). The sidebar shows the DOSA logo; no "Fervid" text anywhere on these screens.
 - Financial year segment is `2026-27` (April start, `internal/store/requests.go` `yearSegment`), and the
   running number is kept per year segment (`request_number_seq` keyed by year), so it starts again each
   financial year. With width 5 the first number is `SIP-2026-27-00001`. The caption writes it as
   "SIP, 2026-27, 00001" because the voice's request-number rule only knows four-digit years.
 - Saving redirects back to /configuration with no confirmation banner; the values are simply there.
-- Audit log (menu *Audit log*, page heading *Audit Log*): top row *Priya Sharma · App Setting ·
-  Settings saved*, summary *Updated configuration: …*, and a *Before / after* disclosure showing the
-  old values above and the new values below.
+- Payment modes hint: *Comma separated, in the order the payment form should offer them. Known modes:
+  NEFT, RTGS, Bank transfer, Cheque, UPI, Cash, Card, DD (or Demand draft), Other.* A blank list is
+  refused: *Payment modes offered: list at least one payment mode, such as NEFT, RTGS, UPI or Cheque.*
+  The saved list is exactly `NEFT, RTGS, UPI, Cheque` (repeats would be dropped). Not shown on camera.
+- Stale-form check: saving from a screen opened before another save is refused (*The configuration
+  changed since you opened it: Priya Sharma changed “Prefix”. Nothing was saved. …*). The video uses one
+  tab, so it never fires; not shown on camera.
+- Audit log (menu *Audit log*, page heading *Audit Log*): sign-ins now have rows (*Logged in*), but the
+  on-camera sign-in comes before the save, so the top row is *Priya Sharma · App Setting · Settings
+  saved*. Its summary is *Updated configuration: …* followed by one readable line per change
+  (*Number Width: 6 → 5*, *Number Prefix: PR → SIP*, …) and a closed *Technical details* disclosure with
+  the raw before/after values. The old *Before / after* disclosure is gone.
 - "Remind after" reminders are counted in days, not working hours (hint on screen).
 - With approver choice off, every request goes to the person's default approver (Approvals hint);
   people are set up in video 3.
@@ -135,10 +144,14 @@ Under the transition: open the Audit log.
 > This is the Audit log, from the Admin group in the menu.
 
 *Ring the top row.*
-> The top row is the save you just made: when, who, and Settings saved, with the changed settings listed.
+> The top row is the save you just made: when, who, and Settings saved.
 
-*Open Before / after.*
-> Open Before / after to see the old values above, and the new values below.
+*Ring the list of changes, cursor on Number Width.*
+> Below it, each setting you changed is listed with its old value, an arrow, and its new value.
+> For example, Number Width went from 6 to 5.
+
+*Ring Technical details (left closed: it holds raw values).*
+> Technical details holds the same change in full, if anyone ever needs the exact record.
 > So if a rule ever changes, you can see who changed it, when, and what it was before.
 
 ## Recap (closing card, narrated)
