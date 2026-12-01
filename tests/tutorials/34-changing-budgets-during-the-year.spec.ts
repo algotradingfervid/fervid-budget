@@ -69,8 +69,8 @@ defineTutorial({
           await expect(t.page.getByRole('heading', { name: `Good day, ${admin.name}` })).toBeVisible();
         }),
         say(
-          'Plans change. This month, the Pune Metro viaduct needs more subcontract work, so its budget must go up.',
-          'Select Budgets, under Budget in the menu.'
+          'This month, the Pune Metro viaduct needs more subcontract work, so its budget must go up.',
+          'Select Budgets, in the menu.'
         ),
         act(async (t) => {
           await t.click(sideLink(t, '/budgets'));
@@ -90,7 +90,7 @@ defineTutorial({
           await expect(box).toHaveValue('₹18,00,000.00');
           await t.scrollTo(box);
           await t.ring(box, 4);
-          await t.pause(1.5);
+          await t.pause(0.3);
           await t.unring();
         })
       ]
@@ -116,7 +116,7 @@ defineTutorial({
           await t.scrollTo(row);
           await t.ring(row, 3);
         }),
-        say('A new project is added the same way, on Projects.', 'A new head has no budget yet. Open Budgets, and give it ₹80,000 for this month.'),
+        say('A new head has no budget yet. Open Budgets, and give it ₹80,000 for this month.'),
         act(async (t) => {
           await t.unring();
           await t.click(sideLink(t, '/budgets'));
@@ -127,7 +127,7 @@ defineTutorial({
           await expect(budgetBox(t, newHead.project, newHead.name)).toHaveValue('₹80,000.00');
           await t.scrollTo(budgetBox(t, newHead.project, newHead.name));
           await t.ring(budgetRow(t, newHead.name), 3);
-          await t.pause(1.5);
+          await t.pause(0.3);
           await t.unring();
         })
       ]
@@ -146,11 +146,15 @@ defineTutorial({
           await t.click(t.page.locator(`button[form="${form}"]`));
           await expect(t.page.getByRole('heading', { name: `Deactivate ${retired.head}?` })).toBeVisible();
           const banner = t.page.locator('.banner.warn');
-          await expect(banner).toContainText(`budgets in 1 future month, ₹2,00,000.00 in all: ${nextMonth} ₹2,00,000.00`);
+          await expect(banner).toContainText(`a budget in 1 future month, ₹2,00,000.00 in all: ${nextMonth} ₹2,00,000.00`);
           await t.moveTo(banner.locator('b'));
           await t.ring(banner, 4);
         }),
-        say('DOSA stops and asks first. Nothing has been saved yet.', 'This head still has a budget next month, ₹2,00,000. It stays in that month’s total until you release it.'),
+        say(
+          'DOSA stops and asks first. Nothing has been saved yet.',
+          'This head still has a budget next month, ₹2,00,000. It stays in that month’s total until you release it.',
+          'Requests still waiting under a head are listed here too. They can be approved, but not paid until the head is active again.'
+        ),
         act(async (t) => {
           await t.unring();
           await t.ring(t.page.locator('label.checkline', { has: t.page.locator('input[name="confirm"]') }), 4);
@@ -166,7 +170,7 @@ defineTutorial({
           await expect(active).not.toBeChecked();
           await t.scrollTo(name);
           await t.ring(t.page.locator('tr', { has: name }), 3);
-          await t.pause(1.2);
+          await t.pause(0.3);
           await t.unring();
         })
       ]
@@ -174,20 +178,35 @@ defineTutorial({
     {
       title: 'Next month, and the months ahead',
       steps: [
-        say('Now open next month on Budgets.'),
+        say('Now open Budgets. The survey head shows Retired.'),
         act(async (t) => {
           await t.click(sideLink(t, '/budgets'));
-          await openMonth(t, nextMonth);
+          await expect(t.page.locator('form.toolbar input[name="month"]')).toHaveValue(thisMonth);
           const row = budgetRow(t, retired.head);
           await t.scrollTo(row);
           await t.moveTo(row.locator('.pill'));
           await t.ring(row, 3);
         }),
-        say('The survey head shows Retired. Tick Release this budget, to set it to zero.'),
+        say('Nothing was paid against it this month, so its budget can be released. Tick Release this budget, and save.'),
         act(async (t) => {
           await t.click(t.page.getByLabel(`Release ${retired.project} / ${retired.head}: set its budget to ₹0`));
-          await t.pause(0.6);
           await t.unring();
+          await saveBudgets(t);
+          const row = budgetRow(t, retired.head);
+          await expect(row).toContainText('kept for history');
+          await expect(budgetBox(t, retired.project, retired.head)).toHaveValue('₹0.00');
+          await t.scrollTo(row);
+          await t.ring(row, 3);
+          await t.pause(0.3);
+          await t.unring();
+        }),
+        say('Then open next month, and release its budget the same way.'),
+        act(async (t) => {
+          await openMonth(t, nextMonth);
+          const row = budgetRow(t, retired.head);
+          await t.scrollTo(row);
+          await t.click(t.page.getByLabel(`Release ${retired.project} / ${retired.head}: set its budget to ₹0`));
+          await t.pause(0.4);
           await t.scrollTo(budgetRow(t, newHead.name));
           await t.ring(budgetRow(t, newHead.name), 3);
         }),
@@ -199,7 +218,7 @@ defineTutorial({
           await expect(budgetBox(t, newHead.project, newHead.name)).toHaveValue('₹80,000.00');
           await expect(budgetRow(t, retired.head)).toContainText('kept for history');
           await t.page.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
-          await t.pause(0.8);
+          await t.pause(0.5);
         }),
         say('To plan the month after next, select Create budget, and copy next month.'),
         act(async (t) => {
@@ -218,7 +237,7 @@ defineTutorial({
         act(async (t) => {
           await t.click(t.page.getByRole('button', { name: /Continue to amounts/ }));
           await expect(t.page.locator('#bp-live-total')).toBeVisible();
-          await t.pause(0.8);
+          await t.pause(0.5);
           await t.click(t.page.getByRole('button', { name: /Review budget/ }).first());
           const total = t.page.locator('.bp-total').filter({ has: t.page.locator('#bp-review-total') });
           await expect(total).toContainText('₹76,10,000.00');
@@ -231,7 +250,7 @@ defineTutorial({
           await t.click(t.page.getByRole('button', { name: 'Create budget' }));
           await expect(t.page).toHaveURL(new RegExp(`/budgets/plan\\?month=${afterNext}&saved=1`));
           await t.ring(t.page.locator('main').getByText('Budget saved.'), 4);
-          await t.pause(1.5);
+          await t.pause(0.3);
           await t.unring();
         })
       ]
@@ -277,7 +296,7 @@ defineTutorial({
           await t.click(t.page.getByRole('button', { name: 'Unlock Month' }));
           await expect(t.page.getByLabel('Lock reason')).toBeVisible();
           await t.page.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
-          await t.pause(0.8);
+          await t.pause(0.5);
         }),
         say('Now, on Budgets, set last month’s Equipment hire to ₹7,50,000, and save.'),
         act(async (t) => {
@@ -301,9 +320,9 @@ defineTutorial({
           await expect(bar).toContainText(correction.relockReason);
           await t.scrollTo(bar);
           await t.ring(bar, 4);
-        }),
-        say('Locked again, showing who locked it, and why.'),
-        act((t) => t.unring())
+          await t.pause(0.3);
+          await t.unring();
+        })
       ]
     },
     {
@@ -317,7 +336,7 @@ defineTutorial({
           await t.moveTo(gridRow(t, revision.head).locator('.hname'));
           await t.ring(t.page.locator('tr.head').filter({ has: t.page.locator(`.hname:text-is("${revision.head}"), .hname:text-is("${newHead.name}")`) }), 2);
         }),
-        say('The variance grid shows this month with the new figures: ₹18,00,000 for Subcontractor bills, and the new safety head.'),
+        say('The variance grid shows this month’s new figures: ₹18,00,000 for Subcontractor bills, and the new safety head.'),
         act(async (t) => {
           await t.unring();
           await t.click(sideLink(t, '/audit'));
@@ -327,13 +346,7 @@ defineTutorial({
           await t.moveTo(rows.nth(1).locator('td[data-label="Summary"]'));
           await t.ring(t.page.locator('main table tbody > tr:nth-child(-n+5)'), 2);
         }),
-        say('Audit log, under Admin, lists every change: who made it, when, and the old and new amounts.'),
-        act(async (t) => {
-          const rows = t.page.locator('main table tbody > tr').filter({ hasText: 'Month Lock' });
-          await t.moveTo(rows.nth(1).locator('td[data-label="Summary"]'));
-          await t.ring(rows.nth(0).or(rows.nth(1)), 2);
-        }),
-        say('The unlock and the lock are there too, each with its reason.'),
+        say('Audit log, under Admin, lists every change: who made it, when, and the old and new amounts.', 'The unlock and the lock are there too, with their reasons.'),
         act((t) => t.unring())
       ]
     }
@@ -341,7 +354,7 @@ defineTutorial({
   recap: [
     'Changed this month’s budget for one head',
     'Added a head mid-year and gave it a budget',
-    'Retired a head and released its next-month budget',
+    'Retired a head and released its unspent budgets',
     'Planned the month after next by copying',
     'Unlocked, corrected and locked last month again, with reasons',
     'Found every change in the grid and the audit log'
