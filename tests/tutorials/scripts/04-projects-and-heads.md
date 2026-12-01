@@ -1,7 +1,7 @@
 # Video 4 — Projects and expense heads
 
 Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/04-projects-and-heads.spec.ts`
-Output: `output/tutorials/videos/04-projects-and-expense-heads.*` · Port 4224 · Target length: 4–6 minutes
+Output: `output/tutorials/videos/04-projects-and-expense-heads.*` · Port 21004 (round 2) · Target length: 4–6 minutes
 
 **Starting state** (`companyAfter(page, 3)`): Priya's own password, the company rules, the roles and the
 seven people. No projects, no heads.
@@ -18,8 +18,15 @@ Facts checked against the running app (not just `docs/manual/admin/projects.html
   **Active**, **Add Head**. After adding, the Project select goes back to the first project, so it is chosen again
   for Nashik and Head Office heads.
 - Renaming keeps the project's identity: the heads' Project selects show the new name straight away (tried).
-- There is no delete for projects or heads. Unticking **Active** and saving retires a head; with no open requests it
-  saves straight away (no warning page). Retired heads are not offered for new requests; history stays.
+- There is no delete for projects or heads. Unticking **Active** and saving retires a head; the row's status then reads
+  **Inactive** (elsewhere the app marks requests on it with a *Retired head* pill). With no unfinished requests and no
+  budgets in future months it saves straight away; otherwise a *Deactivate <name>?* page ("Nothing has been saved yet.")
+  lists what it affects and asks for a tick before saving (`deactivation.go`). Retired heads are not offered for new
+  requests; history stays.
+- Due day: "05" is saved as "5" (`store.UpsertHeadAtRevision`); on camera only plain numbers are typed.
+- Each row carries a revision: a save from a tab opened before the row changed is refused ("changed since you opened
+  it. Reload"). Renaming a project does not change its heads' revisions, and every save on camera reloads the page, so
+  the flow never hits it.
 - Order: lower first; ties sort alphabetically.
 - The due day drives the variance grid's *Overdue* marker; it blocks nothing (manual, expense-heads).
 
@@ -122,6 +129,7 @@ would cost about 50 seconds and push the video past six minutes.
 
 *Untick, Save; ring the row (Inactive).*
 > The head is now inactive. Nobody can choose it for a new request, but its history stays in the reports.
+> It saved straight away, because nothing uses it yet. Once a head has requests or future budgets, DOSA first lists them and asks you to confirm.
 > Sunrise still needs it for now, so tick Active again, and select Save.
 
 *Tick, Save; ring the row (Active).*
