@@ -344,7 +344,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     expect(reqCountAfter, 'the requester who asked to cancel gets no row of their own from this event').toBe(reqCountBefore);
   });
 
-  // The rules screen lists the 34 seeded events in notify.AllEvents order.
+  // The rules screen lists the 35 seeded events in notify.AllEvents order.
   // This catches an event that is declared but never seeded, or seeded in the
   // wrong place.
   test('TC-F-010 — the admin rules screen renders exactly the seeded events, in notify.AllEvents order', async () => {
@@ -378,7 +378,9 @@ test.describe.serial('TC-F — notifications & reminders', () => {
       // bug-hunt R4 USR-10: a partly paid balance kept payable
       'payment_balance_payable',
       // a payment recorded against a request was reversed
-      'payment_reversed'
+      'payment_reversed',
+      // V-pay-01 / V-adm-13: a vendor's payment destination changed
+      'vendor_bank_changed'
     ]);
   });
 
@@ -390,7 +392,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     const pills = await adminPage.locator('.t-cards tbody tr td[data-label="Email"] .pill').allTextContents();
     // Asserted as a count, because a row that failed to seed would otherwise
     // pass this test silently.
-    expect(pills.length, 'every seeded event has an Email cell').toBe(34);
+    expect(pills.length, 'every seeded event has an Email cell').toBe(35);
     for (const text of pills) {
       expect(text.trim(), 'every seeded event ships with email Off').toBe('Off');
     }
@@ -740,7 +742,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     await adminPage.goto('/admin/notifications');
     const rows = adminPage.locator('.t-cards tbody tr');
     const count = await rows.count();
-    expect(count, 'one row per seeded event').toBe(34);
+    expect(count, 'one row per seeded event').toBe(35);
     for (let i = 0; i < count; i++) {
       await expect(rows.nth(i).locator('td[data-label="In-app"] .pill')).toHaveText('On');
     }

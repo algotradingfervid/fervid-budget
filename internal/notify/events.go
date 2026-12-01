@@ -147,6 +147,7 @@ var AllEvents = []string{
 	EventReminderApprovalToRecord,
 	EventBalancePayable,
 	EventPaymentReversed,
+	EventVendorBankChanged,
 }
 
 // reminderLabel names which reminder went out, for the history row

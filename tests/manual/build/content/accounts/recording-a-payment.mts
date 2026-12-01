@@ -1,4 +1,4 @@
-import { page, prose, section, shot, steps } from '../../schema.mts';
+import { page, prose, section, shot, steps, warning } from '../../schema.mts';
 
 export default page({
   section: 'accounts',
@@ -38,6 +38,30 @@ export default page({
        [Paying part of a request](page:accounts/paying-part-of-a-request) explains all three paths.
        An installment preserves the approval for the remaining amount; a full settlement closes it;
        a requested shortfall decision waits for the manager.`),
+
+    prose(`For a payee on the vendor master, the confirmation also shows **Paying to**: the account
+       (its last four digits) and IFSC, or the UPI ID, as the vendor's record holds them now. The
+       payment form above shows the account in full. Both need the vendor bank view grant; without
+       it the sheet says the details are hidden.`),
+
+    section(`When the vendor's bank details have changed`),
+
+    warning(`If the vendor's account name, account number, IFSC or UPI ID was changed after the request
+       was approved, or in the last 30 days, the payment form and the confirmation carry a warning
+       naming who changed it and when. The confirmation then asks you to tick **I confirmed the new
+       bank details with the vendor**, and the payment cannot be saved without the tick. Check the
+       details with the vendor on a phone number you already hold, not one given in the message that
+       asked for the change.`, `Changed bank details`),
+
+    prose(`If the details change while your confirmation is open, **Confirm and save payment** is
+       refused: the sheet is drawn again saying who changed them and when, with the new details and
+       the tick. Nothing is saved until you confirm again. A change to the bank name, branch, default
+       mode or payment terms alone does not ask for the tick.
+
+       Every payment keeps the destination it was paid to. The saved payment shows it as **Paid to**
+       to anyone with the vendor bank view grant, with a line when the payer confirmed changed
+       details; later changes to the vendor do not alter it. Payments saved before this was kept
+       read "Not recorded".`),
 
     shot('accounts/settlement-sheet', 'The confirmation. This payment is short of the approved amount, so the sheet asks what happens to the remaining balance and nothing is selected for you.'),
 

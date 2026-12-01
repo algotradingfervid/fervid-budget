@@ -22,6 +22,15 @@ import (
 // also copy the management list (copiesManagement). Some events narrow this by the request's state at the time
 // (audienceFor, accountsUsers); the text names the usual audience.
 func AudienceText(cfg store.NotificationSetting) string {
+	// A vendor's bank change is about no request, so it has no requester or
+	// approver; its Accounts switch is the Accounts Managers and
+	// administrators (NotifyVendorBankChanged).
+	if cfg.Event == EventVendorBankChanged {
+		cfg.IncludeRequester, cfg.IncludeManager = false, false
+		if cfg.IncludeAccounts {
+			return "Accounts Managers and administrators"
+		}
+	}
 	urgent := cfg.Event == EventRequestUrgent
 	var parts []string
 	if cfg.IncludeRequester {

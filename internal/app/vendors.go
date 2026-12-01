@@ -235,7 +235,8 @@ func (a *App) vendorUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if err := a.st.UpdateVendor(r.Context(), auth.CurrentUser(r), id, in, perms); err != nil {
+	destinationChanged, err := a.st.UpdateVendorReport(r.Context(), auth.CurrentUser(r), id, in, perms)
+	if err != nil {
 		// A vendor that no longer exists gets the not-found page, not the form.
 		if status, ok := userError(err); ok && status != http.StatusNotFound {
 			fields, msg := vendorRefusal(err)
@@ -244,6 +245,9 @@ func (a *App) vendorUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		a.respondStoreError(w, r, err)
 		return
+	}
+	if destinationChanged {
+		a.fireVendorBankChanged(r, id)
 	}
 	http.Redirect(w, r, "/vendors/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }

@@ -61,7 +61,24 @@ func vendorAuditChanges(entry store.AuditEntry) []string {
 		}
 	}
 	if changed, _ := after["bank_changed"].(bool); changed {
-		out = append(out, "Payment details changed. Bank and UPI values are kept out of the audit log.")
+		// Rows since v57 name the changed parts (never the values), so a new
+		// account reads differently from a new default mode (V-adm-13).
+		var parts []string
+		if list, ok := after["bank_changed_parts"].([]any); ok {
+			for _, p := range list {
+				if name, ok := p.(string); ok {
+					parts = append(parts, name)
+				}
+			}
+		}
+		switch destination, _ := after["bank_destination_changed"].(bool); {
+		case len(parts) == 0:
+			out = append(out, "Payment details changed. Bank and UPI values are kept out of the audit log.")
+		case destination:
+			out = append(out, "Where the vendor is paid changed: "+strings.Join(parts, ", ")+". Bank and UPI values are kept out of the audit log.")
+		default:
+			out = append(out, "Payment details changed: "+strings.Join(parts, ", ")+". Bank and UPI values are kept out of the audit log.")
+		}
 	}
 	if len(out) == 0 {
 		out = append(out, "No field values changed.")

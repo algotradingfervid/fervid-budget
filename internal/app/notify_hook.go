@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 
+	"fervidbudget/internal/auth"
 	"fervidbudget/internal/notify"
 )
 
@@ -54,5 +55,24 @@ func (a *App) fireExcept(r *http.Request, event string, reqID, except int64) {
 			a.log.WarnContext(ctx, "urgent notification not delivered",
 				"request_id", requestID(r), "payment_request", req.Number, "error", err)
 		}
+	}
+}
+
+// fireVendorBankChanged tells the Accounts Managers and administrators that
+// vendor id's payment destination was changed by the current user
+// (notify.NotifyVendorBankChanged). Like fire, it runs after the change has
+// committed and a failure is logged, never shown.
+func (a *App) fireVendorBankChanged(r *http.Request, id int64) {
+	if a.notify == nil {
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	v, err := a.st.Vendor(ctx, id, nil)
+	if err == nil {
+		err = a.notify.NotifyVendorBankChanged(ctx, v, auth.CurrentUser(r))
+	}
+	if err != nil {
+		a.log.WarnContext(ctx, "notification not delivered",
+			"request_id", requestID(r), "event", notify.EventVendorBankChanged, "vendor_id", id, "error", err)
 	}
 }

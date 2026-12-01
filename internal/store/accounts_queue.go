@@ -628,13 +628,30 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if vendorID.Valid && vendorID.Int64 != 0 {
 		vendorArg = vendorID.Int64
 	}
+	// Where the money went, as the vendor's details stand in this
+	// transaction: a confirmation drawn before they changed is refused, a
+	// recent change needs the payer's tick, and the payment keeps the
+	// destination (V-pay-01).
+	var dest PaymentDestination
+	var bankChange BankChange
+	if vendorArg != nil {
+		var approvedAtPtr *time.Time
+		if approvedAt.Valid {
+			approvedAtPtr = &approvedAt.Time
+		}
+		if dest, bankChange, err = checkPaymentDestinationTx(ctx, tx, vendorID.Int64, in, approvedAtPtr); err != nil {
+			return 0, err
+		}
+	}
 	storedSettlement := settlement
 	if settlement == "installment" {
 		storedSettlement = "partial"
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO payments(head_id,vendor_id,paid_on,amount,vendor_payee,payment_mode,invoice_no,reference_no,remarks,entered_by,request_id,settlement,partial_reason,submission_key)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		headArg, vendorArg, in.PaidOn, in.Amount, in.VendorPayee, in.PaymentMode, in.InvoiceNo, in.ReferenceNo, in.Remarks, actor.ID, requestID, storedSettlement, partialReason, nullableText(in.SubmissionKey))
+	res, err := tx.ExecContext(ctx, `INSERT INTO payments(head_id,vendor_id,paid_on,amount,vendor_payee,payment_mode,invoice_no,reference_no,remarks,entered_by,request_id,settlement,partial_reason,submission_key,
+		paid_to_account_name,paid_to_account_number,paid_to_ifsc,paid_to_upi,paid_to_confirmed_change)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		headArg, vendorArg, in.PaidOn, in.Amount, in.VendorPayee, in.PaymentMode, in.InvoiceNo, in.ReferenceNo, in.Remarks, actor.ID, requestID, storedSettlement, partialReason, nullableText(in.SubmissionKey),
+		dest.AccountName, dest.AccountNumber, dest.IFSC, dest.UPIID, boolInt(dest.ConfirmedChange))
 	if err != nil {
 		return 0, classify(err)
 	}
@@ -686,7 +703,19 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	after.Settlement = storedSettlement
 	after.PartialReason = partialReason
 	after.DeductionsTotal = DeductionsTotal(deductions)
-	if err := recordAuditTx(ctx, tx, auditBy(actor, "create", "payment", &id, "Recorded payment "+money.FormatPaise(in.Amount)).withChange(nil, after)); err != nil {
+	// The audit says a destination was recorded and whether a changed one
+	// was confirmed, never the details themselves (audit:view is not
+	// vendor_bank:view; see vendorAuditPayload).
+	paySummary := "Recorded payment " + money.FormatPaise(in.Amount)
+	if vendorArg != nil {
+		auditAfter["destination_recorded"], auditAfter["bank_revision"] = dest.Recorded(), bankChange.Revision
+		auditAfter["bank_change_confirmed"] = dest.ConfirmedChange
+		if dest.ConfirmedChange {
+			paySummary += "; the payer confirmed the vendor's changed bank details with the vendor"
+			verbalNote += " (the vendor's changed bank details were confirmed with the vendor)"
+		}
+	}
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "create", "payment", &id, paySummary).withChange(nil, after)); err != nil {
 		return 0, err
 	}
 	reqAction, reqSummary := "settle", actor.Name+" settled the request as completed"

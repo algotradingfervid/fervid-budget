@@ -75,6 +75,17 @@ export default page({
        case. Somebody with view but not edit cannot change a bank detail by any route the screen
        offers.`, `View without edit`),
 
+    section(`When the details change`),
+
+    prose(`Changing the account name, account number, IFSC or UPI ID is treated as changing where the
+       vendor is paid. The Accounts Managers and administrators (except the person who made the
+       change) get an in-app notice, **Vendor bank details changed**, naming the vendor and who
+       changed it; its wording and email are set under [Notification rules](page:admin/notification-rules).
+       For the next 30 days, and on any request approved before the change, whoever pays the vendor
+       is warned and must confirm the new details with the vendor first; see
+       [Recording a payment](page:accounts/recording-a-payment). Changing only the bank name,
+       branch, default mode or payment terms does neither.`),
+
     section(`Where the details deliberately are not`),
 
     prose(`The vendor picker on the request form returns no bank details to anybody, whatever their
@@ -101,7 +112,7 @@ export default page({
       { q: `I can open a vendor but the Payment details block is padlocked.`, a: `Your role does not hold the vendor bank view grant. It is a different grant from the one that let you open the vendor.` },
       { q: `I can see the bank details but cannot type in them.`, a: `You hold view and not edit. Both are on the **Vendor bank details** row of [Roles and permissions](page:admin/roles-and-permissions).` },
       { q: `Does the accounts team need this grant to record a payment?`, a: `Recording a payment does not require it. Bank account/UPI details and vendor defaults on payment entry are visible only when Accounts also has bank-detail access. Whether your accounts team needs to read the details to make the transfer is a question about how they bank, not about the product.` },
-      { q: `Are bank details written into the audit trail?`, a: `No. A vendor save writes an audit row carrying the rest of the record — identity, statutory, contact and notes fields — and for the bank block only a \`bank_changed\` flag saying whether its values changed. The trail records that somebody changed the details, not what they changed them to.` },
+      { q: `Are bank details written into the audit trail?`, a: `No. A vendor save writes an audit row carrying the rest of the record — identity, statutory, contact and notes fields — and for the bank block only a \`bank_changed\` flag saying whether its values changed, with the names of the fields that changed (for example "account number, IFSC" or "default payment mode"). The trail records that somebody changed the details and which ones, not what they changed them to. A payment's audit says whether the payer confirmed changed details; the destination it was paid to is shown only on the payment, to holders of the view grant.` },
     ]),
   ],
 });

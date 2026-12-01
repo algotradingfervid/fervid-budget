@@ -65,12 +65,12 @@ export default page({
     ]),
 
     tip(`Send the test before you enable email on any event. A test that fails costs you nothing;
-       thirty-three events quietly failing to deliver costs you a week of people saying they were
+       thirty-five events quietly failing to deliver costs you a week of people saying they were
        never told.`),
 
     section(`The events`),
 
-    prose(`The table below the mail settings has one row per event. There are 33 of them.`),
+    prose(`The table below the mail settings has one row per event. There are 35 of them.`),
 
     table(
       [`Column`, `What it shows`],
@@ -84,7 +84,7 @@ export default page({
       ],
     ),
 
-    subsection(`What the 33 events are`),
+    subsection(`What the 35 events are`),
 
     table(
       [`Event`, `Internal name`, `Goes to`],
@@ -122,6 +122,8 @@ export default page({
         [`Balance closed unpaid`, `\`payment_balance_closed\``, `Requester + approver`],
         [`Approval to record reminder`, `\`reminder_approval_to_record\``, `Approver`],
         [`Balance kept payable`, `\`payment_balance_payable\``, `Requester + Accounts group`],
+        [`Payment reversed`, `\`payment_reversed\``, `Requester + approver`],
+        [`Vendor bank details changed`, `\`vendor_bank_changed\``, `Accounts Managers and administrators`],
       ],
       `The event catalogue, in the order the screen lists it. The "Goes to" column is the audience each rule starts with; it changes when you tick a different one. It names the usual audience: some events narrow it by the request's state at the time, such as an urgent request telling the approver only while it is pending.`,
     ),

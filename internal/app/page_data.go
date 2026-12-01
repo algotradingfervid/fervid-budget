@@ -368,6 +368,12 @@ type PageData struct {
 	// its sheet comes back open with NotifDraftError inside it.
 	NotifDraft      *store.NotificationSetting
 	NotifDraftError string
+
+	// PayBank is the vendor's destination change on the pay form and its
+	// confirmation (pay_bank.go); PaidTo is where a payment was sent, for a
+	// reader with vendor_bank:view (nil otherwise).
+	PayBank *PayBankView
+	PaidTo  *store.PaymentDestination
 }
 
 // Initials renders the signed-in user's avatar text. Two letters at most, so

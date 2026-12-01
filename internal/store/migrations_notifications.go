@@ -486,3 +486,45 @@ func upPaymentReverse(tx *sql.Tx) error {
 			len(holdAnsweredNotificationSettings)+len(balanceClosedNotificationSettings)+len(approvalToRecordReminderSettings)+
 			len(balancePayableNotificationSettings))
 }
+
+// vendorBankChangedNotificationSettings is the rule added by v57: a vendor's
+// payment destination (account name, account number, IFSC or UPI ID) was
+// changed. The Accounts Managers and administrators are told (the Accounts
+// switch; see notify.NotifyVendorBankChanged), so a change nobody asked for
+// is caught before money goes to it. Email is off by default, as for v9's
+// rules.
+var vendorBankChangedNotificationSettings = []NotificationSetting{
+	{Event: "vendor_bank_changed", Label: "Vendor bank details changed", Audience: "Accounts Managers and administrators",
+		IncludeAccounts: true,
+		SubjectTemplate: "{{payee}}: bank details changed",
+		BodyTemplate:    "The bank account or UPI details of {{payee}} were changed. Check the new details with the vendor before the next payment; whoever pays them is asked to confirm they did.\n\nOpen the vendor: {{link}}"},
+}
+
+// upVendorBankChange is migration v57 (V-pay-01, V-adm-13), safe to re-run.
+// Vendors get a bank revision and who last changed their payment destination
+// and when; payments get the destination they were paid to, and whether the
+// payer confirmed a recent change with the vendor. Existing rows keep the
+// defaults: no recorded change, and no recorded destination (it was never
+// stored, and today's vendor details may not be where the money went). Then
+// the "vendor bank details changed" rule is added after v54's.
+func upVendorBankChange(tx *sql.Tx) error {
+	for _, c := range []struct{ table, col, def string }{
+		{"vendors", "bank_revision", "INTEGER NOT NULL DEFAULT 0"},
+		{"vendors", "bank_changed_at", "DATETIME"},
+		{"vendors", "bank_changed_by", "INTEGER REFERENCES users(id)"},
+		{"payments", "paid_to_account_name", "TEXT NOT NULL DEFAULT ''"},
+		{"payments", "paid_to_account_number", "TEXT NOT NULL DEFAULT ''"},
+		{"payments", "paid_to_ifsc", "TEXT NOT NULL DEFAULT ''"},
+		{"payments", "paid_to_upi", "TEXT NOT NULL DEFAULT ''"},
+		{"payments", "paid_to_confirmed_change", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		if err := addColumnIfMissing(tx, c.table, c.col, c.def); err != nil {
+			return err
+		}
+	}
+	return seedNotificationSettings(tx, vendorBankChangedNotificationSettings,
+		len(defaultNotificationSettings)+len(auditNotificationSettings)+len(reassignmentNotificationSettings)+
+			len(verbalApprovalNotificationSettings)+len(accountsManagerNotificationSettings)+len(mailOutboxNotificationSettings)+
+			len(holdAnsweredNotificationSettings)+len(balanceClosedNotificationSettings)+len(approvalToRecordReminderSettings)+
+			len(balancePayableNotificationSettings)+len(paymentReversedNotificationSettings))
+}

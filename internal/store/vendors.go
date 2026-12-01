@@ -919,19 +919,38 @@ func (s *Store) CreateVendor(ctx context.Context, actor User, in VendorInput) (i
 // even see. Refusing the whole save would make the contact fields unusable to
 // exactly the people who maintain them.
 func (s *Store) UpdateVendor(ctx context.Context, actor User, id int64, in VendorInput, perms PermissionSet) error {
+	_, err := s.UpdateVendorReport(ctx, actor, id, in, perms)
+	return err
+}
+
+// UpdateVendorReport is UpdateVendor that also reports whether the vendor's
+// payment destination (account name, account number, IFSC or UPI ID)
+// changed, which bumps its bank revision and stamps who changed it and when
+// (see vendor_bank_change.go). The caller tells the Accounts Managers.
+func (s *Store) UpdateVendorReport(ctx context.Context, actor User, id int64, in VendorInput, perms PermissionSet) (destinationChanged bool, err error) {
 	if !canEditBank(perms) {
 		in.Bank = nil // ignored, so neither checked nor written
 	}
-	in, err := normalizeVendorInput(in)
+	in, err = normalizeVendorInput(in)
 	if err != nil {
-		return err
+		return false, err
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
+	err = updateVendorTx(ctx, tx, actor, id, in, perms, &destinationChanged)
+	if err != nil {
+		return false, err
+	}
+	return destinationChanged, tx.Commit()
+}
 
+// updateVendorTx is UpdateVendorReport's work inside its transaction; it
+// does not commit. A save that changes nothing returns nil having written
+// nothing.
+func updateVendorTx(ctx context.Context, tx *sql.Tx, actor User, id int64, in VendorInput, perms PermissionSet, destinationChanged *bool) error {
 	bankTouched := in.Bank != nil
 	// Read the old values within the write transaction. Bank data is used only
 	// to compare an authorized edit and is never included in audit JSON.
@@ -952,10 +971,17 @@ func (s *Store) UpdateVendor(ctx context.Context, actor User, id int64, in Vendo
 		}
 	}
 	bankChanged := bankTouched && normalizedVendorBank(*in.Bank) != normalizedVendorBank(*beforeVendor.Bank)
+	destChanged := bankChanged && bankDestination(*in.Bank) != bankDestination(*beforeVendor.Bank)
 	if err := vendorNameTaken(ctx, tx, in.Name, id); err != nil {
 		return err
 	}
 	after := vendorAuditPayload(in, bankChanged)
+	// Which bank fields changed, by name only, so the history tells a new
+	// account from a new default mode (V-adm-13) without holding either.
+	if bankChanged {
+		after["bank_changed_parts"] = bankChangedParts(*beforeVendor.Bank, *in.Bank)
+		after["bank_destination_changed"] = destChanged
+	}
 	// A save that changes nothing writes nothing (R5-11).
 	if same, err := sameAudit(before, after); err != nil || same {
 		return err
@@ -978,16 +1004,24 @@ func (s *Store) UpdateVendor(ctx context.Context, actor User, id int64, in Vendo
 			return classify(err)
 		}
 	}
+	summary := "Updated vendor " + in.Name
+	if destChanged {
+		if _, err := tx.ExecContext(ctx, `UPDATE vendors SET bank_revision=bank_revision+1, bank_changed_at=CURRENT_TIMESTAMP, bank_changed_by=? WHERE id=?`, actor.ID, id); err != nil {
+			return classify(err)
+		}
+		summary += "; changed where the vendor is paid"
+	}
 	if err := recordAuditTx(ctx, tx, AuditInput{
 		ActorID: &actor.ID, ActorName: actor.Name, Action: "update",
 		EntityType: "vendor", EntityID: &id,
-		Summary: "Updated vendor " + in.Name,
+		Summary: summary,
 		Before:  before,
 		After:   after,
 	}); err != nil {
 		return err
 	}
-	return tx.Commit()
+	*destinationChanged = destChanged
+	return nil
 }
 
 // writeVendorBankTx saves a vendor's bank block, normalised as
