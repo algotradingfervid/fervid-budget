@@ -143,6 +143,14 @@ defineTutorial({
         act(async (t) => {
           await t.unring();
           await t.type(f(t, 'v-name'), deccan.name);
+          await t.ring(f(t, 'v-name'));
+        }),
+        say(
+          'The name must be unique.',
+          'Capitals, full stops, and an ampersand for the word “and” do not make a new name, so nobody adds the same vendor twice.'
+        ),
+        act(async (t) => {
+          await t.unring();
           await quick(t, 'v-short', deccan.shortName);
           await quick(t, 'v-cat', deccan.categories);
           await t.moveTo(f(t, 'v-type'));
@@ -184,8 +192,8 @@ defineTutorial({
           await t.ring(t.page.locator('.banner.locked'), 4);
         }),
         say(
-          'The bank details have a padlock: they need their own permission. Out of the box, only administrators can see or change them.',
-          'You choose who else may, on Roles & permissions.'
+          'The bank details have a padlock: they need their own permission. Out of the box, only administrators can change them.',
+          'Accounts and the Accounts Manager can see them when they pay, but cannot change them. You choose who else may, on Roles & permissions.'
         ),
         act((t) => t.unring()),
         say('Type the account details exactly as on the vendor’s bank letter.'),
@@ -223,9 +231,10 @@ defineTutorial({
           await t.ring(history, 4);
         }),
         say(
-          'Saved. No second person approves bank details, so keep this permission to a few people you trust.',
-          'Any later change to them shows in History: who, and when, but never the numbers.'
+          'Saved. If these bank details change later, the Accounts Managers and administrators get a notice in the app.',
+          'For thirty days after a change, whoever pays this vendor must tick a box to confirm the new details with the vendor.'
         ),
+        say('History will show which details changed, and who changed them, but never the numbers.'),
         act((t) => t.unring())
       ]
     },
@@ -286,7 +295,7 @@ defineTutorial({
     'Saw why vendors are set up once, not typed into every request',
     'Added three vendors, with their type, TDS section and default rate',
     'Added bank details, and saw the checks that catch typing slips',
-    'Learned who can see bank details, and where that is decided'
+    'Learned who can see bank details, and what happens when they change'
   ],
   outro: [
     'In this video, you added three vendors, with their tax and bank details, and saw how the app guards them.',

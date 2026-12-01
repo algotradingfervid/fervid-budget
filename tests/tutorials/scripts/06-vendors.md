@@ -1,14 +1,14 @@
 # Video 6 — Vendors and their bank details
 
 Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/06-vendors.spec.ts`
-Output: `output/tutorials/videos/06-vendors-and-bank-details.*` · Port 4226 · Length: 5:21
+Output: `output/tutorials/videos/06-vendors-and-bank-details.*` · Port 21006 (round 2) · Length: see report
 
 **Starting state:** `companyAfter(page, 5)`: rules, people, projects, heads and two months of budgets. No vendors.
 **Ending state** (what `companyAfter(page, 6)` reproduces, unchanged `afterVideo6`): the three vendors of
 `story.vendors`, all Active, every field from the story filled in, MSME, UPI ID and notes left blank.
 The refused first save (wrong IFSC) creates nothing.
 
-Facts checked against the running app (port 4226, 2026-11-30) and the code:
+Facts checked against the running app (port 4226, 2026-11-30; re-checked on bf70101 + 0b0f370, port 21006, 2026-12-02) and the code:
 - Vendors is under **Masters**; the empty list reads "0 active · 0 missing a GSTIN · bank details visible only
   with permission"; the button is **+ Add vendor**; the form's foot says "The name must be unique. Everything else
   can be filled in later." Only **Vendor name** and **Type** carry the required mark. Type options: Company,
@@ -19,15 +19,27 @@ Facts checked against the running app (port 4226, 2026-11-30) and the code:
 - The bank block is headed **Payment details — restricted**, with a padlocked banner "Visible only with vendor
   bank permission. They are deliberately kept off the employee request form — an employee raising a request never
   sees or types them."
-- Out of the box only the **Admin** role holds Vendor bank details view/edit (checked in `role_permissions` of a
-  fresh tutorial company; Accounts, Manager, Requester and Accounts Manager hold neither). It is set on the
-  **Vendor bank details** row of Roles & permissions.
+- Out of the box only the **Admin** role holds Vendor bank details **edit**; Admin, **Accounts** and **Accounts
+  Manager** hold **view** (migration v53, `upAccountsReadGrants`; checked in `role_permissions` of the tutorial
+  company after video 6). Accounts and Accounts Manager hold no vendor view, so `/vendors/1` answers 403 for Meera
+  and Suresh: they see the details on the pay screen ("Paying to"). Hence "see them when they pay". It is set on
+  the **Vendor bank details** row of Roles & permissions.
+- Vendor names compare on `store.VendorKey` (`internal/store/catalog.go:64`): case, punctuation and "&" vs "and"
+  are ignored. Tried: adding "Deccan Cement & Steel Traders" after video 6 is refused with "Another vendor, Deccan
+  Cement and Steel Traders, already has this name. Rename one of them."
+- Changing where a vendor is paid (account name, account number, IFSC or UPI ID) sends the in-app notice
+  "<vendor>: bank details changed" to the Accounts Managers and administrators other than the person who changed
+  it (`store.VendorBankWatchers`; tried: Suresh Menon got it after Priya's edit). Paying the vendor then needs the
+  tick "I confirmed the new bank details with the vendor" when the change came after approval or within 30 days
+  (`store.BankChangeConfirmWindow`, `payment_entry.html` "Paying to"). Warn, not block: still no second-person
+  approval.
 - Checks on bank details (`internal/store/vendors.go:747-748`): account number 9 to 18 digits; IFSC four letters,
   a zero and six letters or digits. A wrong IFSC is refused with "Correct this field · an IFSC is four letters, a
   zero and six letters or digits, such as HDFC0000521"; every other value typed is kept (tried: `HDFC001234`).
-- There is **no second-person approval** of a bank change (no such flow in the code). A later bank change shows on
-  the vendor's **History** tab as "Payment details changed. Bank and UPI values are kept out of the audit log."
-  (tried with an edit on the running app).
+- A later bank change shows on the vendor's **History** tab as "Updated vendor …; changed where the vendor is paid",
+  and its detail names the changed parts, never the values: "Where the vendor is paid changed: account number,
+  IFSC. Bank and UPI values are kept out of the audit log." (`internal/app/audit_text.go:63-81`; tried by editing
+  account number and IFSC on the running app).
 - Default mode offers the payment modes from Configuration (NEFT, RTGS, UPI, Cheque) or Not set.
 - Inactive vendors "disappear from new requests but stay on old ones, which can still be paid" (Status hint).
 - A missing GSTIN does not block payment (manual, vendors page).
@@ -61,7 +73,10 @@ Under the card: the sign-in page (the recorded window starts signed out).
 > The list is empty, so select Add vendor.
 *Click + Add vendor; ring Vendor name and Type.*
 > Only the vendor name and the type are required. Everything else can be filled in later.
-*Type Deccan Cement and Steel Traders; fill Deccan Cement and Cement, Steel; ring Type.*
+*Type Deccan Cement and Steel Traders; ring Vendor name (the form foot also says "The name must be unique.").*
+> The name must be unique.
+> Capitals, full stops, and an ampersand for the word "and" do not make a new name, so nobody adds the same vendor twice.
+*Fill Deccan Cement and Cement, Steel; ring Type.*
 > Deccan Cement is a company, so Type stays at Company.
 > Next, the GSTIN and the PAN, from their invoice.
 *Fill GSTIN and PAN; ring TDS section.*
@@ -77,8 +92,8 @@ Under the card: the sign-in page (the recorded window starts signed out).
 Under the card: scroll to Payment details — restricted.
 
 *Ring the padlocked banner.*
-> The bank details have a padlock: they need their own permission. Out of the box, only administrators can see or change them.
-> You choose who else may, on Roles & permissions.
+> The bank details have a padlock: they need their own permission. Out of the box, only administrators can change them.
+> Accounts and the Accounts Manager can see them when they pay, but cannot change them. You choose who else may, on Roles & permissions.
 > Type the account details exactly as on the vendor's bank letter.
 *Fill account name; type the account number and IFSC `HDFC001234` (one zero missing); ring IFSC.*
 > This IFSC is missing a zero. Let us save, and see what happens.
@@ -86,8 +101,9 @@ Under the card: scroll to Payment details — restricted.
 > The app refuses, says exactly what is wrong, and keeps everything else you typed.
 > An IFSC has a fixed shape, and an account number must be nine to eighteen digits, so typing slips are caught before any money moves.
 *Scroll to IFSC, type HDFC0001234, click Save vendor → the vendor's record; ring the History tab.*
-> Saved. No second person approves bank details, so keep this permission to a few people you trust.
-> Any later change to them shows in History: who, and when, but never the numbers.
+> Saved. If these bank details change later, the Accounts Managers and administrators get a notice in the app.
+> For thirty days after a change, whoever pays this vendor must tick a box to confirm the new details with the vendor.
+> History will show which details changed, and who changed them, but never the numbers.
 
 ## Step 4 — A contractor: Sahyadri Earthmovers
 
@@ -122,7 +138,7 @@ Under the card: open Vendors.
 
 Ticks: Saw why vendors are set up once, not typed into every request · Added three vendors, with their type, TDS
 section and default rate · Added bank details, and saw the checks that catch typing slips · Learned who can see bank
-details, and where that is decided
+details, and what happens when they change
 
 > In this video, you added three vendors, with their tax and bank details, and saw how the app guards them.
 > Next: recoverable categories and notifications. See you there.
