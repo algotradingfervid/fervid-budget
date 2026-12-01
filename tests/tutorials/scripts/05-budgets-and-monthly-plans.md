@@ -1,7 +1,7 @@
 # Video 5 — Budgets and monthly plans
 
 Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/05-budgets-and-monthly-plans.spec.ts`
-Output: `output/tutorials/videos/05-budgets-and-monthly-plans.*` · Port 4225 · Target length: 4–6 minutes
+Output: `output/tutorials/videos/05-budgets-and-monthly-plans.*` · Port 21005 (re-record 2026-12-02) · Target length: 4–6 minutes
 
 **Starting state** (`companyAfter(page, 4)`): rules, people, the three projects and ten heads. No budgets, no
 monthly plans.
@@ -15,15 +15,27 @@ the video is recorded (months are worked out at recording time, as in `state.ts`
 
 Facts checked against the running app (not just `docs/manual/admin/budgets.html` and `monthly-plans-and-locking.html`):
 - Menu **Budget** group: **Variance grid**, **Budgets**, **Monthly plans**.
-- **Budgets** opens on the current month; each active head has a box labelled "Budget for <project> / <head>",
-  prefilled ₹0.00, plus **Actual** and **Used**; **Save Budgets** at the foot. Plain digits (2500000) are accepted;
-  after saving they show as ₹25,00,000.00. Saving also opens the month on **Monthly plans** (Source: Manual).
+- **Budgets** opens on the current month; columns Project, Head, Status (*Active*), Budget, Actual, Used. Each active
+  head has a box labelled "Budget for <project> / <head>", prefilled ₹0.00; **Save Budgets** at the foot. Plain digits
+  (2500000) are accepted; after saving they show as ₹25,00,000.00 (a clean save just redraws the page, no banner).
+  Saving also opens the month on **Monthly plans** (Source: Manual). Re-checked 2026-12-02 on bf70101:
+  an emptied box is refused ("Not saved. Enter an amount, or 0 to clear this budget."), the others save and are
+  marked *Saved*, and the banner counts only changed boxes ("9 budget changes were saved. 1 invalid budget amount was
+  not saved; …"). A page opened before someone else changed the month's budgets is refused as stale (not shown).
+- Planner (re-checked 2026-12-02): **Copy from** lists months by name ("December 2026") with "₹77,30,000.00 in the
+  original month"; step 2 shows projects collapsed with head counts and "10 of 10 expense heads have a budget"; a locked
+  month is refused at step 1 ("November 2026 is locked, so a budget cannot be saved for it. …"; not shown on camera).
 - **Create budget** → *Create a monthly budget*: **Budget month**, *Start with a blank budget* / **Copy an existing
   budget**, **Copy from** (only months with a plan), **Continue to amounts →**, **Review budget →**, **Create budget**.
   After creating, the planner reopens with "Budget saved." The copied month's Source on Monthly plans is this month.
 - **Monthly plans** row actions: **Grid**, **Budget**, **Payments**, **Report**. Status *Open* / *Locked*.
-- **Variance grid**: top boxes Budget, Actual, Remaining, Used; columns Project, Head, Due, Budget, Actual, Remaining ₹, Used, Status, Action (no Remaining %, fits without sideways scroll; checked 2026-11-30); Due column ("Usual day N", or *Overdue* once the day
-  has passed with nothing paid). Month Close panel at the foot: **Lock reason** + **Lock Month**, which asks
+- **Variance grid**: top boxes Budget, Actual, Remaining, Used; columns Project, Head, Due, Budget, Actual, Remaining ₹, Used, Status, Action (no Remaining %, fits without sideways scroll; checked 2026-11-30). Due column (re-checked
+  2026-12-02): a budgeted, unpaid head shows a pill *Upcoming* / *Due today* / *Overdue* with the day number under it,
+  Status *Not paid*; a head with no budget shows "Usual day N", Status *No activity*. In a locked month that has ended,
+  a budgeted head never paid reads *Not paid (closed)*; in a locked running month it reads *Locked*.
+- Month Close on a month that has not ended shows a second warning: "<m> has not ended. N approved requests are still
+  waiting for payment. Locking it stops Accounts recording payments dated <m> until it is unlocked." The confirm adds
+  the same. Last month (ended) has neither. Month Close panel at the foot: **Lock reason** + **Lock Month**, which asks
   "Lock <month>? Budgets and payments will become read-only." (a browser confirm, not drawn in the recording).
   After locking: a *Locked* pill and "Month <m> is locked by Priya Sharma. Reason: …"; the panel offers **Unlock Month**
   with an **Unlock reason**.
@@ -73,6 +85,7 @@ The recording window starts on the sign-in page.
 
 *Click Budgets; ring the Month box, then the budget boxes.*
 > It opens on this month, with a box for every head. Type each amount in rupees; no commas needed.
+> Every box needs an amount. For a head with no budget, type 0.
 
 *Type the four Pune Metro amounts (2500000 · 600000 · 1500000 · 150000).*
 > Now the Nashik Highway heads, and the head office.
@@ -81,7 +94,8 @@ The recording window starts on the sign-in page.
 > Then select Save Budgets.
 
 *Click Save Budgets; ring Actual and Used.*
-> Saved. Actual and Used fill in as payments are recorded. For now, they are zero.
+> Saved, and each amount now shows in rupees.
+> Actual and Used fill in as payments are recorded. For now, they are zero.
 
 ## Step 3 — Planning next month
 
@@ -114,7 +128,8 @@ The recording window starts on the sign-in page.
 > This is the variance grid. At the top: the budget, what has been paid, what remains, and the share used.
 
 *Ring the Due column.*
-> Each head has a row. Once its usual day passes with nothing paid, it is marked Overdue, as a reminder.
+> Each head has a row. Due shows its usual payment day, marked Upcoming until then.
+> Once that day passes with nothing paid, it is marked Overdue, as a reminder.
 > In video eight, you will see the first payment land here.
 
 ## Step 5 — Locking a month
@@ -124,16 +139,25 @@ Under the transition: this month's variance grid.
 > Last, locking. Once a month is over, and its payments are recorded and checked, you lock it.
 > A locked month takes no new payments and no budget changes, but you can still see it, and reports still cover it.
 > This month is still running, so leave it open.
+
+*Scroll to Month Close; ring the "has not ended" warning.*
+> At the foot of the grid, Month Close warns that this month has not ended.
+> It also counts the approved requests still waiting for payment.
+
 > But Sunrise did not use DOSA last month, so locking it now stops anyone dating a payment there by mistake.
 
-*Set Month to last month, Apply; scroll to Month Close; ring it.*
-> Month Close is at the foot of the grid. Type a reason; it goes into the audit log.
+*Scroll up; set Month to last month, Apply (the spec then reloads the same address: after the grid's filter swap,
+Month Close's no-JavaScript tick becomes a live field and Lock Month is refused with "Tick the box to confirm";
+app bug reported 2026-12-02); scroll to Month Close; ring it.*
+> Last month has ended, so there is no such warning here.
+> Type a reason; it goes into the audit log.
 
 *Type the reason (`story.lockReason`).*
 > Select Lock Month, and confirm.
 
 *Accept the confirm, click Lock Month; ring the locked bar.*
 > Last month is locked, showing who locked it and why.
+> In a locked month that has ended, a budgeted head that was never paid reads Not paid, closed.
 > If it ever needs a correction, unlock it here with a reason, then lock it again.
 
 ## Recap (closing card, narrated)

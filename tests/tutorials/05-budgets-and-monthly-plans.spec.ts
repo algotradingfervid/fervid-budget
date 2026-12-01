@@ -100,7 +100,10 @@ defineTutorial({
           await t.pause(0.8);
           await t.ring(t.page.locator('form.budget-editor input[name^="budget_"]'), 3);
         }),
-        say('It opens on this month, with a box for every head. Type each amount in rupees; no commas needed.'),
+        say(
+          'It opens on this month, with a box for every head. Type each amount in rupees; no commas needed.',
+          'Every box needs an amount. For a head with no budget, type 0.'
+        ),
         act(async (t) => {
           await t.unring();
           await typeBudgets(t, projects.slice(0, 1));
@@ -116,7 +119,7 @@ defineTutorial({
           await expect(budgetBox(t, pune.name, pune.heads[0].name)).toHaveValue('₹25,00,000.00');
           await t.ring(t.page.locator('form.budget-editor td[data-label="Actual"], form.budget-editor td[data-label="Used"]'), 3);
         }),
-        say('Saved. Actual and Used fill in as payments are recorded. For now, they are zero.'),
+        say('Saved, and each amount now shows in rupees.', 'Actual and Used fill in as payments are recorded. For now, they are zero.'),
         act((t) => t.unring())
       ]
     },
@@ -203,7 +206,8 @@ defineTutorial({
           await t.ring(due, 3);
         }),
         say(
-          'Each head has a row. Once its usual day passes with nothing paid, it is marked Overdue, as a reminder.',
+          'Each head has a row. Due shows its usual payment day, marked Upcoming until then.',
+          'Once that day passes with nothing paid, it is marked Overdue, as a reminder.',
           'In video eight, you will see the first payment land here.'
         ),
         act((t) => t.unring())
@@ -219,20 +223,39 @@ defineTutorial({
           'Last, locking. Once a month is over, and its payments are recorded and checked, you lock it.',
           'A locked month takes no new payments and no budget changes, but you can still see it, and reports still cover it.'
         ),
+        say('This month is still running, so leave it open.'),
+        act(async (t) => {
+          const warning = t.page.locator('[data-lock-running]');
+          await expect(warning).toContainText(`${thisMonth} has not ended.`);
+          await t.scrollTo(warning);
+          await t.moveTo(warning);
+          await t.ring(warning, 4);
+        }),
         say(
-          'This month is still running, so leave it open.',
+          'At the foot of the grid, Month Close warns that this month has not ended.',
+          'It also counts the approved requests still waiting for payment.'
+        ),
+        say(
           'But Sunrise did not use DOSA last month, so locking it now stops anyone dating a payment there by mistake.'
         ),
         act(async (t) => {
+          await t.unring();
+          await t.scrollTo(t.page.locator('input[name="month"]').first());
           await setMonth(t, t.page.locator('input[name="month"]').first(), lastMonth);
           await t.click(t.page.getByRole('button', { name: 'Apply' }));
           await expect(t.page.locator(`form[action="/months/${lastMonth}/lock"]`)).toBeAttached();
+          // App bug (reported): the filter swap parses Month Close's <noscript> tick as a live
+          // input, so Lock Month would be refused with "Tick the box to confirm". Load the
+          // same address afresh, as a user arriving at it would.
+          await expect(t.page).toHaveURL(new RegExp(`month=${lastMonth}`));
+          await t.page.goto(t.page.url());
+          await expect(t.page.locator('form[action$="/lock"] input[name="noscript"]')).toHaveCount(0);
           const panel = t.page.locator('div', { has: t.page.getByRole('heading', { name: 'Month Close' }) }).last();
           await t.scrollTo(panel, 'end');
           await t.moveTo(t.page.getByLabel('Lock reason'));
           await t.ring(panel, 4);
         }),
-        say('Month Close is at the foot of the grid. Type a reason; it goes into the audit log.'),
+        say('Last month has ended, so there is no such warning here.', 'Type a reason; it goes into the audit log.'),
         act(async (t) => {
           await t.unring();
           await t.type(t.page.getByLabel('Lock reason'), lockReason);
@@ -248,6 +271,7 @@ defineTutorial({
         }),
         say(
           'Last month is locked, showing who locked it and why.',
+          'In a locked month that has ended, a budgeted head that was never paid reads Not paid, closed.',
           'If it ever needs a correction, unlock it here with a reason, then lock it again.'
         ),
         act((t) => t.unring())
