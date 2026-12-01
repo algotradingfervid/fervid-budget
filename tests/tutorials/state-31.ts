@@ -6,9 +6,10 @@ import { pdfUpload } from '../e2e/fixtures';
 /**
  * Video 31 (correcting a payment) — off camera, three vendor invoices are
  * raised through the real request form and approved in full by each
- * requester's default approver. Meera then pays the first one in full through
- * the real pay screen, with a deliberate mistake: two digits of the bank's
- * transaction reference swapped. The other two stay in her queue. The values
+ * requester's default approver. Meera then pays two of them in full through
+ * the real pay screen: the steel bill with a deliberate mistake (two digits of
+ * the bank's transaction reference swapped), and the excavator bill, whose
+ * transfer the bank later rejects. The third stays in her queue. The values
  * are video 31's own; story.ts is not changed.
  */
 
@@ -81,10 +82,10 @@ export const raisedRequest = (key: string) => {
 };
 
 export const video31 = {
-  /** Paid off camera, in full, by NEFT, with two digits of the reference swapped. */
+  /** Paid off camera, in full, by NEFT, with two digits of the reference swapped. Suresh corrects it on camera. */
   wrong: { key: 'steel', mode: 'NEFT', typedUtr: 'HDFCN26334104270', rightUtr: 'HDFCN26334104720' },
-  /** Paid on camera: the amount is first typed one zero short, caught on the confirm sheet. */
-  caught: { key: 'audit', mode: 'NEFT', utr: 'SBINN26335059000', slip: 5900 }
+  /** Paid off camera, in full, by RTGS; the bank rejects the transfer. Suresh reverses it, Meera pays again on camera. */
+  rejected: { key: 'excavator', mode: 'RTGS', utr: 'HDFCR52026120211804', newUtr: 'HDFCR52026120212617' }
 };
 
 /** "YYYY-MM-DD", `days` from today, in local time. */
@@ -127,16 +128,14 @@ async function approve(page: Page, q: Raised, id: number) {
   await expect(page, `approve "${q.shortTitle}"`).toHaveURL(/\/approvals$/);
 }
 
-/** Meera pays the steel bill in full, through the queue, with the reference mistyped. */
-async function payWithMistake(page: Page) {
-  const q = raisedRequest(video31.wrong.key);
-  const meera = story.person('meera');
-  await signIn(page, meera.email, story.teamPassword);
+/** Meera pays a request in full, through the queue and the real pay screen. */
+async function payInFull(page: Page, key: string, mode: string, utr: string) {
+  const q = raisedRequest(key);
   await page.goto('/accounts-queue');
   await page.locator('main tbody tr', { hasText: q.vendor }).getByRole('button', { name: 'Take for processing' }).click();
   await expect(page.getByRole('heading', { name: 'Record the payment' })).toBeVisible();
-  await page.getByLabel('Payment mode').selectOption({ label: video31.wrong.mode });
-  await page.getByLabel('Transaction / UTR reference').fill(video31.wrong.typedUtr);
+  await page.getByLabel('Payment mode').selectOption({ label: mode });
+  await page.getByLabel('Transaction / UTR reference').fill(utr);
   await page.getByRole('button', { name: /Payment settled/ }).click();
   const sheet = page.locator('.overlay .sheet');
   await expect(sheet).toBeVisible();
@@ -146,10 +145,21 @@ async function payWithMistake(page: Page) {
   await expect(page.getByText('Payment saved. The request is completed.')).toBeVisible();
 }
 
-/** The company as video 8 leaves it, three approved requests, one paid with a wrong reference. Left signed in as Priya. */
+/**
+ * The company as video 8 leaves it, three approved requests: the steel bill
+ * paid with a wrong reference, the excavator bill paid (the bank later
+ * rejects it), the audit fees unpaid; Meera's notices all read. Left signed
+ * in as Priya.
+ */
 export async function companyForVideo31(page: Page) {
   await companyAfter(page, 8);
   for (const q of raised) await approve(page, q, await raise(page, q));
-  await payWithMistake(page);
+  await signIn(page, story.person('meera').email, story.teamPassword);
+  await payInFull(page, video31.wrong.key, video31.wrong.mode, video31.wrong.typedUtr);
+  await payInFull(page, video31.rejected.key, video31.rejected.mode, video31.rejected.utr);
+  // She has read the approval notices, so on camera only the reversal is new.
+  await page.goto('/notifications');
+  await page.getByRole('button', { name: 'Mark all read' }).click();
+  await expect(page.locator('aside.sidebar a[href="/notifications"]')).not.toContainText(/\d/);
   await signIn(page, story.admin.email, story.admin.password);
 }

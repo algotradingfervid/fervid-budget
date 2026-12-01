@@ -12,146 +12,144 @@ raised through the real request form (invoice attached) and approved in full by 
 | SIP-2026-27-00002 | Farhan Qureshi | Nashik Highway Widening / Machinery hire | Sahyadri Earthmovers | ₹3,60,000 |
 | SIP-2026-27-00003 | Kavya Reddy | Head Office / Professional fees | Kulkarni and Associates | ₹59,000 |
 
-Then, through the real queue and pay screen, Meera pays 00001 in full by NEFT, today, with **the deliberate
-mistake**: reference `HDFCN26334104270` (two digits swapped; the bank's is `HDFCN26334104720`). It is PAY-1.
+Then, through the real queue and pay screen, Meera pays in full, today:
+- 00001 by NEFT with **the deliberate mistake**: reference `HDFCN26334104270` (bank's: `HDFCN26334104720`). PAY-1.
+- 00002 by RTGS, reference `HDFCR52026120211804`. PAY-2 (the bank later rejects this transfer).
+Meera then marks all her notifications read, so on camera only the reversal notice is new.
 
-**Ending state:** PAY-1 unchanged, with Meera's correction comment on 00001; 00003 paid in full by NEFT
-(`SBINN26335059000`), completed; 00002 untouched. No later video depends on it.
+**Ending state:** PAY-1 corrected by Suresh (reference `HDFCN26334104720`, reason in the trail); PAY-2 reversed by
+Suresh; PAY-3 paid by Meera on 00002 by RTGS (`HDFCR52026120212617`), completed; 00003 untouched. No later video depends on it.
 
-## Facts checked (code and the running app, port 4241)
+## Facts checked (code and the running app, port 21107, 2026-12-02)
 
-- **Every payment belongs to a request.** `paymentForm`/`paymentCreate` (`internal/app/payments.go`): "this is the
-  only way users create payments"; `store.CreatePayment` (unlinked ledger payment) has no caller in the app.
-- **A payment linked to a request cannot be edited, voided or given an attachment** — `store/payments.go`:
-  `UpdatePaymentWithAttachment` "a payment linked to a request cannot be edited", `VoidPayment` "a payment linked to
-  a request cannot be voided", `AddAttachment` "…cannot receive a new attachment". The rule is in the store, so it
-  holds for every role, Admin included. `GET /payments/{id}/edit` on such a payment redirects to the payment with
-  the banner *This payment cannot be edited* (not shown on camera: it needs a typed address).
-- **Who may edit/void (old, unlinked payments only):** `payment:edit` and `payment:void` are held by Accounts (and so
-  the Accounts Manager role, a copy of it) and Admin (`migrations.go` system roles). Needs a payment scope that
-  reaches it, an open (unlocked) month, and not already voided. Editable fields: Project / Head, Paid on, Amount,
-  Vendor / Payee, Payment mode, Invoice / Bill No, Reference No, Attachment (adds), Remarks. Void needs a Reason;
-  the row stays in the ledger as *Removed* with the reason; status filter *Removed / voided*. The audit keeps
-  before/after for edits and voids. Sunrise has no such rows, so this is said in one beat, not shown.
-- **Ledger** (Meera): row Actions show only **View** for PAY-1 (Edit/Remove need `not .RequestID`). Reference column
-  shows `NEFT · HDFCN26334104270`.
-- **Payment page**: *Payment* card with **Read-only** badge; hint *This payment was recorded against SIP-2026-27-00001
-  and can no longer be edited or cancelled. The current request balance is shown above.*; *Full trail, request to
-  payment*; action bar *Refunds and reversals are outside this version.*, **Open the request**, **Back to ledger**.
-- **Request page** (Meera has `request:comment`): *History and conversation* (*Everyone who can see this request
-  sees this whole stream*), **Add a comment** (placeholder *Anyone who can see this request will see your
-  comment.*), **Post comment**, **View the payment**. After posting, the payment's full trail ends with *Meera Nair
-  commented*.
-- **Audit log** (`/audit`) is admin only (Meera gets 403); it records the comment (*Commented*) and every payment
-  action. The app has no route that deletes audit rows (not claimed on camera).
-- **Other mistakes** (the manual's "When a settled payment is wrong", checked against the code): an installment
-  leaves the balance payable on the same request (`RecordPaymentForRequest`); a short *Fully settled* closes the
-  request (status completed, nothing reopens it); bank-side wrong amount/payee is outside DOSA.
-- **Confirm sheet**: *Confirm the payment*; *Remaining before this payment* ₹59,000.00, *Actually paid* ₹5,900.00,
-  *Difference ₹53,100.00 remaining ⚠*; **Go back** (keeps what was typed); with the amount matching, *Fully
-  settled* is pre-ticked and the info banner reads *Confirming saves the payment — It cannot be edited or cancelled
-  afterwards.* Saved banner: *Payment saved. The request is completed.*
-- Voice: references never spoken; NEFT and ₹ amounts use `voice.ts`.
+- **Who may correct or reverse**: `POST /payments/{id}/correct` and `/reverse` both need `payment:reverse`
+  (`routes.go`), held by Admin and Accounts Manager. Both refuse the requester, anyone who ever approved, and anyone
+  who handled the money: recorded, reserved or checked a payment on it (`linkedPaymentChangeTx`,
+  `store/payment_reverse.go`). The page draws the card *Put this payment right* only for those allowed
+  (`mayReversePayment`); Meera (payer, Accounts role) does not see it.
+- **Payment page hint** (everyone): *This payment was recorded against SIP-… Its amount, date and payee are fixed: to
+  change them, an Admin or Accounts Manager reverses it and Accounts pays the request again. They can also correct
+  its reference, mode or remarks.*
+- **Correct**: *Correct the reference, mode or remarks* (details), prefilled with the saved values; fields
+  *Transaction / UTR reference*, *Payment mode*, *Processing note*, *Reason for the correction* (required);
+  **Save correction**. Placeholders refused (`checkPlaceholderReference`: N/A, NA, nil, none, -, 0000, TBD…; shown
+  as *"N/A" is not a transaction reference. Enter the UTR, cheque number or other reference the bank gave.*). Banner
+  *Payment details corrected.* Trail: *Suresh Menon corrected the payment* and *…corrected a payment — Corrected
+  PAY-1's reference. Reason: …*. Admin Audit log: *Payment corrected* and *Reference number: old → new*.
+- **Locked month**: forms not drawn; hint *…can be neither corrected nor reversed until the month is unlocked.*
+  (`payments.html`). Narrated on the rules card only.
+- **Reverse**: *Reverse payment* (details) hint: *Use this when the amount, date or payee was wrong, or the money
+  did not go out. The payment stays in the history, stops counting in every total, and SIP-2026-27-00002 goes back to
+  the queue as approved for Accounts to pay again. … The requester, the approver, Meera Nair and whoever holds the
+  request are told. You cannot then pay it yourself. This is not a refund.* Browser confirm *Reverse PAY-2 for
+  ₹3,60,000.00? …*. Banner *Payment reversed. SIP-2026-27-00002 is approved and back in the queue to be paid again.*
+  plus *This payment was reversed on 2 December 2026 — Reason: …*. Accounts review is off in Sunrise, so the
+  request goes to Approved. A written-off balance (`completed_partial`) goes back to the approver in partial review.
+- **Reverser can't pay again**: Suresh still sees *Take for processing* in the queue; selecting it is refused with
+  the banner *You reversed a payment on this request, so someone else must pay it again.* (`ErrPayAfterReversing`).
+- **Notices** (`fireReversal`): requester and approver get *…was reversed and will be paid again*; the payer and the
+  holder get *SIP-2026-27-00002: a payment of ₹3,60,000.00 was reversed*; the reverser gets nothing. Checked for
+  Farhan, Rajesh and Meera.
+- **Re-payment by Meera** is allowed (only the reverser is refused). Ledger then shows PAY-2 *Reversed by Suresh
+  Menon · paid by Meera Nair* and PAY-3 *Active*.
+- **Ledger** lists Active payments by default; Status *All* (then **Filter**) shows the reversed row too.
+- Voice: references never spoken; NEFT, RTGS and ₹ amounts use `voice.ts`; "N/A" is not spoken (said as "nil, or a
+  row of zeros").
 
 ---
 
 ## Title card (narrated)
 
-Bullets: Why a saved payment cannot be edited, cancelled or removed · Putting a mistake right in the request
-conversation · Catching a mistake before you confirm
+Bullets: Correcting a wrong bank reference, with a reason · Reversing a payment the bank rejected · Paying the request again
 
-> This video is for the accounts team. Meera Nair has saved a payment with a mistake in it.
-> You will see what can and cannot be changed once a payment is saved, how to put the record straight, and how to catch a mistake before it is saved.
+> This video is for the accounts team. Sometimes a saved payment turns out to be wrong.
+> You will see how a wrong bank reference is corrected, how a payment the bank rejected is reversed, and how the request is paid again.
 
-## Step 1 — Spotting the mistake (on the sign-in page)
+## Scene 1 — Spotting the mistake (Meera, sign-in page)
 
-> Meera signs in with her email address and password.
+> Meera Nair signs in with her email address and password.
 
-*Type email and password, Login → Home; Payments ledger; ring the Deccan row's reference.*
+*Sign in; Payments ledger; ring the Deccan row's reference.*
 > This morning she paid Deccan Cement ₹4,72,000 for steel bars.
-> Checking the bank statement, she sees that she typed two digits of the bank reference the wrong way round.
+> Checking the bank statement, she sees that two digits of the bank reference are the wrong way round.
 
-*Ring the Actions cell.*
-> In the Payments ledger, the row offers only View. There is no Edit, and no Remove.
+*View → payment page (no Put this payment right card); ring the hint.*
+> A saved payment is read-only, even for the person who saved it.
+> The note says what can be done. An Admin or Accounts Manager can correct its reference, mode or remarks.
+> A wrong amount, date or payee is different: they reverse the payment, and Accounts pays the request again.
 
-*Click View → the payment page.*
+> Meera recorded this payment, so she cannot correct it herself. She asks Suresh Menon, the finance controller.
 
-## Step 2 — Why a saved payment cannot be changed
+## Scene 2 — Correcting the reference (Suresh; under the card: sign in, Payments ledger)
 
-*Ring the Payment card (Read-only badge).*
-> The payment card is marked Read-only.
-> The note under it says the payment was recorded against the request, and can no longer be edited or cancelled.
+*View the Deccan payment; ring Put this payment right.*
+> Suresh is an Accounts Manager, and had no hand in this request. On the same payment, he sees a card Meera did not: Put this payment right.
 
-> A payment is the outcome of its request. The requester and the approver were told what was paid, so the record stays exactly as it was saved.
-> Nobody can edit it, cancel it or remove it. Not Meera, not Suresh the finance controller, not even an administrator.
+*Open Correct the reference, mode or remarks; ring the form.*
+> He opens Correct the reference, mode or remarks. The form starts with what Meera saved.
 
-*Scroll; ring "Refunds and reversals are outside this version."*
-> You cannot add a bank advice to it later, either.
-> And money that has left the bank is not reversed in DOSA.
+*Type HDFCN26334104720; type the reason.*
+> He types the reference from the bank statement, and a reason. The reason is required.
+> Stand-ins such as nil, or a row of zeros, are refused. It must be the reference the bank gave.
 
-> In the ledger, Edit and Remove appear only on old payments that have no request behind them.
-> Removing one of those needs a reason, and the row stays in the ledger, marked Removed.
+*Save correction; ring the Reference.*
+> Saved. The payment now shows the right reference.
 
-## Step 3 — Putting the record straight
+*Scroll to the trail; ring the two correction lines.*
+> The trail below says who corrected it, when, and why.
+> The administrator's Audit log keeps the old reference and the new one, side by side.
 
-> The place for a correction is the conversation on the request. Meera selects Open the request.
+## Scene 3 — Reversing a payment (under the card: Payments ledger)
 
-*Open the request; scroll to Add a comment; ring the box.*
-> She writes what was wrong, and the correct reference from the bank statement.
+*Ring the Sahyadri row.*
+> Next, a message from the bank. The RTGS transfer of ₹3,60,000 to Sahyadri Earthmovers was rejected.
+> The money never went out, but DOSA shows the bill as paid.
 
-*Type "Bank reference typed wrongly on this payment. The correct reference is HDFCN26334104720."; Post comment; ring it.*
-> Her comment is now in the history, with her name and the time.
-> Everyone who can see this request sees it: the requester, the approver and accounts.
+*View; open Reverse payment; ring its hint.*
+> Suresh opens Reverse payment. It says what will happen.
+> The payment stays in the history, but stops counting in every total. The request goes back to the queue, for Accounts to pay again.
+> The requester, the approver and Meera are told. And Suresh cannot pay it himself.
 
-*View the payment; ring the full trail.*
-> The payment's full trail, from request to payment, now ends with her comment.
-> The payment stays as it was saved, and the correction follows it, in order. Anyone checking later reads both.
+*Type the reason; Reverse payment; accept the confirm; ring the two banners.*
+> He writes the reason, selects Reverse payment, and confirms.
+> The payment is marked reversed, with his reason. The request is approved, and back in the queue.
 
-> Your administrator's Audit log keeps every step as well: who did what, and when.
+*Accounts queue; Take for processing on Sahyadri; ring the refusal.*
+> Could Suresh pay it again himself? He tries, and DOSA refuses.
 
-## Step 4 — Other mistakes, and what to do (list card)
+## Scene 4 — Who can put a payment right (list card)
 
-> Other mistakes need other steps. Here are the common ones.
-> A wrong reference, note or bank advice: post the right details as a comment on the request, as Meera did.
-> You paid less, and saved it as an Installment: nothing is lost.
-> The rest stays payable on the same request. Pay it from the Accounts queue when the bank sends it.
-> You saved it as Fully settled, but more is still owed: the request stays closed.
-> Explain it in the conversation. The rest needs a new request, approved in the usual way.
-> The bank paid the wrong amount, or the wrong payee: that is put right in your accounts, outside DOSA.
-> Write what happened in the conversation, so the history explains it.
+> Only an Admin or an Accounts Manager can correct or reverse a payment, and always with a reason.
+> Never on a request they raised or approved, or a payment they recorded.
+> If the payment's month is locked, the choices are hidden until the month is unlocked.
+> And if the request's balance had been written off, a reversal sends it back to the approver, to decide again.
 
-## Step 5 — Catching a mistake before you save
+## Scene 5 — Paying it again (Meera; under the card: sign in)
 
-Under the transition: the Accounts queue.
+*Notifications (1); ring the reversal notice.*
+> Back with Meera. Her notifications tell her the Sahyadri payment was reversed.
+> The request is back to be paid again.
 
-> The best correction is the one made before saving.
-> Meera now pays Kulkarni and Associates ₹59,000 for the internal audit.
+*Accounts queue; ring the Sahyadri row.*
+> It is in her Accounts queue, approved, for the full ₹3,60,000.
 
-*Take for processing; type 5900 in Amount actually paid; NEFT; type SBINN26335059000.*
-> She types the amount, the payment mode and the bank reference, and selects Payment settled.
-
-*Payment settled → sheet; ring the comparison.*
-> The sheet shows ₹5,900 actually paid, and ₹53,100 remaining.
-> She meant ₹59,000. One zero is missing.
-
-*Ring Go back.*
-> Nothing is saved yet. She selects Go back, and puts the amount right.
-
-*Go back; type 59000 (banner: Matches the approved amount exactly); Payment settled; ring the info banner.*
-> Now the amounts match. The sheet reminds her that confirming saves the payment, and it cannot be edited or cancelled afterwards.
-> So check the amount, the date and the reference once more, then confirm.
+*Take for processing; RTGS; type HDFCR52026120212617; Payment settled; ring the comparison.*
+> The bank has now sent the money. She records the new RTGS reference, and checks the confirm sheet.
 
 *Confirm and save payment; ring the green banner.*
-> Saved, and right the first time.
+> Saved. The request is completed again.
+
+*Payments ledger; Status All; Filter; ring both Sahyadri rows.*
+> In the Payments ledger, she sets Status to All. The reversed payment stays, marked Reversed by Suresh, and the new payment is beside it.
 
 ## Recap (closing card)
 
-- A saved payment cannot be edited, cancelled or removed, by anyone
-- Put a wrong detail right with a comment on the request
-- The history keeps the payment and the correction, in order
-- Check the confirm sheet, and go back if anything is wrong
+- A wrong reference, mode or remarks: an Admin or Accounts Manager corrects it, with a reason
+- A wrong amount, date or payee, or money not sent: reverse it, then Accounts pays again
+- Never by the requester, the approver, or whoever paid or reversed it
+- The trail and the Audit log keep every change
 
-> In this video, Meera put a wrong bank reference right in the request conversation, and caught a wrong amount before saving.
+> In this video, Suresh corrected a bank reference and reversed a rejected payment, and Meera paid the request again.
 > Next, raising statutory payments.
 
 Next card: Video 12 — Raising statutory payments.
