@@ -99,7 +99,7 @@ func TestPayeditRetiredHeadIsShownAndNeverSwapped(t *testing.T) {
 	resp := s.postForm(fmt.Sprintf("/payments/%d/edit", payID), payeditForm(headID, "UTR-PAYEDIT-1"))
 	requireStatus(t, resp, http.StatusBadRequest)
 	refused := responseBody(t, resp)
-	mustContain(t, "refusal", strings.ToLower(refused), "this project/head is inactive")
+	mustContain(t, "refusal", strings.ToLower(refused), "rent utilities was retired. ask an administrator to reactivate it before paying.")
 	mustContain(t, "typed values kept", refused, "UTR-PAYEDIT-1")
 	if value, _ := payeditSelectedHead(t, refused); value != fmt.Sprint(headID) {
 		t.Fatalf("the refused form selects head %q, want the retired head %d", value, headID)
@@ -138,10 +138,10 @@ func TestPayeditTwoRetiredHeadsWarnInThePlural(t *testing.T) {
 	resp := s.postForm(fmt.Sprintf("/payments/%d/edit", payID), payeditForm(otherID, "UTR-PAYEDIT-3"))
 	requireStatus(t, resp, http.StatusBadRequest)
 	body := responseBody(t, resp)
-	mustContain(t, "refusal", strings.ToLower(body), "this project/head is inactive")
+	mustContain(t, "refusal", strings.ToLower(body), "aaa office rent was retired. ask an administrator to reactivate it before paying.")
 	mustContain(t, "both heads marked", body, "Rent Utilities (retired)", "Aaa Office Rent (retired)")
 	mustContain(t, "plural warning", body, "The heads ", " were retired, or their projects were,")
-	mustNotContain(t, "plural warning", body, " was retired")
+	mustNotContain(t, "plural warning", body, " was retired, or its project was,")
 	if value, _ := payeditSelectedHead(t, body); value != fmt.Sprint(otherID) {
 		t.Fatalf("the refused form selects head %q, want the posted head %d", value, otherID)
 	}

@@ -24,7 +24,7 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const INR = new Intl.NumberFormat('en-IN', {style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2});
   const money = paise => INR.format(paise / 100);
-  // The largest amount, in paise, the server accepts for a line or a month.
+  // The largest amount, in paise, the server accepts for a whole month's plan.
   const MAX = 900000000000000;
 
   let config;
@@ -36,6 +36,12 @@
     $('continue').disabled = true;
     return;
   }
+
+  // The largest amount, in paise, one head's budget (and so any line) may be:
+  // the server's money.MaxAmount, sent with the page (V-bud-15).
+  const HEAD_MAX = Number.isSafeInteger(config.maxAmount) && config.maxAmount > 0 ? config.maxAmount : MAX;
+  /* "1 budget line", "2 budget lines" (V-bud-20). */
+  const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 
   let serial = 0;           // last key handed out
   let dirty = false;        // unsaved edits: the page warns before it is left
@@ -159,7 +165,7 @@
     $('live-total').textContent = showMoney(total());
     $('count').textContent = !draft.projects.length
       ? 'No items added yet'
-      : heads().filter(h => headTotal(h) > 0).length + ' of ' + heads().length + ' expense heads have a budget · ' + draft.projects.length + ' projects';
+      : heads().filter(h => headTotal(h) > 0).length + ' of ' + count(heads().length, 'expense head has', 'expense heads have') + ' a budget · ' + count(draft.projects.length, 'project', 'projects');
   }
 
   /* ------------------------------------------------------------------ */
@@ -201,7 +207,7 @@
       + `<b>${esc(h.name)}</b>`
       + (h.id === 0 ? tag('New head') : '')
       + (h.readOnly ? tag('Retired · read only') : '')
-      + `<small>${h.lines.length} budget lines</small></span>`
+      + `<small>${count(h.lines.length, 'budget line', 'budget lines')}</small></span>`
       + `<output id="bp-head-total-${h.key}" aria-label="Total for head ${esc(h.name)}"></output></summary>`
       + h.lines.map((l, index) => lineHTML(p, h, l, index, readOnly)).join('')
       + (!h.lines.length ? '<p class="bp-line-hint">No budget lines yet. Add your first line below.</p>' : '')
@@ -223,7 +229,7 @@
       + `<b>${esc(p.name)}</b>`
       + (p.id === 0 ? tag('New project') : '')
       + (p.readOnly ? tag('Retired · read only') : '')
-      + `<small>${p.heads.length} expense heads</small></span>`
+      + `<small>${count(p.heads.length, 'expense head', 'expense heads')}</small></span>`
       + `<output id="bp-project-total-${p.key}" aria-label="Total for project ${esc(p.name)}"></output></summary>`
       + p.heads.map(h => headHTML(p, h, open)).join('')
       + (!p.heads.length ? '<p class="muted">No heads yet. Add your first expense head below.</p>' : '')
@@ -292,6 +298,30 @@
     if (sourceMonth === month) {
       error('Choose a different month from the budget you are copying.', $('month'));
       return;
+    }
+    // A new budget's month is checked before any work goes into it: a locked
+    // month or one that already has a budget would only be refused at Save
+    // (V-bud-08).
+    if (!edit) {
+      setBusy(true);
+      try {
+        const response = await fetch('/budgets/plan-data?state=1&month=' + encodeURIComponent(month), {headers: {Accept: 'application/json'}});
+        if (!response.ok) throw new Error('');
+        const state = await response.json();
+        if (state.locked) {
+          error(monthLabel(month) + ' is locked, so a budget cannot be saved for it. Unlock it with a reason on the grid first, or choose another month.', $('month'));
+          return;
+        }
+        if (state.exists) {
+          error('A budget already exists for ' + monthLabel(month) + '. Open it with Edit budget lines on the Budgets screen instead.', $('month'));
+          return;
+        }
+      } catch (_) {
+        error('Could not check ' + monthLabel(month) + '. Try again.', $('month'));
+        return;
+      } finally {
+        setBusy(false);
+      }
     }
     const next = mode() + '|' + sourceMonth;
     if (signature !== next && dirty && !window.confirm('Changing the starting point will discard the project, head, and line changes in this unsaved draft. Continue?')) return;
@@ -528,9 +558,14 @@
           if (readAmount(line.text) === null) {
             const input = $('amount-' + line.key);
             input.setAttribute('aria-invalid', 'true');
-            error('Enter an amount of ₹0 or more, with up to two decimal places. Do not use commas or currency symbols. Maximum line amount: ' + money(MAX) + '.', input);
+            error('Enter an amount of ₹0 or more, with up to two decimal places. Do not use commas or currency symbols.', input);
             return false;
           }
+        }
+        const headSum = headTotal(head);
+        if (headSum === null || headSum > HEAD_MAX) {
+          error(project.name + ' / ' + head.name + ' comes to more than ' + money(HEAD_MAX) + ', the most one head can be budgeted. Reduce its lines.', $('head-' + head.key).querySelector('summary'));
+          return false;
         }
       }
     }
@@ -548,7 +583,7 @@
 
   function reviewHeadHTML(head) {
     return '<details class="bp-head"><summary><span class="bp-item-label">'
-      + `<b>${esc(head.name)}</b><small>${head.lines.length} budget lines</small></span>`
+      + `<b>${esc(head.name)}</b><small>${count(head.lines.length, 'budget line', 'budget lines')}</small></span>`
       + `<output>${money(headTotal(head))}</output></summary>`
       + `<ul class="bp-review-lines">${head.lines.map(reviewLineHTML).join('')}</ul>`
       + '</details>';
@@ -557,7 +592,7 @@
   function reviewProjectHTML(project) {
     const lineCount = project.heads.reduce((n, h) => n + h.lines.length, 0);
     return '<details class="bp-project"><summary><span class="bp-item-label">'
-      + `<b>${esc(project.name)}</b><small>${project.heads.length} heads · ${lineCount} lines</small></span>`
+      + `<b>${esc(project.name)}</b><small>${count(project.heads.length, 'head', 'heads')} · ${count(lineCount, 'line', 'lines')}</small></span>`
       + `<output>${money(projectTotal(project))}</output></summary>`
       + project.heads.map(reviewHeadHTML).join('')
       + '</details>';
@@ -657,7 +692,9 @@
   }
   if (locked) {
     $('page-title').textContent = 'Monthly budget';
-    $('intro').textContent = 'This month is locked. The saved plan is available for review.';
+    $('intro').textContent = root.dataset.serverError === 'true'
+      ? 'This month is locked. What you entered is shown below, read-only, so nothing you typed is lost from view.'
+      : 'This month is locked. The saved plan is available for review.';
     $('status').textContent = 'This month is locked. Budgets cannot be changed unless an authorized user unlocks the month.';
     $('status').hidden = false;
     $('add-project').hidden = true;

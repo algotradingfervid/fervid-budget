@@ -4326,27 +4326,20 @@ test.describe('G · referential integrity', () => {
       'the request keeps its head name for history'
     ).toHaveText(headName);
 
-    // And is now unpayable, coherently rather than with a 500.
+    // And is now unpayable, coherently rather than with a 500. Since fix
+    // round 2 (decision 15) the queue marks it and offers no Take for
+    // processing, and a crafted take is refused with a sentence that says
+    // who must act, leaving no stranded reservation.
     await adminPage.goto('/accounts-queue?tab=approved');
-    await adminPage
-      .locator('tbody tr', { hasText: raised.number })
-      .getByRole('button', { name: 'Take for processing' })
-      .click();
-    await expect(adminPage).toHaveURL(new RegExp(`/payments/new\\?request=${raised.id}$`));
-    await adminPage.getByLabel('Amount actually paid').fill('6600.00');
-    await adminPage.getByLabel('Paid on').fill(today());
-    await adminPage.getByLabel('Payment mode').selectOption('neft');
-    await adminPage.getByLabel('Transaction / UTR reference').fill(`UTR-RI-${runId}`);
-    await adminPage.getByRole('button', { name: /Payment settled/ }).click();
-    const sheet = adminPage.locator('.overlay .sheet');
-    await expect(sheet).toBeVisible();
-    await sheet.locator('input[name="settlement"][value="settled"]').check();
-    await sheet.getByRole('button', { name: 'Confirm and save payment' }).click();
-    await expect(adminPage, 'no payment was written').toHaveURL(/\/payments$/);
-    await expect(
-      sheet.locator('.banner.bad'),
+    const queueRow = adminPage.locator('tbody tr', { hasText: raised.number });
+    await expect(queueRow, 'the queue marks the retired head').toContainText('Retired head');
+    await expect(queueRow.getByRole('button', { name: 'Take for processing' }), 'and offers no Take for processing').toHaveCount(0);
+    const take = await probePost(adminPage, `/requests/${raised.id}/record-payment`, {});
+    expect(take.status, 'a crafted take is refused as a 400, not a crash').toBe(400);
+    expect(
+      take.body,
       'the request is stranded, and the app says why in a sentence rather than 500ing'
-    ).toContainText(/inactive/i);
+    ).toContain('was retired. An administrator must reactivate it before this request can be taken for processing.');
 
     expectNoRuntimeErrors(errors, 'no 5xx anywhere: the refusal is a 400, not a crash');
     await approver.close();

@@ -89,10 +89,13 @@ export default page({
     prose(
       'The overview remains useful for comparing each head’s total budget with actual spending. ' +
       '**Create budget** and **Edit budget lines** appear only to somebody who may edit budgets. **Open** loads the selected month; **Month history** opens monthly plans, and **View grid** ' +
-      'opens its variance grid. Heads with saved budget lines show a read-only total and an **Edit ' +
-      'lines** link to the relevant head in the planner; somebody who cannot edit budgets sees "Total of saved budget lines." instead. Older budgets without a line breakdown can ' +
-      'still be edited as aggregate amounts in this overview with **Save Budgets**. Opening an older ' +
-      'budget in the planner presents its amount as a **Monthly allocation** line.',
+      'opens its variance grid (each link is shown only to somebody who may open that screen). Heads with saved budget lines show a read-only total and an **Edit ' +
+      'lines** link to the relevant head in the planner, with the note "This budget is the total of its lines, so it is changed there."; somebody who cannot edit budgets sees "Total of saved budget lines." instead. Budgets without a line breakdown can ' +
+      'still be edited as aggregate amounts in this overview with **Save Budgets**. Opening such a ' +
+      'budget in the planner presents its amount as a **Monthly allocation** line; saving the planner without changing that line keeps the head a plain amount, so it stays editable here. ' +
+      'When every head is set by its lines or retired, **Save Budgets** is disabled and says so. ' +
+      'An emptied box is refused with "Enter an amount, or 0 to clear this budget."; type 0 to clear a budget. ' +
+      'After a save that refused some boxes, the message counts only the budgets that really changed, and only those boxes say **Saved**.',
     ),
     table(
       ['Column', 'What it shows'],

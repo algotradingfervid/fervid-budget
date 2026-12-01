@@ -35,8 +35,10 @@ func TestLockedPlannerConflictDisplaysStoredPlan(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.Draft.Locked || cfg.Draft.Projects[0].Heads[0].Lines[0].Amount != 1000050 || cfg.Draft.Projects[0].Heads[0].Lines[0].Description != "Rent" {
-		t.Fatalf("locked view showed rejected draft: %+v", cfg.Draft)
+	// V-bud-08: the refused draft is kept, shown read-only (Locked), so the
+	// typed lines are not thrown away; the stored plan is checked below.
+	if !cfg.Draft.Locked || cfg.Draft.Projects[0].Heads[0].Lines[0].Amount != 55555 || cfg.Draft.Projects[0].Heads[0].Lines[0].Description != "UNSAVED ATTEMPT" {
+		t.Fatalf("locked view did not keep the typed draft read-only: %+v", cfg.Draft)
 	}
 	if !strings.Contains(cfg.Error, "Your changes were not saved") {
 		t.Fatal("missing recovery explanation")

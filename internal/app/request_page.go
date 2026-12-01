@@ -37,6 +37,18 @@ func (a *App) fillRequestPage(r *http.Request, req store.Request, data *PageData
 	if req.Status == "pending" {
 		data.AccountsReview.Enabled = a.reviewEnabled(r)
 	}
+	if req.ChargesRetired && retiredChargeMatters(req.Status) {
+		charges, err := a.st.RetiredCharges(r.Context(), req.ID)
+		if err != nil {
+			return err
+		}
+		data.Bud.RetiredCharges = store.RetiredChargesText(charges)
+	}
+	if req.Status == "pending" && req.HeadID != nil && len(data.SplitLines) == 0 {
+		if data.Bud.HeadCommitment, err = a.headCommitment(r, *req.HeadID); err != nil {
+			return err
+		}
+	}
 	// The holder's Record payment goes to the stale-reservation screen once
 	// the reservation is stale, as the queue's Resume does (USR-01).
 	if heldByCaller(req, auth.CurrentUser(r).ID) {
@@ -81,14 +93,59 @@ func (a *App) headBudgetHint(r *http.Request, headID int64) (string, error) {
 		return "", err
 	}
 	month := time.Now().Format("January")
+	unpaid, err := a.st.HeadApprovedUnpaid(r.Context(), headID)
+	if err != nil {
+		return "", err
+	}
+	// Approved work not yet paid is information for the approver (decision
+	// 20): it is not taken off what is left.
+	waiting := ""
+	if unpaid > 0 {
+		waiting = " · " + money.FormatPaise(unpaid) + " approved, not yet paid"
+	}
 	switch left := budget - actual; {
 	case budget == 0:
-		return "No budget set for " + month, nil
+		return "No budget set for " + month + waiting, nil
 	case left < 0:
-		return money.FormatPaise(-left) + " over the budget in " + month, nil
+		return money.FormatPaise(-left) + " over the budget in " + month + waiting, nil
 	default:
-		return money.FormatPaise(left) + " left in " + month, nil
+		return money.FormatPaise(left) + " left in " + month + waiting, nil
 	}
+}
+
+// headCommitment is the approve sheet's line about the request's head this
+// month: its budget, what is paid, and what is approved but not yet paid
+// (decision 20, V-bud-11). Information only; nothing is refused on it. Like
+// headBudgetHint it is shown only to a reader who may open the grid.
+func (a *App) headCommitment(r *http.Request, headID int64) (string, error) {
+	if !a.auth.Can(auth.CurrentUser(r), "grid", "view") {
+		return "", nil
+	}
+	budget, actual, err := a.st.HeadMonthFigures(r.Context(), headID, currentMonth())
+	if err != nil {
+		return "", err
+	}
+	unpaid, err := a.st.HeadApprovedUnpaid(r.Context(), headID)
+	if err != nil {
+		return "", err
+	}
+	month := time.Now().Format("January")
+	budgetText := "No budget set for " + month
+	if budget > 0 {
+		budgetText = money.FormatPaise(budget) + " budget in " + month
+	}
+	return budgetText + " · " + money.FormatPaise(actual) + " paid · " + money.FormatPaise(unpaid) + " approved, not yet paid", nil
+}
+
+// retiredChargeMatters reports whether a request in status still has to be
+// approved or paid, so a retired head or project it charges is worth a
+// warning (V-bud-02). A closed request only keeps the history.
+func retiredChargeMatters(status string) bool {
+	switch status {
+	case "pending", "approved", "accounts_review", "processing", "partial_review", "cancellation_requested":
+		return true
+	}
+	return false
 }
 
 // decidedBy names, from the audit trail, who sent req back while it is

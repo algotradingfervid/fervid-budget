@@ -127,6 +127,11 @@ func TestR2DeactPaymentRefusalNamesTheInactiveSplitLine(t *testing.T) {
 	f := newSplitFixture(t, s)
 	id := seedStatutoryRequest(t, s, f, 1, "epf", 500000, f.line(t, s, f.headA, 300000), f.line(t, s, f.headB, 200000))
 	projectB := projectOfHead(t, s, f.headB)
+	// Taken for processing before the project is retired: afterwards Take
+	// for processing itself is refused (decision 15).
+	if err := s.ReserveRequest(t.Context(), f.acc, id); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.DB().Exec(`UPDATE projects SET active=0 WHERE id=?`, projectB); err != nil {
 		t.Fatal(err)
 	}

@@ -241,7 +241,7 @@ func TestBudgetSaveAppliesReadableFieldsAndNamesTheRest(t *testing.T) {
 	if !strings.Contains(body, "not-a-number") {
 		t.Fatalf("the unreadable field was not handed back for correction: %s", body)
 	}
-	if !strings.Contains(body, "invalid budget") {
+	if !strings.Contains(body, "budget amount was not saved") {
 		t.Fatalf("the response does not say which figures were refused: %s", body)
 	}
 	budget, err := s.st.Budget(s.ctx, headA, "2026-04")
@@ -303,10 +303,12 @@ func TestUnbudgetedMonthCanBeSavedAndABudgetCanBeZeroed(t *testing.T) {
 		t.Fatalf("budget after being zeroed = %d, want 0", budget.Amount)
 	}
 
-	// An empty field means the same thing as a zero one, and a negative figure is
-	// still refused.
+	// An emptied field is refused, not taken as zero (decision 17, V-bud-05),
+	// and a negative figure is still refused.
 	empty := url.Values{"month": {"2028-07"}, "budget_" + strconvFormat(headB): {""}}
-	requireStatus(t, s.postForm("/budgets", empty), http.StatusSeeOther)
+	emptyResp := s.postForm("/budgets", empty)
+	requireStatus(t, emptyResp, http.StatusBadRequest)
+	mustContain(t, "emptied box", responseBody(t, emptyResp), "Enter an amount, or 0 to clear this budget.")
 	negative := url.Values{"month": {"2028-07"}, "budget_" + strconvFormat(headB): {"-100.00"}}
 	resp := s.postForm("/budgets", negative)
 	requireStatus(t, resp, http.StatusBadRequest)

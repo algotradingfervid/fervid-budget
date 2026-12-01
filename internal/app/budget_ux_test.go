@@ -28,7 +28,7 @@ func TestUXBudgetPartialSaveLinksRejectedCellsAndKeepsSavedValue(t *testing.T) {
 	if !strings.Contains(body, `role="region" aria-labelledby="budget-errors-heading"`) {
 		t.Fatal("the linked error summary must have a region label")
 	}
-	for _, want := range []string{"1 budget amount saved. 2 invalid budget amounts were not saved", fmt.Sprintf(`href="#budget_%d"`, b), fmt.Sprintf(`href="#budget_%d"`, c), fmt.Sprintf(`aria-describedby="budget_error_%d"`, b), fmt.Sprintf(`id="budget_error_%d"`, b), "Not saved:", `class="budget-saved">Saved`, `value="abc"`, `value="-10"`} {
+	for _, want := range []string{"1 budget change was saved. 2 invalid budget amounts were not saved; correct the marked fields below.", fmt.Sprintf(`href="#budget_%d"`, b), fmt.Sprintf(`href="#budget_%d"`, c), fmt.Sprintf(`aria-describedby="budget_error_%d"`, b), fmt.Sprintf(`id="budget_error_%d"`, b), "Not saved. Enter the budget in rupees", `class="budget-saved">Saved`, `value="abc"`, `value="-10"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}

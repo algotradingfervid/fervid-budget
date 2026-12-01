@@ -9,7 +9,7 @@
     <h1>Monthly Plans</h1>
     <p class="sub muted">Create each month, review prior months, and open locked history whenever needed.</p>
   </div>
-  <a class="btn outline" href="/reports/monthly">Reports</a>
+  {{if .Perms.Can "report" "view"}}<a class="btn outline" href="/reports/monthly">Reports</a>{{end}}
 </section>
 {{if and (.Perms.Can "month" "create") (.Perms.Can "budget" "edit")}}
   <div class="card" style="padding:24px;margin-bottom:24px">
@@ -53,7 +53,7 @@
           <td class="num {{varClass .Variance}}" data-label="Remaining">{{money .Variance}}</td>
           <td class="num" data-label="Used">{{.UsedPercent}}</td>
           <td data-label="Created">{{if .LockOnly}}<span class="muted">Locked only</span>{{else if .CreatedAt}}{{datep .CreatedAt}}{{else}}<span class="muted">Imported history</span>{{end}}</td>
-          <td class="actions-cell" data-label="Actions"><span><a class="btn small" href="/grid?month={{.Month}}">Grid</a><a class="btn small outline" href="/budgets?month={{.Month}}">Budget</a><a class="btn small outline" href="/payments?month={{.Month}}">Payments</a><a class="btn small outline" href="/reports/heads?from={{.Month}}&to={{.Month}}">Report</a></span></td>
+          <td class="actions-cell" data-label="Actions"><span>{{/* Each link only for a reader its route lets in (V-bud-12). */}}{{if $.Perms.Can "grid" "view"}}<a class="btn small" href="/grid?month={{.Month}}">Grid</a>{{end}}{{if $.Perms.Can "budget" "view"}}<a class="btn small outline" href="/budgets?month={{.Month}}">Budget</a>{{end}}{{if $.Perms.Can "payment" "view"}}<a class="btn small outline" href="/payments?month={{.Month}}">Payments</a>{{end}}{{if $.Perms.Can "report" "view"}}<a class="btn small outline" href="/reports/heads?from={{.Month}}&to={{.Month}}">Report</a>{{end}}</span></td>
         </tr>
       {{else}}
         <tr>
@@ -89,8 +89,10 @@
   </div>
 {{end}}
 <form class="toolbar" method="get">
-  <label>Month<input type="month" name="month" value="{{.Month}}"></label><button>Open</button><a class="btn outline" href="/months">Month history</a><a class="btn outline" href="/grid?month={{.Month}}">View grid</a>
+  <label>Month<input type="month" name="month" value="{{.Month}}"></label><button>Open</button>{{if .Perms.Can "month" "view"}}<a class="btn outline" href="/months">Month history</a>{{end}}{{if .Perms.Can "grid" "view"}}<a class="btn outline" href="/grid?month={{.Month}}">View grid</a>{{end}}
 </form>
+{{/* On paper the month and its total head the page (V-bud-23). */}}
+<h2 class="print-heading">Budgets · {{.Month}} · Total budget {{money .Grid.Total.Budget}} · Actual {{money .Grid.Total.Actual}}</h2>
 {{if .Grid.Locked}}
   <div class="locked">This month is locked. Unlock it with a reason before changing budgets or payments.</div>
 {{end}}
@@ -128,11 +130,12 @@
               {{if index $.BudgetErrors .HeadID}}aria-invalid="true" aria-describedby="budget_error_{{.HeadID}}"{{end}}
               aria-label="Budget for {{.Project}} / {{.Head}}" value="{{if .Active}}{{budgetInputValue $.BudgetInputs .HeadID .Budget}}{{else}}{{money .Budget}}{{end}}"
               {{if or (not ($.Perms.Can "budget" "edit")) $.Grid.Locked (not .Active) (index $.BudgetLineHeads .HeadID)}}disabled{{end}}>
-            {{- if index $.BudgetLineHeads .HeadID}}{{if $.Perms.Can "budget" "edit"}}<a class="hint" href="/budgets/plan?month={{$.Month}}#head-{{.HeadID}}">Edit lines</a>{{else}}<span class="hint">Total of saved budget lines.</span>{{end}}{{end}}
-            {{- with index $.BudgetErrors .HeadID}}<span class="field-error" id="budget_error_{{$row.HeadID}}">Not saved: {{.}}</span>{{else}}{{if and $.BudgetInputs (not $.BudgetSaveFailed)}}<span class="budget-saved">Saved</span>{{end}}{{end}}
-            {{- if not .Active}}{{if and $.BudgetReleasable (not $.Grid.Locked) ($.Perms.Can "budget" "edit") (gt .Budget 0)}}
+            {{- if index $.BudgetLineHeads .HeadID}}{{if $.Perms.Can "budget" "edit"}}<a class="hint" href="/budgets/plan?month={{$.Month}}#head-{{.HeadID}}">Edit lines</a><span class="hint">This budget is the total of its lines, so it is changed there.</span>{{else}}<span class="hint">Total of saved budget lines.</span>{{end}}{{end}}
+            {{- with index $.BudgetErrors .HeadID}}<span class="field-error" id="budget_error_{{$row.HeadID}}">Not saved. {{.}}</span>{{else}}{{if and (index $.Bud.BudgetChanged .HeadID) (not $.BudgetSaveFailed)}}<span class="budget-saved">Saved</span>{{end}}{{end}}
+            {{- if not .Active}}{{if and $.BudgetReleasable (not $.Grid.Locked) ($.Perms.Can "budget" "edit") (gt .Budget 0) (eq .Actual 0)}}
               <label class="checkline"><input type="checkbox" name="budget_{{.HeadID}}" value="0" aria-label="Release {{.Project}} / {{.Head}}: set its budget to ₹0"{{if eq (index $.BudgetInputs .HeadID) "0"}} checked{{end}}> Release this budget (set to ₹0)</label>
-              <span class="hint">Retired: a future month&#39;s budget can only be released.</span>
+              <span class="hint">Retired, with nothing paid against it this month: its budget can only be released.</span>
+            {{- else if and $.BudgetReleasable (gt .Actual 0)}}<span class="hint">Retired: payments were made against it this month, so its budget is kept.</span>
             {{- else}}<span class="hint">Retired: kept for history, not editable.</span>{{end}}{{end}}</span></td>
           <td class="num" data-label="Actual">{{money .Actual}}</td>
           <td class="num" data-label="Used">{{usedText .Budget .Actual}}</td>
@@ -146,7 +149,8 @@
   </table>
   {{if .Perms.Can "budget" "edit"}}
     <div class="form-actions">
-      <button class="primary" {{if .Grid.Locked}}disabled{{end}}>Save Budgets</button>
+      <button class="primary" {{if or .Grid.Locked (not .Bud.AnyEditable)}}disabled{{end}}>Save Budgets</button>
+      {{if and (not .Grid.Locked) (not .Bud.AnyEditable) .Grid.Rows}}<span class="hint">Every budget this month is set by its lines or retired. Use Edit budget lines to change it.</span>{{end}}
     </div>
   {{end}}
 </form>
@@ -227,7 +231,7 @@
             </select></td>
           <td class="t-lead" data-label="Head"><input form="head-{{.ID}}" {{if not ($.Perms.Can "head" "edit")}}disabled{{end}} name="name" aria-label="Head name for {{.Name}}" value="{{.Name}}" required maxlength="120"{{if and $f (eq $f.ID .ID) $f.NameError}} aria-invalid="true" aria-describedby="head-{{.ID}}-error"{{end}}>{{if and $f (eq $f.ID .ID) $f.NameError}}<span class="field-error-message" id="head-{{.ID}}-error">{{$f.NameError}}</span>{{end}}</td>
           <td data-label="Due"><input form="head-{{.ID}}" {{if not ($.Perms.Can "head" "edit")}}disabled{{end}} name="due_day" type="number" min="1" max="31" aria-label="Due day for {{.Name}}" value="{{.DueDay}}"></td>
-          <td data-label="Status"><label class="checkline"><input form="head-{{.ID}}" {{if not ($.Perms.Can "head" "edit")}}disabled{{end}} type="checkbox" name="active" {{check .Active}}> {{boolText .Active}}</label></td>
+          <td data-label="Status"><label class="checkline"><input form="head-{{.ID}}" {{if not ($.Perms.Can "head" "edit")}}disabled{{end}} type="checkbox" name="active" {{check .Active}}> {{boolText .Active}}</label>{{if and .Active (index $.Bud.RetiredProjects .ProjectID)}} <span class="hint">(project retired)</span>{{end}}</td>
           <td data-label="Order">{{template "master_order_row" (dict "Form" $f "Row" . "Kind" "head" "Disabled" (not ($.Perms.Can "head" "edit")))}}</td>
           <td data-label="Update">{{if $.Perms.Can "head" "edit"}}<span>
               <form id="head-{{.ID}}" method="post" action="/heads">

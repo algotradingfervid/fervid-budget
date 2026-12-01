@@ -7,6 +7,7 @@ package app
 // (the strip still shows its zero).
 
 import (
+	"fmt"
 	"net/http"
 
 	"fervidbudget/internal/auth"
@@ -198,6 +199,16 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	counts["review-unstaffed"] = unstaffed
+	if perms.Can("month", "lock") && perms.Can("grid", "view") {
+		area, err := a.budgetEventsArea(r)
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		if area != nil {
+			areas = append(areas, *area)
+		}
+	}
 	if links := a.adminLinks(u); len(links) > 0 {
 		areas = append(areas, WorkArea{Key: "admin", Icon: "⚙", Title: "Administration", Links: links})
 	}
@@ -231,4 +242,31 @@ func (a *App) adminLinks(u store.User) []NavLink {
 		}
 	}
 	return links
+}
+
+// budgetEventsArea is the Home tile of budget events for whoever closes
+// months (decision 21, V-bud-26): past months left unlocked, this month
+// without a plan, heads over budget this month, and recent locks and
+// unlocks. Each line links to where it is dealt with. nil when there is
+// nothing to say. It sends no notification.
+func (a *App) budgetEventsArea(r *http.Request) (*WorkArea, error) {
+	e, err := a.st.BudgetEvents(r.Context())
+	if err != nil || !e.Any() {
+		return nil, err
+	}
+	var links []NavLink
+	for _, m := range e.UnlockedMonths {
+		links = append(links, NavLink{Label: m + " is still unlocked", Sub: "Review it and lock it when its payments are complete", Href: "/grid?month=" + m})
+	}
+	if e.NoPlan {
+		links = append(links, NavLink{Label: e.Month + " has no budget", Sub: "Create this month's budget", Href: "/budgets?month=" + e.Month})
+	}
+	if e.OverBudget > 0 {
+		links = append(links, NavLink{Label: fmt.Sprintf("%d %s over budget in %s", e.OverBudget, plural(e.OverBudget, "head is", "heads are"), e.Month),
+			Sub: "Open the grid filtered to over budget", Href: "/grid?month=" + e.Month + "&status=over"})
+	}
+	for _, l := range e.Locks {
+		links = append(links, NavLink{Label: l.Summary, Sub: l.ActorName + " · " + dateText(l.CreatedAt), Href: "/months"})
+	}
+	return &WorkArea{Key: "budget-events", Icon: "▥", Title: "Budget events", Count: len(links), Links: links}, nil
 }

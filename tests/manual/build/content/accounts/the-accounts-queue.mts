@@ -50,7 +50,10 @@ export default page({
 
     prose(`This is the takeable set. Every row carries **Take for processing**, which claims the
        request and opens the payment form — see [taking a request for
-       processing](page:accounts/claiming-a-request).`),
+       processing](page:accounts/claiming-a-request). A row whose head or project was retired
+       carries a **Retired head** pill instead, and cannot be taken until an administrator
+       reactivates it. While the current month is locked, a banner above the tabs says so: no
+       payment dated in it can be recorded until it is unlocked.`),
 
     subsection(`Processing`),
 

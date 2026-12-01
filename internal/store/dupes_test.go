@@ -188,7 +188,9 @@ func TestDupesStatutoryProjectOverlap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := func(project, head, amount int64) Split { return Split{ProjectID: project, HeadID: head, Amount: amount} }
+	line := func(project, head, amount int64) Split {
+		return Split{ProjectID: project, HeadID: head, Amount: amount}
+	}
 	for _, c := range []struct {
 		name   string
 		splits []Split

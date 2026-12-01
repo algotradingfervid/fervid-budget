@@ -58,7 +58,7 @@
     </select></label>
     <label class="search-label">Search<input class="input" name="q" value="{{.Query}}" placeholder="Search head or project..."></label>
     <div class="spacer"></div>
-    <button>Apply</button>{{if .Perms.Can "grid" "export"}}<a class="btn outline" id="grid-export" href="/export.csv?month={{.Month}}&status={{.Status}}&q={{.Query}}">⤓ Export</a>{{end}}{{if .Perms.Can "payment" "create"}}<a class="btn primary" id="grid-add" href="/payments/new?month={{.Month}}">+ Add payment</a>{{end}}
+    <button>Apply</button>{{if .Perms.Can "grid" "export"}}<a class="btn outline" id="grid-export" href="/export.csv?month={{.Month}}&status={{.Status}}&q={{.Query}}">⤓ Export</a>{{end}}{{if .Perms.Can "payment" "create"}}{{if .Grid.Locked}}<span id="grid-add" hidden></span>{{else}}<a class="btn primary" id="grid-add" href="/payments/new?month={{.Month}}">+ Add payment</a>{{end}}{{end}}
   </form>
   <div class="legend" id="grid-legend">
     <span class="lk"><span class="sw none"></span>No activity {{.Grid.NoActivity}}</span><span class="lk"><span class="sw none"></span>Not paid {{.Grid.NotPaid}}</span><span class="lk"><span class="sw warn"></span>Unbudgeted {{.Grid.Unbudgeted}}</span><span class="lk"><span class="sw ok"></span>Under {{.Grid.Under}}</span><span class="lk"><span class="sw track"></span>On track {{.Grid.OnTrack}}</span><span class="lk"><span class="sw bad"></span>Over {{.Grid.Over}}</span>
@@ -85,7 +85,7 @@
           <th class="num">Remaining ₹</th>
           <th class="c">Used</th>
           <th class="c">Status</th>
-          <th class="c">Action</th>
+          <th class="c grid-action">Action</th>
         </tr>
       </thead>
       <tbody>
@@ -100,13 +100,13 @@
               {{template "usedcell" (dict "Status" (statusFor .Total.Budget .Total.Actual) "Budget" .Total.Budget "Actual" .Total.Actual)}}
             </td>
             <td></td>
-            <td></td>
+            <td class="grid-action"></td>
           </tr>
           {{range .Rows}}
             <tr class="head {{if eq .Status "not-paid"}}unpaid{{end}}" data-project-row="{{.ProjectID}}">
               <td class="sticky project-col project-spacer" aria-hidden="true"></td>
               <td class="sticky head-col"><span class="hname">{{.Head}}</span></td>
-              <td class="c due"><span class="duepill {{dueClass .DueDay $.Month .Status $.Grid.Locked}}">{{dueText .DueDay $.Month .Status $.Grid.Locked}}</span>{{with trim .DueDay}}<small>{{.}}</small>{{end}}</td>
+              <td class="c due"><span class="duepill {{dueClass .DueDay $.Month .Status $.Grid.Locked}}">{{dueText .DueDay $.Month .Status $.Grid.Locked}}</span>{{with dueDayIn .DueDay $.Month}}<small>{{.}}</small>{{end}}</td>
               <td class="num">{{money .Budget}}</td>
               <td class="num">{{money .Actual}}</td>
               <td class="num {{varClass .Variance}}">{{money .Variance}}</td>
@@ -114,7 +114,7 @@
                 {{template "usedcell" (dict "Status" .Status "Budget" .Budget "Actual" .Actual)}}
               </td>
               <td class="c"><span class="pill {{.Status}}">{{statusText .Status}}</span></td>
-              <td class="c">{{if and .Active (not $.Grid.Locked) ($.Perms.Can "payment" "create")}}<a class="btn small" href="/payments/new?month={{$.Month}}&head_id={{.HeadID}}">Add</a>{{else if $.Grid.Locked}}<small class="muted">Locked</small>{{else if not .Active}}<small class="muted">Retired</small>{{end}}</td>
+              <td class="c grid-action">{{if and .Active (not $.Grid.Locked) ($.Perms.Can "payment" "create")}}<a class="btn small" href="/payments/new?q={{.Head}}" aria-label="Record a payment on {{.Project}} / {{.Head}}">Add</a>{{else if $.Grid.Locked}}<small class="muted">Locked</small>{{else if not .Active}}<small class="muted">Retired</small>{{end}}</td>
             </tr>
           {{end}}{{else}}
           <tr>
@@ -133,7 +133,7 @@
             {{template "usedcell" (dict "Status" (statusFor .Grid.Total.Budget .Grid.Total.Actual) "Budget" .Grid.Total.Budget "Actual" .Grid.Total.Actual)}}
           </td>
           <td></td>
-          <td></td>
+          <td class="grid-action"></td>
         </tr>
       </tfoot>
     </table>
@@ -156,12 +156,16 @@
       {{range .Rows}}
       <div class="head-row">
         <div class="hr-top"><span class="hr-name">{{.Head}}</span><span class="pill {{.Status}}">{{statusText .Status}}</span></div>
+        {{/* The phone card carries what the desktop row does (V-bud-22): the due
+             pill, the retired or locked marker and the per-head Add. */}}
+        <div class="hr-due"><span class="duepill {{dueClass .DueDay $.Month .Status $.Grid.Locked}}">{{dueText .DueDay $.Month .Status $.Grid.Locked}}</span>{{with dueDayIn .DueDay $.Month}} <small>day {{.}}</small>{{end}}{{if not .Active}} <span class="pill neutral no-dot">Retired</span>{{end}}</div>
         <div class="hr-figs">
           <span class="hr-fig"><span class="l">Budget</span><span class="v">{{money .Budget}}</span></span>
           <span class="hr-fig"><span class="l">Actual</span><span class="v">{{money .Actual}}</span></span>
-          <span class="hr-fig"><span class="l">Left</span><span class="v {{varClass .Variance}}">{{money .Variance}}</span></span>
+          <span class="hr-fig"><span class="l">Remaining</span><span class="v {{varClass .Variance}}">{{money .Variance}}</span></span>
         </div>
         <div class="hr-bar"><div class="vbar {{barClass .Status}}"><i style="--pct:{{usedPct .Budget .Actual}}"></i><span class="mark"></span></div></div>
+        {{if and .Active (not $.Grid.Locked) ($.Perms.Can "payment" "create")}}<a class="btn small outline hr-add" href="/payments/new?q={{.Head}}" aria-label="Record a payment on {{.Project}} / {{.Head}}">Add payment</a>{{end}}
       </div>
       {{end}}
     </div>
@@ -180,7 +184,7 @@
 {{if or (.Perms.Can "payment" "view") (.Perms.Can "month" "lock")}}
   <section class="split">
     {{if .Perms.Can "payment" "view"}}
-      <div>
+      <div class="recent-payments{{if .Grid.Filtered}} is-filtered{{end}}">
         <h2>Recent Payments for {{.Month}}</h2>
         <div class="table-wrap">
           <table class="t-cards">
@@ -189,7 +193,7 @@
               {{range .Payments}}
                 <tr>
                   <td class="t-lead" data-label="Date">{{.PaidOn}}</td>
-                  <td data-label="Project / Head"><a href="/payments/{{.ID}}">{{if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}</a></td>
+                  <td data-label="Project / Head"><a href="/payments/{{.ID}}">{{if and (gt .SplitHeads 1) (not .SplitTotal)}}Split across {{.SplitHeads}} heads{{else if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}</a></td>
                   <td class="num" data-label="Amount">{{money .Amount}}</td>
                   <td data-label="Payee">{{.VendorPayee}}</td>
                 </tr>
@@ -201,17 +205,28 @@
         </div>
       </div>
     {{end}}{{if .Perms.Can "month" "lock"}}
-      <div>
+      <div class="month-close">
         <h2>Month Close</h2>
         {{if .Grid.Locked}}
           <p class="muted">Unlocking reopens this month for budget and payment changes.</p>
           <form method="post" action="/months/{{.Month}}/unlock" data-confirm="Unlock {{.Month}} and allow changes again?">
-            <input type="hidden" name="csrf" value="{{.CSRF}}"><label>Unlock reason<input name="reason" required maxlength="2000"></label><button>Unlock Month</button>
+            <input type="hidden" name="csrf" value="{{.CSRF}}"><label>Unlock reason<input name="reason" required maxlength="2000"></label>
+            {{/* With JavaScript off there is no confirm dialog, so the form asks
+                 for a tick instead (V-bud-18). */}}
+            <noscript><input type="hidden" name="noscript" value="1"><label class="checkline"><input type="checkbox" name="confirm" value="1"> Yes, unlock {{.Month}} and allow changes again</label></noscript>
+            <button>Unlock Month</button>
           </form>
         {{else}}
           <p class="muted">Full month: {{.CloseGrid.NotPaid}} {{plural .CloseGrid.NotPaid "budgeted head is" "budgeted heads are"}} unpaid, {{.CloseGrid.Unbudgeted}} {{plural .CloseGrid.Unbudgeted "has" "have"}} unbudgeted spend, and {{.CloseGrid.Over}} {{plural .CloseGrid.Over "is" "are"}} over budget. {{.CloseGrid.NoActivity}} {{plural .CloseGrid.NoActivity "head has" "heads have"}} no budget or activity and are excluded from unpaid counts. Review before closing.</p>
-          <form method="post" action="/months/{{.Month}}/lock" data-confirm="Lock {{.Month}}? Budgets and payments will become read-only.">
-            <input type="hidden" name="csrf" value="{{.CSRF}}"><label>Lock reason<input name="reason" required maxlength="2000"></label><button>Lock Month</button>
+          {{/* A month still running (or still to come) gets a second warning
+               that counts the approved requests waiting for payment (decision
+               19, V-bud-10). */}}
+          {{$warn := ""}}{{if .Bud.LockRunning}}{{$warn = printf " %s has not ended: %d approved %s still waiting for payment, and Accounts cannot record a payment dated %s while it is locked." .Month .Bud.LockWaiting (plural .Bud.LockWaiting "request is" "requests are") .Month}}{{end}}
+          {{if .Bud.LockRunning}}<p class="hint" role="status" data-lock-running><b>{{.Month}} has not ended.</b> {{.Bud.LockWaiting}} approved {{plural .Bud.LockWaiting "request is" "requests are"}} still waiting for payment. Locking it stops Accounts recording payments dated {{.Month}} until it is unlocked.</p>{{end}}
+          <form method="post" action="/months/{{.Month}}/lock" data-confirm="Lock {{.Month}}? Budgets and payments will become read-only.{{$warn}}">
+            <input type="hidden" name="csrf" value="{{.CSRF}}"><label>Lock reason<input name="reason" required maxlength="2000"></label>
+            <noscript><input type="hidden" name="noscript" value="1"><label class="checkline"><input type="checkbox" name="confirm" value="1"> Yes, lock {{.Month}}: budgets and payments become read-only</label></noscript>
+            <button>Lock Month</button>
           </form>
         {{end}}
       </div>

@@ -1015,9 +1015,17 @@ func (a *App) offerRetiredRefs(r *http.Request, data *PageData, req store.Reques
 			return err
 		}
 		if i := slices.IndexFunc(all, isChargedHead); i >= 0 {
+			// Name the head only when it was retired itself, not when only
+			// its project was (V-bud-19).
+			if all[i].Active {
+				if len(retired) == 0 {
+					retired = append(retired, "project "+all[i].Project)
+				}
+			} else {
+				retired = append(retired, "head "+all[i].Name)
+			}
 			all[i].Active = false
 			data.Heads = append(data.Heads, all[i])
-			retired = append(retired, "head "+all[i].Name)
 		}
 	}
 	if len(retired) == 0 {

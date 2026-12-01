@@ -1,0 +1,82 @@
+package store
+
+// The budget events an administrator sees on Home (decision 21, V-bud-26):
+// months left unlocked, a month with no plan, heads over budget, and recent
+// locks and unlocks. Information only: no notification rule sends them.
+
+import (
+	"context"
+	"time"
+)
+
+// BudgetEvents is what the Home tile lists.
+type BudgetEvents struct {
+	// UnlockedMonths are past months (within the last year) that have a
+	// plan or a budget and are still unlocked, newest first, at most three.
+	UnlockedMonths []string
+	// NoPlan is true when this month has neither a plan nor a budget.
+	NoPlan bool
+	// OverBudget is how many heads are over budget this month (the grid's
+	// "Over budget" count).
+	OverBudget int
+	// Locks are the most recent lock and unlock audit rows of the last 14
+	// days, newest first, at most three.
+	Locks []AuditEntry
+	// Month is this month, the one NoPlan and OverBudget describe.
+	Month string
+}
+
+// Any reports whether there is anything to show.
+func (e BudgetEvents) Any() bool {
+	return len(e.UnlockedMonths) > 0 || e.NoPlan || e.OverBudget > 0 || len(e.Locks) > 0
+}
+
+// BudgetEvents reads the Home tile's events as of the store's clock.
+func (s *Store) BudgetEvents(ctx context.Context) (BudgetEvents, error) {
+	now := s.now().In(time.Local)
+	e := BudgetEvents{Month: now.Format("2006-01")}
+	yearAgo := now.AddDate(-1, 0, 0).Format("2006-01")
+	rows, err := s.db.QueryContext(ctx, `SELECT month FROM (SELECT month FROM budget_months UNION SELECT month FROM budgets)
+		WHERE month < ? AND month >= ? AND month NOT IN (SELECT month FROM month_locks)
+		ORDER BY month DESC LIMIT 3`, e.Month, yearAgo)
+	if err != nil {
+		return e, err
+	}
+	for rows.Next() {
+		var m string
+		if err := rows.Scan(&m); err != nil {
+			rows.Close()
+			return e, err
+		}
+		e.UnlockedMonths = append(e.UnlockedMonths, m)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return e, err
+	}
+	var planned bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM budget_months WHERE month=?) OR EXISTS(SELECT 1 FROM budgets WHERE month=?)`, e.Month, e.Month).Scan(&planned); err != nil {
+		return e, err
+	}
+	e.NoPlan = !planned
+	grid, err := s.Grid(ctx, e.Month, "", "")
+	if err != nil {
+		return e, err
+	}
+	e.OverBudget = grid.Over
+	since := now.AddDate(0, 0, -14).UTC().Format("2006-01-02 15:04:05")
+	lockRows, err := s.db.QueryContext(ctx, `SELECT action, actor_name, summary, created_at FROM audit_log
+		WHERE entity_type='month_lock' AND created_at >= ? ORDER BY created_at DESC, id DESC LIMIT 3`, since)
+	if err != nil {
+		return e, err
+	}
+	defer lockRows.Close()
+	for lockRows.Next() {
+		var a AuditEntry
+		if err := lockRows.Scan(&a.Action, &a.ActorName, &a.Summary, &a.CreatedAt); err != nil {
+			return e, err
+		}
+		e.Locks = append(e.Locks, a)
+	}
+	return e, lockRows.Err()
+}

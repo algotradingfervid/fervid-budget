@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,9 @@ func friendly(err error) string {
 	case errors.Is(err, store.ErrDuplicate):
 		return "A record with this name already exists."
 	case errors.Is(err, store.ErrInactiveHead):
+		if msg := strings.TrimPrefix(err.Error(), store.ErrInactiveHead.Error()+": "); msg != err.Error() {
+			return msg
+		}
 		return "This project/head is inactive."
 	case errors.Is(err, store.ErrValidation):
 		return strings.TrimPrefix(err.Error(), store.ErrValidation.Error()+": ")
@@ -95,7 +99,15 @@ func usedText(budget, actual int64) string {
 	if budget <= 0 || actual <= 0 {
 		return "0%"
 	}
-	pct := (float64(actual) / float64(budget)) * 100
+	pct := math.Round((float64(actual) / float64(budget)) * 100)
+	// Rounding must not make a head under budget, or over it, read as exactly
+	// 100% (V-bud-21).
+	switch {
+	case actual < budget && pct >= 100:
+		pct = 99
+	case actual > budget && pct <= 100:
+		pct = 101
+	}
 	return fmt.Sprintf("%.0f%%", pct)
 }
 
@@ -180,6 +192,11 @@ func dueClass(dueDay, month, status string, locked bool) string {
 		return "recorded"
 	}
 	if locked {
+		// A month that has not ended is only locked: its heads are not yet
+		// "not paid (closed)" (decision 19, V-bud-10).
+		if month >= time.Now().Format(monthLayout) {
+			return "locked"
+		}
 		return "closed"
 	}
 	day, ok := dueDayNumber(dueDay)
@@ -222,6 +239,8 @@ func dueText(dueDay, month, status string, locked bool) string {
 		return "Payment recorded"
 	case "closed":
 		return "Not paid (closed)"
+	case "locked":
+		return "Locked"
 	case "overdue":
 		return "Overdue"
 	case "today":
@@ -238,6 +257,17 @@ func dueText(dueDay, month, status string, locked bool) string {
 
 // dueDayNumber reads the first number in a free-text due day ("5th",
 // "day 12") and reports whether it is a day of the month (1 to 31).
+// dueDayIn is the head's due day as it falls in month: day 31 is the 28th in
+// February 2027 (V-bud-21), as dueClass counts it. "" without a usable day.
+func dueDayIn(dueDay, month string) string {
+	day, ok := dueDayNumber(dueDay)
+	start, err := time.Parse(monthLayout, month)
+	if !ok || err != nil {
+		return strings.TrimSpace(dueDay)
+	}
+	return strconv.Itoa(min(day, start.AddDate(0, 1, -1).Day()))
+}
+
 func dueDayNumber(dueDay string) (int, bool) {
 	digits := ""
 	for _, r := range dueDay {

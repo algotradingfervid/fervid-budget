@@ -77,7 +77,9 @@ func (s *Store) Grid(ctx context.Context, month, status, q string) (GridData, er
 		return g, err
 	}
 	groupAt := map[int64]int{} // project id -> index in g.Groups
-	q = strings.ToLower(strings.TrimSpace(q))
+	// The search collapses runs of spaces, and matches the "Project / Head"
+	// label as the screens print it as well as "Project Head" (V-bud-21).
+	q = strings.Join(strings.Fields(strings.ToLower(q)), " ")
 	for rows.Next() {
 		var r GridRow
 		var headActive, projectActive int
@@ -91,8 +93,11 @@ func (s *Store) Grid(ctx context.Context, month, status, q string) (GridData, er
 		if status != "" && status != "all" && r.Status != status {
 			continue
 		}
-		if q != "" && !strings.Contains(strings.ToLower(r.Project+" "+r.Head), q) {
-			continue
+		if q != "" {
+			project, head := strings.Join(strings.Fields(strings.ToLower(r.Project)), " "), strings.Join(strings.Fields(strings.ToLower(r.Head)), " ")
+			if !strings.Contains(project+" "+head, q) && !strings.Contains(project+" / "+head, q) {
+				continue
+			}
 		}
 		g.Rows = append(g.Rows, r)
 		switch r.Status {
@@ -190,7 +195,7 @@ func monthRange(from, to string) ([]string, error) {
 		start, end = end, start
 	}
 	if (end.Year()-start.Year())*12+int(end.Month()-start.Month()) >= 120 {
-		return nil, fmt.Errorf("%w: report range must be 120 months or fewer", ErrValidation)
+		return nil, fmt.Errorf("%w: Choose a report range of 120 months or fewer.", ErrValidation)
 	}
 	var months []string
 	for cur := start; !cur.After(end); cur = cur.AddDate(0, 1, 0) {

@@ -18,6 +18,16 @@
     {{if .Perms.Can "payment" "create"}}<a class="btn primary" href="/payments/new">＋ Record a payment</a>{{end}}
   </div>
 </section>
+{{/* While the running month is locked, Accounts are told here (decision 19). */}}
+{{with .Bud.LockedNow.Month}}
+<div class="banner warn" role="status" data-month-locked>
+  <span class="b-ico" aria-hidden="true">🔒</span>
+  <div>
+    <b>{{.}} is locked</b>
+    <p>{{$.Bud.LockedNow.ActorName}} locked it{{with $.Bud.LockedNow.Reason}} (“{{.}}”){{end}}. A payment dated in {{.}} cannot be recorded until an administrator unlocks it.</p>
+  </div>
+</div>
+{{end}}
 
 {{/* N8: with Accounts review on, nothing reaches an open pool, so the
      "unclaimed / reserved by" tiles would contradict the tabs (mock-up C
@@ -97,12 +107,13 @@
       <tr>
         <td class="t-lead" data-label="Request"><a href="/requests/{{.ID}}">{{.Number}}</a> <span class="t-sub">{{.RequesterName}} · approved {{datep .ApprovedAt}}</span></td>
         <td data-label="Payee">{{.Vendor}}</td>
-        <td data-label="Project / head">{{if eq .Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span>{{else if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}</td>
+        <td data-label="Project / head">{{if eq .Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span>{{else if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}{{if .ChargesRetired}} <span class="pill warn no-dot">Retired head</span>{{end}}</td>
         <td class="num" data-label="Amount">{{if or (eq .Status "approved") (eq .Status "processing")}}{{money (sub (approvedOf .) .PaidAmount)}}<span class="t-sub">remaining approved</span>{{else}}{{money (approvedOf .)}}{{end}}</td>
         <td data-label="Needed by">{{if .NeededBy}}{{dateLong .NeededBy}}{{else}}—{{end}}</td>
         <td data-label="Status">{{if .Urgent}}<span class="pill urgent">Urgent</span> {{end}}<span class="pill approved">Approved</span></td>
         {{/* Whoever raised or approved a request may not take it (ruling R3-5). */}}
         <td class="c" data-label="Action">{{if .RaisedOrApprovedBy $.User.ID}}<a class="btn small outline" href="/requests/{{.ID}}">View</a> <span class="t-sub">You raised or approved it</span>
+          {{else if .ChargesRetired}}<a class="btn small outline" href="/requests/{{.ID}}">View</a> <span class="t-sub">Its head was retired; an administrator must reactivate it first</span>
           {{else if $.Perms.Can "reservation" "reserve"}}
             <form method="post" action="/requests/{{.ID}}/record-payment">
               <input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small primary" type="submit">Take for processing</button>
@@ -114,7 +125,7 @@
       <tr>
         <td class="t-lead" data-label="Request"><a href="/requests/{{.ID}}">{{.Number}}</a> <span class="t-sub">{{.RequesterName}} · approved {{datep .ApprovedAt}}</span></td>
         <td data-label="Payee">{{.Vendor}}</td>
-        <td data-label="Project / head">{{if eq .Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span>{{else if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}</td>
+        <td data-label="Project / head">{{if eq .Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span>{{else if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}{{if .ChargesRetired}} <span class="pill warn no-dot">Retired head</span>{{end}}</td>
         <td class="num" data-label="Amount">{{if or (eq .Status "approved") (eq .Status "processing")}}{{money (sub (approvedOf .) .PaidAmount)}}<span class="t-sub">remaining approved</span>{{else}}{{money (approvedOf .)}}{{end}}</td>
         <td data-label="Needed by">{{if .NeededBy}}{{dateLong .NeededBy}}{{else}}—{{end}}</td>
         <td data-label="Status">

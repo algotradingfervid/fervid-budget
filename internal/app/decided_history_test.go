@@ -17,7 +17,6 @@ import (
 // tab's count, its cards and its CSV export are one store filter, so they
 // agree after every move a request makes once decided.
 
-
 var decidedTabCount = regexp.MustCompile(`Decided <span class="n">(\d+)</span>`)
 
 // decidedCheck signs in as email with password and checks the Decided tab: its count equals

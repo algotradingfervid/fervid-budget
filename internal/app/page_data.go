@@ -134,14 +134,14 @@ type PageData struct {
 	// FormRevision and FormSeen are the revision and audit mark the page's
 	// whole-screen form (Budgets, Configuration, Email delivery) is drawn at
 	// (formStamp); a refused save keeps the posted ones (ruling R4-3).
-	FormRevision string
-	FormSeen     int64
-	ReportProjectID      int64
-	ReportHeadID         int64
-	ReportBack           string
-	ReportURL            string
-	ReportContext        string
-	ErrorCode            int
+	FormRevision    string
+	FormSeen        int64
+	ReportProjectID int64
+	ReportHeadID    int64
+	ReportBack      string
+	ReportURL       string
+	ReportContext   string
+	ErrorCode       int
 	// ReportPaymentsPrevURL and ReportPaymentsNextURL page the payments listed
 	// under a one-head report ("" when there is no page that way).
 	ReportPaymentsPrevURL, ReportPaymentsNextURL string
@@ -379,6 +379,8 @@ type PageData struct {
 	// reader with vendor_bank:view (nil otherwise).
 	PayBank *PayBankView
 	PaidTo  *store.PaymentDestination
+	// Bud is what the budget fixes (V-bud-*) add to screens: see BudgetView.
+	Bud BudgetView
 }
 
 // Initials renders the signed-in user's avatar text. Two letters at most, so

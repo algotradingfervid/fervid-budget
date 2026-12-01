@@ -95,7 +95,7 @@
       {{range .Payments}}
         <tr class="{{if voided .}}is-voided{{end}}">
           <td class="t-lead" data-label="Date">{{.PaidOn}}</td>
-          <td data-label="Project / Head"><a href="/payments/{{.ID}}">{{if eq .Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span>{{else if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}</a></td>
+          <td data-label="Project / Head"><a href="/payments/{{.ID}}">{{if eq .Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span>{{else if and (gt .SplitHeads 1) (not .SplitTotal)}}Split across {{.SplitHeads}} heads{{else if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}</a></td>
           <td class="num" data-label="Amount">{{money .Amount}}</td>
           <td class="num" data-label="Bank · deductions">{{money .BankAmount}}{{if .DeductionsTotal}}<span class="t-sub">less {{money .DeductionsTotal}}</span>{{end}}</td>
           <td data-label="Payee">{{.VendorPayee}}</td>

@@ -3,6 +3,8 @@ package app
 // Budget-versus-actual reports and the grid and report CSV exports.
 
 import (
+	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -35,6 +37,13 @@ func (a *App) report(w http.ResponseWriter, r *http.Request) {
 		mode = "projects"
 	}
 	rows, err := a.st.Report(r.Context(), from, to, mode)
+	if errors.Is(err, store.ErrValidation) {
+		// A range the report refuses (over 120 months) is explained on the
+		// Reports form, with the months chosen kept (V-bud-17).
+		a.renderStatus(w, r, http.StatusBadRequest, "reports", PageData{Title: "Reports", From: from, To: to, Mode: mode,
+			Error: sentence(friendly(err)), ReportURL: "/reports/" + mode})
+		return
+	}
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -234,14 +243,39 @@ func (a *App) exportGrid(w http.ResponseWriter, r *http.Request) {
 // three /reports/* paths.
 var reportLevels = map[string]bool{"monthly": true, "projects": true, "heads": true}
 
-// exportYTD downloads a report as CSV for a month range (default: the whole
-// of ?year=, or this year) at the ?level= of the tab it was pressed from
-// (default "heads"). The export is audited. Remaining and Used % are the
-// screen's columns, worked out the same way.
+// exportYTD downloads a report as CSV for a month range at the ?level= of
+// the tab it was pressed from (default "heads"). With no from/to the range is
+// the financial year to date, April to this month (decision 16); ?year=2025
+// asks for the financial year starting April 2025 (to this month while it is
+// still running). A year or month that does not read is refused, never
+// replaced (V-bud-03). The export is audited. Remaining and Used % are the
+// screen's columns, worked out the same way, and, like the screen, the Heads
+// and Projects levels leave out rows with no budget and no spend (V-bud-14).
 func (a *App) exportYTD(w http.ResponseWriter, r *http.Request) {
-	year := queryDefault(r, "year", time.Now().Format("2006"))
-	from := validMonthOrFallback(r.URL.Query().Get("from"), year+"-01")
-	to := validMonthOrFallback(r.URL.Query().Get("to"), year+"-12")
+	from, to := statReportDefaultRange(time.Now())
+	if year := strings.TrimSpace(r.URL.Query().Get("year")); year != "" {
+		y, err := strconv.Atoi(year)
+		if err != nil || len(year) != 4 || y < 2000 {
+			a.respondError(w, r, http.StatusBadRequest, "Choose the financial year by the year it starts in, as four digits, such as 2026.", nil)
+			return
+		}
+		from = fmt.Sprintf("%04d-04", y)
+		if end := fmt.Sprintf("%04d-03", y+1); end < to {
+			to = end
+		}
+	}
+	for _, f := range []struct {
+		name string
+		dst  *string
+	}{{"from", &from}, {"to", &to}} {
+		if raw := strings.TrimSpace(r.URL.Query().Get(f.name)); raw != "" {
+			if !validMonthInput(raw) {
+				a.respondError(w, r, http.StatusBadRequest, "Choose the months as YYYY-MM, such as 2026-04.", nil)
+				return
+			}
+			*f.dst = raw
+		}
+	}
 	if from > to {
 		from, to = to, from
 	}
@@ -253,6 +287,9 @@ func (a *App) exportYTD(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
+	}
+	if level != "monthly" {
+		rows = nonEmptyReportRows(rows)
 	}
 	u := auth.CurrentUser(r)
 	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export", EntityType: "report", Summary: "Exported " + level + " report " + from + " to " + to})

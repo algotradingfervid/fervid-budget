@@ -162,6 +162,11 @@ func (s *Store) ReserveRequest(ctx context.Context, actor User, id int64) error 
 	if err := refuseOwnPayment(actor.ID, req); err != nil {
 		return err
 	}
+	if req.Status == "approved" {
+		if err := refuseRetiredCharge(ctx, tx, id); err != nil {
+			return err
+		}
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests
 		SET status='processing', processing_by=?, processing_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
 		WHERE id=? AND status='approved' AND processing_by IS NULL AND on_hold=0`, actor.ID, id)

@@ -509,6 +509,13 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 56, Name: "audit_decider_index", Up: upAuditDeciderIndex},
 	{Version: 57, Name: "vendor_bank_change", Up: upVendorBankChange},
 	{Version: 60, Name: "dupes_rekey", Up: upDupesRekey},
+	// v63 (fix round 2, budget): a due day saved as "05" is stored as "5",
+	// as new saves now are (V-bud-25).
+	{Version: 63, Name: "due_day_digits", Up: func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE heads SET due_day=CAST(CAST(due_day AS INTEGER) AS TEXT)
+			WHERE due_day GLOB '0[1-9]' OR due_day GLOB '0[1-3][0-9]'`)
+		return err
+	}},
 }
 
 // upAccountsReadGrants is migration v53, safe to re-run. It gives the system

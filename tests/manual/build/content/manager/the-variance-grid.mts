@@ -56,7 +56,7 @@ export default page({
       [`Column`, `What it holds`],
       [
         [`**Project** / **Head**`, `The budget line. The project row totals the heads under it.`],
-        [`**Due**`, `A pill saying where the head stands against its due day: **Payment recorded**, **Overdue**, **Due today**, **Upcoming**, or **No due day**. In a locked month a head that was never paid reads **Not paid (closed)** in grey rather than a red **Overdue**, since nothing more can be paid into it. A head with no budget and no spend reads **Usual day …** or **No planned spend** instead. The small number under the pill is the due day itself.`],
+        [`**Due**`, `A pill saying where the head stands against its due day: **Payment recorded**, **Overdue**, **Due today**, **Upcoming**, or **No due day**. In a locked month that has ended, a head that was never paid reads **Not paid (closed)** in grey rather than a red **Overdue**, since nothing more can be paid into it; in a locked month that is still running it reads **Locked**. A head with no budget and no spend reads **Usual day …** or **No planned spend** instead. The small number under the pill is the due day as it falls in the month (day 31 is the 28th in February).`],
         [`**Budget**`, `What was set for this head this month.`],
         [`**Actual**`, `What was paid against it this month.`],
         [`**Remaining ₹**`, `Budget minus actual. Shown in red once it is negative.`],
@@ -115,7 +115,7 @@ export default page({
     section(`No payment list for approvers`),
 
     prose(`Colleagues whose role can open the payments ledger see a **Recent Payments for** list under
-       the grid. It needs payment access, which the approver role does not carry, so your grid ends
+       the grid; a statutory payment split over several heads reads **Split across N heads** there. It needs payment access, which the approver role does not carry, so your grid ends
        with the table. The figures in the **Actual** column are the whole of what the grid shows you.`),
 
     tip(`Before approving against a head that is already **Over**, check whether the overspend is

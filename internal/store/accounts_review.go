@@ -337,6 +337,11 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 	if before.OnHold {
 		return fmt.Errorf("%w: This request is on hold. Release the hold before approving it for payment.", ErrValidation)
 	}
+	// Approving for payment hands it to a payer, which is taking it for
+	// processing: a retired head or project refuses that (decision 15).
+	if err := refuseRetiredCharge(ctx, tx, id); err != nil {
+		return err
+	}
 	if err := requireRevision(ctx, tx, before, d.Revision, "this request changed while you were reviewing it. Nothing was saved. Look at it again before approving"); err != nil {
 		return err
 	}
