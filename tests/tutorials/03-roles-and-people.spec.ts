@@ -15,7 +15,7 @@ const rolesCard = (active?: number) =>
       { title: 'Manager approves', text: 'Decides on the requests sent to them.' },
       { title: 'Accounts pays', text: 'Pays approved requests and records how and when.' },
       { title: 'Admin runs the setup', text: 'The rules, the people and the lists.' },
-      { tag: '+', title: 'Accounts Manager oversees accounts', text: 'A ready-made extra role for whoever leads the accounts team.' }
+      { tag: '+', title: 'Accounts Manager oversees accounts', text: 'Leads the accounts team; can correct or reverse a payment.' }
     ]
   });
 
@@ -79,7 +79,7 @@ defineTutorial({
   ],
   intro: [
     'Welcome back. Sunrise Infra’s rules are set; now it needs its people.',
-    'In this video, you meet the built-in roles, add Sunrise’s team, choose who approves whom, and see what to do when someone leaves.'
+    'In this video, you meet the roles, add the team, choose who approves whom, and see what to do when someone leaves.'
   ],
   setup: (page) => companyAfter(page, 2),
   scenes: [
@@ -97,9 +97,12 @@ defineTutorial({
         act((t) => t.showPanel(rolesCard(3))),
         say('And an Admin runs the setup: the rules, the people, the lists, as Priya is doing now.'),
         act((t) => t.showPanel(rolesCard(4))),
-        say('There is also a ready-made fifth role, Accounts Manager, for whoever oversees the accounts team.'),
+        say(
+          'There is also a ready-made fifth role, Accounts Manager, for whoever oversees the accounts team.',
+          'They can look at budgets and monthly plans, and correct or reverse a payment.'
+        ),
         act((t) => t.showPanel(rolesCard())),
-        say('One person can hold several roles. A project manager, for example, raises requests and also approves their team’s.')
+        say('One person can hold several roles.')
       ]
     },
     {
@@ -116,7 +119,7 @@ defineTutorial({
           await t.ring(t.page.locator('.segmented'));
         }),
         say(
-          'This is the Roles & permissions screen, from the Administration card on your home screen.',
+          'This is Roles & permissions, from the Administration card on Home.',
           'Each tab is one role. Accounts Manager is marked custom: it is a starting point you may change.'
         ),
         act(async (t) => {
@@ -124,6 +127,14 @@ defineTutorial({
           await t.ring(t.page.locator('table.perm-table thead'));
         }),
         say('The grid shows what the role may do on each part of the app: view, create, edit, approve, and so on.'),
+        act(async (t) => {
+          await expect(t.page.getByLabel('Role name', { exact: true }).first()).toHaveValue('Accounts');
+          const bank = t.page.locator('table.perm-table tbody tr:has(td.perm-row-head:text-is("Vendor bank details"))');
+          await t.scrollTo(bank);
+          await t.moveTo(bank.locator('td.perm-row-head'));
+          await t.ring(bank);
+        }),
+        say('For example, Accounts may view a vendor’s bank details, to pay the right account, but not change them.'),
         act(async (t) => {
           await t.moveTo(t.page.locator('table.perm-table thead th', { hasText: 'Records it can see' }));
           await t.ring(t.page.locator('table.perm-table thead th:has-text("Records it can see"), table.perm-table .perm-scope'), 3);
@@ -133,10 +144,7 @@ defineTutorial({
           await t.moveTo(t.page.getByRole('button', { name: 'Copy this role' }));
           await t.ring(t.page.getByRole('button', { name: 'Copy this role' }));
         }),
-        say(
-          'The built-in roles suit most companies, so Sunrise changes nothing here.',
-          'If you ever need a different mix, select Copy this role, and change the copy.'
-        ),
+        say('Sunrise keeps the built-in roles. For a different mix, you would copy a role and change the copy.'),
         act((t) => t.unring())
       ]
     },
@@ -150,7 +158,7 @@ defineTutorial({
         }),
         say(
           'People are added on the Users screen. Right now, only Priya is here.',
-          'Start with the approvers. First, Rajesh Iyer, the Managing Director. Select Add user.'
+          'Start with Rajesh Iyer, the Managing Director. Select Add user.'
         ),
         act(async (t) => {
           await t.unring();
@@ -163,7 +171,7 @@ defineTutorial({
         }),
         say('Give him a starting password of at least twelve characters, and hand it to him privately.'),
         act((t) => t.type(t.page.locator('#user-new').getByLabel('Password'), teamPassword)),
-        say('Leave Active ticked, and select Add User.'),
+        say('Leave Active ticked, and add him.'),
         act(async (t) => {
           await t.click(t.page.locator('#user-new').getByRole('button', { name: 'Add User' }));
           await expect(userRow(t, 'Rajesh Iyer')).toContainText('Manager');
@@ -181,7 +189,10 @@ defineTutorial({
           await t.click(roleBox(t, 'Manager'));
           await expect(roleBox(t, 'Requester')).toBeChecked();
           await expect(roleBox(t, 'Manager')).toBeChecked();
-          await t.type(t.page.locator('#user-new').getByLabel('Password'), teamPassword);
+          // Typed once on camera for Rajesh; here it goes in at once to keep the video under six minutes.
+          await t.click(t.page.locator('#user-new').getByLabel('Password'));
+          await t.page.locator('#user-new').getByLabel('Password').fill(teamPassword);
+          await t.pause(0.4);
           await t.click(t.page.locator('#user-new').getByRole('button', { name: 'Add User' }));
           await expect(userRow(t, 'Anita Desai')).toContainText('Requester');
           await expect(userRow(t, 'Anita Desai')).toContainText('Manager');
@@ -196,23 +207,29 @@ defineTutorial({
       before: addTheRest,
       steps: [
         say(
-          'Here is the whole team.',
-          'Farhan Qureshi runs Nashik Highway. Vikram Singh is a site engineer, and Kavya Reddy runs the office.',
-          'Meera Nair works in accounts, and Suresh Menon, the finance controller, is the Accounts Manager.'
+          'Here is the whole team: Farhan, Vikram and Kavya raise requests, Meera works in accounts,',
+          'and Suresh Menon, the finance controller, is the Accounts Manager.'
         ),
         act(async (t) => {
           await t.moveTo(t.page.locator('thead th', { hasText: 'Default approver' }));
           await t.ring(t.page.locator('thead th:has-text("Default approver"), td[data-label="Default approver"]'), 3);
         }),
         say(
-          'The Default approver column is empty. Because Sunrise switched off choosing an approver, nobody can send a request until theirs is set.',
+          'The Default approver column is empty, and with approver choice off, nobody can send a request until theirs is set.',
           'Select Edit on Anita’s row.'
         ),
         act(async (t) => {
           await t.unring();
           await t.click(userRow(t, 'Anita Desai').getByRole('button', { name: 'Edit' }));
           await expect(openSheet(t).filter({ hasText: 'Anita Desai' })).toBeVisible();
+          const email = openSheet(t).locator('.field', { has: t.page.getByLabel('Sign-in email') });
+          await t.moveTo(email.locator('input'));
+          await t.ring(email);
         }),
+        say(
+          'This panel is also where you correct a mistyped sign-in email.'
+        ),
+        act((t) => t.unring()),
         say('Anita’s requests go to Rajesh. Choose him in Default approver for their own requests.'),
         act(async (t) => {
           const sheet = openSheet(t);
@@ -231,7 +248,7 @@ defineTutorial({
           await setApprover(t, 'Vikram Singh', 'anita');
           await saveUser(t, 'Vikram Singh', 'anita');
         }),
-        say('And Kavya’s go to Rajesh.'),
+        say('And Kavya’s to Rajesh.'),
         act(async (t) => {
           await setApprover(t, 'Kavya Reddy', 'rajesh');
           await saveUser(t, 'Kavya Reddy', 'rajesh');
@@ -245,10 +262,10 @@ defineTutorial({
     {
       title: 'When someone leaves',
       steps: [
-        say('Last, what to do when someone leaves the company. Open their Edit panel.'),
+        say('Last, when someone leaves. Let’s try it with Rajesh’s Edit panel.'),
         act(async (t) => {
-          await t.click(userRow(t, 'Kavya Reddy').getByRole('button', { name: 'Edit' }));
-          const sheet = openSheet(t).filter({ hasText: 'Kavya Reddy' });
+          await t.click(userRow(t, 'Rajesh Iyer').getByRole('button', { name: 'Edit' }));
+          const sheet = openSheet(t).filter({ hasText: 'Rajesh Iyer' });
           await expect(sheet).toBeVisible();
           const active = sheet.locator('label.checkline', { hasText: /^\s*Active\s*$/ });
           await t.moveTo(active);
@@ -256,21 +273,38 @@ defineTutorial({
         }),
         say(
           'You never delete a person. You untick Active, and select Save user.',
-          'They can no longer sign in, but every request they raised, approved or paid keeps their name.',
-          'If requests are waiting for their decision, or people have them as their default approver, the app lists them first, before anything is saved.',
-          'Then pass those requests to someone else, and give those people a new default approver.'
+          'They can no longer sign in, but every request they raised, approved or paid keeps their name.'
         ),
         act(async (t) => {
-          const cancel = openSheet(t).getByRole('link', { name: 'Cancel' });
+          const sheet = openSheet(t);
+          await t.click(sheet.locator('label.checkline', { hasText: /^\s*Active\s*$/ }).locator('input'));
+          await t.click(sheet.getByRole('button', { name: 'Save user' }));
+          await expect(t.page.getByRole('heading', { name: 'Deactivate Rajesh Iyer?' })).toBeVisible();
+          await t.moveTo(t.page.getByText('Nothing has been saved yet.'));
+          await t.ring(t.page.locator('.banner.warn, .table-wrap'));
+        }),
+        say(
+          'Nothing is saved yet. The app lists the three people whose requests go to Rajesh, and any requests waiting for him.'
+        ),
+        act(async (t) => {
+          const tick = t.page.locator('label.checkline', { hasText: 'I will give these users a new default approver' });
+          await t.moveTo(tick);
+          await t.ring(tick);
+        }),
+        say(
+          'To go ahead, you tick that you will give them a new approver, and select Deactivate anyway.'
+        ),
+        act(async (t) => {
+          const cancel = t.page.getByRole('link', { name: 'Cancel' });
           await t.moveTo(cancel);
           await t.ring(cancel);
         }),
         say('Nobody is leaving Sunrise today, so select Cancel.'),
         act(async (t) => {
-          await t.click(openSheet(t).getByRole('link', { name: 'Cancel' }));
-          await expect(userRow(t, 'Kavya Reddy')).toContainText('Active');
-          await t.moveTo(userRow(t, 'Kavya Reddy').locator('td[data-label="Status"]'));
-          await t.pause(1.0);
+          await t.click(t.page.getByRole('link', { name: 'Cancel' }));
+          await expect(userRow(t, 'Rajesh Iyer').locator('td[data-label="Status"]')).toHaveText('Active');
+          await t.moveTo(userRow(t, 'Rajesh Iyer').locator('td[data-label="Status"]'));
+          await t.pause(0.5);
         })
       ]
     }
@@ -283,8 +317,8 @@ defineTutorial({
     'Know how to switch off someone who leaves'
   ],
   outro: [
-    'In this video, you met the roles, added Sunrise’s team of seven, and chose who approves whom.',
-    'Next, we set up projects and expense heads, where every rupee is booked. See you there.'
+    'You met the roles, added Sunrise’s team, and chose who approves whom.',
+    'Next, projects and expense heads, where every rupee is booked. See you there.'
   ],
   next: { n: 4, title: videos[3].title }
 });

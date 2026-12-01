@@ -1,7 +1,7 @@
 # Video 3 — Roles and people
 
 Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/03-roles-and-people.spec.ts`
-Output: `output/tutorials/videos/03-roles-and-people.*` · Target length: 5–6 minutes · Port 4223
+Output: `output/tutorials/videos/03-roles-and-people.*` · Target length: 5–6 minutes · Port 4223 (round 2: 21003)
 
 **Starting state** (`companyAfter(page, 2)`): Priya Sharma alone (password `Priya#Sunrise2026`); the
 company rules from video 2 saved, including *Let the employee choose a different approver* off.
@@ -46,6 +46,23 @@ Facts checked against the running app (port 4223, 2026-11-30, DOSA build) and th
   (so Anita shows *Manager Requester*), and an empty default approver as —.
 - Passwords: at least 12 characters with a letter and a number.
 
+Round 2 (the first round-2 take ran 6:43, over the 6:00 limit, so several lines were shortened; the second ran 6:11, so more were, and Anita's password goes in at once).
+Round 2 re-check (2026-12-02, app bf70101 + helper fixes, port 21003):
+- Roles & permissions opens on the Accounts tab. Accounts: *Vendor bank details* View ticked, Edit
+  not ticked. Accounts Manager: Vendor bank details View; *Budgets & variance grid* View partly ticked
+  (month:view and budget:view, so Monthly plans and Budgets read-only); Payments Edit and Cancel
+  ticked (payment reversal is v54 `payment:reverse` for Admin and Accounts Manager). Role descriptions
+  unchanged.
+- Edit panel now starts with *Sign-in email* (admins only), hint *Correct a mistyped address here.
+  Saving a new one signs them out everywhere; they sign in with the new address.* It also has
+  *Reset password*.
+- Deactivating Rajesh (untick Active, Save user) opens *Deactivate Rajesh Iyer?* / *Nothing has been
+  saved yet.*, a warning *Rajesh Iyer is the default approver for 3 users.*, a table (*Default
+  approver for*: Anita, Farhan, Kavya), a required tick *I will give these users a new default
+  approver*, **Cancel** (a link back to Users) and **Deactivate anyway**. Kavya has no dependants, so
+  she would be deactivated with no warning; Step 5 now uses Rajesh and shows the warning page on
+  camera, then Cancel. Nothing is saved.
+
 ---
 
 ## Title card (narrated)
@@ -54,7 +71,7 @@ Bullets: Understand the built-in roles, in plain words · Add Sunrise's team, ea
 Choose who approves whom, and know what to do when someone leaves
 
 > Welcome back. Sunrise Infra's rules are set; now it needs its people.
-> In this video, you meet the built-in roles, add Sunrise's team, choose who approves whom, and see what to do when someone leaves.
+> In this video, you meet the roles, add the team, choose who approves whom, and see what to do when someone leaves.
 
 ## Step 1 — Four roles, in plain words
 
@@ -76,9 +93,10 @@ Card: the roles, one lit at a time.
 
 *Light Accounts Manager.*
 > There is also a ready-made fifth role, Accounts Manager, for whoever oversees the accounts team.
+> They can look at budgets and monthly plans, and correct or reverse a payment.
 
 *All lit.*
-> One person can hold several roles. A project manager, for example, raises requests and also approves their team's.
+> One person can hold several roles.
 
 ## Step 2 — The Roles & permissions screen
 
@@ -87,25 +105,27 @@ camera in videos 1 and 2; doing it here under the card keeps this video inside s
 take, with an on-camera sign-in, ran 6:08).
 
 *Ring the tabs.*
-> This is the Roles & permissions screen, from the Administration card on your home screen.
+> This is Roles & permissions, from the Administration card on Home.
 > Each tab is one role. Accounts Manager is marked custom: it is a starting point you may change.
 
 *Ring the grid header.*
 > The grid shows what the role may do on each part of the app: view, create, edit, approve, and so on.
 
+*Scroll to and ring the Vendor bank details row (Accounts tab).*
+> For example, Accounts may view a vendor’s bank details, to pay the right account, but not change them.
+
 *Ring Records it can see.*
 > Records it can see decides whose requests and payments they see: their own, the ones sent to them, or all of them.
 
 *Ring Copy this role.*
-> The built-in roles suit most companies, so Sunrise changes nothing here.
-> If you ever need a different mix, select Copy this role, and change the copy.
+> Sunrise keeps the built-in roles. For a different mix, you would copy a role and change the copy.
 
 ## Step 3 — Adding your team
 
 Under the transition: open Users.
 
 > People are added on the Users screen. Right now, only Priya is here.
-> Start with the approvers. First, Rajesh Iyer, the Managing Director. Select Add user.
+> Start with Rajesh Iyer, the Managing Director. Select Add user.
 
 *Ring Priya's row; click ＋ Add user; type Rajesh's email and name.*
 > Rajesh approves requests, so tick Manager.
@@ -114,7 +134,7 @@ Under the transition: open Users.
 > Give him a starting password of at least twelve characters, and hand it to him privately.
 
 *Type the password.*
-> Leave Active ticked, and select Add User.
+> Leave Active ticked, and add him.
 
 *Click Add User; ring Rajesh's row.*
 > Rajesh is on the list. Next, Anita Desai, the project manager for Pune Metro.
@@ -130,15 +150,16 @@ Under the transition: open Users.
 
 Under the transition (off camera): add Farhan, Vikram, Kavya, Meera and Suresh; reload Users.
 
-> Here is the whole team.
-> Farhan Qureshi runs Nashik Highway. Vikram Singh is a site engineer, and Kavya Reddy runs the office.
-> Meera Nair works in accounts, and Suresh Menon, the finance controller, is the Accounts Manager.
+> Here is the whole team: Farhan, Vikram and Kavya raise requests, Meera works in accounts,
+> and Suresh Menon, the finance controller, is the Accounts Manager.
 
 *Ring the Default approver column.*
-> The Default approver column is empty. Because Sunrise switched off choosing an approver, nobody can send a request until theirs is set.
+> The Default approver column is empty, and with approver choice off, nobody can send a request until theirs is set.
 > Select Edit on Anita's row.
 
-*Click Edit on Anita.*
+*Click Edit on Anita; ring Sign-in email.*
+> This panel is also where you correct a mistyped sign-in email.
+
 > Anita's requests go to Rajesh. Choose him in Default approver for their own requests.
 
 *Select Rajesh Iyer; ring the hint.*
@@ -151,25 +172,29 @@ Under the transition (off camera): add Farhan, Vikram, Kavya, Meera and Suresh; 
 > Vikram's go to Anita, his project manager.
 
 *Edit Vikram → Anita Desai → Save user.*
-> And Kavya's go to Rajesh.
+> And Kavya’s to Rajesh.
 
 *Edit Kavya → Rajesh Iyer → Save user. Ring the Default approver column.*
 > Now everyone who raises requests has someone to send them to.
 
 ## Step 5 — When someone leaves
 
-> Last, what to do when someone leaves the company. Open their Edit panel.
+> Last, when someone leaves. Let’s try it with Rajesh’s Edit panel.
 
-*Click Edit on Kavya's row; ring Active.*
+*Click Edit on Rajesh's row; ring Active.*
 > You never delete a person. You untick Active, and select Save user.
 > They can no longer sign in, but every request they raised, approved or paid keeps their name.
-> If requests are waiting for their decision, or people have them as their default approver, the app lists them first, before anything is saved.
-> Then pass those requests to someone else, and give those people a new default approver.
+
+*Untick Active; Save user → Deactivate Rajesh Iyer?; ring the warning and the table.*
+> Nothing is saved yet. The app lists the three people whose requests go to Rajesh, and any requests waiting for him.
+
+*Ring the tick box.*
+> To go ahead, you tick that you will give them a new approver, and select Deactivate anyway.
 
 *Ring Cancel.*
 > Nobody is leaving Sunrise today, so select Cancel.
 
-*Click Cancel → Users; Kavya still Active.*
+*Click Cancel → Users; Rajesh still Active.*
 
 ## Recap (closing card, narrated)
 
@@ -182,5 +207,5 @@ Ticks:
 
 Next: Video 4 — Projects and expense heads
 
-> In this video, you met the roles, added Sunrise's team of seven, and chose who approves whom.
-> Next, we set up projects and expense heads, where every rupee is booked. See you there.
+> You met the roles, added Sunrise’s team, and chose who approves whom.
+> Next, projects and expense heads, where every rupee is booked. See you there.
