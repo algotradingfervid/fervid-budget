@@ -45,7 +45,7 @@ export default page({
 
     fields([
       { name: `SMTP host`, required: false, note: `The mail server. The placeholder shows the shape — \`smtp.example.com\`. The host must be one the person who runs the server has allowed; any other is refused with "SMTP host must be authorized in FERVID_SMTP_ALLOWED_HOSTS by the server operator."` },
-      { name: `Port`, required: false, note: `The port the server listens on.` },
+      { name: `Port`, required: false, note: `The port the mail server listens on: 587 (STARTTLS) or 465 (TLS). Blank, as it shows until one is saved, means 587.` },
       { name: `Username`, required: false, note: `The account the product authenticates as.` },
       { name: `From name`, required: false, note: `The display name on the messages the product sends.` },
       { name: `From address`, required: false, note: `The address the messages come from.` },
@@ -53,10 +53,10 @@ export default page({
       { name: `Management copy list`, required: false, note: `Comma-separated addresses. The hint says exactly when they are used: "Copied on approvals and on urgent requests once they are approved."` },
     ]),
 
-    warning(`There is no password field on this screen, and its absence is deliberate. The SMTP password
-       is read from the \`FERVID_SMTP_PASSWORD\` environment variable on the server and is never
-       stored in the database. If mail is not going out and everything here looks right, that
-       variable is the first thing to check with whoever runs the server.`, `Where the password lives`),
+    warning(`There is no password field on this screen, and its absence is deliberate. The mail server
+       password is set on the server by whoever installed DOSA (the deployment guide names the
+       setting) and is never stored in the database. If mail is not going out and everything here
+       looks right, that password is the first thing to check with whoever runs the server.`, `Where the password lives`),
 
     steps([
       { text: `Fill in the mail server fields.` },
@@ -190,7 +190,7 @@ export default page({
     faq([
       { q: `Can I turn off in-app notifications for an event?`, a: `No. The In-app column is a fixed \`On\` pill rather than a switch. Email is the only per-event delivery choice.` },
       { q: `Nothing is arriving by email.`, a: `First look for "Email is off" at the top of **Email delivery**: while it shows, no email is sent by design. Otherwise check three things in order: the mail server settings save, the **Send a test email** result, and whether the event itself has **Email** switched on.` },
-      { q: `The test email failed and the message does not say why.`, a: `The screen only reports that the send failed. The mail server's actual error is written to the server log, so ask whoever runs the server to look there, and to check the \`FERVID_SMTP_PASSWORD\` variable at the same time.` },
+      { q: `The test email failed and the message does not say why.`, a: `The screen only reports that the send failed. The mail server's actual error is written to the server log, so ask whoever runs the server to look there, and to check the mail server password set on the server at the same time.` },
       { q: `A workflow action happened but nobody was told.`, a: `Delivery failures never fail the action itself — an approval succeeds whether or not the email goes. The in-app notification is written before any email is attempted, so check the recipient’s notification centre before you conclude nothing fired.` },
       { q: `Who is in "the Accounts group"?`, a: `Everybody whose roles carry the payment **Process** permission and who is allowed to see the request. For events about one accountant's work — a cancellation request, a stale reservation, a reservation handed over, a partial payment accepted or queried, a cancellation accepted or declined — it means the accountant holding the request instead, and falls back to the whole group only when nobody holds it. It is not a list you maintain here — you change it by changing roles on [Roles and permissions](page:admin/roles-and-permissions) or by changing who holds them on [People and accounts](page:admin/people).` },
     ]),

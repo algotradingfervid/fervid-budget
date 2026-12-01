@@ -400,6 +400,53 @@ func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/configuration", http.StatusSeeOther)
 }
 
+// configFieldByKey is the Configuration field that saves key.
+func configFieldByKey(key string) (ConfigField, bool) {
+	for _, section := range configSections {
+		for _, field := range section.Fields {
+			if field.Key == key {
+				return field, true
+			}
+		}
+	}
+	return ConfigField{}, false
+}
+
+// configOptionLabel is the screen's label for value of the select field key;
+// found is false for a value the field does not offer.
+func configOptionLabel(key, value string) (label string, found bool) {
+	field, ok := configFieldByKey(key)
+	if !ok {
+		return "", false
+	}
+	for _, o := range field.Options {
+		if o.Value == value {
+			return o.Label, true
+		}
+	}
+	return "", false
+}
+
+// configAuditFields describe the Configuration settings to the audit log
+// (audit_text.go): each by its label, a toggle as Yes/No and a choice by its
+// option's label.
+func configAuditFields() []auditField {
+	var out []auditField
+	for _, section := range configSections {
+		for _, field := range section.Fields {
+			kind := ""
+			switch field.Kind {
+			case "toggle":
+				kind = "bool"
+			case "select":
+				kind = "option"
+			}
+			out = append(out, auditField{field.Key, field.Label, kind, ""})
+		}
+	}
+	return out
+}
+
 // configKeys are the settings the Configuration form shows and saves, for
 // its revision.
 func configKeys() []string {

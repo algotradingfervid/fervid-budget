@@ -184,8 +184,13 @@ func TestAdminNotificationsScreenSavesAndBlocksUnprivileged(t *testing.T) {
 	s.loginAdmin()
 
 	body := s.get("/admin/notifications")
-	if !strings.Contains(body, "FERVID_SMTP_PASSWORD") {
-		t.Fatal("the rules screen must document the env-only SMTP password")
+	if !strings.Contains(body, "The mail server password is set on the server by whoever installed DOSA") {
+		t.Fatal("the rules screen must document the server-only SMTP password")
+	}
+	// The screen names no setting of the server's (FIX3): "Fervid" is not
+	// the product's name on screen.
+	if strings.Contains(body, "FERVID_SMTP_PASSWORD") {
+		t.Fatal("the rules screen must not show the server's variable name")
 	}
 	if strings.Contains(body, `type="password"`) {
 		t.Fatal("the rules screen must not render a password input")

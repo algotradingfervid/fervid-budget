@@ -241,7 +241,7 @@ defineTutorial({
         ),
         act(async (t) => {
           await t.unring();
-          const note = t.page.getByText('The SMTP password is read from');
+          const note = t.page.getByText('The mail server password is set on the server');
           await t.moveTo(note);
           await t.ring(note, 6);
         }),

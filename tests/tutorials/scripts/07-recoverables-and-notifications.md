@@ -38,8 +38,8 @@ Facts checked against the running app (port 4227, 2026-11-30, re-checked for DOS
   Always copy (Cc), Subject, Message, with placeholders in double braces; **Cancel**, **Save rule**.
 - **Email delivery**: SMTP host, Port, Username, From name, From address, Base URL for links, Management copy list
   ("Copied on approvals and on urgent requests once they are approved."). The password is not on the screen: "The
-  SMTP password is read from the FERVID_SMTP_PASSWORD environment variable … There is deliberately no field for it
-  here." **Send a test email to** is prefilled with your own address.
+  mail server password is set on the server by whoever installed DOSA (see the deployment guide). It is never stored
+  in the database, and there is deliberately no field for it here." **Send a test email to** is prefilled with your own address.
 - The recording server sends nothing: a test email would fail, so it is never clicked (README gotcha).
 - Pending reminder timings come from Configuration (video 2: 3 days, repeat every 2).
 

@@ -307,7 +307,8 @@ func bodyLines(body string) []string {
 // app's local time (a zero time counts as not set); "date" a date string as
 // stored; "bool" Yes/No; "status", "type", "mode", "recoverable", "deduction"
 // and "word" the label of a request status, request type, payment mode,
-// recoverable category, deduction kind or other code; "skip" never listed;
+// recoverable category, deduction kind or other code; "option" the label of
+// a Configuration choice; "skip" never listed;
 // "user", "project", "head", "vendor", "role" and "request" an id (or a list
 // of ids) shown as the record's name; "payment" a payment id as PAY-n.
 type auditField struct{ Key, Label, Kind, Name string }
@@ -355,6 +356,8 @@ var auditEntityFields = map[string][]auditField{
 		{"VerbalNote", "Verbal approval note", "", ""},
 		{"VerbalRecordedBy", "Verbal approval recorded by", "user", "VerbalRecordedByName"},
 		{"VerbalCheckedBy", "Verbal approval checked by", "user", "VerbalCheckedByName"},
+		{"VerbalApproverID", "Verbal approval given by", "user", "VerbalApproverName"},
+		{"VerbalDisputedAt", "Verbal approval disputed at", "time", ""}, {"VerbalDisputeNote", "Dispute note", "", ""},
 		{"PaidOnVerbal", "Paid on verbal approval", "bool", ""}, {"ApprovalRecordedAt", "Approval recorded at", "time", ""},
 		{"AccountsReviewedBy", "Approved for payment by", "user", "AccountsReviewedByName"},
 		{"AccountsReviewedAt", "Approved for payment at", "time", ""},
@@ -368,6 +371,14 @@ var auditEntityFields = map[string][]auditField{
 		{"source", "Raised again from", "", ""}, {"name", "Document", "", ""}, {"comment_id", "", "skip", ""},
 		{"reminder", "Reminder", "", ""}, {"recipients", "Recipients", "", ""}, {"emailed", "Emailed", "bool", ""},
 		{"sent_at", "Sent at", "time", ""},
+		// A settlement records whether a payment destination was recorded and
+		// whether a changed one was confirmed, never the details (FIX3); a
+		// reversal records what had been paid and the deduction lines it put
+		// back. The bank revision is an internal counter.
+		{"destination_recorded", "Payment destination recorded", "bool", ""},
+		{"bank_change_confirmed", "Changed bank details confirmed with the vendor", "bool", ""},
+		{"bank_revision", "", "skip", ""}, {"paid", "Paid so far", "money", ""},
+		{"deduction_lines_restored", "Deduction lines restored", "", ""},
 		// Joined from other records or derived when the snapshot was taken, so
 		// a change there is not a change to the request.
 		{"RecoverableCategoryID", "", "skip", ""}, {"VendorGSTIN", "", "skip", ""}, {"VendorInactive", "", "skip", ""},
@@ -379,12 +390,12 @@ var auditEntityFields = map[string][]auditField{
 		{"PaymentMode", "Payment mode", "mode", ""}, {"InvoiceNo", "Invoice number", "", ""},
 		{"ReferenceNo", "Reference number", "", ""}, {"Remarks", "Remarks", "", ""},
 		{"EnteredBy", "Entered by", "user", "EnteredByName"}, {"UpdatedBy", "Edited by", "user", ""},
-		{"VoidedBy", "Voided by", "user", ""}, {"VoidReason", "Void reason", "", ""}, {"VoidedAt", "Voided at", "time", ""},
+		{"VoidedBy", "Voided by", "user", "VoidedByName"}, {"VoidReason", "Void reason", "", ""}, {"VoidedAt", "Voided at", "time", ""},
 		{"RequestID", "Request", "request", ""}, {"Settlement", "Settlement", "word", ""},
 		{"PartialReason", "Partial payment reason", "", ""}, {"DeductionsTotal", "Deductions", "money", ""},
 		{"name", "Document", "", ""},
 		{"Treatment", "", "skip", ""}, {"PaidOnVerbal", "", "skip", ""}, {"ApprovalRecordedAt", "", "skip", ""},
-		{"RequestFirstPaidOn", "", "skip", ""}, {"SplitTotal", "", "skip", ""},
+		{"RequestFirstPaidOn", "", "skip", ""}, {"SplitTotal", "", "skip", ""}, {"SplitHeads", "", "skip", ""},
 	},
 	"budget": {{"HeadID", "Head", "head", ""}, {"Month", "Month", "", ""}, {"Amount", "Amount", "money", ""}},
 	"budget_month": {
@@ -407,8 +418,9 @@ var auditEntityFields = map[string][]auditField{
 		{"include_requester", "Include the requester", "bool", ""}, {"include_manager", "Include the approver", "bool", ""},
 		{"include_accounts", "Include Accounts", "bool", ""}, {"subject_template", "Subject", "", ""}, {"body_template", "Body", "", ""},
 	},
-	"month_lock":  {{"month", "Month", "", ""}, {"reason", "Reason", "", ""}},
-	"app_setting": {{store.SettingAccountsReview, "Accounts review", "bool", ""}},
+	"month_lock": {{"month", "Month", "", ""}, {"reason", "Reason", "", ""}},
+	// Configuration settings are named by the screen's own labels (FIX3).
+	"app_setting": append([]auditField{{store.SettingAccountsReview, "Accounts review", "bool", ""}}, configAuditFields()...),
 }
 
 // auditKey is the spelling-free form of a snapshot key: lower case with no
@@ -700,6 +712,12 @@ func auditValue(leaf auditLeaf, names auditNames) string {
 				"recoverable": recoverableLabel, "deduction": deductionKindText, "word": entityText,
 			}[kind](s)
 		}
+	case "option":
+		if s, ok := v.(string); ok {
+			if label, found := configOptionLabel(leaf.field.Key, s); found {
+				return label
+			}
+		}
 	case "payment":
 		if ids := auditIDs(v); len(ids) == 1 {
 			return "PAY-" + strconv.FormatInt(ids[0], 10)
@@ -850,10 +868,22 @@ func auditChanges(e store.AuditEntry, names auditNames) []string {
 
 // auditSummary is an audit row's summary as shown. A backup row written
 // before backups were audited by file name alone names the whole server
-// path; only the file name is shown. The stored row is never changed.
+// path; only the file name is shown. A Configuration save lists its settings
+// by their labels on the screen, not their keys (FIX3). The stored row is
+// never changed.
 func auditSummary(e store.AuditEntry) string {
 	if rest, ok := strings.CutPrefix(e.Summary, "Created backup "); ok && e.EntityType == "backup" {
 		return "Created backup " + filepath.Base(rest)
+	}
+	const configPrefix = "Updated configuration: "
+	if rest, ok := strings.CutPrefix(e.Summary, configPrefix); ok && e.EntityType == "app_setting" {
+		keys := strings.Split(rest, ", ")
+		for i, key := range keys {
+			if field, found := configFieldByKey(key); found {
+				keys[i] = field.Label
+			}
+		}
+		return configPrefix + strings.Join(keys, ", ")
 	}
 	return e.Summary
 }

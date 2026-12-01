@@ -827,7 +827,9 @@ test.describe.serial('TC-F — notifications & reminders', () => {
   test('TC-F-036 — no password field exists on the page, and a posted smtp_password is never echoed or audited', async () => {
     await adminPage.goto('/admin/notifications');
     expect(await adminPage.locator('input[type="password"]').count()).toBe(0);
-    expect(await adminPage.locator('body').innerText()).toContain('FERVID_SMTP_PASSWORD');
+    const fix3Text = await adminPage.locator('body').innerText();
+    expect(fix3Text).toContain('The mail server password is set on the server by whoever installed DOSA');
+    expect(fix3Text).not.toContain('FERVID_SMTP_PASSWORD');
 
     const marker = `NOPWLEAK-${RUN}`;
     const probe = await probePost(adminPage, '/admin/notifications/smtp', {

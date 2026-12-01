@@ -347,8 +347,8 @@ func (s *Store) CorrectLinkedPayment(ctx context.Context, actor User, paymentID 
 	if IsBlank(in.ReferenceNo) {
 		return fmt.Errorf("%w: enter a transaction or payment reference; spaces alone are not a reference", ErrValidation)
 	}
-	if placeholderReference(in.ReferenceNo) {
-		return fmt.Errorf("%w: %q is not a transaction reference. Enter the UTR, cheque number or other reference the bank gave", ErrValidation, in.ReferenceNo)
+	if err := checkPlaceholderReference(in.ReferenceNo); err != nil {
+		return err
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
@@ -404,6 +404,16 @@ func correctionSummary(actor User, p Payment, in PaymentCorrection) string {
 		what = "reference, mode and remarks"
 	}
 	return fmt.Sprintf("%s corrected PAY-%d's %s. Reason: %s", actor.Name, p.ID, what, in.Reason)
+}
+
+// checkPlaceholderReference refuses a reference that is a stand-in (see
+// placeholderReference). It is the one rule for recording a payment against a
+// request and for correcting one (FIX3).
+func checkPlaceholderReference(ref string) error {
+	if placeholderReference(ref) {
+		return fmt.Errorf("%w: %q is not a transaction reference. Enter the UTR, cheque number or other reference the bank gave", ErrValidation, ref)
+	}
+	return nil
 }
 
 // placeholderReference reports whether ref is a stand-in rather than a

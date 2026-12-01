@@ -1359,6 +1359,17 @@ function moneyValue(value) {
     }
   });
 
+  /* htmx parses a response with scripting off, so a swapped <noscript> comes
+     back with live children: the Month Close forms then posted their hidden
+     noscript=1 without the tick and were refused after the confirm dialog.
+     With JavaScript on a noscript part never applies, so drop it. */
+  document.addEventListener("htmx:load", (event) => {
+    const root = event.target;
+    if (!(root instanceof Element)) return;
+    if (root.matches("noscript")) { root.remove(); return; }
+    for (const part of root.querySelectorAll("noscript")) part.remove();
+  });
+
   document.addEventListener("htmx:afterSettle", redrawValidationSummaries);
   document.addEventListener("htmx:afterSwap", () => { init(); });
   document.addEventListener("htmx:load", () => { init(); });

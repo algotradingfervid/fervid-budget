@@ -443,6 +443,13 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if mode := CanonicalPaymentMode(in.PaymentMode); IsPaymentMode(mode) && mode != "other" && strings.TrimSpace(in.ReferenceNo) == "" {
 		return 0, fmt.Errorf("%w: enter a transaction or payment reference; spaces alone are not a reference", ErrValidation)
 	}
+	// A reference that is given must be a real one, as on a correction:
+	// "N/A", "-" or "0000" is refused (FIX3). Blank is the rule above's.
+	if !IsBlank(in.ReferenceNo) {
+		if err := checkPlaceholderReference(in.ReferenceNo); err != nil {
+			return 0, err
+		}
+	}
 	// Remarks are one line of free text (R3-15): no NUL, bidi override or
 	// other invisible format character is stored, but ZWJ and ZWNJ are kept.
 	in.Remarks = CleanLine(in.Remarks)
