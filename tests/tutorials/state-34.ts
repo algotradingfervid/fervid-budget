@@ -14,10 +14,11 @@ import { pdfUpload } from '../e2e/fixtures';
  *      it the same budgets as this month;
  *   2. raises, approves and pays the requests in story-34.ts (requester, their
  *      default approver, Meera in accounts). The app refuses a payment dated
- *      before its approval, so before paying, last month's raised and approved
- *      times (and their audit rows) are moved back to a few days before the
- *      paid date in this port's own recording database: the one write not
- *      made through a screen (as in state-25.ts);
+ *      before its approval, so before paying, each request's raised and
+ *      approved times (and their audit rows) are moved back to a few days
+ *      before the paid date in this port's own recording database: the one
+ *      write not made through a screen (as in state-25.ts). This month's spend
+ *      is dated early in the month, so it is moved back too;
  *   3. locks last month again, as closed after the month-end review.
  * This month and next month keep their video 5 budgets. Leaves the page
  * signed in as Priya.
@@ -55,7 +56,7 @@ export async function companyFor34(page: Page) {
       await expect(page).toHaveURL(/\/approvals$/);
     }
   }
-  backdate(page, raised.filter((r) => r.spend.month === 'last'));
+  backdate(page, raised);
   await signIn(page, story.person('meera').email, story.teamPassword);
   for (const r of raised) await pay(page, r.id, r.spend);
 

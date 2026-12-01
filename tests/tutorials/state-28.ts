@@ -10,7 +10,8 @@ import { pdfUpload } from '../e2e/fixtures';
  *
  *   1. Video 8's first request: Vikram raises it, Anita approves, Meera pays.
  *      Anita then reads her notices (Mark all read), so only newer ones are unread.
- *   2. Vikram raises a JCB hire bill for Anita and adds a comment to it.
+ *   2. Vikram raises a JCB hire bill for Anita and adds a comment to it;
+ *      Anita opens the comment's notice (the approval notice stays unread).
  *   3. Anita raises two requests of her own (her approver is Rajesh):
  *      Rajesh approves the binding wire and Meera pays it; Rajesh returns the
  *      lodging bill for correction.
@@ -134,6 +135,12 @@ export async function afterVideo28Setup(page: Page) {
   await signIn(page, vikram.email, pw);
   const jcbId = await raise(page, jcb, 'Sahyadri invoice SE-2026-0412.pdf');
   await comment(page, jcbId, jcb.comment);
+  // A comment now sends Anita a "New comment" notice. She has already read
+  // Vikram's note, so only the approval notice for the bill is still unread.
+  await signIn(page, anita.email, pw);
+  await page.goto('/notifications');
+  await page.locator('a.notif.unread', { hasText: 'New comment on' }).click();
+  await expect(page.locator('li.is-comment', { hasText: jcb.comment })).toBeVisible();
 
   // 3. Anita's own requests, decided by Rajesh; one paid by Meera.
   await signIn(page, anita.email, pw);

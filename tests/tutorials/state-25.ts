@@ -112,8 +112,19 @@ async function raise(page: Page, spend: s25.Spend) {
   await page.locator('#invoice-no').fill(spend.invoice);
   await page.locator('#invoice-date').fill(spendDate(spend));
   await page.locator('#purpose').fill(`${spend.title}.`);
-  await page.locator('#attachment').setInputFiles(pdfUpload(`Invoice ${spend.invoice.replace(/\//g, '-')}.pdf`));
+  const attach = () => page.locator('#attachment').setInputFiles(pdfUpload(`Invoice ${spend.invoice.replace(/\//g, '-')}.pdf`));
+  await attach();
   await page.getByRole('button', { name: 'Submit request' }).click();
+  // Kavya raises "Head office rent for the month" for both months within
+  // minutes, so the app asks whether the second is a separate request: tick
+  // it, choose the invoice again (a refused form keeps no file) and resubmit.
+  await page.waitForLoadState('domcontentloaded');
+  const repeat = page.locator('#recent-repeat input[name="repeat_confirmed"]');
+  if (await repeat.count()) {
+    await repeat.check();
+    await attach();
+    await page.getByRole('button', { name: 'Submit request' }).click();
+  }
   await expect(page, `raise ${spend.title}`).toHaveURL(/\/requests\/\d+\/submitted$/);
   return Number(new URL(page.url()).pathname.split('/')[2]);
 }
