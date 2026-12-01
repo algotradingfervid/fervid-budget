@@ -8,16 +8,24 @@ Output: `output/tutorials/videos/01-welcome-and-first-sign-in.*` · Target lengt
 (`Sunrise@Start2026`). No off-camera setup.
 **Ending state** (what `companyAfter(page, 1)` reproduces): Priya's password is `Priya#Sunrise2026`.
 
-Facts checked against the app (not just the manual), re-checked 2026-11-30 on the DOSA screens:
+Facts checked against the app (not just the manual), re-checked 2026-11-30 on the DOSA screens, and again 2026-12-02 on bf70101:
 - The sign-in page shows the full DOSA logo ("Crispy finance.") above the heading **Sign in**, then Email,
-  Password and the **Login** button.
+  Password, the **Login** button and a **Can't sign in?** link. With email off, that page says email reset is not
+  enabled and names the administrator to contact (Priya Sharma). A wrong password shows "Invalid email or password";
+  the sign-in limits count wrong passwords only (not shown on camera).
 - Email is off unless an allowed mail server is set up, so the roadmap says "who is told what", not "who gets an email".
-- There is no "change my password" page. The only route is Users → Edit → **Reset password** → **Save user**,
-  and saving your own new password signs you out (tried on the running app), so you sign in again.
+- Every user now has **Change password** (/account/password) under the name block in the sidebar. The video still
+  uses Users → Edit → **Reset password** → **Save user** (it introduces the Users screen); saving your own new
+  password now keeps this browser signed in and stays on Users (tried on the running app; `users.go` re-issues the
+  session), and every other session of that user ends.
 - The password rule (12+ characters, a letter and a number) is from `docs/manual/admin/people.html`.
+- Home shows a **Budget events** card for an admin; on the empty company it lists "<this month> has no budget".
 - Home tiles, the **Administration** card and its five links (Configuration, Roles & permissions, Users,
   Vendors, Help videos), and the menu groups (Requests, Payments, Budget, Reports, Masters, Admin, Help, Coming soon) are as the running
-  app draws them for an Admin. The first menu entry under Requests is **All requests**.
+  app draws them for an Admin. The first menu entry under Requests is **All requests**. The name block at the
+  bottom is followed by **Change password** and **Log out**. The Help videos page (/help/tutorials) is titled
+  "Help videos"; on a server without the videos folder it says "No help videos yet" (not shown on camera).
+- No amounts are typed in this video, so the amount-field change (refusing "2e5") does not apply.
 - Numbering changes affect new requests only (`docs/manual/admin/configuration.html`), which is why the
   company rules come first.
 
@@ -65,6 +73,9 @@ Under the transition: the explainer card is removed; the sign-in page is on scre
 > Whoever installed DOSA will send you its address, and a first password.
 > Open the address in your browser to see the DOSA sign-in page.
 
+*Ring the **Can't sign in?** link.*
+> Stuck here? Can't sign in shows whom to ask.
+
 *Ring the Email and Password fields.*
 > Type your email address, then the password you were given.
 
@@ -88,10 +99,8 @@ Under the transition: the explainer card is removed; the sign-in page is on scre
 *Type the new password.*
 > Then select Save user.
 
-*Click Save user → signed out, sign-in page.*
-> Saving signs you out, so only the new password works. Sign in again with it.
-
-*Type email and the new password, click Login → back on Users.*
+*Click Save user → still signed in, back on Users.*
+> You stay signed in here. Any other browser still using the old password is signed out.
 > Done. Now only you know your password.
 
 ## Step 4 — Your home screen
@@ -106,6 +115,9 @@ Under the transition: open Home.
 
 *Glide to and ring **+ New request**.*
 > The + New request button is how your team will ask for money, once the setup is done.
+
+*Glide to and ring the Budget events card.*
+> Budget events lists budget matters to look at, such as a month with no budget yet.
 
 *Glide to and ring the Administration card.*
 > The Administration card, which only administrators see, has shortcuts to Configuration, Roles & permissions, Users, and Vendors.
@@ -127,8 +139,8 @@ Under the transition: open Home.
 *Ring Admin.*
 > Admin holds the company-wide settings: users, roles, configuration, notification rules, the audit log, and backups.
 
-*Scroll to the bottom; ring the name block and Log out.*
-> At the bottom are your name, your role, and Log out.
+*Scroll to the bottom; ring the name block, Change password and Log out.*
+> At the bottom are your name, your role, Change password, and Log out.
 > Other people see a shorter menu: only what their role allows.
 
 ## Step 6 — Your setup roadmap

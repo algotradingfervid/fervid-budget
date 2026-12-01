@@ -83,7 +83,15 @@ defineTutorial({
           'Whoever installed DOSA will send you its address, and a first password.',
           'Open the address in your browser to see the DOSA sign-in page.'
         ),
-        act((t) => t.ring(t.page.locator('form[action="/login"] label').filter({ has: t.page.locator('input') }), 4)),
+        act(async (t) => {
+          await t.moveTo(t.page.getByRole('link', { name: "Can't sign in?" }));
+          await t.ring(t.page.getByRole('link', { name: "Can't sign in?" }));
+        }),
+        say('Stuck here? Can’t sign in shows whom to ask.'),
+        act(async (t) => {
+          await t.unring();
+          await t.ring(t.page.locator('form[action="/login"] label').filter({ has: t.page.locator('input') }), 4);
+        }),
         say('Type your email address, then the password you were given.'),
         act(async (t) => {
           await signInOnCamera(t, admin.firstPassword);
@@ -121,16 +129,14 @@ defineTutorial({
         say('Then select Save user.'),
         act(async (t) => {
           await t.click(t.page.locator('.overlay:not([hidden])').getByRole('button', { name: 'Save user' }));
-          await expect(t.page).toHaveURL(/\/login/);
+          // Changing your own password keeps this browser signed in.
+          await expect(t.page).toHaveURL(/\/users$/);
+          await expect(t.page.getByRole('heading', { name: 'Users' })).toBeVisible();
         }),
-        say('Saving signs you out, so only the new password works. Sign in again with it.'),
-        act(async (t) => {
-          await signInOnCamera(t, admin.password);
-          await t.click(t.page.getByRole('button', { name: 'Login' }));
-          // Sign-in returns to the page that was open (Users).
-          await expect(t.page).not.toHaveURL(/\/login/, { timeout: 15_000 });
-        }),
-        say('Done. Now only you know your password.')
+        say(
+          'You stay signed in here. Any other browser still using the old password is signed out.',
+          'Done. Now only you know your password.'
+        )
       ]
     },
     {
@@ -152,6 +158,13 @@ defineTutorial({
         }),
         say('The + New request button is how your team will ask for money, once the setup is done.'),
         act(async (t) => {
+          const card = t.page.locator('.work-areas section.area', { hasText: 'Budget events' });
+          await t.moveTo(card.locator('.a-head'));
+          await t.ring(card, 6);
+        }),
+        say('Budget events lists budget matters to look at, such as a month with no budget yet.'),
+        act(async (t) => {
+          await t.unring();
           const card = t.page.locator('.work-areas section.area', { hasText: 'Administration' });
           await t.moveTo(card.locator('.a-head'));
           await t.ring(card, 6);
@@ -190,9 +203,12 @@ defineTutorial({
           await t.unring();
           await t.scrollTo(t.page.locator('aside.sidebar .side-logout'), 'end');
           await t.moveTo(t.page.locator('aside.sidebar .side-user'));
-          await t.ring(t.page.locator('aside.sidebar .side-user, aside.sidebar .side-logout'), 4);
+          await t.ring(t.page.locator('aside.sidebar .side-user, aside.sidebar a[href="/account/password"], aside.sidebar .side-logout'), 4);
         }),
-        say('At the bottom are your name, your role, and Log out.', 'Other people see a shorter menu: only what their role allows.'),
+        say(
+          'At the bottom are your name, your role, Change password, and Log out.',
+          'Other people see a shorter menu: only what their role allows.'
+        ),
         act((t) => t.unring())
       ]
     },
