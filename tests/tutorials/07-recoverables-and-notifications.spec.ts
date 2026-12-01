@@ -207,12 +207,22 @@ defineTutorial({
           'That is fine. Sunrise Infra runs DOSA alongside its usual email approvals for now, so it leaves email off.'
         ),
         act(async (t) => {
+          await expect(emailBlock(t).locator('#smtp_host')).toHaveValue('');
+          await expect(emailBlock(t).locator('#smtp_port')).toHaveValue('');
           await t.moveTo(emailBlock(t).locator('legend'));
-          await t.ring(emailBlock(t), 4);
+          await t.ring(emailBlock(t).locator('.form-grid').first(), 4);
+        }),
+        say('These settings stay empty for now.'),
+        act(async (t) => {
+          const note = emailBlock(t).locator('p.hint', { hasText: 'whoever installed DOSA' });
+          await expect(note).not.toContainText('FERVID');
+          await t.scrollTo(note);
+          await t.moveTo(note);
+          await t.ring(note, 4);
         }),
         say(
-          'When the company is ready, whoever installed DOSA sets up the mail server, and email is turned on here, event by event.',
-          'Until then, leave these settings empty.'
+          'As this note says, the mail server password is set on the server by whoever installed DOSA.',
+          'When the company is ready, they set up the mail server, and email is turned on here, event by event.'
         ),
         act((t) => t.unring())
       ]

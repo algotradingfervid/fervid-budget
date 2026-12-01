@@ -1,7 +1,7 @@
 # Video 7 — Recoverable categories and notifications
 
 Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/07-recoverables-and-notifications.spec.ts`
-Output: `output/tutorials/videos/07-recoverables-and-notifications.*` · Port 21007 (round 2) · Target length: 4–5 minutes
+Output: `output/tutorials/videos/07-recoverables-and-notifications.*` · Port 21114 (round 2, wave 2) · Target length: 4–5 minutes
 
 **Starting state:** `companyAfter(page, 6)`: everything up to the three vendors.
 **Ending state** (what `companyAfter(page, 7)` reproduces, `afterVideo7`): the recoverable category
@@ -33,6 +33,10 @@ Facts checked against the running app (port 21007, 2026-12-02, app bf70101 + hel
   **The approver (always: they must act on it)** ticked and disabled (the locked box) / The Accounts group; hint "The
   person who must act next is always told in the app. You can add other recipients."; then To, Cc, Subject, Message;
   **Cancel**, **Save rule**.
+- Follow-up fix (a41cf56): the **Port** box is blank until a port is saved (placeholder 587 only), and the note under
+  the fields reads "The mail server password is set on the server by whoever installed DOSA (see the deployment guide).
+  It is never stored in the database, and there is deliberately no field for it here." It no longer names an
+  environment variable, so no "FERVID" text is on screen (the spec asserts both).
 - **Email delivery** with no host saved shows the warning "Email is off: no mail server is set up, so notifications are
   shown in the app only." (`mailOffWarning`, `internal/app/notification_rules.go`). Fields are left empty on camera.
 - **Notifications** (menu, ✉): heading Notifications, tabs All / Unread / Mentions / Reminders; empty state "Nothing
@@ -113,9 +117,11 @@ Under the card: top of Notification rules.
 *Ring the "Email is off" notice inside Email delivery.*
 > At the top, Email delivery says Email is off. No mail server is set up, so everyone is told in the app only.
 > That is fine. Sunrise Infra runs DOSA alongside its usual email approvals for now, so it leaves email off.
-*Ring the whole Email delivery block (fields empty).*
-> When the company is ready, whoever installed DOSA sets up the mail server, and email is turned on here, event by event.
-> Until then, leave these settings empty.
+*Ring the Email delivery fields (all empty; Port is blank, showing only its grey 587 hint).*
+> These settings stay empty for now.
+*Ring the password note under the fields.*
+> As this note says, the mail server password is set on the server by whoever installed DOSA.
+> When the company is ready, they set up the mail server, and email is turned on here, event by event.
 
 ## Step 6 — In-app notices still work
 
