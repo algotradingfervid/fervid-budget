@@ -255,10 +255,13 @@ export async function afterVideo7(page: Page) {
   const cat = story.recoverableCategoryAdded;
   await page.goto('/configuration');
   await postForm(page, '/configuration/recoverable-categories', [['active', 'on'], ['name', cat.name], ['requires', cat.requires]]);
+  // Email stays off: the sender, base URL and management copy are saved, but
+  // no mail server, so DOSA tells people in the app only (the company runs
+  // alongside its email approvals until it chooses to switch email on).
   const n = story.notifications;
   await page.goto('/admin/notifications');
   await postForm(page, '/admin/notifications/smtp', [
-    ['smtp_host', n.smtpHost], ['smtp_port', String(n.smtpPort)], ['smtp_username', n.smtpUsername],
+    ['smtp_host', ''], ['smtp_port', String(n.smtpPort)], ['smtp_username', n.smtpUsername],
     ['smtp_from_name', n.fromName], ['smtp_from_addr', n.fromAddress], ['base_url', n.baseUrl], ['management_recipients', n.managementCopy]
   ]);
 }
