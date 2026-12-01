@@ -70,6 +70,23 @@ export default page({
        \`Urgent\` and \`Normal\`, so nobody has to guess whether it was always flagged.`,
     ),
 
+    section('A verbal approval'),
+    prose(
+      `When your approver is away and has said yes by phone, in person or by message, you can record
+       that on the urgent request with **Record verbal approval**: how they gave it and on which day.
+       Accounts may then pay it before the approval is in the app, and your approver records it when
+       they are back. The request keeps the name of the person who gave the verbal approval, whoever
+       its approver is later.`,
+    ),
+    table(
+      ['If you', 'What happens to the verbal approval'],
+      [
+        ['Change the amount, the vendor or payee, the approver, the project, the head, the type or the statutory project lines', 'It no longer stands: it was given for the request as it was. The history says so, under the edit, and Accounts can no longer pay on it. Ask your approver again.'],
+        ['Change only the purpose, the dates or the documents', 'It is kept.'],
+        ['Withdraw the request', 'The people who may pay on a verbal approval are told it was withdrawn and must not be paid.'],
+      ],
+    ),
+
     section('When urgency is switched off'),
     prose(
       `Urgency is configurable, and an administrator can set it three ways. You will only ever see one

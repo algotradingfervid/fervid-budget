@@ -9,13 +9,15 @@ import (
 	"net/http"
 
 	"fervidbudget/internal/auth"
+	"fervidbudget/internal/notify"
 	"fervidbudget/internal/store"
 )
 
 // requestRecordApproval records the approver's own approval of a request paid
 // on their verbal approval. The route needs approval:approve; the store allows
-// only the request's current approver, never its requester, and refuses when
-// nothing is waiting to be recorded. No notification goes out: the settlement
+// only the person who gave the verbal approval (or, once they have left, the
+// approver in their place), never its requester, and refuses when nothing is
+// waiting to be recorded. No notification goes out: the settlement
 // emails already have, and the history shows the recording.
 func (a *App) requestRecordApproval(w http.ResponseWriter, r *http.Request) {
 	req, ok := a.loadViewableRequest(w, r)
@@ -44,6 +46,27 @@ func (a *App) requestRecordApproval(w http.ResponseWriter, r *http.Request) {
 		a.renderStatus(w, r, status, "request_detail", data)
 		return
 	}
+	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
+}
+
+// requestDisputeVerbal records that the person a verbal pay-out names as its
+// giver did not give it (decision 9): "I did not approve this", with a
+// required note. The route needs approval:approve; the store allows only the
+// giver. Accounts, the Accounts Managers and the administrators are told. A
+// refusal draws the page again with the sheet open and the note kept.
+func (a *App) requestDisputeVerbal(w http.ResponseWriter, r *http.Request) {
+	req, ok := a.loadViewableRequest(w, r)
+	if !ok {
+		return
+	}
+	u := auth.CurrentUser(r)
+	if err := a.st.DisputeVerbalApproval(r.Context(), u, req.ID, r.FormValue("note"), a.auth.Can(u, "approval", "approve")); err != nil {
+		if !a.refuseDecision(w, r, err, decisionSheet{"dispute-verbal-sheet", "note", "request_detail"}) {
+			a.respondStoreError(w, r, err)
+		}
+		return
+	}
+	a.fireExcept(r, notify.EventVerbalDisputed, req.ID, u.ID)
 	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
 }
 

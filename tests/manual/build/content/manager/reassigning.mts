@@ -103,6 +103,7 @@ export default page({
         ['*you cannot reassign a request to yourself*', 'You picked your own name. A request is never handed to the person moving it.'],
         ['*that person cannot approve requests — choose one of the approvers offered*', 'The chosen account is deactivated or no longer carries the approver role. Pick another, or ask an administrator.'],
         ['*a request cannot be reassigned to its own requester*', 'You picked the person who raised it. Nobody may approve their own request.'],
+        ['*… gave the verbal approval this request was paid on, so only … can record it. It cannot be reassigned.*', 'Accounts paid it on a verbal approval that is still to be recorded. Only the person who gave it may record it (or say they did not give it). Once their account is deactivated, an administrator may reassign it.'],
         ['*That person recorded, reserved or checked a payment on this request, so they cannot be its approver. Choose someone else.*', 'The person you chose has handled this request’s money: they recorded a payment on it, hold it for payment, or checked a payment made on a verbal approval. Whoever pays a request never decides it as well. Pick somebody else.'],
       ],
     ),

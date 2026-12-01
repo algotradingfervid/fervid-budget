@@ -896,9 +896,9 @@ func TestAdvDeactivatedApproverThenReassign(t *testing.T) {
 	}
 }
 
-// The approver changes between Accounts paying and the approval being
-// recorded: the stand-in named the first approver, the second records it and
-// becomes the approver of record.
+// The approver tries to hand on an approval to record between Accounts paying
+// and the approval being recorded: refused while they are active (decision
+// 7), so they record it themselves.
 func TestAdvApproverChangesBetweenPayAndRecord(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
@@ -910,24 +910,25 @@ func TestAdvApproverChangesBetweenPayAndRecord(t *testing.T) {
 	if v := readVerbalRow(t, s, id); v.ApprovedBy.Int64 != p.manager.ID {
 		t.Fatalf("stand-in approved_by = %v, want the approver %d", v.ApprovedBy, p.manager.ID)
 	}
-	// The approver hands it on themselves.
-	if err := s.ReassignRequest(ctx, p.manager, id, p.other.ID, "I am travelling", false); err != nil {
-		t.Fatalf("approver hands on an approval to record: %v", err)
+	// The approver may not hand it on while they are active (decision 7):
+	// only the person who gave the verbal approval records it.
+	if err := s.ReassignRequest(ctx, p.manager, id, p.other.ID, "I am travelling", false); !errors.Is(err, ErrValidation) {
+		t.Fatalf("approver hands on an approval to record = %v, want ErrValidation", err)
 	}
 	if _, err := s.RecordPaymentForRequest(ctx, p.accountant, id, advPay(localDay(1), 500000), "settled", "", nil); err != nil {
-		t.Fatalf("payment after reassignment: %v", err)
+		t.Fatalf("payment: %v", err)
 	}
-	if err := s.RecordApproval(ctx, p.manager, id, "", r2VerbalRevision(t, s, id), true); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("previous approver: %v, want ErrForbidden", err)
+	if err := s.RecordApproval(ctx, p.other, id, "", r2VerbalRevision(t, s, id), true); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("another approver: %v, want ErrForbidden", err)
 	}
-	if err := s.RecordApproval(ctx, p.other, id, "", r2VerbalRevision(t, s, id), true); err != nil {
+	if err := s.RecordApproval(ctx, p.manager, id, "", r2VerbalRevision(t, s, id), true); err != nil {
 		t.Fatal(err)
 	}
 	r, err := s.Request(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.ManagerID != p.other.ID || r.ApprovedBy == nil || *r.ApprovedBy != p.other.ID || r.ApprovalToRecord() || r.Status != "completed" {
+	if r.ManagerID != p.manager.ID || r.ApprovedBy == nil || *r.ApprovedBy != p.manager.ID || r.ApprovalToRecord() || r.Status != "completed" {
 		t.Fatalf("after recording: manager %d approved_by %v status %s", r.ManagerID, r.ApprovedBy, r.Status)
 	}
 }

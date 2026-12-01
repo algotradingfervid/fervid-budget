@@ -156,10 +156,10 @@ func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked b
 		status='processing', processing_by=?, processing_at=CURRENT_TIMESTAMP,
 		approved_amount=amount, approved_by=manager_id, approved_at=CURRENT_TIMESTAMP,
 		paid_on_verbal=1, verbal_checked_by=?, approval_recorded_at=NULL,
-		verbal_how=?, verbal_on=?, verbal_note=?, verbal_recorded_by=?,
+		verbal_how=?, verbal_on=?, verbal_note=?, verbal_recorded_by=?, verbal_approver_id=manager_id,
 		updated_at=CURRENT_TIMESTAMP
-		WHERE id=? AND status='pending' AND urgent=1 AND processing_by IS NULL`,
-		actor.ID, actor.ID, how, on, note, recordedBy, id)
+		WHERE id=? AND status='pending' AND urgent=1 AND processing_by IS NULL AND manager_id=?`,
+		actor.ID, actor.ID, how, on, note, recordedBy, id, req.ManagerID)
 	if err != nil {
 		return classify(err)
 	}
@@ -178,7 +178,8 @@ func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked b
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "reserve_verbal", "payment_request", &id, summary).withChange(
 		map[string]any{"status": "pending"},
 		map[string]any{"status": "processing", "processing_by": holder, "approved_amount": req.Amount, "approved_by": req.ManagerID,
-			"paid_on_verbal": 1, "verbal_checked_by": actor.ID, "verbal_how": how, "verbal_on": on, "verbal_recorded_by": recordedBy})); err != nil {
+			"paid_on_verbal": 1, "verbal_checked_by": actor.ID, "verbal_how": how, "verbal_on": on, "verbal_recorded_by": recordedBy,
+			"verbal_approver_id": req.ManagerID})); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -238,7 +239,8 @@ func payVerbalLabel(v VerbalApproval) string {
 // releaseVerbalReservationTx sends a processing request that was taken on a
 // verbal approval, and has no payment (not even one since reversed) and no
 // recorded approval, back to 'pending'. It clears the stand-in approval and the check; a verbal approval
-// the requester recorded is kept, one Accounts entered is cleared with it.
+// the requester recorded is kept; one Accounts entered, or one its giver
+// disputed, is cleared with it.
 // The deductions the pay-out set go too (ruling R1-9): no payment carried
 // them, and the next approval is reviewed afresh. A hold goes as well: a
 // pending request cannot be on hold. It reports false, changing nothing, for
@@ -246,10 +248,11 @@ func payVerbalLabel(v VerbalApproval) string {
 func releaseVerbalReservationTx(ctx context.Context, tx *sql.Tx, id int64) (bool, error) {
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='pending', processing_by=NULL, processing_at=NULL,
 		approved_amount=NULL, approved_by=NULL, approved_at=NULL, on_hold=0, hold_reason='', `+verbalPayoutResetSQL+`
-		verbal_how=CASE WHEN verbal_recorded_by=requester_id THEN verbal_how ELSE '' END,
-		verbal_on=CASE WHEN verbal_recorded_by=requester_id THEN verbal_on ELSE NULL END,
-		verbal_note=CASE WHEN verbal_recorded_by=requester_id THEN verbal_note ELSE '' END,
-		verbal_recorded_by=CASE WHEN verbal_recorded_by=requester_id THEN verbal_recorded_by ELSE NULL END,
+		verbal_how=CASE WHEN verbal_recorded_by=requester_id AND verbal_disputed_at IS NULL THEN verbal_how ELSE '' END,
+		verbal_on=CASE WHEN verbal_recorded_by=requester_id AND verbal_disputed_at IS NULL THEN verbal_on ELSE NULL END,
+		verbal_note=CASE WHEN verbal_recorded_by=requester_id AND verbal_disputed_at IS NULL THEN verbal_note ELSE '' END,
+		verbal_recorded_by=CASE WHEN verbal_recorded_by=requester_id AND verbal_disputed_at IS NULL THEN verbal_recorded_by ELSE NULL END,
+		verbal_approver_id=CASE WHEN verbal_recorded_by=requester_id AND verbal_disputed_at IS NULL THEN verbal_approver_id ELSE NULL END,
 		updated_at=CURRENT_TIMESTAMP
 		WHERE id=? AND status='processing' AND paid_on_verbal=1 AND approval_recorded_at IS NULL
 		AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.request_id=payment_requests.id)`, id)

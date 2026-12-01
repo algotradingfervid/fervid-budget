@@ -96,7 +96,7 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 		}
 		args = append(args, recordArgs...)
 	case len(opts.Statuses) > 0 && opts.OrApprovalToRecord:
-		where = append(where, `(r.status IN (`+placeholders(len(opts.Statuses))+`) OR (r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.status<>'cancelled'))`)
+		where = append(where, `(r.status IN (`+placeholders(len(opts.Statuses))+`) OR (`+approvalToRecordSQLFor("r")+`))`)
 		for _, st := range opts.Statuses {
 			args = append(args, st)
 		}
@@ -238,7 +238,7 @@ func needsMeSQL(viewerID int64) (string, []any) {
 // idx_requests_approval_to_record, which holds only these rows, rather than
 // every request ever routed to the approver (PERF-02, ruling R5-8).
 func approvalToRecordSQL(approver int64) (string, []any) {
-	return `r.id IN (SELECT a.id FROM payment_requests a WHERE a.manager_id=? AND a.paid_on_verbal=1 AND a.approval_recorded_at IS NULL AND a.status<>'cancelled')`,
+	return `r.id IN (SELECT a.id FROM payment_requests a WHERE a.manager_id=? AND ` + approvalToRecordSQLFor("a") + `)`,
 		[]any{approver}
 }
 

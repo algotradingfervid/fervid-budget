@@ -39,6 +39,8 @@ var (
 var (
 	ErrPayOwnRaised   = fmt.Errorf("%w: you cannot pay a request you raised yourself", ErrForbidden)
 	ErrPayOwnApproved = fmt.Errorf("%w: you approved this request, so someone else must pay it", ErrForbidden)
+	// ErrPayDisputedVerbal: the verbal approval it was taken on is disputed.
+	ErrPayDisputedVerbal = fmt.Errorf("%w: the approver says they did not give the verbal approval this request was taken on, so nothing more can be paid on it. Release it so it goes back for approval", ErrValidation)
 )
 
 // RaisedOrApprovedBy reports whether uid raised r, is the approver it is
@@ -462,7 +464,7 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	var approvedAt, submittedAt sql.NullTime
 	var requested int64
 	var approved sql.NullInt64
-	var paidOnVerbal, urgent, onHold int // CR-01: paying on a verbal approval
+	var paidOnVerbal, urgent, onHold, disputed int // CR-01: paying on a verbal approval
 	var verbalOn string
 	var owner Request // who raised and approved it (ruling R3-5)
 	// The display payee, exactly as Request() resolves it: a vendor_invoice
@@ -473,10 +475,11 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	// matching the payee text.
 	if err := tx.QueryRowContext(ctx, `SELECT r.status, r.processing_by, r.amount, r.approved_amount,
 		r.treatment, r.head_id, r.vendor_id, COALESCE(NULLIF(v.name,''), r.vendor_payee, ''), COALESCE(r.invoice_no,''),
-		r.approved_at, r.paid_on_verbal, COALESCE(r.verbal_on,''), r.urgent, r.submitted_at, r.requester_id, r.manager_id, r.approved_by, r.on_hold
+		r.approved_at, r.paid_on_verbal, COALESCE(r.verbal_on,''), r.urgent, r.submitted_at, r.requester_id, r.manager_id, r.approved_by, r.on_hold,
+		r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.verbal_disputed_at IS NOT NULL
 		FROM payment_requests r LEFT JOIN vendors v ON v.id=r.vendor_id
 		WHERE r.id=?`, requestID).Scan(&status, &processingBy, &requested, &approved, &treatment, &headID, &vendorID, &displayPayee, &invoiceNo, &approvedAt,
-		&paidOnVerbal, &verbalOn, &urgent, &submittedAt, &owner.RequesterID, &owner.ManagerID, &owner.ApprovedBy, &onHold); err != nil {
+		&paidOnVerbal, &verbalOn, &urgent, &submittedAt, &owner.RequesterID, &owner.ManagerID, &owner.ApprovedBy, &onHold, &disputed); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrNotFound
 		}
@@ -522,6 +525,11 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if onHold == 1 {
 		return 0, ErrPayHeld
 	}
+	// The only approval it has is a verbal one its giver says they never
+	// gave (decision 9): nothing more is paid on it.
+	if disputed == 1 {
+		return 0, ErrPayDisputedVerbal
+	}
 	// Overwrite, never compare: the form's copies of these fields are display
 	// values from the entry screen, not input.
 	in.HeadID = headID.Int64 // 0 when the request has no head
@@ -549,6 +557,7 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 			return 0, err
 		}
 		res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET verbal_how=?, verbal_on=?, verbal_note=?, verbal_recorded_by=?, verbal_checked_by=?,
+			verbal_approver_id=COALESCE(approved_by, manager_id),
 			paid_on_verbal=1, approval_recorded_at=approved_at WHERE id=? AND paid_on_verbal=0`, v.How, v.On, v.Note, actor.ID, actor.ID, requestID)
 		if err != nil {
 			return 0, err

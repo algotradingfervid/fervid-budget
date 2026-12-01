@@ -108,7 +108,7 @@ func (a *App) requestMarkUrgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.renderMarkUrgent(w, r, req, http.StatusBadRequest, func(sheet *markUrgentSheet) {
-			sheet.Error = friendly(err)
+			sheet.Error = sentence(friendly(err)) // V-req-28
 			sheet.ReasonError = errors.Is(err, store.ErrUrgencyReasonRequired)
 			sheet.Reason, sheet.Verbal = reason, v != nil
 			sheet.How, sheet.On, sheet.Note = r.FormValue("verbal_how"), r.FormValue("verbal_on"), r.FormValue("verbal_note")

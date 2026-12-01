@@ -75,6 +75,8 @@ func TestRemindReassignRestartsTheWait(t *testing.T) {
 	if got := remindDueIDs(t, s, ReminderApprovalToRecord, now, remindTh); len(got) != 1 || got[0] != verbal {
 		t.Fatalf("approval to record due before the handover = %v, want [%d]", got, verbal)
 	}
+	// Only once the giver has left may the approval to record move (decision 7).
+	verbalGiverSetActive(t, s, p.manager.ID, false)
 	newMgr := seedUser(t, s, "nisha@example.com", "Nisha Approver", "admin")
 	for _, id := range []int64{pending, verbal} {
 		if err := s.ReassignRequest(ctx, admin, id, newMgr.ID, "Manav is on leave this week", true); err != nil {

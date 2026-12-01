@@ -503,7 +503,7 @@ func splitLinesOnColumnSQL(column string) string {
 // still to record (CR-01), whatever its status.
 func (s *Store) RequestsAwaitingApprover(ctx context.Context, userID int64) (OpenRequestList, error) {
 	return s.openRequests(ctx, `manager_id=? AND (status IN (`+approverOpenStatuses+`)
-		OR (paid_on_verbal=1 AND approval_recorded_at IS NULL AND status<>'cancelled'))`, userID)
+		OR (`+approvalToRecordSQLFor("")+`))`, userID)
 }
 
 // RequestsAwaitingRequester lists the requests userID raised whose next step

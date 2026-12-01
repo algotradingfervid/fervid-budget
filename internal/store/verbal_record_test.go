@@ -295,7 +295,10 @@ func TestPendingReminderCoversApprovalToRecord(t *testing.T) {
 	}
 }
 
-func TestReassignAnApprovalToRecordThenTheNewApproverRecords(t *testing.T) {
+// Decision 7: an approval to record stays with the person who gave the
+// verbal approval while they are active; once they have left an
+// administrator may hand it on, and the new approver records it in their place.
+func TestReassignAnApprovalToRecordOnlyOnceTheGiverHasLeft(t *testing.T) {
 	ctx := t.Context()
 	s := newTestStore(t)
 	p := seedVerbalParty(t, s)
@@ -304,8 +307,16 @@ func TestReassignAnApprovalToRecordThenTheNewApproverRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !ReassignableRequest(r) {
-		t.Fatal("ReassignableRequest = false for an approval to record")
+	if ReassignableRequest(r) {
+		t.Fatal("ReassignableRequest = true for an approval to record whose giver is active")
+	}
+	if err := s.ReassignRequest(ctx, p.accountant, id, p.other.ID, "Manav is away", true); !errors.Is(err, ErrValidation) ||
+		!strings.Contains(err.Error(), "Manav Manager gave the verbal approval this request was paid on, so only Manav Manager can record it") {
+		t.Fatalf("reassigning while the giver is active = %v, want the giver-only refusal", err)
+	}
+	verbalGiverSetActive(t, s, p.manager.ID, false)
+	if r, _ = s.Request(ctx, id); !ReassignableRequest(r) {
+		t.Fatal("ReassignableRequest = false once the giver has left")
 	}
 	plain := seedApprovedRequest(t, s, 2, p.requester.ID, p.manager.ID, p.headID, 1000, 1000)
 	if _, err := s.DB().ExecContext(ctx, `UPDATE payment_requests SET status='processing' WHERE id=?`, plain); err != nil {
@@ -318,7 +329,7 @@ func TestReassignAnApprovalToRecordThenTheNewApproverRecords(t *testing.T) {
 		t.Fatalf("reassigning an ordinary processing request = %v, want ErrValidation", err)
 	}
 
-	if err := s.ReassignRequest(ctx, p.accountant, id, p.other.ID, "Manav is away", true); err != nil {
+	if err := s.ReassignRequest(ctx, p.accountant, id, p.other.ID, "Manav has left", true); err != nil {
 		t.Fatalf("ReassignRequest: %v", err)
 	}
 	if err := s.RecordApproval(ctx, p.manager, id, "", r2VerbalRevision(t, s, id), true); !errors.Is(err, ErrForbidden) {

@@ -61,9 +61,18 @@ func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note, 
 	if before.Status == "cancelled" {
 		return fmt.Errorf("%w: %s cannot have an approval recorded", ErrValidation, statusPhrase(before.Status))
 	}
+	if before.VerbalDisputedAt != nil {
+		return fmt.Errorf("%w: %s disputed this verbal approval, so there is no approval to record", ErrValidation, before.VerbalGiverName())
+	}
 	if !before.ApprovalToRecord() {
 		return fmt.Errorf("%w: there is no verbal approval waiting to be recorded on this request", ErrValidation)
 	}
+	// Only the person who gave it records it (decision 7), unless they have
+	// left.
+	if !before.MayRecordVerbal(actor.ID) {
+		return fmt.Errorf("%w: %s", ErrForbidden, verbalGiverOnly(before))
+	}
+	standIn := before.StandsInForVerbalGiver(actor.ID)
 	// The approver records what their sheet showed (ruling R2-5).
 	if err := requireRevision(ctx, tx, before, revision, MsgRecordChanged); err != nil {
 		return err
@@ -81,7 +90,7 @@ func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note, 
 		gap = "Recorded " + gapDaysText(days)
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET approval_recorded_at=CURRENT_TIMESTAMP, approved_by=?, updated_at=CURRENT_TIMESTAMP
- WHERE id=? AND paid_on_verbal=1 AND approval_recorded_at IS NULL AND manager_id=?`, actor.ID, id, actor.ID)
+ WHERE id=? AND paid_on_verbal=1 AND approval_recorded_at IS NULL AND verbal_disputed_at IS NULL AND manager_id=?`, actor.ID, id, actor.ID)
 	if err != nil {
 		return err
 	}
@@ -97,6 +106,9 @@ func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note, 
 		amount = *before.ApprovedAmount
 	}
 	summary := actor.Name + " recorded their approval for " + money.FormatPaise(amount) + ". " + gap
+	if standIn {
+		summary = actor.Name + " recorded the approval for " + money.FormatPaise(amount) + " in place of " + before.VerbalGiverName() + ", who gave the verbal approval and has left. " + gap
+	}
 	if before.VerbalOn != "" {
 		summary += "; verbal approval given " + longDay(before.VerbalOn)
 	}
@@ -185,9 +197,94 @@ func (s *Store) FirstPaidOn(ctx context.Context, ids []int64) (map[int64]string,
 }
 
 // ReassignableRequest reports whether ReassignRequest would move r: a status
-// waiting on its approver, or a verbal approval still to be recorded whatever
-// the status. Screens use it to withhold the control where the POST would
-// refuse.
+// waiting on its approver, unless a verbal approval is still to be recorded,
+// which only its giver may record (decision 7, VerbalReassignRefusal); once
+// the giver has left, that approval may be reassigned whatever the status.
+// Screens use it to withhold the control where the POST would refuse.
 func ReassignableRequest(r Request) bool {
-	return reassignableStatuses[r.Status] || r.ApprovalToRecord()
+	if r.ApprovalToRecord() {
+		return VerbalReassignRefusal(r) == nil
+	}
+	return reassignableStatuses[r.Status]
+}
+
+// verbalGiverOnly is the sentence saying only the giver may record r's
+// verbal approval.
+func verbalGiverOnly(r Request) string {
+	return r.VerbalGiverName() + " gave the verbal approval this request was paid on, so only " + r.VerbalGiverName() + " can record it"
+}
+
+// VerbalReassignRefusal is the refusal of reassigning r's approval while its
+// verbal approval waits to be recorded by a giver who is still active
+// (decision 7), or nil.
+func VerbalReassignRefusal(r Request) error {
+	if !r.ApprovalToRecord() || r.VerbalApproverInactive {
+		return nil
+	}
+	return fmt.Errorf("%w: %s. It cannot be reassigned", ErrValidation, verbalGiverOnly(r))
+}
+
+// MsgDisputeNoteRequired refuses a dispute without a note.
+const MsgDisputeNoteRequired = "say what happened, so Accounts can follow it up"
+
+// DisputeVerbalApproval records that the person a verbal pay-out names as its
+// giver says they did not give it (decision 9): the request is marked
+// disputed with their note, which is required, and no longer waits on them to
+// record an approval. The money already paid stays recorded. Only the giver
+// may, while the approval waits to be recorded (Request.MayDisputeVerbal).
+//
+// authorized is the handler-resolved approval:approve grant; the store fails
+// closed without it.
+func (s *Store) DisputeVerbalApproval(ctx context.Context, actor User, id int64, note string, authorized bool) error {
+	if !authorized {
+		return fmt.Errorf("%w: disputing a verbal approval needs the approve permission", ErrForbidden)
+	}
+	note = CleanLine(note)
+	if IsBlank(note) {
+		return fmt.Errorf("%w: %s", ErrValidation, MsgDisputeNoteRequired)
+	}
+	if err := checkLength("note", note, MaxReasonRunes); err != nil {
+		return err
+	}
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	before, err := requestInTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if before.VerbalDisputedAt != nil {
+		return fmt.Errorf("%w: this verbal approval is already marked disputed", ErrValidation)
+	}
+	if !before.ApprovalToRecord() {
+		return fmt.Errorf("%w: there is no verbal approval waiting to be recorded on this request", ErrValidation)
+	}
+	if !before.MayDisputeVerbal(actor.ID) {
+		return fmt.Errorf("%w: only %s, who the verbal approval names, can dispute it", ErrForbidden, before.VerbalGiverName())
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET verbal_disputed_at=CURRENT_TIMESTAMP, verbal_dispute_note=?, updated_at=CURRENT_TIMESTAMP
+ WHERE id=? AND paid_on_verbal=1 AND approval_recorded_at IS NULL AND verbal_disputed_at IS NULL AND manager_id=?`, note, id, actor.ID)
+	if err != nil {
+		return err
+	}
+	if err := affectedOne(res); err != nil {
+		return err
+	}
+	after, err := requestInTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	summary := actor.Name + " disputed the verbal approval Accounts took this request on: they say they did not approve it"
+	if before.VerbalOn != "" {
+		summary += " (recorded as given " + VerbalHowPhrase(before.VerbalHow) + ", " + longDay(before.VerbalOn) + ")"
+	}
+	summary += ". Note: “" + note + "”"
+	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
+		Action: "dispute_verbal", EntityType: "payment_request", EntityID: &id,
+		Summary: summary, Before: before, After: after}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

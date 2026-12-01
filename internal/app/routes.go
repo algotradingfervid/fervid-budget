@@ -228,6 +228,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	write("POST /requests/{id}/reraise", "request", "reraise", a.requestReraise)
 	write("POST /requests/{id}/approve", "approval", "approve", a.requestApprove)
 	write("POST /requests/{id}/record-approval", "approval", "approve", a.requestRecordApproval)
+	write("POST /requests/{id}/dispute-verbal", "approval", "approve", a.requestDisputeVerbal)
 	write("POST /requests/{id}/return", "approval", "return", a.requestReturn)
 	write("POST /requests/{id}/reject", "approval", "reject", a.requestReject)
 	// Handing the approval to another approver (not the same as

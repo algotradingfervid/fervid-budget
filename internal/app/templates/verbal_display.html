@@ -2,7 +2,7 @@
      screens include. The words come from verbal_display.go. */}}
 
 {{/* The "Paid on verbal approval" pill, for a request (store.Request). */}}
-{{define "verbal_pill"}}{{if .PaidOnVerbal}}<span class="pill verbal no-dot">Paid on verbal approval</span>{{end}}{{end}}
+{{define "verbal_pill"}}{{with verbalPill .}}{{if .Text}}<span class="pill {{.Class}} no-dot">{{.Text}}</span>{{end}}{{end}}{{end}}
 
 {{/* The payment detail's verbal-approval rows, inside its <dl>. Takes
      (dict "Req" <store.Request> "FirstPaidOn" <the request's first payment day>). */}}
@@ -10,7 +10,10 @@
     <div><dt>Verbal approval</dt><dd>{{verbalApproval .}}</dd></div>
     <div><dt>Verbal approval recorded by</dt><dd>{{.VerbalRecordedByName}}{{if .VerbalCheckedByName}} · checked by {{.VerbalCheckedByName}}{{end}}</dd></div>
     {{if .VerbalNote}}<div style="grid-column:1/-1"><dt>Verbal approval note</dt><dd>{{.VerbalNote}}</dd></div>{{end}}
-{{end}}{{if .PaidOnVerbal}}
+{{end}}{{if .VerbalDisputedAt}}
+    <div><dt>Approval recorded</dt><dd>No: {{.VerbalGiverName}} disputed it on {{dayLong .VerbalDisputedAt}}</dd></div>
+    <div style="grid-column:1/-1"><dt>Dispute note</dt><dd>{{.VerbalDisputeNote}}</dd></div>
+{{else if .PaidOnVerbal}}
     <div><dt>Approval recorded</dt><dd>{{approvalRecorded .ApprovalRecordedAt $.FirstPaidOn}}</dd></div>
 {{end}}{{end}}{{end}}
 

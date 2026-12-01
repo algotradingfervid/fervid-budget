@@ -125,6 +125,7 @@ var auditActionTable = []auditActionInfo{
 	{"cancel_request", "Cancellation asked", "neutral", true, "", "", "asked for the request to be cancelled"},
 	{"cancel", "Cancelled", "bad", true, "bad", "✕", "cancelled the request"},
 	{"approval_reassign", "Approval reassigned", "info", true, "brand", "✎", "reassigned the approval"},
+	{"dispute_verbal", "Verbal approval disputed", "bad", true, "bad", "!", "disputed the verbal approval"}, // decision 9
 	// Accounts review (CR-03/05).
 	{"accounts_approve", "Approved for payment", "good", true, "ok", "✓", "approved it for payment and assigned it"},
 	{"accounts_return", "Sent back by Accounts", "warn", true, "warn", "↩", "sent it back to the approver"},
@@ -158,8 +159,9 @@ var auditActionTable = []auditActionInfo{
 	{"edit", "Updated", "info", false, "", "", ""},
 	{"reserve", "Reserved", "info", false, "", "", ""},
 	{"view", "Viewed", "neutral", false, "", "", ""},
-	{"remind_undelivered", "Reminder not delivered", "warn", false, "warn", "!", ""}, // nobody active could receive it (R1-3)
-	{"name_clash", "Name matches another", "warn", false, "", "", ""},                // vendor twins listed by v36 (R3-15)
+	{"remind_undelivered", "Reminder not delivered", "warn", false, "warn", "!", ""},             // nobody active could receive it (R1-3)
+	{"name_clash", "Name matches another", "warn", false, "", "", ""},                            // vendor twins listed by v36 (R3-15)
+	{"verbal_giver_restored", "Approval returned to its giver", "info", false, "brand", "✎", ""}, // v59 (decision 7)
 	// Only history trails show these; the audit log shows them as they are.
 	{"record_payment", "", "", false, "ok", "₹", "recorded a payment"},
 	{"amend_payment", "", "", false, "", "✎", "corrected the payment"},

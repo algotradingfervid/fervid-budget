@@ -126,9 +126,15 @@ func (a *App) renderPayVerbal(w http.ResponseWriter, r *http.Request, status int
 	// the window was opened; a stale refusal already says so itself.
 	posted := r.FormValue("revision")
 	changed := r.Method == http.MethodPost && posted != revision && errMsg != store.MsgVerbalChanged
+	// What it is charged to (decision 8): a verbal approval is for this budget too.
+	lines, err := a.splitLines(r, req)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.renderStatus(w, r, status, "verbal_pay", PageData{
 		Title: "Pay on verbal approval · " + req.Number, Request2: req, PayVerbal: typed, Error: errMsg, RequestRevision: revision,
-		PayVerbalChanged: changed,
+		PayVerbalChanged: changed, SplitLines: lines,
 	})
 }
 

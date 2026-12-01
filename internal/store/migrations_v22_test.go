@@ -299,7 +299,12 @@ func TestMigrationV22LeavesV21RowsUntouched(t *testing.T) {
 	if !strings.HasPrefix(payAfter, strings.TrimSuffix(payBefore, "\n")) || !strings.Contains(payAfter, "deductions_total=0;") {
 		t.Fatalf("payment changed:\n before %s\n after  %s", payBefore, payAfter)
 	}
-	// The store reads the upgraded rows.
+	// The store reads the upgraded rows, once the later migrations have added
+	// the columns it now selects too (v59's verbal giver, for one).
+	migrations = saved
+	if err := migrate(s.DB()); err != nil {
+		t.Fatalf("v22 -> latest: %v", err)
+	}
 	r, err := s.Request(context.Background(), ids[1])
 	if err != nil {
 		t.Fatal(err)

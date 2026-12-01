@@ -53,6 +53,16 @@ const (
 	// Told to the approver, who must record the approval in the app, and the
 	// requester.
 	EventApprovalToRecord = "approval_to_record"
+	// EventVerbalDisputed: the person a verbal pay-out names as its giver
+	// says they did not give it (store.DisputeVerbalApproval, decision 9).
+	// Told to the Accounts group, the Accounts Managers and the
+	// administrators (holders of user:edit).
+	EventVerbalDisputed = "verbal_approval_disputed"
+	// EventVerbalWithdrawn: the requester withdrew a request that had a
+	// verbal approval recorded (V-req-09). Told, on top of the approver's
+	// request_withdrawn, to those who were told it could be paid
+	// (store.VerbalPayers): do not pay it.
+	EventVerbalWithdrawn = "request_withdrawn_verbal"
 
 	// Accounts review and assignment (CR-03/05).
 
@@ -148,6 +158,7 @@ var AllEvents = []string{
 	EventBalancePayable,
 	EventPaymentReversed,
 	EventVendorBankChanged,
+	EventVerbalDisputed, EventVerbalWithdrawn,
 }
 
 // reminderLabel names which reminder went out, for the history row

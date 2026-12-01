@@ -593,6 +593,20 @@ type Request struct {
 	// ApprovalRecordedAt is set the approver still has to record it in the app.
 	PaidOnVerbal       bool
 	ApprovalRecordedAt *time.Time
+	// VerbalApproverID is who gave the verbal approval, stored when it is
+	// given (migration v59 back-filled older rows from their history), so a
+	// later change of approver never rewrites it. VerbalGiverID reads it.
+	VerbalApproverID       *int64
+	VerbalApproverName     string // joined; "" when none is stored
+	VerbalApproverInactive bool   `json:"-"` // the giver's account is deactivated
+	// VerbalDisputedAt is set when the giver said they did not give the
+	// verbal approval (DisputeVerbalApproval), with their note. The
+	// approval is then no longer waiting to be recorded.
+	VerbalDisputedAt  *time.Time
+	VerbalDisputeNote string
+	// VerbalPaymentReversed: paid on a verbal approval, every payment since
+	// reversed (ReversePayment), so nothing stays paid on it.
+	VerbalPaymentReversed bool `json:"-"`
 	// Accounts review (CR-03/05): the Accounts Manager who approved the
 	// request for payment and when (AccountsReviewedAt is "" until then), and
 	// who assigned it to the person in ProcessingBy, with their note.
@@ -622,7 +636,58 @@ type Request struct {
 // approver has not yet recorded in the app. A cancelled request has nothing
 // left to record.
 func (r Request) ApprovalToRecord() bool {
-	return r.PaidOnVerbal && r.ApprovalRecordedAt == nil && r.Status != "cancelled"
+	return r.PaidOnVerbal && r.ApprovalRecordedAt == nil && r.VerbalDisputedAt == nil && r.Status != "cancelled"
+}
+
+// approvalToRecordSQLFor is ApprovalToRecord in SQL for a request aliased a
+// ("" for no alias). Its first two terms are idx_requests_approval_to_record's
+// WHERE, so a query stating it can use that index.
+func approvalToRecordSQLFor(a string) string {
+	if a != "" {
+		a += "."
+	}
+	return a + `paid_on_verbal=1 AND ` + a + `approval_recorded_at IS NULL AND ` + a + `verbal_disputed_at IS NULL AND ` + a + `status<>'cancelled'`
+}
+
+// VerbalGiverID is who gave r's verbal approval: the stored giver, or the
+// approver on a request with none stored.
+func (r Request) VerbalGiverID() int64 {
+	if r.VerbalApproverID != nil {
+		return *r.VerbalApproverID
+	}
+	return r.ManagerID
+}
+
+// VerbalGiverName is VerbalGiverID's name.
+func (r Request) VerbalGiverName() string {
+	if r.VerbalApproverID != nil && r.VerbalApproverName != "" {
+		return r.VerbalApproverName
+	}
+	return r.ManagerName
+}
+
+// MayRecordVerbal reports whether uid may record r's approval to record
+// (decision 7): only the person who gave the verbal approval, while they are
+// the request's approver. Once the giver has left (deactivated), an
+// administrator may reassign it, and the approver it goes to records it in
+// their place (StandsInForVerbalGiver). Never the requester.
+func (r Request) MayRecordVerbal(uid int64) bool {
+	if !r.ApprovalToRecord() || uid == r.RequesterID || uid != r.ManagerID {
+		return false
+	}
+	return r.VerbalGiverID() == uid || r.VerbalApproverInactive
+}
+
+// StandsInForVerbalGiver reports whether uid would record r's verbal
+// approval in place of a giver who has left.
+func (r Request) StandsInForVerbalGiver(uid int64) bool {
+	return r.MayRecordVerbal(uid) && r.VerbalGiverID() != uid
+}
+
+// MayDisputeVerbal reports whether uid may say they never gave r's verbal
+// approval (decision 9): the giver themselves, while it waits to be recorded.
+func (r Request) MayDisputeVerbal(uid int64) bool {
+	return r.MayRecordVerbal(uid) && r.VerbalGiverID() == uid
 }
 
 // AwaitingPaymentStatuses are the states of a request its approver has

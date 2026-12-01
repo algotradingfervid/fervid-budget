@@ -144,6 +144,11 @@ type migration struct {
 //	    record-approval, verbal pay-out, reject, return and cancel rows of
 //	    payment requests, so an approver's Decided tab reads their own
 //	    decisions, not the whole log
+//	v59 payment_requests.verbal_approver_id (who gave a verbal approval,
+//	    back-filled from the history), verbal_disputed_at and
+//	    verbal_dispute_note; a verbal pay-out still to record goes back to
+//	    its active giver; and the "verbal approval disputed" and "withdrawn
+//	    after a verbal approval" notification rules
 //	v60 payment_requests.invoice_key re-keyed now that InvoiceKey drops
 //	    every dash and punctuation mark (V-req-12), and vendors.name_key
 //	    re-keyed with VendorKey, which reads "&" as "and" and ignores
@@ -508,6 +513,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 55, Name: "accounts_queue_wording", Up: upAccountsQueueWording},
 	{Version: 56, Name: "audit_decider_index", Up: upAuditDeciderIndex},
 	{Version: 57, Name: "vendor_bank_change", Up: upVendorBankChange},
+	{Version: 59, Name: "verbal_giver", Up: upVerbalGiver},
 	{Version: 60, Name: "dupes_rekey", Up: upDupesRekey},
 	// v63 (fix round 2, budget): a due day saved as "05" is stored as "5",
 	// as new saves now are (V-bud-25).
