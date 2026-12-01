@@ -10,8 +10,6 @@ export const reimbursement = {
   head: 'Site travel and lodging',
   amount: 4850,
   amountWords: 'Four thousand eight hundred fifty rupees only',
-  /** Days after recording day: when he would like the money back. */
-  neededInDays: 7,
   /** Days before recording day: when he paid the hotel. */
   expenseDaysAgo: 2,
   purpose: 'Two nights at Hotel Shivneri, Pune, to supervise the P-14 night concrete pour.',
