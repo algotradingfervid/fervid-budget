@@ -26,7 +26,7 @@ defineTutorial({
   ],
   intro: [
     `This video is for the accounts team. We follow ${meera.name}, who pays the bills at Sunrise Infra.`,
-    'You will see where approved requests wait, how to take one so nobody pays it twice, and how to record the payment, in full or in part.'
+    'You will see where approved requests wait, how to take one, and how to record the payment.'
   ],
   setup: companyForVideo24,
   scenes: [
@@ -127,7 +127,7 @@ defineTutorial({
           'Paid on is today. If the bank paid on another day, change it here.',
           'This date decides which month’s budget the payment counts in.'
         ),
-        say('Next, the payment mode, and the transaction reference from the bank.'),
+        say('Next, the payment mode, and the transaction reference from the bank. Both are required.'),
         act(async (t) => {
           await t.unring();
           await t.select(t.page.getByLabel('Payment mode'), video24.full.mode);
@@ -145,9 +145,24 @@ defineTutorial({
         say('Nothing is saved yet. The amounts match, so Fully settled is chosen for her.'),
         act(async (t) => {
           await t.unring();
+          const payingTo = sheet(t).locator('[data-paying-to]');
+          await expect(payingTo).toContainText('••••5678');
+          await expect(sheet(t).locator('[data-bank-confirm]')).toHaveCount(0);
+          await t.moveTo(payingTo.locator('.card-head'));
+          await t.ring(payingTo);
+        }),
+        say(
+          'Paying to shows the vendor’s bank account, with only its last four digits.',
+          'If those details changed recently, she must also tick that she checked them with the vendor.'
+        ),
+        act(async (t) => {
+          await t.unring();
           await t.moveTo(sheet(t).getByRole('button', { name: 'Confirm and save payment' }));
         }),
-        say('A saved payment cannot be edited or cancelled, so check it, then confirm.'),
+        say(
+          'A saved payment cannot be edited. If it was wrong, an Admin or Accounts Manager must reverse it.',
+          'So check it, then confirm.'
+        ),
         act(async (t) => {
           await t.click(sheet(t).getByRole('button', { name: 'Confirm and save payment' }));
           await expect(t.page).toHaveURL(/\/payments\/\d+$/);
@@ -185,7 +200,7 @@ defineTutorial({
           await t.pause(0.4);
           await t.ring(sheet(t).locator('.choice'));
         }),
-        say('Now she must say what happens to the rest. There are three choices.'),
+        say('Now she says what happens to the rest.'),
         say(
           'Installment means the balance is still owed, and will be paid later.',
           'Fully settled closes the request with less paid, with a reason.',
@@ -204,7 +219,8 @@ defineTutorial({
         }),
         say(
           'Saved. ₹1,60,000 is still owed on the same approval.',
-          'The request goes back to Approved, unclaimed, and the reservation ends, so anyone in accounts can pay the rest.'
+          'The request goes back to Approved, unclaimed, and the reservation ends, so anyone in accounts can pay the rest.',
+          'Farhan, who raised it, gets a notice that part was paid, and the rest will follow.'
         ),
         act((t) => t.unring())
       ]
@@ -222,7 +238,7 @@ defineTutorial({
         }),
         say(
           'The Payments ledger lists every payment recorded: the date, the head, the amount, the payee, and the bank reference.',
-          'It shows one month at a time, with its total at the top. The filters find another month, or a payee.'
+          'It shows one month at a time, with its total at the top.'
         ),
         act((t) => t.unring())
       ]
@@ -261,7 +277,7 @@ defineTutorial({
     'Saw both in the Payments ledger and in the Variance grid'
   ],
   outro: [
-    'In this video, Meera took two requests from the Accounts queue, paid one in full and one in part, and saw both in the ledger and against the budget.',
+    'Meera paid one request in full and one in part, and saw both in the ledger and against the budget.',
     'Next, a closer look at the variance grid and budgets.'
   ],
   next: { n: 25, title: 'The variance grid, Home and Budgets' }
