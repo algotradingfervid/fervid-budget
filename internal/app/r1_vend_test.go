@@ -88,7 +88,7 @@ func TestR1VendFormRefusesUnparsablePaymentTerms(t *testing.T) {
 		form.Set("payment_terms_days", terms)
 		resp := s.postForm("/vendors", form)
 		requireStatus(t, resp, http.StatusBadRequest)
-		mustContain(t, "terms "+terms, responseBody(t, resp), `id="b-terms-error"`, "payment terms are whole days from 0 to 365")
+		mustContain(t, "terms "+terms, strings.ToLower(responseBody(t, resp)), `id="b-terms-error"`, "payment terms are whole days from 0 to 365")
 	}
 	if n := r1VendCount(t, s); n != 0 {
 		t.Fatalf("a refused vendor was saved (%d rows)", n)

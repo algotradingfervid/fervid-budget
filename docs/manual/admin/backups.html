@@ -123,7 +123,7 @@
 </ol>
 <p>Each copy contains the database, uploaded documents and a manifest. &quot;Files present&quot; means only that those files are there; it is not a claim that a restore has been tested. Server configuration and secrets are not in the copy — keep them separately. Every backup made from this button is written to the audit log.</p>
 <h2 id="recover-through-the-operator">Recover through the operator</h2>
-<p>The page gives the operator's name and email, the server folder, and for each copy an <strong>Operator restore command</strong> you can open under <strong>Recovery</strong>. There is no browser restore action. Hand the operator the exact backup folder and the recovery date you intend.</p>
+<p>The page gives the operator's name and email and, for each copy, an <strong>Operator restore command</strong> you can open under <strong>Recovery</strong>. The server folder and the step-by-step restore checks sit under <strong>For the operator: restore safely</strong>, closed until you open it. There is no browser restore action. Hand the operator the exact backup folder and the recovery date you intend.</p>
 <ol class="steps">
 <li>Agree the rollback point. Restoring replaces the current database and attachments with the backup's state.</li>
 <li>Have the operator preserve the current database, WAL/SHM files and attachments for rollback, then stop the application.</li>

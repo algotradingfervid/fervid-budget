@@ -7,7 +7,7 @@
   <div>
     <div class="eyebrow">Month control</div>
     <h1>Monthly Plans</h1>
-    <p class="sub muted">Create each month, review prior months, and open locked history whenever needed.</p>
+    <p class="sub muted">{{if .Perms.Can "month" "create"}}Create each month, review prior months, and open locked history whenever needed.{{else}}Review each month’s plan, and open locked history whenever needed.{{end}}</p>
   </div>
   {{if .Perms.Can "report" "view"}}<a class="btn outline" href="/reports/monthly">Reports</a>{{end}}
 </section>
@@ -134,8 +134,8 @@
             {{- with index $.BudgetErrors .HeadID}}<span class="field-error" id="budget_error_{{$row.HeadID}}">Not saved. {{.}}</span>{{else}}{{if and (index $.Bud.BudgetChanged .HeadID) (not $.BudgetSaveFailed)}}<span class="budget-saved">Saved</span>{{end}}{{end}}
             {{- if not .Active}}{{if and $.BudgetReleasable (not $.Grid.Locked) ($.Perms.Can "budget" "edit") (gt .Budget 0) (eq .Actual 0)}}
               <label class="checkline"><input type="checkbox" name="budget_{{.HeadID}}" value="0" aria-label="Release {{.Project}} / {{.Head}}: set its budget to ₹0"{{if eq (index $.BudgetInputs .HeadID) "0"}} checked{{end}}> Release this budget (set to ₹0)</label>
-              <span class="hint">Retired, with nothing paid against it this month: its budget can only be released.</span>
-            {{- else if and $.BudgetReleasable (gt .Actual 0)}}<span class="hint">Retired: payments were made against it this month, so its budget is kept.</span>
+              <span class="hint">Retired, with nothing paid against it in {{monthLong $.Month}}: its budget can only be released.</span>
+            {{- else if and $.BudgetReleasable (gt .Actual 0)}}<span class="hint">Retired: payments were made against it in {{monthLong $.Month}}, so its budget is kept.</span>
             {{- else}}<span class="hint">Retired: kept for history, not editable.</span>{{end}}{{end}}</span></td>
           <td class="num" data-label="Actual">{{money .Actual}}</td>
           <td class="num" data-label="Used">{{usedText .Budget .Actual}}</td>

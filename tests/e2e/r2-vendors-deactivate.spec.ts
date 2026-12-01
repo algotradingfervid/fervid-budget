@@ -53,8 +53,8 @@ test('a bad GSTIN or email is refused on the vendor form, keeping what was typed
   await adminPage.getByRole('button', { name: 'Save vendor' }).click();
 
   const summary = adminPage.locator('.alert.error');
-  await expect(summary).toContainText('a GSTIN is 15 characters in the form 29AABCS1429B1ZQ');
-  await expect(summary).toContainText('enter one email address, such as accounts@example.com');
+  await expect(summary).toContainText(/a GSTIN is 15 characters in the form 29AABCS1429B1ZQ/i);
+  await expect(summary).toContainText(/enter one email address, such as accounts@example\.com/i);
   await expect(adminPage.getByLabel('Vendor name')).toHaveValue(name);
   await expect(adminPage.getByLabel('GSTIN')).toHaveValue('ABCDEFGHIJKLMNO');
 

@@ -185,7 +185,7 @@
   <span class="b-ico" aria-hidden="true">↩</span>
   <div>
     <b>This payment was reversed{{with .Payment.VoidedAt}} on {{dayLong .}}{{end}}</b>
-    <p>Reason: {{.Payment.VoidReason}}. It no longer counts in any total; the request is paid again by a new payment.</p>
+    <p>Reason: {{withStop .Payment.VoidReason}} It no longer counts in any total; the request is paid again by a new payment.</p>
   </div>
 </div>
 {{end}}

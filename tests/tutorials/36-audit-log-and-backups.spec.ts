@@ -275,7 +275,7 @@ defineTutorial({
         ),
         act(async (t) => {
           await t.unring();
-          const where = t.page.locator('main p', { hasText: 'Stored on the application server' });
+          const where = t.page.locator('main p', { hasText: 'Backups are kept on the application server' });
           await t.moveTo(where);
           await t.ring(where, 4);
         }),
@@ -304,6 +304,7 @@ defineTutorial({
           await t.unring();
           const steps = t.page.locator('#recovery-instructions');
           await t.scrollTo(steps, 'start');
+          await t.click(steps.locator('summary'));
           await t.ring(steps.locator('ol li').nth(0), 3);
         }),
         say('Agree these steps with them. First, choose the backup. Anything done after it was taken is lost.'),

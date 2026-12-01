@@ -174,7 +174,7 @@ func validateStatutoryTx(ctx context.Context, tx *sql.Tx, in *RequestInput) erro
 	var total int64
 	for i, sp := range in.Splits {
 		if sp.ProjectID <= 0 || sp.HeadID <= 0 || sp.Amount <= 0 {
-			return statutoryRefusal("each project line needs a project, a head and an amount above zero")
+			return statutoryRefusal(fmt.Sprintf("Line %d needs a project, a head and an amount above zero.", i+1))
 		}
 		if err := splitHeadOfProjectTx(ctx, tx, i+1, sp); err != nil {
 			return err

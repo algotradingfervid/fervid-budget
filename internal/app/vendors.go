@@ -372,8 +372,14 @@ func (a *App) renderVendorForm(w http.ResponseWriter, r *http.Request, status in
 	if v.TDSSection != "" && !store.IsVendorTDSSection(v.TDSSection) {
 		unknownTDS = v.TDSSection
 	}
+	// Each field's message is shown on its own, under the field and in the
+	// summary, so as a sentence.
+	shown := make(map[string]string, len(fields))
+	for field, msg := range fields {
+		shown[field] = sentence(msg)
+	}
 	a.renderStatus(w, r, status, "vendor_detail", PageData{
-		VendorModeOptions: modes, VendorUnknownMode: unknownMode, VendorFieldErrors: fields,
+		VendorModeOptions: modes, VendorUnknownMode: unknownMode, VendorFieldErrors: shown,
 		VendorTDSOptions: store.VendorTDSSections(), VendorUnknownTDS: unknownTDS,
 		Title:          title,
 		Vendor:         v,

@@ -97,6 +97,7 @@ export default page({
     prose(`Above the tabs is a toolbar with three controls and an **Apply** button. **Search** matches
        the request number, the payee, the invoice number, the purpose, the short title and the
        requester's name — its placeholder lists most of them: *Number, payee, invoice, purpose…*.
+       A whole invoice number is found however it is punctuated: *SE-2026-0412* or *SE20260412* finds *SE/2026/0412*.
        **Type** narrows to one of the five request types. **Treatment** narrows to **Budget
        expense** or **Recoverable**. Beneath the toolbar, **Clear filters** empties all three at
        once and keeps you on the same tab. Beside it a hint repeats how the tabs divide: *Open

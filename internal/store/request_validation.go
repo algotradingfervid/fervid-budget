@@ -437,7 +437,14 @@ func prepareRequestInput(ctx context.Context, q querier, actor User, in RequestI
 	if err := validateRequestDates(in, time.Now(), reraise); err != nil {
 		return in, 0, err
 	}
-	if err := validateRequestRefs(ctx, q, in); err != nil {
+	refs := in
+	if in.Type == "statutory" {
+		// The row carries its first split line's project and head only for
+		// display; validateStatutoryTx checks every line, naming it ("Line 1:
+		// … is not a head of …"), so the row's copy is not checked here.
+		refs.ProjectID, refs.HeadID = 0, 0
+	}
+	if err := validateRequestRefs(ctx, q, refs); err != nil {
 		return in, 0, err
 	}
 	categoryID, err := recoverableCategoryLink(ctx, q, in.Treatment, in.RecoverableCategory)

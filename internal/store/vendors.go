@@ -898,11 +898,18 @@ func (s *Store) CreateVendor(ctx context.Context, actor User, in VendorInput) (i
 			return 0, classify(err)
 		}
 	}
+	bankGiven := in.Bank != nil && normalizedVendorBank(*in.Bank) != (VendorBank{})
+	after := vendorAuditPayload(in, bankGiven)
+	if bankGiven {
+		// Which payment details it was given, by name only (as an edit
+		// names what it changed), never the values.
+		after["bank_changed_parts"] = bankChangedParts(VendorBank{}, *in.Bank)
+	}
 	if err := recordAuditTx(ctx, tx, AuditInput{
 		ActorID: &actor.ID, ActorName: actor.Name, Action: "create",
 		EntityType: "vendor", EntityID: &id,
 		Summary: "Created vendor " + in.Name,
-		After:   vendorAuditPayload(in, in.Bank != nil && normalizedVendorBank(*in.Bank) != (VendorBank{})),
+		After:   after,
 	}); err != nil {
 		return 0, err
 	}

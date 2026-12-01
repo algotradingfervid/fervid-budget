@@ -115,10 +115,19 @@
   <div class="row" style="margin-top:10px">{{if $f.CanAddSplit}}<button type="submit" class="btn small outline" name="split_op" value="add" formnovalidate
       hx-get="/requests/new/statutory-fields" hx-include="closest form" hx-target="#statutory-fields">＋ Add project</button>{{else}}<span class="hint">{{$f.SplitLimit}}</span>{{end}}</div>
 {{template "you_typed" (dict "Page" $ "Field" "splits")}}
+  {{- /* Before any amount is typed there is nothing to compare: a neutral
+       line, not "Fully split" at ₹0.00 of ₹0.00. */}}
+  {{if and (eq $f.Amount 0) (eq $f.LinesTotal 0)}}
+  <div class="split-total" aria-live="polite">
+    <span>Lines total {{money $f.LinesTotal}}</span>
+    <span class="v">No amounts yet</span>
+  </div>
+  {{else}}
   <div class="split-total{{if ne $f.Gap 0}} is-bad{{end}}" aria-live="polite">
     <span>Lines total {{money $f.LinesTotal}} of {{money $f.Amount}}</span>
     <span class="v">{{if gt $f.Gap 0}}{{money $f.Gap}} not split yet{{else if lt $f.Gap 0}}{{money $f.Excess}} more than the amount{{else}}Fully split{{end}}</span>
   </div>
+  {{end}}
 </fieldset>
 {{else}}
 <fieldset>

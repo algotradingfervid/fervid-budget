@@ -62,6 +62,7 @@ func templateFuncs() template.FuncMap {
 		"paymentMode":      paymentModeText,
 		"vendorType":       vendorTypeText,
 		"vendorStatus":     vendorStatusText,
+		"monthLong":        monthLong,
 		"categories":       categoryChain,
 		"plural":           plural,
 		// Payment requests. `deref` exists because several request columns are
@@ -152,6 +153,7 @@ func templateFuncs() template.FuncMap {
 		"auditActions":  auditActions,
 		"waitingOn":     waitingOn,
 		"sentence":      sentence,
+		"withStop":      withStop,
 		"notifAudience": notify.AudienceText,
 		// V-bud-02: whether a retired head is worth a mark on this request.
 		"retiredMatters": retiredChargeMatters,

@@ -157,6 +157,17 @@ func sentence(s string) string {
 	return upperFirst(s)
 }
 
+// withStop closes typed text (a reason, a note) with a full stop unless it
+// already ends with . ! ? or …, also inside a closing quote or bracket, as
+// sentence does; unlike sentence it leaves the first letter as typed.
+func withStop(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || strings.ContainsAny(lastRuneBefore(s, `"'”’)]`), ".!?…") {
+		return s
+	}
+	return s + "."
+}
+
 // lastRuneBefore is the last rune of s that is not one of the closing runes in
 // skip, as a string; empty when s holds nothing else.
 func lastRuneBefore(s, skip string) string {
