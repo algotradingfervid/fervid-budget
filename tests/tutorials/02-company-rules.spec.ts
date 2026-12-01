@@ -187,13 +187,16 @@ defineTutorial({
         say('The top row is the save you just made: when, who, and Settings saved.'),
         act(async (t) => {
           const changes = t.page.locator('tbody tr').first().locator('ul.audit-changes');
-          await expect(changes).toContainText(`Number Width: 6 → ${c.numberWidth}`);
-          await t.moveTo(changes.locator('li', { hasText: 'Number Width' }));
+          await expect(changes.locator('li', { hasText: 'Year segment' })).toHaveText('Year segment: Calendar year → Financial year');
+          await expect(changes.locator('li', { hasText: 'Let the employee choose a different approver' })).toHaveText(
+            'Let the employee choose a different approver: Yes → No'
+          );
+          await t.moveTo(changes.locator('li', { hasText: 'Year segment' }));
           await t.ring(changes);
         }),
         say(
-          'Below it, each setting you changed is listed with its old value, an arrow, and its new value.',
-          'For example, Number Width went from 6 to 5.'
+          'Below it, each change is listed by its name on the screen, with the old value, an arrow, and the new value.',
+          'For example, Year segment went from Calendar year to Financial year.'
         ),
         act(async (t) => {
           const raw = t.page.locator('tbody tr').first().locator('details.audit-raw summary', { hasText: 'Technical details' });

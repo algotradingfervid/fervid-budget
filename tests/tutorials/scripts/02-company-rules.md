@@ -40,9 +40,14 @@ Facts checked against the running app (port 4222, 2026-11-30; re-checked on port
   tab, so it never fires; not shown on camera.
 - Audit log (menu *Audit log*, page heading *Audit Log*): sign-ins now have rows (*Logged in*), but the
   on-camera sign-in comes before the save, so the top row is *Priya Sharma · App Setting · Settings
-  saved*. Its summary is *Updated configuration: …* followed by one readable line per change
-  (*Number Width: 6 → 5*, *Number Prefix: PR → SIP*, …) and a closed *Technical details* disclosure with
-  the raw before/after values. The old *Before / after* disclosure is gone.
+  saved*. Its summary is *Updated configuration: …* naming the settings by their screen labels, followed by
+  one readable line per change, in screen order, using the Configuration screen's own labels and values
+  (a41cf56): *Prefix: PR → SIP*, *Year segment: Calendar year → Financial year*, *Number width: 6 → 5*,
+  *Require a supporting document on every request: No → Yes*, *Let the employee choose a different
+  approver: Yes → No*, *Payment modes offered: NEFT, RTGS, UPI, Cheque, Cash, Card, DD → NEFT, RTGS, UPI,
+  Cheque*, *Remind after (days pending): Not set → 3*, *Then repeat every (days): Not set → 2*,
+  *Reservation goes stale after (days): Not set → 5* (checked on port 21113, 2026-12-02). Then a closed
+  *Technical details* disclosure with the raw before/after values.
 - "Remind after" reminders are counted in days, not working hours (hint on screen).
 - With approver choice off, every request goes to the person's default approver (Approvals hint);
   people are set up in video 3.
@@ -146,9 +151,9 @@ Under the transition: open the Audit log.
 *Ring the top row.*
 > The top row is the save you just made: when, who, and Settings saved.
 
-*Ring the list of changes, cursor on Number Width.*
-> Below it, each setting you changed is listed with its old value, an arrow, and its new value.
-> For example, Number Width went from 6 to 5.
+*Ring the list of changes, cursor on Year segment.*
+> Below it, each change is listed by its name on the screen, with the old value, an arrow, and the new value.
+> For example, Year segment went from Calendar year to Financial year.
 
 *Ring Technical details (left closed: it holds raw values).*
 > Technical details holds the same change in full, if anyone ever needs the exact record.
