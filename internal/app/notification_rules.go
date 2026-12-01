@@ -30,7 +30,25 @@ const failedMailShown = 5
 // renderAdminNotificationsPage loads the event rules and mail settings and
 // renders the rules screen with status. pd carries any message (Error or
 // Notice, shown in the layout's flash) or a rejected rule draft to reopen.
+//
+// The Email delivery form is drawn at a fresh revision, and each rule sheet
+// at its rule's, except that a refused save keeps the revision and mark it
+// posted, so a form older than what is stored stays refused until reloaded
+// (ruling R4-3).
 func (a *App) renderAdminNotificationsPage(w http.ResponseWriter, r *http.Request, status int, pd PageData) {
+	revision, seen, err := a.formStamp(r.Context(), func() (string, error) { return a.st.SettingsRevision(r.Context(), store.MailSettingKeys) })
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	typed := pd.MailCfg != (store.MailSettings{})
+	if typed || pd.NotifDraft != nil {
+		seen = postedSeen(r)
+	}
+	if typed {
+		revision = r.FormValue("revision")
+	}
+	pd.FormRevision, pd.FormSeen = revision, seen
 	settings, err := a.st.AllNotificationSettings(r.Context())
 	if err != nil {
 		a.respondStoreError(w, r, err)
@@ -132,7 +150,19 @@ func (a *App) adminNotificationsSMTP(w http.ResponseWriter, r *http.Request) {
 		a.renderAdminNotificationsPage(w, r, http.StatusBadRequest, PageData{Error: "SMTP host must be authorized in FERVID_SMTP_ALLOWED_HOSTS by the server operator.", MailCfg: in})
 		return
 	}
-	if err := a.st.SetMailSettings(r.Context(), auth.CurrentUser(r), in); err != nil {
+	if err := a.st.SetMailSettingsAtRevision(r.Context(), auth.CurrentUser(r), in, r.FormValue("revision")); err != nil {
+		var stale store.StaleRevisionError
+		if errors.As(err, &stale) {
+			msg, descErr := a.staleRefusal(r, "The email delivery settings changed since you opened them",
+				"Your entries are shown below; reload the page to see the other change.",
+				func(e store.AuditEntry) string { return changedKeys(e, mailSettingLabels, store.MailSettingKeys) }, 0, "app_setting")
+			if descErr != nil {
+				a.respondStoreError(w, r, descErr)
+				return
+			}
+			a.renderAdminNotificationsPage(w, r, http.StatusBadRequest, PageData{Error: msg, MailCfg: in, MailPortText: r.FormValue("smtp_port")})
+			return
+		}
 		if status := storeErrorStatus(err); status == http.StatusBadRequest || status == http.StatusForbidden {
 			// A refused value is shown on the rules screen itself, as a refused
 			// rule is, rather than on a bare error page.
@@ -221,6 +251,7 @@ func (a *App) adminNotificationEventSave(w http.ResponseWriter, r *http.Request)
 		IncludeAccounts:  r.FormValue("include_accounts") == "on",
 		SubjectTemplate:  r.FormValue("subject_template"),
 		BodyTemplate:     r.FormValue("body_template"),
+		Revision:         r.FormValue("revision"),
 	}
 	for _, tmpl := range []string{in.SubjectTemplate, in.BodyTemplate} {
 		if err := notify.ValidateTemplate(tmpl); err != nil {
@@ -230,7 +261,25 @@ func (a *App) adminNotificationEventSave(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	if err := a.st.SetNotificationSetting(r.Context(), auth.CurrentUser(r), in); err != nil {
+	if err := a.st.SetNotificationSettingAtRevision(r.Context(), auth.CurrentUser(r), in, in.Revision); err != nil {
+		var stale store.StaleRevisionError
+		if errors.As(err, &stale) {
+			summary := "Updated notification rule " + event
+			msg, descErr := a.staleRefusal(r, "This rule changed since you opened it",
+				"What you entered is shown below; reload the page to see the other change.",
+				func(e store.AuditEntry) string {
+					if e.Summary != summary {
+						return ""
+					}
+					return changedKeys(e, notifRuleLabels, notifRuleColumns)
+				}, 0, "notification_setting")
+			if descErr != nil {
+				a.respondStoreError(w, r, descErr)
+				return
+			}
+			a.renderAdminNotificationsPage(w, r, http.StatusBadRequest, PageData{NotifDraft: &in, NotifDraftError: msg})
+			return
+		}
 		// A refused rule, or a recipient change by someone who is not the
 		// Admin (R3-1), reopens the sheet with what was typed. For the
 		// recipient refusal, To and Cc show the stored rule instead: they are
@@ -252,6 +301,26 @@ func (a *App) adminNotificationEventSave(w http.ResponseWriter, r *http.Request)
 	}
 	http.Redirect(w, r, "/admin/notifications", http.StatusSeeOther)
 }
+
+// mailSettingLabels names the Email delivery fields in a stale refusal.
+var mailSettingLabels = map[string]string{
+	"smtp_host": "“SMTP host”", "smtp_port": "“Port”", "smtp_username": "“Username”",
+	"smtp_from_name": "“From name”", "smtp_from_addr": "“From address”",
+	"management_recipients": "“Management copy list”", "base_url": "“Base URL for links”",
+}
+
+// notifRuleColumns are a rule's audited columns in sheet order, and
+// notifRuleLabels their names on the sheet, for a stale refusal.
+var (
+	notifRuleColumns = []string{"email_enabled", "include_requester", "include_manager", "include_accounts",
+		"to_recipients", "cc_recipients", "subject_template", "body_template"}
+	notifRuleLabels = map[string]string{
+		"email_enabled": "“Also send an email”", "include_requester": "“The requester”",
+		"include_manager": "“The approver”", "include_accounts": "“The Accounts group”",
+		"to_recipients": "“Always also send To”", "cc_recipients": "“Always copy (Cc)”",
+		"subject_template": "“Subject”", "body_template": "“Message”",
+	}
+)
 
 // adminNotificationsTest sends a test email (to test_to, or the admin's own
 // address) so the SMTP settings can be checked without waiting for a real

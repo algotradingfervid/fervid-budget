@@ -106,6 +106,7 @@
 {{end}}
 <form class="budget-editor" method="post" action="/budgets">
   <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="month" value="{{.Month}}">
+  <input type="hidden" name="revision" value="{{.FormRevision}}"><input type="hidden" name="seen" value="{{.FormSeen}}">
   <table class="t-cards">
     <thead>
       <tr>

@@ -85,6 +85,14 @@ func (s *Store) SetAccountsReviewEnabled(ctx context.Context, actor User, on boo
 // category's once case and spacing are ignored (R3-15): the request form
 // offers categories by name.
 func (s *Store) UpsertStatutoryCategory(ctx context.Context, actor User, id int64, name, defaultAuthority string, active bool, sortOrder int) (int64, error) {
+	return s.UpsertStatutoryCategoryAtRevision(ctx, actor, id, "", name, defaultAuthority, active, sortOrder)
+}
+
+// UpsertStatutoryCategoryAtRevision is UpsertStatutoryCategory from a row
+// drawn at revision (StatutoryCategory.Revision): a save from a row older
+// than the category is refused with StaleRevisionError and nothing is
+// written (ruling R4-3). A blank revision is not checked.
+func (s *Store) UpsertStatutoryCategoryAtRevision(ctx context.Context, actor User, id int64, revision, name, defaultAuthority string, active bool, sortOrder int) (int64, error) {
 	name = CleanLine(name)
 	defaultAuthority = CleanLine(defaultAuthority)
 	if id == 0 {
@@ -113,6 +121,9 @@ func (s *Store) UpsertStatutoryCategory(ctx context.Context, actor User, id int6
 		return 0, ErrNotFound
 	}
 	if err != nil {
+		return 0, err
+	}
+	if err := requireFormRevision("statutory category", revision, before.Revision); err != nil {
 		return 0, err
 	}
 	after := before

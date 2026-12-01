@@ -124,6 +124,10 @@ func (a *App) monthCreate(w http.ResponseWriter, r *http.Request) {
 // budgetsPageData is the budgets screen for one month: the grid, every
 // active head, and which heads have line-item (detailed) budgets.
 func (a *App) budgetsPageData(ctx context.Context, month string) (PageData, error) {
+	revision, seen, err := a.formStamp(ctx, func() (string, error) { return a.st.BudgetsRevision(ctx, month) })
+	if err != nil {
+		return PageData{}, err
+	}
 	grid, gridErr := a.st.Grid(ctx, month, "", "")
 	heads, headsErr := a.st.ListHeads(ctx, true)
 	if gridErr != nil || headsErr != nil {
@@ -133,7 +137,8 @@ func (a *App) budgetsPageData(ctx context.Context, month string) (PageData, erro
 	if err != nil {
 		return PageData{}, err
 	}
-	return PageData{Title: "Budgets", Month: month, Grid: grid, Heads: heads, BudgetLineHeads: lineHeads, BudgetReleasable: a.st.IsFutureMonth(month)}, nil
+	return PageData{Title: "Budgets", Month: month, Grid: grid, Heads: heads, BudgetLineHeads: lineHeads, BudgetReleasable: a.st.IsFutureMonth(month),
+		FormRevision: revision, FormSeen: seen}, nil
 }
 
 // budgets shows the budgets screen for the month in ?month= (default: now).
@@ -149,7 +154,9 @@ func (a *App) budgets(w http.ResponseWriter, r *http.Request) {
 // budgetSave saves the budgets screen. Each "budget_<headID>" field is read
 // on its own: every amount that parses is saved, and the ones that do not are
 // marked on the screen with what was typed, so one typo does not throw away
-// the rest of the month.
+// the rest of the month. A screen drawn before the month's budgets last
+// changed saves nothing: it is drawn again with what was typed and a sentence
+// naming the change (ruling R4-3).
 func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 	month := strings.TrimSpace(r.FormValue("month"))
 	if !validMonthInput(month) {
@@ -181,7 +188,7 @@ func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 	}
 	var saveErr error
 	if len(updates) > 0 {
-		saveErr = a.st.SetBudgets(r.Context(), auth.CurrentUser(r), month, updates)
+		saveErr = a.st.SetBudgetsAtRevision(r.Context(), auth.CurrentUser(r), month, r.FormValue("revision"), updates)
 	}
 	if saveErr == nil && len(fieldErrors) == 0 {
 		http.Redirect(w, r, "/budgets?month="+month, http.StatusSeeOther)
@@ -193,6 +200,25 @@ func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.Error = friendly(saveErr)
+	if saveErr != nil || len(updates) == 0 {
+		// Nothing was saved, so the typed amounts are still the ones drawn at
+		// the posted revision: the page keeps it, and a page older than the
+		// budgets stays refused until reloaded.
+		data.FormRevision, data.FormSeen = r.FormValue("revision"), postedSeen(r)
+	}
+	var stale store.StaleRevisionError
+	if errors.As(saveErr, &stale) {
+		heads := make(map[int64]string, len(data.Grid.Rows))
+		for _, row := range data.Grid.Rows {
+			heads[row.HeadID] = row.Project + " / " + row.Head
+		}
+		if data.Error, err = a.staleRefusal(r, "These budgets changed since you opened them",
+			"Your amounts are shown below; reload the page to see the other change.",
+			budgetChangePhrase(month, heads), 0, "budget", "budget_month", "head", "project"); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+	}
 	if saveErr == nil {
 		// The valid amounts were saved; say how many, and how many were not.
 		data.Error = fmt.Sprintf("%d budget %s saved. %d invalid budget %s not saved; correct the marked fields below.",

@@ -102,6 +102,8 @@ type RecoverableCategory struct {
 	Active               bool
 	SortOrder            int
 	CreatedAt            time.Time
+	// Revision is the row's revision on the Configuration screen (R4-3).
+	Revision string
 }
 
 // RecoverableCategoryUsage is a category plus the number of payment requests

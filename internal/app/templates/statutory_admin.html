@@ -43,6 +43,7 @@
         <form id="sc-{{.ID}}" method="post" action="/configuration/statutory-categories/{{.ID}}">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="sort_order" value="{{.SortOrder}}">
+          <input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="seen" value="{{$.FormSeen}}">
           <label class="checkline"><input type="checkbox" name="active" {{check .Active}}> <span class="sr-only">Active</span></label>
         </form>
       {{else}}{{if .Active}}<span class="pill good no-dot">On</span>{{else}}<span class="pill neutral no-dot">Off</span>{{end}}{{end}}</td>

@@ -55,6 +55,14 @@ func (s *Store) SetAppSetting(ctx context.Context, actor User, key, value string
 // changes are written and audited (an unset key reads as ""), so a save that
 // changes nothing writes nothing.
 func (s *Store) SetAppSettings(ctx context.Context, actor User, values map[string]string) error {
+	return s.SetAppSettingsAtRevision(ctx, actor, values, nil, "")
+}
+
+// SetAppSettingsAtRevision is SetAppSettings from a form that showed the
+// settings keys and was drawn at revision (SettingsRevision): when any of
+// them has changed since, the save is refused with StaleRevisionError and
+// nothing is written (ruling R4-3). A blank revision is not checked.
+func (s *Store) SetAppSettingsAtRevision(ctx context.Context, actor User, values map[string]string, keys []string, revision string) error {
 	if len(values) == 0 {
 		return nil
 	}
@@ -63,6 +71,15 @@ func (s *Store) SetAppSettings(ctx context.Context, actor User, values map[strin
 		return err
 	}
 	defer tx.Rollback()
+	if revision != "" {
+		current, err := settingsRevisionQ(ctx, tx, keys)
+		if err != nil {
+			return err
+		}
+		if err := requireFormRevision("configuration", revision, current); err != nil {
+			return err
+		}
+	}
 	if err := setAppSettingsTx(ctx, tx, actor, values); err != nil {
 		return err
 	}
