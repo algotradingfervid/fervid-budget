@@ -1,7 +1,7 @@
 import { defineTutorial, say, act, expect, type Tut } from './tutorial';
 import { admin, person, teamPassword } from './story';
 import { companyAfter, signIn } from './state';
-import { afterState33, waiting1, waiting2, reserved, leaveReason, reservationReason } from './state-33';
+import { afterState33, waiting1, waiting2, reserved, leaverRequest, leaveReason, leaverRejectReason, reservationReason } from './state-33';
 
 /** Video 33 — the script with its reasons is scripts/33-when-someone-is-away-or-leaves.md. */
 
@@ -42,11 +42,11 @@ defineTutorial({
   slug: '33-when-someone-is-away-or-leaves',
   title: 'When someone is away or leaves',
   summary:
-    'For administrators and the Accounts Manager: change who approves a person’s requests, move approvals already waiting to another manager, take over a payment reserved by someone who is away, and switch off a person who leaves.',
+    'For administrators and the Accounts Manager: change who approves a person’s requests, move approvals already waiting to another manager, take over a payment reserved by someone who is away, and switch off a person who leaves without leaving their work stuck.',
   bullets: [
     'Move waiting approvals to another manager, and change a default approver',
     'Take over a payment reserved by someone who is away',
-    'Switch off a person who leaves, without losing their history'
+    'Switch off a person who leaves, and close what they left behind'
   ],
   intro: [
     'Welcome back to Using DOSA day to day.',
@@ -76,10 +76,9 @@ defineTutorial({
           await t.moveTo(card(t, waiting1.shortTitle).getByText(`Waiting on ${anita.name}`));
           await t.ring(waiting);
         }),
-        say(`All requests shows who each request is waiting on. Two of ${vikram.name}’s requests are waiting on Anita.`),
         say(
-          `${admin.name} does two things. First, she sends ${vikram.name}’s new requests to someone else.`,
-          'Then she moves the two that are already waiting.'
+          `All requests shows who each request is waiting on. Two of ${vikram.name}’s requests are waiting on Anita.`,
+          `${admin.name} sends ${vikram.name}’s new requests to someone else first. Then she moves these two.`
         ),
         act((t) => t.unring())
       ]
@@ -115,8 +114,8 @@ defineTutorial({
           await t.ring(cell);
         }),
         say(
-          `From now on, ${vikram.name}’s new requests go to Rajesh. When Anita is back, ${admin.name} changes it back the same way.`,
-          'This does not move requests already sent. Those stay with Anita, so Priya moves them next.'
+          `From now on, ${vikram.name}’s new requests go to Rajesh.`,
+          'This does not move requests already sent. Those stay with Anita.'
         ),
         act((t) => t.unring())
       ]
@@ -134,7 +133,7 @@ defineTutorial({
         }),
         say(
           'She opens the first request, for ₹46,500. At the bottom is Reassign approval.',
-          'Only the approver, or an administrator, sees it. Anita could also have moved them herself before her leave.'
+          'Only the approver, or an administrator, sees it.'
         ),
         act(async (t) => {
           await t.unring();
@@ -156,7 +155,7 @@ defineTutorial({
           await t.ring(notice);
         }),
         say(
-          'The request keeps its number and its history. Rajesh is told, and the reminder clock starts again.',
+          'Rajesh is told, and so are Anita and Vikram.',
           'She moves the second request the same way.'
         ),
         act(async (t) => {
@@ -169,8 +168,8 @@ defineTutorial({
           await t.ring(moved);
         }),
         say(
-          'Both are now waiting on Rajesh, in his Approvals.',
-          'If one is urgent, Rajesh is now the one who can give his yes by phone.'
+          'Both are now waiting on Rajesh. If one is urgent, Rajesh can now give his yes by phone.',
+          'A request Accounts already paid on Anita’s yes by phone cannot be moved. Only she can record that approval.'
         ),
         act((t) => t.unring())
       ]
@@ -183,8 +182,8 @@ defineTutorial({
       },
       steps: [
         say(
-          `Now Accounts. ${meera.name} reserved the crane hire request, for ₹1,15,000, to pay it. Then she was called away.`,
-          `While it is reserved, nobody else can pay it. ${suresh.name}, the Accounts Manager, opens the Processing tab.`
+          `Now Accounts. ${meera.name} reserved the crane hire request, for ₹1,15,000, then was called away.`,
+          'While it is reserved, nobody else can pay it.'
         ),
         act(async (t) => {
           const row = t.page.locator('tr', { hasText: reserved.vendor });
@@ -192,7 +191,7 @@ defineTutorial({
           await t.moveTo(row.getByText(`Reserved by ${meera.name}`));
           await t.ring(row);
         }),
-        say(`It says Reserved by ${meera.name}. As Accounts Manager, Suresh can reassign it.`),
+        say(`As Accounts Manager, ${suresh.name} can reassign it.`),
         act(async (t) => {
           await t.unring();
           await t.click(t.page.locator('tr', { hasText: reserved.vendor }).getByRole('link', { name: 'Reassign' }));
@@ -201,10 +200,7 @@ defineTutorial({
           await t.moveTo(choice.locator('label').first());
           await t.ring(choice);
         }),
-        say(
-          'He has two choices. Release it puts the request back in the queue, for anyone in Accounts.',
-          'Reassign to someone else hands it to one person.'
-        ),
+        say('Release it puts the request back in the queue, for anyone in Accounts. Reassign to someone else hands it to one person.'),
         act(async (t) => {
           const banner = t.page.locator('.banner.bad', { hasText: 'Confirm no payment has been started' });
           await t.moveTo(banner.locator('b'));
@@ -230,9 +226,7 @@ defineTutorial({
           await t.ring(head);
         }),
         say(
-          'It is now his to pay, and Vikram and Anita are told.',
-          'If Meera knows she will be away, she can release it herself first, with Release reservation on the request.',
-          'Only an Accounts Manager or an administrator can move someone else’s.'
+          'It is now his to pay, and Vikram and Anita are told.'
         ),
         act((t) => t.unring())
       ]
@@ -244,10 +238,7 @@ defineTutorial({
         await t.goto('/users');
       },
       steps: [
-        say(
-          `Last, when someone leaves for good. ${kavya.name}, the office administrator, leaves Sunrise today.`,
-          'Video 3 of the setup series showed where this is done.'
-        ),
+        say(`Last, when someone leaves for good. ${kavya.name}, the office administrator, leaves Sunrise today.`),
         act(async (t) => {
           await t.click(userRow(t, kavya.name).getByRole('button', { name: 'Edit' }));
           const sheet = openSheet(t).filter({ hasText: kavya.name });
@@ -261,15 +252,45 @@ defineTutorial({
         act(async (t) => {
           await t.unring();
           await t.click(openSheet(t).getByRole('button', { name: 'Save user' }));
-          const status = userRow(t, kavya.name).locator('td[data-label="Status"]');
-          await expect(status).toHaveText('Inactive');
-          await t.moveTo(nameCell(t, kavya.name));
-          await t.ring(userRow(t, kavya.name));
+          await expect(t.page.getByRole('heading', { name: `Deactivate ${kavya.name}?` })).toBeVisible();
+          const banner = t.page.locator('.banner.warn', { hasText: `raised by ${kavya.name}` });
+          await expect(t.page.locator('tbody tr', { hasText: leaverRequest.shortTitle })).toContainText('Returned for correction');
+          await t.moveTo(banner.locator('b'));
+          await t.ring(t.page.locator('main .banner.warn, main .table-wrap'));
         }),
         say(
-          'Kavya can no longer sign in, but her name stays on everything she did.',
-          'If anything were still waiting on her, DOSA would list it first: requests for her decision, payments she reserved, and people whose requests go to her.',
-          'Move those the way you just saw, then deactivate.'
+          'DOSA stops first and lists what Kavya leaves behind. Nothing is saved yet.',
+          'Rajesh returned one of her requests for correction. Once she leaves, nobody will correct it.',
+          'It would also list approvals and payments waiting on her.'
+        ),
+        act(async (t) => {
+          await t.unring();
+          const tick = t.page.locator('label.checkline', { has: t.page.locator('input[name="confirm"]') });
+          await t.click(tick);
+          await expect(tick.locator('input')).toBeChecked();
+          await t.click(t.page.getByRole('button', { name: 'Deactivate anyway' }));
+          await expect(userRow(t, kavya.name).locator('td[data-label="Status"]')).toHaveText('Inactive');
+          await t.click(menu(t, '/requests'));
+          const c = card(t, leaverRequest.shortTitle);
+          await expect(c).toContainText('inactive');
+          await t.scrollTo(c);
+          await t.moveTo(c.getByText('inactive', { exact: true }));
+          await t.ring(c);
+        }),
+        say('Kavya can no longer sign in, but her name stays on everything she did, marked inactive.'),
+        act(async (t) => {
+          await t.unring();
+          await t.click(card(t, leaverRequest.shortTitle));
+          const btn = t.page.getByRole('button', { name: 'Reject', exact: true });
+          await t.scrollTo(btn);
+          await t.click(btn);
+          const sheet = t.page.locator('#reject-returned-sheet');
+          await expect(sheet).toContainText(`${kavya.name} (inactive)`);
+          await t.type(sheet.locator('#rjr-reason'), leaverRejectReason);
+          await t.ring(sheet.locator('.sheet'));
+        }),
+        say(
+          'Her approver, or an administrator, can reject it with a reason. Reject permanently closes it for good.'
         ),
         act((t) => t.unring())
       ]
@@ -279,11 +300,11 @@ defineTutorial({
     `Changed ${vikram.name}’s default approver while Anita is on leave`,
     'Moved two waiting approvals to Rajesh, with a reason',
     `Took over a payment ${meera.name} had reserved, after checking nothing was paid`,
-    `Switched off ${kavya.name}, who left, and kept her history`
+    `Switched off ${kavya.name}, who left, and dealt with the request she left behind`
   ],
   outro: [
     'In this video, you kept work moving while people were away, and when someone left.',
-    'Always write a clear reason. It goes on the request’s history, so everyone knows why the work moved.'
+    'Always write a clear reason. It goes on the request’s history.'
   ],
   next: { n: 34, title: 'Changing budgets during the year' }
 });

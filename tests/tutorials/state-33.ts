@@ -11,6 +11,8 @@ import { pdfUpload } from '../e2e/fixtures';
  *     moves both to Rajesh on camera;
  *   - reserved: Anita approves it, then Meera reserves it for payment (Record
  *     payment on the request) and is away; Suresh takes it over on camera.
+ * Kavya raises leaverRequest and Rajesh returns it for correction; Priya
+ * deactivates Kavya and rejects it on camera.
  * Values for this video only; the story company is story.ts.
  */
 
@@ -68,6 +70,29 @@ export const reserved: Raise33 = {
   attachmentName: 'Sahyadri invoice SE-26-0427.pdf'
 };
 
+/**
+ * Kavya's own request, returned to her for correction before she leaves:
+ * once she is inactive, Priya rejects it on camera.
+ */
+export const leaverRequest: Raise33 = {
+  project: 'Head Office',
+  head: 'Professional fees',
+  vendorSearch: 'Kulkarni',
+  vendor: 'Kulkarni and Associates',
+  shortTitle: 'Internal audit fees, first half-year',
+  purpose: 'Internal audit of the first half-year, as per the engagement letter.',
+  invoiceNo: 'KA/2026/207',
+  invoiceDaysAgo: 4,
+  amount: 59000,
+  attachmentName: 'Kulkarni invoice KA-2026-207.pdf'
+};
+
+/** What Rajesh asked Kavya to correct (off camera). */
+export const leaverReturnNote = 'Please attach the signed engagement letter.';
+
+/** Why Priya rejects Kavya's returned request (typed on camera). */
+export const leaverRejectReason = 'Kavya has left Sunrise.';
+
 /** Why Priya moves Anita's approvals (typed on camera). */
 export const leaveReason = 'Anita is on leave until 14 December.';
 
@@ -118,4 +143,17 @@ export async function afterState33(page: Page) {
   await page.goto(crane);
   await page.getByRole('button', { name: 'Record payment' }).click();
   await expect(page.getByText('Reserved by you')).toBeVisible();
+
+  // Kavya raises a request; Rajesh returns it for correction, and she leaves
+  // before correcting it.
+  await signIn(page, story.person('kavya').email, story.teamPassword);
+  const audit = await raise33(page, leaverRequest);
+  await signIn(page, story.person('rajesh').email, story.teamPassword);
+  await page.goto(audit);
+  await page.getByRole('button', { name: 'Return for correction' }).click();
+  await page.locator('#return-sheet #rt-reason').fill(leaverReturnNote);
+  await page.locator('#return-sheet').getByRole('button', { name: 'Return request' }).click();
+  await page.waitForLoadState('domcontentloaded');
+  await page.goto(audit);
+  await expect(page.getByText('Returned', { exact: false }).first()).toBeVisible();
 }

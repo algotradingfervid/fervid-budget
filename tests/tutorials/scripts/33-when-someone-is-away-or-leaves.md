@@ -1,7 +1,7 @@
 # Video 33 — When someone is away or leaves
 
 Series: *Using DOSA day to day* (shown as Video 13 of 16) · Spec: `tests/tutorials/33-when-someone-is-away-or-leaves.spec.ts`
-Output: `output/tutorials/videos/33-when-someone-is-away-or-leaves.*` · Target length: 5½–6 minutes (first take 6:04 was over the limit; narration trimmed) · Port 4243
+Output: `output/tutorials/videos/33-when-someone-is-away-or-leaves.*` · Target length: 5½–6 minutes · Port 21109 (round 2 re-record, 2 Dec 2026)
 
 Audience: administrators and the Accounts Manager, who keep work moving when an approver or an accounts
 person is away, and when someone leaves.
@@ -14,12 +14,47 @@ setup series left it. Off camera:
   2. *Dewatering pump for P-18*, Equipment hire, Sahyadri Earthmovers, ₹54,000 (waiting on Anita);
   3. *Crane hire for girder lifting*, Equipment hire, Sahyadri, ₹1,15,000.
 - Anita approves request 3. Meera Nair reserves it for payment (*Record payment* on the request), and is away.
+- Kavya Reddy raises *Internal audit fees, first half-year* (Head Office / Professional fees, Kulkarni and
+  Associates, ₹59,000, PDF attached); her approver Rajesh returns it: *Please attach the signed engagement
+  letter.*
 
 **Ending state:** Vikram's default approver is Rajesh Iyer; requests 1 and 2 are with Rajesh for approval,
 each with the reason *Anita is on leave until 14 December.*; request 3 is reserved by Suresh Menon; Kavya
-Reddy is inactive. No later video depends on it.
+Reddy is inactive and her returned request is still returned (the reject sheet is left open, not submitted). No later video depends on it.
 
-## Facts checked in the running app (port 4243, 1 Dec 2026)
+## Facts checked in the running app (port 21109, 2 Dec 2026, round 2)
+
+Round-2 re-checks:
+- **Approval moves tell everyone.** After Priya reassigns SIP-2026-27-00001: Rajesh gets *…was reassigned to
+  you as its approver*; Anita gets *SIP-2026-27-00001 is no longer waiting on you*; Vikram gets
+  *SIP-2026-27-00001 now waits on Rajesh Iyer* (`fireApproverChanged`, `notify_hook.go`). Narration now says
+  "Rajesh is told, and so are Anita and Vikram" (was: "Rajesh is told, and the reminder clock starts again").
+- **Verbal pay-outs stay with the giver.** `store.VerbalReassignRefusal`: while an approval paid on a verbal
+  yes waits to be recorded, only the giver may record it; Reassign approval is hidden even for the admin and
+  a post is refused (*… gave the verbal approval this request was paid on, so only … can record it. It
+  cannot be reassigned.*); once the giver is deactivated an administrator may reassign it
+  (`MayRecordVerbal`). Checked by `TestVerbalGiverReassignIsRefusedWithASentence` and
+  `TestVerbalGiverIsStoredAndTheApprovalCannotMoveAway` (pass). Not shown on camera; narrated in one beat.
+  The giver is the request's assigned approver, so "Rajesh can now give his yes by phone" still holds.
+- **Deactivation warning.** Deactivating Kavya with a returned request: page *Deactivate Kavya Reddy?*,
+  *Nothing has been saved yet.*, banner *1 unfinished request raised by Kavya Reddy is waiting on them:
+  returned for correction, or on hold for their answer.* / *Once deactivated they cannot sign in to answer
+  the request they raised. The approver or an administrator can reject a returned request with a reason,
+  such as "The requester has left." …*; table row *Returned for correction ₹59,000.00*; tick *I will have
+  their request rejected, released or cancelled*; **Cancel**, **Deactivate anyway**. The same page also
+  lists requests waiting for the person's decision, reservations they hold and users who have them as
+  default approver (`strandedConfirm`, `deactivation.go`).
+- **"(inactive)".** All requests card: *Raised by Kavya Reddy* with an *inactive* tag. Reject sheet: *Reject
+  this returned request?* / *It is waiting on Kavya Reddy (inactive) to correct it. Rejection closes it for
+  good; Kavya Reddy would have to raise a new request.*, *Reason for rejection*, **Cancel**, **Reject
+  permanently**. A request waiting on a deactivated approver reads *Waiting on … (inactive). Ask an
+  administrator to reassign it* (`view_helpers.go`; not shown).
+- **Returned request of a leaver.** Priya (admin) sees **Reject** on Kavya's returned request; submitting it
+  closes the request (*Rejected — final*). Not submitted on camera, because the banner after it reads
+  *Rajesh Iyer rejected this* although Priya did (history says *Priya Sharma rejected returned request…*):
+  app bug, `request_detail.html:263` names the approver, not who rejected.
+
+Earlier checks (still true):
 
 - **All requests** cards end with *Waiting on Anita Desai* (or *Waiting on Meera Nair (Accounts)* for a
   reserved one; *With Accounts — taken by Meera Nair*).
@@ -49,15 +84,16 @@ Reddy is inactive. No later video depends on it.
   taken by you*.
 - The holder (Meera) sees **Release reservation** on the request (reservation:release, Accounts role).
 - Deactivating (`deactivation.go`): if anything still depends on the person — requests waiting for their
-  decision, reservations they hold, people who have them as default approver — a confirmation page lists
-  it first. Kavya has none, so *Save user* deactivates her directly; Status *Inactive*.
+  decision, reservations they hold, people who have them as default approver, and (round 2) requests they
+  raised that are returned or on hold — a confirmation page lists it first (see round-2 checks above). After
+  *Deactivate anyway*, Users shows Kavya's Status *Inactive*.
 
 ---
 
 ## Title card (narrated)
 
-Bullets: Move pending approvals to another manager, and change a default approver · Take over a payment
-reserved by someone who is away · Switch off a person who leaves, without losing their history
+Bullets: Move waiting approvals to another manager, and change a default approver · Take over a payment
+reserved by someone who is away · Switch off a person who leaves, and close what they left behind
 
 > Welcome back to Using DOSA day to day.
 > People go on leave, fall ill, or leave the company. Their work should not wait for them.
@@ -69,7 +105,7 @@ reserved by someone who is away · Switch off a person who leaves, without losin
 
 *Priya signs in; All requests; ring the two cards waiting on Anita.*
 > All requests shows who each request is waiting on. Two of Vikram's requests are waiting on Anita.
-> Priya does two things. First, she sends Vikram's new requests to someone else. Then she moves the two that are already waiting.
+> Priya sends Vikram's new requests to someone else first. Then she moves these two.
 
 ## Step 2 — Changing a default approver
 
@@ -82,38 +118,38 @@ Under the transition: open Users.
 > In Vikram Singh's Edit panel, she chooses Rajesh Iyer, the managing director, as his default approver.
 
 *Save user; ring Vikram's Default approver cell.*
-> From now on, Vikram's new requests go to Rajesh. When Anita is back, Priya changes it back the same way.
-> This does not move requests already sent. Those stay with Anita, so Priya moves them next.
+> From now on, Vikram's new requests go to Rajesh.
+> This does not move requests already sent. Those stay with Anita.
 
 ## Step 3 — Moving a pending approval
 
 *All requests; open the binding wire request; ring Reassign approval.*
 > She opens the first request, for ₹46,500. At the bottom is Reassign approval.
-> Only the approver, or an administrator, sees it. Anita could also have moved them herself before her leave.
+> Only the approver, or an administrator, sees it.
 
 *Click it; choose Rajesh Iyer in Send it to; type the reason; ring the sheet.*
 > She chooses Rajesh, and writes why. The list offers only people who can approve, never the person who raised the request.
 
 *Reassign → Approvals; ring the notice.*
-> The request keeps its number and its history. Rajesh is told, and the reminder clock starts again.
+> Rajesh is told, and so are Anita and Vikram.
 > She moves the second request the same way.
 
 *Open the dewatering pump request; Reassign approval; Rajesh; reason; Reassign. All requests; ring both cards.*
-> Both are now waiting on Rajesh, in his Approvals.
-> If one is urgent, Rajesh is now the one who can give his yes by phone.
+> Both are now waiting on Rajesh. If one is urgent, Rajesh can now give his yes by phone.
+> A request Accounts already paid on Anita's yes by phone cannot be moved. Only she can record that approval.
 
 ## Step 4 — A payment reserved by someone who is away
 
-Under the transition: sign in as Suresh Menon; open the Accounts queue on Processing.
+Under the transition: sign in as Suresh Menon (Accounts Manager); open the Accounts queue on Processing.
 
-> Now Accounts. Meera Nair reserved the crane hire request, for ₹1,15,000, to pay it. Then she was called away.
-> While it is reserved, nobody else can pay it. Suresh Menon, the Accounts Manager, opens the Processing tab.
+> Now Accounts. Meera Nair reserved the crane hire request, for ₹1,15,000, then was called away.
+> While it is reserved, nobody else can pay it.
 
 *Ring the row (Reserved by Meera Nair, Reassign).*
-> It says Reserved by Meera Nair. As Accounts Manager, Suresh can reassign it.
+> As Accounts Manager, Suresh Menon can reassign it.
 
 *Click Reassign; ring What do you want to do.*
-> He has two choices. Release it puts the request back in the queue, for anyone in Accounts. Reassign to someone else hands it to one person.
+> Release it puts the request back in the queue, for anyone in Accounts. Reassign to someone else hands it to one person.
 
 *Ring the red banner.*
 > First, he checks with Meera that she has not started the transfer in the bank. Otherwise it could be paid twice.
@@ -123,28 +159,34 @@ Under the transition: sign in as Suresh Menon; open the Accounts queue on Proces
 
 *Reassign → request page; ring the head (With Accounts — taken by you).*
 > It is now his to pay, and Vikram and Anita are told.
-> If Meera knows she will be away, she can release it herself first, with Release reservation on the request. Only an Accounts Manager or an administrator can move someone else's.
 
 ## Step 5 — When someone leaves
 
 Under the transition: sign in as Priya; open Users.
 
-> Last, when someone leaves for good. Kavya Reddy, the office administrator, leaves Sunrise today. Video 3 of the setup series showed where this is done.
+> Last, when someone leaves for good. Kavya Reddy, the office administrator, leaves Sunrise today.
 
 *Edit on Kavya; untick Active; ring it.*
 > Priya opens Kavya's Edit panel, unticks Active, and selects Save user.
 
-*Save user; ring Kavya's Status (Inactive).*
-> Kavya can no longer sign in, but her name stays on everything she did.
-> If anything were still waiting on her, DOSA would list it first: requests for her decision, payments she reserved, and people she approves for. Move those the way you just saw, then deactivate.
+*Save user → Deactivate Kavya Reddy?; ring the banner and the list.*
+> DOSA stops first and lists what Kavya leaves behind. Nothing is saved yet.
+> Rajesh returned one of her requests for correction. Once she leaves, nobody will correct it.
+> It would also list approvals and payments waiting on her.
+
+*Tick the confirmation; Deactivate anyway; All requests; ring Kavya's card (inactive).*
+> Kavya can no longer sign in, but her name stays on everything she did, marked inactive.
+
+*Open the card; Reject; type the reason; ring the sheet (Kavya Reddy (inactive)). Not submitted.*
+> Her approver, or an administrator, can reject it with a reason. Reject permanently closes it for good.
 
 ## Closing card (narrated)
 
 Ticks: Changed Vikram's default approver while Anita is on leave · Moved two waiting approvals to Rajesh,
 with a reason · Took over a payment Meera had reserved, after checking nothing was paid · Switched off Kavya,
-who left, and kept her history
+who left, and dealt with the request she left behind
 
 > In this video, you kept work moving while people were away, and when someone left.
-> Always write a clear reason. It goes on the request's history, so everyone knows why the work moved.
+> Always write a clear reason. It goes on the request's history.
 
 Next: video 34, *Changing budgets during the year*.
