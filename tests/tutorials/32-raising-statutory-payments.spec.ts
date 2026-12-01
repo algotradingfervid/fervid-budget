@@ -2,7 +2,7 @@ import { defineTutorial, say, act, expect, offCamera, type Tut, type TutorialDef
 import { listCard } from './cards';
 import { person, teamPassword } from './story';
 import { monthKey, signIn } from './state';
-import { approve32, companyFor32, day32, review32 } from './state-32';
+import { approve32, companyFor32, day32, pay32, today32 } from './state-32';
 import { epf, epfTotal, sureshApprover, staffHead, tds, tdsLastMonth } from './story-32';
 import { pdfUpload } from '../e2e/fixtures';
 
@@ -84,7 +84,7 @@ export const def32: TutorialDef = {
       steps: [
         say('A statutory payment is a tax or contribution owed to the government. DOSA has seven categories, in two kinds.'),
         act((t) => t.showPanel(kinds(0))),
-        say('TDS, TCS, GST and income tax sit outside the budget. The vendor bills were already counted in full.'),
+        say('TDS, TCS, GST and income tax sit outside the budget.'),
         act((t) => t.showPanel(kinds(1))),
         say('EPF, ESI and professional tax count on the budgets, so you split them across projects.'),
         act((t) => t.showPanel(kinds(2))),
@@ -137,15 +137,9 @@ export const def32: TutorialDef = {
         }),
         say(
           'Period is the month the tax belongs to: last month. Due by is the legal due date, the 7th.',
-          'If you are paying late, enter the real due date anyway, even though it has passed.'
+          'Paying late? Still enter the real due date, even if it has passed.'
         ),
         act(async (t) => {
-          await t.moveTo(t.page.locator('#st-challan'));
-          await t.ring(t.page.locator('#st-challan'));
-        }),
-        say('No challan number yet? Leave it empty. The bank reference takes its place.'),
-        act(async (t) => {
-          await t.unring();
           await t.type(t.page.locator('#amount'), String(tdsLastMonth));
           const lock = t.page.locator('.lockline');
           await t.scrollTo(lock);
@@ -189,9 +183,15 @@ export const def32: TutorialDef = {
           await typeAndRedraw(t, t.page.locator('#amount'), String(epfTotal));
           const split = t.page.locator('fieldset', { has: t.page.locator('legend', { hasText: 'Split across projects' }) });
           await t.scrollTo(split);
-          await t.ring(split);
+          const hint = split.locator('p.hint').first();
+          await expect(hint).toContainText('Charge head-office staff to the project that carries head-office costs.');
+          await t.moveTo(hint);
+          await t.ring(hint);
         }),
-        say('Now Split across projects appears. Charge each project’s staff cost head with its share.'),
+        say(
+          'Now Split across projects appears. Charge each project’s staff cost head with its share.',
+          'Head-office staff go to the project that carries head-office costs.'
+        ),
         act(async (t) => {
           await t.unring();
           const swapped = redrawn(t);
@@ -225,65 +225,62 @@ export const def32: TutorialDef = {
           await expect(t.page).toHaveURL(/\/requests\/\d+\/submitted$/);
           await t.ring(submitted(t));
         }),
-        say('Add the purpose and the working, and it goes to Rajesh too.'),
+        say(
+          'Add the purpose and the working, and it goes to Rajesh too.',
+          'If that month’s EPF already charges any of these projects, DOSA warns you and names them.'
+        ),
         act((t) => t.unring())
       ]
     },
     {
-      title: 'Approved and paid',
+      title: 'Checking your own TDS',
       before: async (t) => {
-        // Off camera: Rajesh approves the TDS, and Suresh assigns it to Meera in Accounts review.
+        // Off camera: Rajesh approves the TDS; Suresh opens it in Accounts review.
         const base = new URL(t.page.url()).origin;
-        await offCamera(t.page.context().browser()!, base, async (p) => {
-          await approve32(p, sureshApprover, tdsId);
-          await review32(p, tdsId);
-        });
-        await signIn(t.page, meera.email, teamPassword);
-        await t.goto('/accounts-queue?tab=mine');
+        await offCamera(t.page.context().browser()!, base, (p) => approve32(p, sureshApprover, tdsId));
+        await t.goto(`/requests/${tdsId}/accounts-review`);
+        await expect(t.page.getByRole('heading', { name: 'Check before you approve' })).toBeVisible();
       },
       steps: [
         say(
-          'Rajesh approved the TDS. It came back to you in Accounts review, and you assigned it to Meera Nair.',
-          'You can never pay a request you raised yourself.'
+          'Rajesh approved the TDS, so it comes back to you in Accounts review.',
+          'You raised it, but you are the only accounts manager, so DOSA lets you check it.'
         ),
         act(async (t) => {
-          const row = t.page.locator('table tbody tr', { hasText: 'Income Tax Department (TDS)' });
-          await expect(row).toBeVisible();
-          await t.moveTo(row.locator('td').first());
-          await t.ring(row);
+          const hint = t.page.getByText('No other Accounts Manager can review it, so you may');
+          await t.scrollTo(hint);
+          await t.moveTo(hint);
+          await t.ring(hint);
         }),
-        say('In Meera’s Accounts queue, it waits under Assigned to me.'),
+        say('Its history will say it was raised and reviewed by the same person.'),
         act(async (t) => {
-          const row = t.page.locator('table tbody tr', { hasText: 'Income Tax Department (TDS)' });
-          await t.click(row.getByRole('link').last());
-          await expect(t.page.getByRole('heading', { name: 'Record the payment' })).toBeVisible();
+          await t.unring();
+          const pick = t.page.locator('.picker label.pk', { hasText: meera.name });
+          await t.click(pick);
+          await t.ring(t.page.locator('.picker'));
         }),
-        say('She pays the Income Tax Department from the bank, then records the date, the mode and the bank’s reference.'),
+        say('Choose who pays it: Meera Nair. You are not offered, because you can never pay a request you raised yourself.'),
         act(async (t) => {
-          await t.select(t.page.getByLabel('Payment mode'), tds.mode);
-          await t.type(t.page.getByLabel('Transaction / UTR reference'), tds.utr);
-          await t.click(t.page.getByRole('button', { name: /Payment settled/ }));
-          const sheet = t.page.locator('.overlay .sheet');
-          await expect(sheet).toBeVisible();
-          const settled = sheet.locator('input[name="settlement"][value="settled"]');
-          if ((await settled.getAttribute('type')) === 'radio' && !(await settled.isChecked())) await t.click(settled);
-          await t.click(sheet.getByRole('button', { name: 'Confirm and save payment' }));
-          const notice = t.page.getByText('Payment saved. The request is completed.');
-          await expect(notice).toBeVisible();
-          await t.ring(notice);
+          await t.unring();
+          await t.click(t.page.getByRole('button', { name: /^Approve & assign to Meera/ }));
+          const done = t.page.locator('.alert.success');
+          await expect(done).toContainText('assigned to Meera Nair');
+          await t.ring(done);
         }),
-        say('Payment settled, then Confirm and save payment. The TDS is paid.'),
+        say('Approve and assign. Meera pays it from the bank, and records it.'),
         act((t) => t.unring())
       ]
     },
     {
       title: 'The statutory register',
       before: async (t) => {
-        await signIn(t.page, suresh.email, teamPassword);
+        // Off camera: Meera pays the TDS today, before its due date.
+        const base = new URL(t.page.url()).origin;
+        await offCamera(t.page.context().browser()!, base, (p) => pay32(p, tdsId, today32(), tds.mode, tds.utr));
         await t.goto('/reports/statutory');
       },
       steps: [
-        say('Back as Suresh, the register lists every statutory payment, its due date, and the day it was paid.'),
+        say('The register lists every statutory payment, its due date, and the day it was paid.'),
         act(async (t) => {
           const r = registerRow(t, 'TDS');
           await expect(r.locator('.pill')).toHaveText('Paid on time');
@@ -322,7 +319,7 @@ export const def32: TutorialDef = {
     'Checked how much TDS was kept back last month',
     'Raised the TDS, outside the budget, with its period and due date',
     'Split EPF across two projects’ staff cost heads',
-    'Followed the TDS through approval to Meera’s payment',
+    'Checked your own TDS in Accounts review and assigned it to Meera',
     'Read the register: Due, Paid on time and Paid late'
   ],
   outro: [
