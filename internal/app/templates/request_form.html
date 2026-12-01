@@ -400,7 +400,7 @@
   <div id="dup-check" aria-live="polite">{{if .Similar}}{{template "request_duplicates" .}}{{end}}</div>
   {{if eq .FormType "vendor_invoice"}}
     <div class="field">
-      <label for="duplicate-reason">Duplicate invoice override reason <span class="opt">only if a match is found</span></label><textarea id="duplicate-reason" name="duplicate_reason" maxlength="2000">{{.DuplicateReason}}</textarea><span class="hint">Check existing requests first. To intentionally reuse the same vendor invoice in the same year, explain why in at least 10 characters. The reason is recorded in the audit trail.</span>
+      <label for="duplicate-reason">Duplicate invoice override reason <span class="opt">only if a match is found</span></label><textarea id="duplicate-reason" name="duplicate_reason" maxlength="2000">{{.DuplicateReason}}</textarea><span class="hint">Check existing requests first. To intentionally reuse the same vendor invoice within a year of its date, explain why in at least 10 characters. The reason is recorded in the audit trail.</span>
     </div>
   {{end}}
 
@@ -702,7 +702,7 @@
 
 {{/* The override reason field for a vendor invoice on the edit and returned
      screens; the store needs it only when the invoice duplicates one already
-     recorded in the same year, so it is drawn only when a match is shown, a
+     recorded within a year, so it is drawn only when a match is shown, a
      reason was typed, or the save was refused as a duplicate. request_error_summary lists field errors as links
      to their fields; request_duplicates is the possible-match warning. */}}
 {{/* A stale correction form (ruling R2-17) shows a field somebody else
@@ -714,7 +714,7 @@
   {{if .Similar}}{{template "request_duplicates" .}}{{end}}
   {{if or .Similar .DuplicateReason .DuplicateRefused}}
   <div class="field">
-    <label for="duplicate-reason">Duplicate invoice override reason</label><textarea id="duplicate-reason" name="duplicate_reason" maxlength="2000">{{.DuplicateReason}}</textarea><span class="hint">Only needed when changing this to a vendor invoice already recorded in the same year. Explain why in at least 10 characters.</span>
+    <label for="duplicate-reason">Duplicate invoice override reason</label><textarea id="duplicate-reason" name="duplicate_reason" maxlength="2000">{{.DuplicateReason}}</textarea><span class="hint">Only needed when changing this to a vendor invoice already recorded within a year of this date. Explain why in at least 10 characters.</span>
   </div>
   {{end}}
 {{end}}{{end}}
@@ -733,7 +733,7 @@
   <span class="b-ico" aria-hidden="true">⚠</span>
   <div>
     <b>{{if eq (len .Similar) 1}}A similar request already exists{{else}}Similar requests already exist{{end}}</b>
-    <p>Review these possible matches before submitting. An existing vendor invoice in the same year requires a written override reason. Continue installments on the existing approval.</p>
+    <p>Review these possible matches before submitting. An existing vendor invoice dated within a year of this one requires a written override reason. Continue installments on the existing approval.</p>
     <div class="req-list" style="margin-top:8px">
       {{range .Similar}}
       <a class="req-card" href="/requests/{{.ID}}">

@@ -144,6 +144,11 @@ type migration struct {
 //	    record-approval, verbal pay-out, reject, return and cancel rows of
 //	    payment requests, so an approver's Decided tab reads their own
 //	    decisions, not the whole log
+//	v60 payment_requests.invoice_key re-keyed now that InvoiceKey drops
+//	    every dash and punctuation mark (V-req-12), and vendors.name_key
+//	    re-keyed with VendorKey, which reads "&" as "and" and ignores
+//	    punctuation (V-req-14); vendors that become twins are kept and listed
+//	    in the audit log, as v49 did
 var migrations = []migration{
 	{
 		Version: 1,
@@ -502,6 +507,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 54, Name: "payment_reverse", Up: upPaymentReverse},
 	{Version: 55, Name: "accounts_queue_wording", Up: upAccountsQueueWording},
 	{Version: 56, Name: "audit_decider_index", Up: upAuditDeciderIndex},
+	{Version: 60, Name: "dupes_rekey", Up: upDupesRekey},
 }
 
 // upAccountsReadGrants is migration v53, safe to re-run. It gives the system
@@ -549,7 +555,7 @@ func upInvoiceKeyControls(tx *sql.Tx) error {
 	if err := upInvoiceKey(tx); err != nil {
 		return err
 	}
-	return rekeyVendorNamesV49(tx)
+	return rekeyVendorNamesV49(tx, NameKey, "case, spacing and invisible characters are ignored")
 }
 
 // rekeyVendorNamesV49 rewrites every out-of-date vendors.name_key. Stored
@@ -557,8 +563,10 @@ func upInvoiceKeyControls(tx *sql.Tx) error {
 // joined or left it) gets a fresh name_clash line in the audit log for each
 // vendor still in it, naming its twins as they now stand, even a vendor v36
 // already listed: v36's line names only the twins of its day. A re-run finds
-// no out-of-date key, so it adds no line.
-func rekeyVendorNamesV49(tx *sql.Tx) error {
+// no out-of-date key, so it adds no line. key is the name key of the day
+// (NameKey for v49, VendorKey for v60) and ignored says, for the audit line,
+// what it ignores.
+func rekeyVendorNamesV49(tx *sql.Tx, key func(string) string, ignored string) error {
 	type vendor struct {
 		id        int64
 		name, key string
@@ -577,7 +585,7 @@ func rekeyVendorNamesV49(tx *sql.Tx) error {
 			rows.Close()
 			return err
 		}
-		v.key = NameKey(v.name)
+		v.key = key(v.name)
 		if v.key != stored {
 			stale[v.id] = v.key
 			changed[v.key], changed[stored] = true, true
@@ -588,14 +596,14 @@ func rekeyVendorNamesV49(tx *sql.Tx) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for id, key := range stale {
-		if _, err := tx.Exec(`UPDATE vendors SET name_key=? WHERE id=?`, key, id); err != nil {
+	for id, k := range stale {
+		if _, err := tx.Exec(`UPDATE vendors SET name_key=? WHERE id=?`, k, id); err != nil {
 			return err
 		}
 	}
 	ctx := context.Background()
-	for key := range changed {
-		group := byKey[key]
+	for k := range changed {
+		group := byKey[k]
 		if len(group) < 2 {
 			continue
 		}
@@ -608,8 +616,8 @@ func rekeyVendorNamesV49(tx *sql.Tx) error {
 			}
 			id := v.id
 			if err := recordAuditTx(ctx, tx, AuditInput{ActorName: "Fervid Budget", Action: "name_clash", EntityType: "vendor", EntityID: &id,
-				Summary: fmt.Sprintf("Vendor %q has the same name as %s once case, spacing and invisible characters are ignored. Rename all but one of them: until then each is refused when it is saved, and the duplicate-invoice check treats them as one vendor.",
-					v.name, strings.Join(twins, ", "))}); err != nil {
+				Summary: fmt.Sprintf("Vendor %q has the same name as %s once %s. Rename all but one of them: until then each is refused when it is saved, and the duplicate-invoice check treats them as one vendor.",
+					v.name, strings.Join(twins, ", "), ignored)}); err != nil {
 				return err
 			}
 		}
@@ -735,6 +743,20 @@ func upApprovalToRecordIndex(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_approval_to_record ON payment_requests(manager_id)
 		WHERE paid_on_verbal=1 AND approval_recorded_at IS NULL`)
 	return err
+}
+
+// upDupesRekey is migration v60 (V-req-12, V-req-14), safe to re-run. It
+// rewrites every out-of-date invoice key (the v33 back-fill, now with
+// InvoiceKey ignoring dashes and punctuation) and every out-of-date vendor
+// name key, now VendorKey. Neither key has a unique index, so no row is merged
+// or refused: two requests that now share an invoice key are the duplicate
+// the guard is for, and vendors that now share a name key are each listed in
+// the audit log for the admin to rename, as v49 did.
+func upDupesRekey(tx *sql.Tx) error {
+	if err := upInvoiceKey(tx); err != nil {
+		return err
+	}
+	return rekeyVendorNamesV49(tx, VendorKey, "case, spacing, punctuation, \"&\" for \"and\" and invisible characters are ignored")
 }
 
 // upAuditDeciderIndex is migration v56, safe to re-run. The index keys each

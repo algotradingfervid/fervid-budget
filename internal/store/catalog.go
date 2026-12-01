@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/cases"
@@ -53,12 +54,32 @@ func checkName(kind, name string) error {
 // and "Ａｃｍｅ ₹ Traders" are one name, and so are "Ärzte" and "ärzte", which
 // SQLite's lower() keeps apart, and "क्<ZWJ>ष" and "क्ष".
 //
-// vendors.name_key stores it, so any change to this function needs a new
-// migration that back-fills it, as v36 did.
+// Vendors compare on VendorKey, which builds on it.
 func NameKey(name string) string {
 	s := strings.Map(foldDash, CleanToken(norm.NFKC.String(name)))
 	// Folding can leave a string that is not NFKC, so normalise again.
 	return norm.NFKC.String(cases.Fold().String(s))
+}
+
+// VendorKey is the one form of a vendor's name that the vendor name check
+// and the duplicate-invoice guard compare (V-req-14): NameKey, with "&" read
+// as "and" and every punctuation mark read as a space, then the spaces folded
+// again. So "Deccan Cement & Steel Traders", "Deccan Cement and Steel
+// Traders" and "DECCAN CEMENT AND STEEL TRADERS PVT. LTD" against "... Pvt
+// Ltd" are one vendor. Other masters keep NameKey: a project "Phase 1.2" is
+// not "Phase 1 2".
+//
+// vendors.name_key stores it, so any change to this function needs a new
+// migration that back-fills it, as v60 did.
+func VendorKey(name string) string {
+	s := strings.Map(func(r rune) rune {
+		if r != '&' && unicode.IsPunct(r) {
+			return ' '
+		}
+		return r
+	}, NameKey(name))
+	s = strings.ReplaceAll(s, "&", " and ")
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // nameTakenTx reports whether a name listed by query (which selects one name

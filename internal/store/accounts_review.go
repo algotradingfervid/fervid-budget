@@ -134,9 +134,10 @@ func upperFirst(s string) string {
 
 // requireReviewerTx loads the request inside tx and checks the actor may
 // review it now: they can see it, hold accounts_review:<action>, and neither
-// raised nor approved it (a statutory request the actor raised is the
-// exception: management approved it). It returns the actor's permissions as
-// read inside tx.
+// raised nor approved it. A statutory request the actor raised is the
+// exception, management having approved it, but only while no other
+// Accounts Manager can review it (decision 14, OtherStatutoryReviewers). It
+// returns the actor's permissions as read inside tx.
 func requireReviewerTx(ctx context.Context, tx *sql.Tx, actor User, id int64, action string) (Request, PermissionSet, error) {
 	req, ps, err := requestVisibleTx(ctx, tx, actor.ID, id)
 	if err != nil {
@@ -151,11 +152,78 @@ func requireReviewerTx(ctx context.Context, tx *sql.Tx, actor User, id int64, ac
 	// Whoever approved it at any point, an approval moved on since included
 	// (PastApprovers, ruling R5-1).
 	approver := req.ManagerID == actor.ID || (req.ApprovedBy != nil && *req.ApprovedBy == actor.ID) || slices.Contains(req.PastApprovers, actor.ID)
-	raised := req.RequesterID == actor.ID && req.Type != "statutory"
-	if approver || raised {
+	if approver || (req.RequesterID == actor.ID && req.Type != "statutory") {
 		return req, nil, ErrOwnReview
 	}
+	others, err := otherStatutoryReviewersQ(ctx, tx, actor.ID, req)
+	if err != nil {
+		return req, nil, err
+	}
+	if len(others) > 0 {
+		return req, nil, OwnStatutoryReviewError{Others: others}
+	}
 	return req, ps, nil
+}
+
+// OwnStatutoryReviewError refuses an Accounts Manager's review of a statutory
+// request they raised while another Accounts Manager can review it (decision
+// 14). It is an ErrForbidden and names who reviews it instead.
+type OwnStatutoryReviewError struct{ Others []string }
+
+func (e OwnStatutoryReviewError) Error() string {
+	return ErrForbidden.Error() + ": You raised this statutory request, so " + OthersPhrase(e.Others) + " reviews it. Nothing was saved."
+}
+
+// Is makes errors.Is(err, ErrForbidden) true for an OwnStatutoryReviewError.
+func (e OwnStatutoryReviewError) Is(target error) bool { return target == ErrForbidden }
+
+// OthersPhrase names the other reviewers: "Lakshmi Iyer", "Lakshmi Iyer or
+// Arjun Rao", "Lakshmi Iyer, Arjun Rao or another Accounts Manager".
+func OthersPhrase(names []string) string {
+	switch len(names) {
+	case 0:
+		return "another Accounts Manager"
+	case 1:
+		return names[0]
+	case 2:
+		return names[0] + " or " + names[1]
+	}
+	return names[0] + ", " + names[1] + " or another Accounts Manager"
+}
+
+// otherStatutoryReviewersQ names the other Accounts Managers
+// (accountsManagerSQL) who may review req when uid raised it and it is
+// statutory: active, not uid, and not anyone who approved it at any point.
+// For any other request, or one uid did not raise, it is nil: the rule is
+// only about raising your own statutory payment and checking it.
+func otherStatutoryReviewersQ(ctx context.Context, q querier, uid int64, req Request) ([]string, error) {
+	if req.Type != "statutory" || req.RequesterID != uid {
+		return nil, nil
+	}
+	rows, err := q.QueryContext(ctx, `SELECT u.id, u.name FROM users u WHERE u.id<>? AND `+accountsManagerSQL+` ORDER BY u.name, u.id`, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		if !req.RaisedOrApprovedBy(id) {
+			out = append(out, name)
+		}
+	}
+	return out, rows.Err()
+}
+
+// OtherStatutoryReviewers is otherStatutoryReviewersQ for the review screens:
+// whom the review of req goes to instead of uid, or nil when uid may review
+// it themselves. req must carry PastApprovers (Request loads them).
+func (s *Store) OtherStatutoryReviewers(ctx context.Context, uid int64, req Request) ([]string, error) {
+	return otherStatutoryReviewersQ(ctx, s.db, uid, req)
 }
 
 // errNoAssignGrant refuses an approval that would assign the request without
@@ -233,6 +301,15 @@ func decisionPhrase(actor User, assigneeID int64, assigneeName string, ds []Dedu
 	return s + " and assigned it to " + assigneeName
 }
 
+// selfReviewPhrase ends the history line of a review by the person who
+// raised the request (decision 14), so the request says so.
+func selfReviewPhrase(actor User, req Request) string {
+	if req.RequesterID != actor.ID {
+		return ""
+	}
+	return ". Raised and reviewed by the same person: no other Accounts Manager could review it"
+}
+
 // AccountsApprove is the Accounts Manager approving a request in Accounts
 // review for payment: it saves the deductions the next payment carries and
 // assigns the request to one person, who then records the payment. authorized is the handler-resolved
@@ -291,7 +368,7 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
 		Action: "accounts_approve", EntityType: "payment_request", EntityID: &id,
-		Summary: actor.Name + " approved it for payment" + decisionPhrase(actor, d.AssigneeID, assigneeName, ds),
+		Summary: actor.Name + " approved it for payment" + decisionPhrase(actor, d.AssigneeID, assigneeName, ds) + selfReviewPhrase(actor, before),
 		// The request's fields stay at the top level, as on every other
 		// request audit row, so the history compares like with like and
 		// shows no field changes; the deductions ride alongside.

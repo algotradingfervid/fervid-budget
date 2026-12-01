@@ -19,16 +19,18 @@ import (
 // The reviewer must also see the requests (ruling R3-13): request:view with
 // request scope all. A narrower scope reaches only requests they raised or
 // approve, and nobody may review those (ErrOwnReview).
-const accountsManagerExistsSQL = `EXISTS(SELECT 1 FROM users u
-	JOIN user_roles ur ON ur.user_id=u.id
-	JOIN roles ro ON ro.id=ur.role_id
-	JOIN role_permissions rp ON rp.role_id=ro.id
-	WHERE u.active=1 AND rp.resource='accounts_review' AND rp.action='approve'
-	  AND NOT (ro.is_system=1 AND lower(ro.name)='admin')
-	  AND EXISTS(SELECT 1 FROM user_roles vr JOIN role_permissions vp ON vp.role_id=vr.role_id
-	    WHERE vr.user_id=u.id AND vp.resource='request' AND vp.action='view')
-	  AND EXISTS(SELECT 1 FROM user_roles sr JOIN role_data_scope ds ON ds.role_id=sr.role_id
-	    WHERE sr.user_id=u.id AND ds.resource='request' AND ds.scope='` + ScopeAll + `'))`
+const accountsManagerExistsSQL = `EXISTS(SELECT 1 FROM users u WHERE ` + accountsManagerSQL + `)`
+
+// accountsManagerSQL is accountsManagerExistsSQL's test on one user u: an
+// Accounts Manager who may review requests.
+const accountsManagerSQL = `u.active=1
+	AND EXISTS(SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id=ur.role_id JOIN role_permissions rp ON rp.role_id=ro.id
+	  WHERE ur.user_id=u.id AND rp.resource='accounts_review' AND rp.action='approve'
+	  AND NOT (ro.is_system=1 AND lower(ro.name)='admin'))
+	AND EXISTS(SELECT 1 FROM user_roles vr JOIN role_permissions vp ON vp.role_id=vr.role_id
+	  WHERE vr.user_id=u.id AND vp.resource='request' AND vp.action='view')
+	AND EXISTS(SELECT 1 FROM user_roles sr JOIN role_data_scope ds ON ds.role_id=sr.role_id
+	  WHERE sr.user_id=u.id AND ds.resource='request' AND ds.scope='` + ScopeAll + `')`
 
 // SetAccountsReviewEnabled turns Accounts review on or off. Turning it on is
 // refused while no active user other than an admin can review, so approvals

@@ -73,7 +73,7 @@ func TestValidateStatutory(t *testing.T) {
 		{name: "EPF lines summing short", base: p.epfInput, edit: func(in *RequestInput) { in.Splits[1].Amount = 16600000 },
 			errHas: "The project lines add up to ₹2,34,000.00. They must equal the amount, ₹2,46,000.00. Add ₹12,000.00 to a line, or add another project."},
 		{name: "a split head not in its project", base: p.epfInput, edit: func(in *RequestInput) { in.Splits[1].HeadID = p.hqHead },
-			errHas: "different project"},
+			errHas: "is not a head of"},
 		{name: "bad period", base: p.tdsInput, edit: func(in *RequestInput) { in.StatutoryPeriod = "2026-13" },
 			errHas: "period"},
 		{name: "income tax takes a financial year", base: p.tdsInput, edit: func(in *RequestInput) {
@@ -206,15 +206,16 @@ func TestStatutoryDuplicateWarning(t *testing.T) {
 	if _, err := s.CreateRequest(ctx, p.am, nov); err != nil {
 		t.Fatalf("November TDS was refused as a duplicate of October: %v", err)
 	}
-	// For split categories the set of projects matters too.
+	// For split categories a shared project matters too (V-req-02): EPF for
+	// one of the same projects is the same month raised twice for it.
 	if _, err := s.CreateRequest(ctx, p.am, p.epfInput()); err != nil {
 		t.Fatal(err)
 	}
 	hqOnly := p.epfInput()
 	hqOnly.Splits = hqOnly.Splits[:1]
 	hqOnly.Amount = hqOnly.Splits[0].Amount
-	if _, err := s.CreateRequest(ctx, p.am, hqOnly); err != nil {
-		t.Fatalf("EPF for another set of projects was refused as a duplicate: %v", err)
+	if _, err := s.CreateRequest(ctx, p.am, hqOnly); !errors.As(err, &dup) {
+		t.Fatalf("EPF for one of the same projects was not warned about: %v", err)
 	}
 	if _, err := s.CreateRequest(ctx, p.am, p.epfInput()); !errors.As(err, &dup) {
 		t.Fatalf("EPF for the same period and projects was not warned about: %v", err)

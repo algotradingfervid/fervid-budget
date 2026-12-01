@@ -83,6 +83,12 @@ type AccountsReviewView struct {
 	// NewApproverID the one chosen.
 	NewApprovers  []store.User
 	NewApproverID int64
+	// OtherReviewers names who reviews a statutory request the reader raised
+	// while another Accounts Manager can (decision 14): the page offers no
+	// decision. SelfReview is the reader reviewing their own statutory
+	// request because nobody else can.
+	OtherReviewers string
+	SelfReview     bool
 
 	// The "Assigned to me" queue tab (screen C).
 	Assigned      []AssignedRow
@@ -99,6 +105,9 @@ type AccountsReviewRow struct {
 	// Unpaid is what is left to pay: the approved amount less earlier
 	// installments (ruling R1-10).
 	Unpaid int64
+	// OtherReviewers names who reviews a statutory request the reader raised
+	// (decision 14); "" when the reader may review it.
+	OtherReviewers string
 }
 
 // ReviewDeductionLine is one deduction row of the review form, as typed.
@@ -196,6 +205,16 @@ func (a *App) accountsReviewList(w http.ResponseWriter, r *http.Request) {
 			row.Statutory = strings.TrimSuffix("Statutory · "+strings.ToUpper(req.StatutoryCategory), " · ")
 		}
 		row.Waited, row.LongWait = waitedText(waitedSince(req))
+		if req.Type == "statutory" && req.RequesterID == u.ID {
+			// Only the reader's own statutory rows, a few, are read again
+			// with who approved them (PastApprovers).
+			others, err := a.otherReviewers(r, u, req.ID)
+			if err != nil {
+				a.respondStoreError(w, r, err)
+				return
+			}
+			row.OtherReviewers = others
+		}
 		view.Rows = append(view.Rows, row)
 	}
 	view.OldestWait, view.OldestLong = waitedText(page.OldestAt)
@@ -283,6 +302,13 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 		return
 	}
 	view.Candidates = a.assigneeOptions(r, u, req, cands, thresholds)
+	if req.Type == "statutory" && req.RequesterID == u.ID {
+		if view.OtherReviewers, err = a.otherReviewers(r, u, req.ID); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		view.SelfReview = view.OtherReviewers == ""
+	}
 	if view.NewApprovers, err = a.sendBackApprovers(r, u, req); err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -326,6 +352,20 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 		data.RequestRevision = r.FormValue("revision") // a no-JS line redraw keeps the form's revision
 	}
 	a.renderStatus(w, r, status, "accounts_review_page", data)
+}
+
+// otherReviewers names who reviews request id instead of u, a statutory
+// request u raised (store.OtherStatutoryReviewers), or "" when u may.
+func (a *App) otherReviewers(r *http.Request, u store.User, id int64) (string, error) {
+	req, err := a.st.Request(r.Context(), id)
+	if err != nil {
+		return "", err
+	}
+	others, err := a.st.OtherStatutoryReviewers(r.Context(), u.ID, req)
+	if err != nil || len(others) == 0 {
+		return "", err
+	}
+	return store.OthersPhrase(others), nil
 }
 
 // sendBackApprovers is the send-back window's approver choice: nil while the

@@ -65,8 +65,8 @@ func TestR5Text5ControlCharInvoiceOverrideSavesClean(t *testing.T) {
 	if err := s.DB().QueryRow(`SELECT invoice_no, invoice_key FROM payment_requests WHERE id=?`, id).Scan(&no, &key); err != nil {
 		t.Fatal(err)
 	}
-	if no != "DUP-500" || key != "dup-500" {
-		t.Errorf("stored invoice_no %q, invoice_key %q; want DUP-500, dup-500", no, key)
+	if no != "DUP-500" || key != "dup500" {
+		t.Errorf("stored invoice_no %q, invoice_key %q; want DUP-500, dup500 (V-req-12: no dashes)", no, key)
 	}
 }
 
@@ -189,7 +189,7 @@ func TestR5Text5MigrationV49BackfillsInvoiceKey(t *testing.T) {
 	}
 	runR5Text5V49(t, s)
 	runR5Text5V49(t, s) // safe to re-run
-	for id, want := range map[int64]string{plain: "dup-500", old: "old-9", ctrl: "dup-500", filler: "fil-3"} {
+	for id, want := range map[int64]string{plain: "dup500", old: "old9", ctrl: "dup500", filler: "fil3"} {
 		var key string
 		if err := s.DB().QueryRow(`SELECT invoice_key FROM payment_requests WHERE id=?`, id).Scan(&key); err != nil || key != want {
 			t.Errorf("request %d: invoice_key %q (%v), want %q", id, key, err, want)
@@ -390,8 +390,8 @@ func TestR5Text5FillerInvoiceOverrideSavesClean(t *testing.T) {
 	if err := s.DB().QueryRow(`SELECT invoice_no, invoice_key FROM payment_requests WHERE id=?`, id).Scan(&no, &key); err != nil {
 		t.Fatal(err)
 	}
-	if no != "DUP-500" || key != "dup-500" {
-		t.Errorf("stored invoice_no %q, invoice_key %q; want DUP-500, dup-500", no, key)
+	if no != "DUP-500" || key != "dup500" {
+		t.Errorf("stored invoice_no %q, invoice_key %q; want DUP-500, dup500 (V-req-12: no dashes)", no, key)
 	}
 	for _, other := range []string{"DUP-501", "DUP-500한"} {
 		if _, err := s.CreateRequest(ctx, req, r2DupinvInvoice(mgr, headID, vendorID, other, "")); err != nil {

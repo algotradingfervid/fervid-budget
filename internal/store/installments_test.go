@@ -115,7 +115,7 @@ func TestDuplicateInvoiceRequiresReasonAndEditCannotBypass(t *testing.T) {
 	if err := s.EditRequest(ctx, requester, editable, RequestEdit{Input: in}); !errors.Is(err, ErrValidation) {
 		t.Fatalf("edit bypass=%v", err)
 	}
-	in.InvoiceDate = "2025-06-15" // R2-8: an invoice can't be dated in the future, so the other year is an earlier one
+	in.InvoiceDate = "2025-06-14" // R2-8: an invoice can't be dated in the future, so the other one is earlier; decision 11: over a year apart
 	if _, err := s.CreateRequest(ctx, requester, in); err != nil {
 		t.Fatalf("legitimate other invoice year: %v", err)
 	}
