@@ -216,6 +216,10 @@ func (a *App) renderLinkedPayment(w http.ResponseWriter, r *http.Request, status
 	data.Title, data.Payment, data.Request2, data.PayDeductions = "Payment · "+req.Number, p, req, ded
 	data.Attachments, data.RequestAtts, data.Audit, data.PaymentModeChoices = atts, reqAtts, trail, choices
 	data.Locked = a.st.IsLocked(r.Context(), p.PaidOn[:7])
+	if data.PaidTo, err = a.st.PaymentDestination(r.Context(), p.ID, a.auth.Permissions(auth.CurrentUser(r))); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	if data.MayReversePayment, err = a.mayReversePayment(r, req, p); err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -488,6 +492,11 @@ func paymentInput(r *http.Request) (store.PaymentInput, error) {
 	if err != nil {
 		return in, amountRefusal("enter a valid payment amount", err)
 	}
+	rev, err := bankRevisionInput(r)
+	if err != nil {
+		return in, err
+	}
+	in.BankRevision, in.BankChangeConfirmed = rev, r.FormValue("bank_confirmed") == "1"
 	if parseID(r.FormValue("request_id")) > 0 && in.ReferenceNo == "" {
 		return in, fmt.Errorf("%w: enter a transaction or payment reference; spaces alone are not a reference", store.ErrValidation)
 	}

@@ -52,6 +52,8 @@
   <input type="hidden" name="head_id" value="{{.SelectedHeadID}}">
   <input type="hidden" name="vendor_payee" value="{{.Request2.Vendor}}">
   <input type="hidden" name="invoice_no" value="{{.Request2.InvoiceNo}}">
+  {{if .PayBank}}<input type="hidden" name="bank_rev" value="{{.PayBank.Revision}}">{{end}}
+  {{template "pay_bank_warning" .}}
   {{if .Vendor.Bank}}
     <section class="banner">
       <div>
@@ -153,7 +155,7 @@
     {{if .Perms.Can "payment" "settle"}}<button class="btn primary" type="submit"
             formaction="/requests/{{.Request2.ID}}/settlement-preview" formmethod="post" formenctype="application/x-www-form-urlencoded"
             hx-post="/requests/{{.Request2.ID}}/settlement-preview"
-            hx-include="#amount, #paid_on, #payment_mode, #reference_no, #remarks, [name=csrf], [name=head_id], [name=vendor_payee], [name=invoice_no]"
+            hx-include="#amount, #paid_on, #payment_mode, #reference_no, #remarks, [name=csrf], [name=head_id], [name=vendor_payee], [name=invoice_no], [name=bank_rev]"
             hx-target="#settle-mount" hx-swap="innerHTML">Payment settled →</button>{{end}}
   </div>
 </form>
@@ -208,6 +210,8 @@
         {{end}}
       </div>
       {{end}}
+
+      {{template "settlement_destination" .}}
 
       {{if and .PayDeductions .Settlement.Match .ReserveMine}}<input type="hidden" name="settlement" value="settled">{{else}}
       <fieldset style="border:0;padding:0;margin:0;min-width:0" {{if not .ReserveMine}}disabled{{end}}>
@@ -402,3 +406,39 @@
 </div>
 {{template "bottom" .}}
 {{end}}
+
+{{/* The warning that the vendor's payment destination changed recently
+     (store.BankChange.NeedsConfirm), on the pay form and on its
+     confirmation. Dot is the page; .PayBank is nil for a payee with no
+     vendor record. */}}
+{{define "pay_bank_warning"}}{{if and .PayBank .PayBank.NeedsConfirm}}
+<div class="banner warn" role="status" data-bank-changed>
+  <span class="b-ico" aria-hidden="true">!</span>
+  <div>
+    <b>{{if .PayBank.SinceFormOpened}}{{.Request2.Vendor}}'s bank details changed after you opened this form{{else}}{{.Request2.Vendor}}'s bank details were changed recently{{end}}</b>
+    <p>Changed by {{.PayBank.By}} on {{.PayBank.When}}{{if .PayBank.AfterApproval}}, after this request was approved{{end}}. Check the account with the vendor, by a phone number you already hold, before you pay. You will be asked to confirm you did.</p>
+  </div>
+</div>
+{{end}}{{end}}
+
+{{/* Where the money goes, on the confirmation: the account (last four digits)
+     or UPI ID for a reader with vendor_bank:view, and the tick when the
+     destination changed recently. bank_rev_shown is the revision of the
+     details shown here; the store refuses the save if they changed since. */}}
+{{define "settlement_destination"}}{{if .PayBank}}
+<input type="hidden" name="bank_rev_shown" value="{{.PayBank.Revision}}">
+<div class="card" style="margin:0" data-paying-to>
+  <div class="card-head"><h3>Paying to</h3></div>
+  {{if .Vendor.Bank}}
+  <dl class="dl">
+    {{if .Vendor.Bank.AccountNumber}}<div><dt>Account</dt><dd>{{.Vendor.Bank.AccountName}} · <span class="num">{{maskedAccount .Vendor.Bank.AccountNumber}}</span> · IFSC <span class="num">{{.Vendor.Bank.IFSC}}</span></dd></div>{{end}}
+    {{if .Vendor.Bank.UPIID}}<div><dt>UPI ID</dt><dd>{{.Vendor.Bank.UPIID}}</dd></div>{{end}}
+    {{if not (or .Vendor.Bank.AccountNumber .Vendor.Bank.UPIID)}}<div><dt>Destination</dt><dd>No bank details on file</dd></div>{{end}}
+  </dl>
+  {{else}}<p>{{bankHiddenNotice}}</p>{{end}}
+</div>
+{{template "pay_bank_warning" .}}
+{{if and .PayBank.NeedsConfirm .ReserveMine}}
+<label class="checkline" data-bank-confirm><input type="checkbox" name="bank_confirmed" value="1" required {{if .PayBank.Confirmed}}checked{{end}}> I confirmed the new bank details with the vendor</label>
+{{end}}
+{{end}}{{end}}

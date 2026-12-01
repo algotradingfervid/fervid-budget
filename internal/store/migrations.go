@@ -507,6 +507,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 54, Name: "payment_reverse", Up: upPaymentReverse},
 	{Version: 55, Name: "accounts_queue_wording", Up: upAccountsQueueWording},
 	{Version: 56, Name: "audit_decider_index", Up: upAuditDeciderIndex},
+	{Version: 57, Name: "vendor_bank_change", Up: upVendorBankChange},
 	{Version: 60, Name: "dupes_rekey", Up: upDupesRekey},
 }
 

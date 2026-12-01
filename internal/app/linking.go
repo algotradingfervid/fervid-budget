@@ -382,6 +382,10 @@ func (a *App) paymentEntry(w http.ResponseWriter, r *http.Request, linkedID int6
 	} else if data.PayDeductions != nil {
 		data.Payment.Amount = data.PayDeductions.Net
 	}
+	if data.PayBank, err = a.payBankView(r, req); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	if r.Method == http.MethodPost {
 		data.PaymentAmount = r.FormValue("amount")
 		data.Payment.Amount, _ = money.ParsePaise(data.PaymentAmount)
@@ -482,7 +486,7 @@ func newSettlementPreview(r *http.Request, req store.Request, paid int64) Settle
 // in the live form (htmx), and the no-JavaScript page asks for it again.
 func settlementFields(r *http.Request) map[string]string {
 	out := map[string]string{}
-	for _, k := range []string{"amount", "paid_on", "payment_mode", "reference_no", "invoice_no", "remarks", "vendor_payee", "head_id", "submission_key", "expected_paid",
+	for _, k := range []string{"amount", "paid_on", "payment_mode", "reference_no", "invoice_no", "remarks", "vendor_payee", "head_id", "submission_key", "expected_paid", "bank_rev",
 		"verbal_paid_earlier", "verbal_how", "verbal_on", "verbal_note"} {
 		if v := r.FormValue(k); v != "" {
 			out[k] = v
@@ -504,9 +508,15 @@ func (a *App) renderSettlement(w http.ResponseWriter, r *http.Request, status in
 		a.respondStoreError(w, r, err)
 		return
 	}
+	bank, vendor, err := a.settlementBankView(r, req)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.renderStatus(w, r, status, name, PageData{
 		Title: "Confirm the payment", Request2: a.withHolderName(r, req), Settlement: p, Error: errMsg,
 		ReserveMine: heldByCaller(req, auth.CurrentUser(r).ID), PayDeductions: ded,
+		PayBank: bank, Vendor: vendor,
 	})
 }
 

@@ -467,6 +467,13 @@ type PaymentInput struct {
 	// grant; the store refuses Verbal without it.
 	Verbal           *VerbalApproval
 	VerbalAuthorized bool
+	// BankRevision is the vendor's bank revision (BankChange.Revision) the
+	// confirmation showed; a payment is refused when the vendor's payment
+	// destination has changed since. Nil is not checked.
+	// BankChangeConfirmed is the payer's tick "I confirmed the new bank
+	// details with the vendor" (BankChange.NeedsConfirm).
+	BankRevision        *int64
+	BankChangeConfirmed bool
 }
 
 // PaymentListOptions filters the payment ledger.
