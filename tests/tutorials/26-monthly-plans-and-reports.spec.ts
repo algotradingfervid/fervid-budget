@@ -12,7 +12,6 @@ const thisMonth = monthKey(0);
 const nextMonth = monthKey(1);
 const [pune] = projects;
 const suresh = person('suresh');
-const meera = person('meera');
 
 const rupees = (n: number) => '₹' + n.toLocaleString('en-IN');
 const monthBudget = projects.flatMap((p) => p.heads).reduce((a, h) => a + h.monthlyBudget, 0);
@@ -66,8 +65,8 @@ function fileCard(name: string, csv: string) {
     items: [
       { tag: '⤓', title: 'Columns', text: header.split(',').join(' · ') },
       ...rows.map((r) => {
-        const [period, , , budget, actual, remaining] = r.split(',');
-        return { tag: '✓', title: period, text: `Budget ${budget} · Actual ${actual} · Remaining ${remaining}` };
+        const [period, , , budget, actual, remaining, used] = r.split(',');
+        return { tag: '✓', title: period, text: `Budget ${budget} · Actual ${actual} · Remaining ${remaining} · Used ${used}` };
       })
     ]
   });
@@ -107,7 +106,7 @@ defineTutorial({
         act((t) => t.showPanel(routine())),
         say(
           `Monthly plans and locking are for administrators, so we sign in as ${admin.name}.`,
-          `${suresh.name} and ${meera.name}, in accounts, can open Reports, but not Monthly plans.`
+          `${suresh.name}, the Accounts Manager, can view Monthly plans, but cannot lock a month.`
         )
       ]
     },
@@ -128,8 +127,7 @@ defineTutorial({
           await t.ring(rows, 3);
         }),
         say(
-          'Each month with a budget has a row: last month, this month, and next month.',
-          'You see its budget, what was actually paid, what remains, and the share used.'
+          'Each month with a budget has a row, with its budget, what was paid, what remains, and the share used.'
         ),
         act(async (t) => {
           const status = t.page.locator('main table tbody td[data-label="Status"]');
@@ -143,7 +141,7 @@ defineTutorial({
           await t.moveTo(planRow(t, lastMonth).getByRole('link', { name: 'Grid' }));
           await t.ring(planRow(t, lastMonth), 3);
         }),
-        say('Last month is over, so it is time to close it. Select Grid, on last month’s row.'),
+        say('Last month is over. Select Grid, on its row.'),
         act(async (t) => {
           await t.unring();
           await t.click(planRow(t, lastMonth).getByRole('link', { name: 'Grid' }));
@@ -204,8 +202,7 @@ defineTutorial({
         }),
         say(
           'Last month is now locked, showing who locked it, and why.',
-          'No payment can be dated in it, and nobody can change its budget or its payments.',
-          'You can still open it, and every report still includes it.'
+          'No payment can be dated in it, and nobody can change its budget or its payments. Reports still include it.'
         ),
         act(async (t) => {
           await t.unring();
@@ -242,6 +239,14 @@ defineTutorial({
           await t.ring(rows.or(t.page.locator('.metric-strip')), 3);
         }),
         say('The Monthly tab gives one row for each month. The boxes at the top add up the whole range.'),
+        act(async (t) => {
+          await t.unring();
+          const print = t.page.getByRole('button', { name: 'Print' });
+          await expect(print).toBeVisible();
+          await t.moveTo(print);
+          await t.ring(print, 4);
+        }),
+        say('Print prints the report, or saves it as a PDF.'),
         act(async (t) => {
           await t.unring();
           await t.click(t.page.locator('.tabs a', { hasText: 'Projects' }));
@@ -301,21 +306,22 @@ defineTutorial({
           await t.showPanel(fileCard(download.suggestedFilename(), fs.readFileSync(file, 'utf8')));
         }),
         say(
-          'The file arrives in your downloads folder, named for its range, and opens in Excel.',
-          'It holds every row of the range, not just the ones on screen. Each download is noted in the audit log.'
+          'The file lands in your downloads, named for its range, ready for Excel.',
+          'It has the same columns as the screen, for the whole range. Each download is noted in the audit log.'
         ),
         act((t) => t.hidePanel()),
         say('Last, select the Statutory tab.'),
         act(async (t) => {
           await t.click(t.page.locator('.tabs a', { hasText: 'Statutory' }));
+          await expect(t.page.locator('.page-banner .sub')).toContainText(/^Apr \d{4} to /);
           const row = t.page.locator('main table tbody tr').filter({ hasText: 'TDS' });
           await expect(row).toHaveCount(1);
           await t.moveTo(row.locator('td').first());
           await t.ring(row, 3);
         }),
         say(
-          'It lists tax and other government payments, such as TDS, GST and provident fund, raised by the Accounts Manager.',
-          'Each row shows the period, the due date, when it was paid, and the amount.'
+          'It lists tax payments, such as TDS and GST, raised by the Accounts Manager.',
+          'It opens on the financial year so far, from April. Each row shows the period, the due date, when it was paid, and the amount.'
         ),
         act(async (t) => {
           await t.unring();
