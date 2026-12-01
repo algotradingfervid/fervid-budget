@@ -121,7 +121,7 @@ func buildShell(perms store.PermissionSet) []NavGroup {
 	for _, group := range navSpec {
 		items := make([]NavItem, 0, len(group.Items))
 		for _, item := range group.Items {
-			if item.Resource != "" && !can(perms, item.Resource, item.Action) {
+			if item.Resource != "" && !mayUse(perms, item.Resource, item.Action) {
 				continue
 			}
 			if item.Key == "requests-list" && perms.Scope("request") != store.ScopeOwn {
@@ -189,7 +189,7 @@ func (a *App) buildPageShell(r *http.Request, user store.User, perms store.Permi
 // computed only for a holder of its nav item's permission, and a failure only
 // hides that badge.
 func (a *App) workQueueBadges(r *http.Request, user store.User, perms store.PermissionSet, badges map[string]int) {
-	if can(perms, "approval", "approve") {
+	if mayUse(perms, "approval", "approve") {
 		// The sum of the three numbers the /approvals banner shows (R2-14).
 		counts, err := a.approvalWaitingCounts(r.Context(), user.ID, perms.Scope("request"))
 		if err != nil {
@@ -339,7 +339,7 @@ func resolveTabs(perms store.PermissionSet) TabBar {
 		tabs.Left = append(tabs.Left, grid)
 	}
 	for _, candidate := range centreActions {
-		if can(perms, candidate.Resource, candidate.Action) {
+		if mayUse(perms, candidate.Resource, candidate.Action) {
 			tabs.Fab = candidate.Tab
 			break
 		}
@@ -380,4 +380,15 @@ func (a *App) errorBackHref(r *http.Request, user store.User, perms store.Permis
 // nothing.
 func can(perms store.PermissionSet, resource, action string) bool {
 	return perms != nil && perms.Can(resource, action)
+}
+
+// mayUse reports whether perms reach the screen of resource:action. The
+// approval screens also need request:view: an approver who cannot open
+// requests would get a queue whose every link is refused (V-adm-22), and
+// such a person is no approver to the store either (approverSQL).
+func mayUse(perms store.PermissionSet, resource, action string) bool {
+	if !can(perms, resource, action) {
+		return false
+	}
+	return resource != "approval" || can(perms, "request", "view")
 }

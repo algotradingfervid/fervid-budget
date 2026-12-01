@@ -198,7 +198,7 @@
           <td data-label="Actor">{{.ActorName}}</td>
           <td data-label="Entity">{{entityText .EntityType}}</td>
           <td data-label="Action"><span class="pill {{actionClass .Action}}">{{actionText .Action}}</span></td>
-          <td data-label="Summary"><span>{{auditSummary .}}{{template "audit_details" (dict "Entry" . "Names" $.AuditNames)}}
+          <td data-label="Summary"><span>{{auditSummary .}}{{if .IP}} <span class="muted small">· From {{.IP}}</span>{{end}}{{template "audit_details" (dict "Entry" . "Names" $.AuditNames)}}
               {{if and (eq .EntityType "role") .EntityID ($.Perms.Can "role" "view")}}<a href="/roles?role={{.EntityID}}">Open affected role</a>{{end}}</span></td>
         </tr>
       {{else}}
@@ -289,8 +289,9 @@
 </section>
 {{template "bottom" .}}{{end}}
 
-{{/* In-app delivery is a static "On" pill, not a control, because it always
-     fires. Everything else about a rule (email on or off, who it goes to, fixed
+{{/* In-app delivery is a static "On" pill, not a control: a rule's notices
+     always go in the app to everyone it names, and the person who must act
+     next is always named (store.RequiredAudience). Everything else about a rule (email on or off, who it goes to, fixed
      To/CC, subject and message) is edited in that event's sheet.
 
      There is no SMTP password field by design: the password comes from the
@@ -301,7 +302,7 @@
   <div>
     <div class="eyebrow">Administration</div>
     <h1>Notification rules</h1>
-    <p class="sub">Who is told what, and how. In-app notifications always fire; email is opt-in per event.</p>
+    <p class="sub">Who is told what, and how. The person who must act next is always told in the app; you choose who else is told, and whether an email goes out too.</p>
   </div>
 </section>
 
@@ -396,9 +397,14 @@
       {{if $refused}}<div class="banner warn" role="alert"><span class="b-ico" aria-hidden="true">⚠</span><div><b>That did not save</b><p>{{sentence $.NotifDraftError}}</p></div></div>{{end}}
       <label class="checkline"><input type="checkbox" name="email_enabled" {{check $d.EmailEnabled}}> Also send an email for this event</label>
       <div class="field"><span class="flabel">Who it goes to</span>
-        <label class="checkline"><input type="checkbox" name="include_requester" {{check $d.IncludeRequester}}> The requester</label>
-        <label class="checkline"><input type="checkbox" name="include_manager" {{check $d.IncludeManager}}> The approver</label>
-        <label class="checkline"><input type="checkbox" name="include_accounts" {{check $d.IncludeAccounts}}> The Accounts group</label>
+        {{/* The person who must act next is always told (decision 24): that
+             switch is ticked and cannot be changed, and the store keeps it on
+             whatever is posted (store.RequiredAudience). */}}
+        {{$must := requiredAudience .Event}}
+        <label class="checkline"><input type="checkbox" name="include_requester" {{if eq $must "requester"}}checked disabled{{else}}{{check $d.IncludeRequester}}{{end}}> The requester{{if eq $must "requester"}} <span class="muted small">(always: they must act on it)</span>{{end}}</label>
+        <label class="checkline"><input type="checkbox" name="include_manager" {{if eq $must "manager"}}checked disabled{{else}}{{check $d.IncludeManager}}{{end}}> The approver{{if eq $must "manager"}} <span class="muted small">(always: they must act on it)</span>{{end}}</label>
+        <label class="checkline"><input type="checkbox" name="include_accounts" {{if eq $must "accounts"}}checked disabled{{else}}{{check $d.IncludeAccounts}}{{end}}> The Accounts group{{if eq $must "accounts"}} <span class="muted small">(always: they must act on it)</span>{{end}}</label>
+        {{if $must}}<span class="hint">The person who must act next is always told in the app. You can add other recipients.</span>{{end}}
       </div>
       <div class="field">
         <label for="to-{{.Event}}" class="flabel">Always also send To</label><input id="to-{{.Event}}" name="to_recipients" value="{{$d.ToRecipients}}" placeholder="one@example.com, two@example.com"{{if not $.MailAdmin}} readonly{{end}}><span class="hint">{{if $.MailAdmin}}Email addresses separated by commas; no display names.{{else}}Only the Admin can change who an event always emails.{{end}}</span>

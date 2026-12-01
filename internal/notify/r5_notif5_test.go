@@ -197,7 +197,7 @@ func TestNOTIF5AudienceTextFollowsTheSwitches(t *testing.T) {
 		{store.NotificationSetting{Event: EventRequestApproved, IncludeAccounts: true}, "Accounts group"},
 		{store.NotificationSetting{Event: EventRequestApproved, IncludeRequester: true, IncludeManager: true, IncludeAccounts: true}, "Requester + approver + Accounts group"},
 		{store.NotificationSetting{Event: EventRequestSubmitted, IncludeManager: true}, "Approver"},
-		{store.NotificationSetting{Event: EventCancellationRequested, IncludeManager: true, IncludeAccounts: true}, "Approver + assigned accountant"},
+		{store.NotificationSetting{Event: EventCancellationRequested, IncludeManager: true, IncludeAccounts: true}, "Approver + the accountant holding it (all of Accounts if nobody holds it)"},
 		{store.NotificationSetting{Event: EventReminderStaleReservation, IncludeAccounts: true}, "Assigned accountant"},
 		{store.NotificationSetting{Event: EventRequestAssigned, IncludeAccounts: true}, "Assigned accountant"},
 		{store.NotificationSetting{Event: EventAccountsReviewNeeded, IncludeAccounts: true}, "Accounts Managers"},

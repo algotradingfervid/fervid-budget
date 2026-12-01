@@ -55,5 +55,5 @@
     <label>New password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="72" required></label><label>Confirm password<input name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="72" required></label><button class="primary">Reset password</button>
   </form>
 {{end}}
-<p><a href="/login/help">Request another reset link</a> · <a href="/login">Back to sign in</a></p>
+<p><a href="/login/help">{{if .ResetEmailAvailable}}Request another reset link{{else}}Sign-in help{{end}}</a> · <a href="/login">Back to sign in</a></p>
 {{template "login_bottom" .}}{{end}}

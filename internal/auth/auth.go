@@ -16,6 +16,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -157,6 +158,18 @@ func (m *Manager) KnownDevice(r *http.Request, email string) bool {
 		return false
 	}
 	return hmac.Equal([]byte(m.sign("device:"+exp+":"+deviceEmail(email))), []byte(sig))
+}
+
+// DeviceKey is a short, stable name for the known-device cookie r carries
+// (a hash of its value), for counting that device's own wrong passwords. It
+// is "" when r carries none. Call it only after KnownDevice said yes.
+func (m *Manager) DeviceKey(r *http.Request) string {
+	c, err := r.Cookie(deviceCookie)
+	if err != nil || c.Value == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(c.Value))
+	return hex.EncodeToString(sum[:8])
 }
 
 // sessionSignedText is the text a session signature covers: "userID:expiry"

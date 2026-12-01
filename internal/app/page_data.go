@@ -341,6 +341,9 @@ type PageData struct {
 	// MailAdmin is whether the viewer is the built-in Admin, the only one who
 	// may change the mail settings and the rules' fixed To and Cc (R3-1).
 	MailAdmin bool
+	// EmailAdmin is whether the viewer holds the Admin role, the only one who
+	// may correct a user's sign-in email on the Users screen (decision 25).
+	EmailAdmin bool
 	// MailPortText is a refused SMTP port exactly as typed, shown in place of
 	// MailCfg.SMTPPort when it was not a number.
 	MailPortText string

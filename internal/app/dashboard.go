@@ -74,7 +74,7 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 	var areas []WorkArea
 
 	for _, d := range dashboardAreas {
-		if !perms.Can(d.resource, d.action) {
+		if !mayUse(perms, d.resource, d.action) {
 			continue
 		}
 		opts := d.opts

@@ -117,11 +117,14 @@
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       <input type="hidden" name="id" value="{{.ID}}">
       <input type="hidden" name="revision" value="{{$.EditUser.Revision}}">
-      <input type="hidden" name="email" value="{{.Email}}">
+      {{if not $.EmailAdmin}}<input type="hidden" name="email" value="{{.Email}}">{{end}}
       {{if $.Query}}<input type="hidden" name="q" value="{{$.Query}}">{{end}}{{if $.Page.Offset}}<input type="hidden" name="offset" value="{{$.Page.Offset}}">{{end}}
       <div class="sh-head"><div><h2>{{.Name}}</h2><p class="sh-sub">{{.Email}}</p></div>{{template "sheet_close" (dict "ID" (printf "user-%d" .ID) "Href" $back)}}</div>
       <div class="sh-body stack-12">
         {{if $refused}}<div class="alert error" role="alert">{{$.EditUser.Error}}{{if $.EditUser.PasswordTyped}} The password is never kept, so enter it again.{{end}}</div>{{end}}
+        {{/* Only an administrator may correct the sign-in email (decision 25).
+             The store cleans and checks it as on create. */}}
+        {{if $.EmailAdmin}}<div class="field"><label for="u-email-{{.ID}}">Sign-in email</label><input id="u-email-{{.ID}}" name="email" type="email" autocomplete="off" value="{{if $refused}}{{$.EditUser.Email}}{{else}}{{.Email}}{{end}}" required><span class="hint">Correct a mistyped address here. Saving a new one signs them out everywhere; they sign in with the new address.</span></div>{{end}}
         <div class="field"><label for="u-name-{{.ID}}">Name</label><input id="u-name-{{.ID}}" name="name" value="{{if $refused}}{{$.EditUser.Name}}{{else}}{{.Name}}{{end}}" required maxlength="120"></div>
         <div class="field"><span class="flabel">Roles</span>
           <div class="stack-8">

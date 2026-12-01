@@ -59,6 +59,7 @@ export default page({
     section(`Changing somebody`),
 
     fields([
+      { name: `Sign-in email`, required: true, note: `Shown to administrators only. Correct a mistyped address here: it is cleaned and lower-cased as on **Add user**, refused when another account already has it, recorded in the audit log with the old and the new address, and saving it signs the person out everywhere. They then sign in with the new address. Anyone else managing users sees no email field and cannot change it.` },
       { name: `Name`, required: true, note: `How they appear on every request, approval and payment.` },
       { name: `Roles`, required: false, note: `One tick box per role, each with its description: \`Accounts — Process approved requests and record payments.\`, \`Admin — Full administrative access.\`, \`Manager — Review and decide on payment requests.\`, \`Requester — Raise and manage your own payment requests.\` Tick as many as apply.` },
       { name: `Default approver for their own requests`, required: false, note: `Who their requests go to by default. Only active people allowed to approve are offered, and never the person themselves. The hint under the field reads *Only active users who can approve requests and see the requests sent to them are offered. Self-approval is not allowed.*, and the save refuses self-approval again on the server. If the approver saved earlier can no longer approve (deactivated, or their role changed), the panel says \`The saved default approver can no longer approve requests, or cannot see the requests sent to them. Choose an eligible approver before saving.\` \`None\` is a valid answer for somebody who raises nothing.` },
@@ -87,6 +88,7 @@ export default page({
       { text: `Untick **Active**.` },
       { text: `Select **Save user**.` },
       { text: `If requests are still waiting for this person's decision, a confirmation page opens instead of saving.`, note: `It is headed *Deactivate Name?*, says \`Nothing has been saved yet.\`, and lists the waiting requests with the warning that they "stay stuck until someone reassigns them". Tick \`I will reassign these requests to another approver\` and select **Deactivate anyway**, or select **Cancel** to go back without saving. If you typed a new password in the panel, the page asks for it again.` },
+      { text: `The same page also opens when requests this person raised are waiting on them: returned to them for correction, or on hold for their answer.`, note: `It lists those requests too. Once they are deactivated nobody can answer them for the person, so the approver or an administrator rejects a returned request with a reason (for example "The requester has left."), and Accounts or the approver releases or cancels one on hold.` },
     ]),
 
     prose(`Their status pill changes to \`Inactive\`, any session they have open ends, and they can no

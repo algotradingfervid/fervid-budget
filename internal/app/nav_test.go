@@ -176,9 +176,18 @@ func TestResolveTabsPicksTheCentreActionByPermission(t *testing.T) {
 		// role-less case and the bare requester hold neither of.
 		{
 			name:      "approver gets the approvals queue",
-			perms:     store.NewPermissionSet([]store.Grant{{Resource: "approval", Action: "approve"}, {Resource: "payment", Action: "create"}, {Resource: "request", Action: "create"}, {Resource: "payment", Action: "view"}}, nil),
+			// An approver also needs request:view to reach the queue (V-adm-22).
+			perms:     store.NewPermissionSet([]store.Grant{{Resource: "approval", Action: "approve"}, {Resource: "request", Action: "view"}, {Resource: "payment", Action: "create"}, {Resource: "request", Action: "create"}, {Resource: "payment", Action: "view"}}, nil),
 			wantLabel: "Approve",
 			wantHref:  "/approvals",
+			wantLeft:  []string{"Home", "Requests"},
+			wantRight: []string{"Payments", "More"},
+		},
+		{
+			name:      "an approver without request:view gets no approvals tab",
+			perms:     store.NewPermissionSet([]store.Grant{{Resource: "approval", Action: "approve"}, {Resource: "payment", Action: "create"}, {Resource: "payment", Action: "view"}}, nil),
+			wantLabel: "Pay",
+			wantHref:  "/payments/new",
 			wantLeft:  []string{"Home"},
 			wantRight: []string{"Payments", "More"},
 		},

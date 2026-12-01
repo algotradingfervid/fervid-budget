@@ -66,6 +66,7 @@ type editUserForm struct {
 	ID                int64
 	Revision          string
 	Error             string
+	Email             string
 	Name              string
 	Active            bool
 	RoleIDs           map[int64]bool
@@ -95,7 +96,7 @@ func (a *App) refuseUserEdit(w http.ResponseWriter, r *http.Request, status int,
 		a.respondStoreError(w, r, err)
 		return
 	}
-	data.EditUser = editUserForm{ID: id, Revision: r.FormValue("revision"), Error: message, Name: r.FormValue("name"), Active: r.FormValue("active") == "on",
+	data.EditUser = editUserForm{ID: id, Revision: r.FormValue("revision"), Error: message, Email: r.FormValue("email"), Name: r.FormValue("name"), Active: r.FormValue("active") == "on",
 		RoleIDs: idSet(roleIDs), DefaultApproverID: parseID(r.FormValue("default_approver_id")), PasswordTyped: r.FormValue("password") != ""}
 	a.renderStatus(w, r, status, "users", data)
 }
@@ -175,8 +176,13 @@ func (a *App) usersPageData(r *http.Request, editID int64) (PageData, error) {
 			return PageData{}, err
 		}
 	}
+	emailAdmin, err := a.st.IsBuiltInAdmin(r.Context(), auth.CurrentUser(r).ID)
+	if err != nil {
+		return PageData{}, err
+	}
 	return PageData{
 		Title:         "Users",
+		EmailAdmin:    emailAdmin,
 		Users:         users,
 		Query:         query,
 		Page:          store.RequestPage{Offset: offset, Limit: userPageSize, Total: total, Truncated: offset+len(users) < total},
@@ -262,6 +268,7 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 			RoleIDs:           roleIDs,
 			DefaultApproverID: parseID(r.FormValue("default_approver_id")),
 			Revision:          r.FormValue("revision"),
+			Email:             r.FormValue("email"),
 		}
 		// A deactivation or role change that would strand work first shows a
 		// confirmation screen. It tries the save first, so a change that would
@@ -282,9 +289,10 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 		refuseStoreError(err)
 		return
 	}
-	// A new password ends every session of that user. When the administrator
-	// set their own, this browser is signed in again so they stay signed in.
-	if id != 0 && id == auth.CurrentUser(r).ID && hash != "" && !a.reissueSession(w, r, id) {
+	// A new password or a corrected email ends every session of that user.
+	// When the administrator changed their own, this browser is signed in
+	// again so they stay signed in.
+	if id != 0 && id == auth.CurrentUser(r).ID && (hash != "" || r.FormValue("email") != "") && !a.reissueSession(w, r, id) {
 		return
 	}
 	http.Redirect(w, r, "/users", http.StatusSeeOther)

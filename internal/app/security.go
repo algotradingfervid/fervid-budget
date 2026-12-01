@@ -22,6 +22,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"fervidbudget/internal/auth"
+	"fervidbudget/internal/store"
 )
 
 // maxRequestBodyBytes is the body cap for file uploads: the 20 MiB attachment
@@ -133,11 +136,17 @@ type authLimiter struct {
 	windows map[string]authWindow
 }
 
-// authLimiterMaxKeys is how many client keys ("ip:…") an authLimiter tracks
-// at once, so a flood of distinct clients cannot grow memory without bound.
-// The shared keys (loginFailuresKey, crowdedKey, resetKey) are a fixed few and are always
-// tracked, so a full limiter still counts failures.
+// authLimiterMaxKeys is how many client keys an authLimiter tracks at once,
+// so a flood of distinct clients cannot grow memory without bound. A client
+// key is any key with a colon in it ("ip:…", "fail-ip:…", "fail-acct:…",
+// "fail-dev:…"). The shared keys (loginFailuresKey, crowdedKey, resetKey,
+// refusedAuditKey) have none, are a fixed few and are always tracked, so a
+// full limiter still counts them.
 const authLimiterMaxKeys = 10000
+
+// isClientKey reports whether an authLimiter key counts towards
+// authLimiterMaxKeys.
+func isClientKey(key string) bool { return strings.Contains(key, ":") }
 
 // allow records one attempt for key and reports whether it is within limit
 // for the current minute (see take).
@@ -146,17 +155,16 @@ func (l *authLimiter) allow(key string, limit int, now time.Time) bool {
 	return ok
 }
 
-// allowFor is allow with a window of span instead of a minute, for keys that
-// are not client addresses (the own-password change, pwChangeKey).
+// allowFor is allow with a window of span instead of a minute.
 func (l *authLimiter) allowFor(key string, limit int, span time.Duration, now time.Time) bool {
 	ok, _ := l.takeFor(key, limit, span, now)
 	return ok
 }
 
 // take records one attempt for key and reports whether it is within limit
-// for the current minute. Windows older than a minute are dropped on every
-// call. A new client key is refused, and not recorded, once
-// authLimiterMaxKeys client keys are tracked; crowded reports that refusal.
+// for the current minute. Windows that have ended are dropped on every call.
+// A new client key is refused, and not recorded, once authLimiterMaxKeys
+// client keys are tracked; crowded reports that refusal.
 func (l *authLimiter) take(key string, limit int, now time.Time) (ok, crowded bool) {
 	return l.takeFor(key, limit, time.Minute, now)
 }
@@ -165,22 +173,11 @@ func (l *authLimiter) take(key string, limit int, now time.Time) (ok, crowded bo
 func (l *authLimiter) takeFor(key string, limit int, span time.Duration, now time.Time) (ok, crowded bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.windows == nil {
-		l.windows = make(map[string]authWindow)
+	v, exists, crowded := l.window(key, span, now)
+	if crowded {
+		return false, true
 	}
-	clients := 0
-	for k, v := range l.windows {
-		if now.Sub(v.started) >= v.span {
-			delete(l.windows, k)
-		} else if strings.HasPrefix(k, "ip:") {
-			clients++
-		}
-	}
-	v, exists := l.windows[key]
 	if !exists {
-		if strings.HasPrefix(key, "ip:") && clients >= authLimiterMaxKeys {
-			return false, true
-		}
 		v.started, v.span = now, span
 	}
 	if v.attempts >= limit {
@@ -189,6 +186,58 @@ func (l *authLimiter) takeFor(key string, limit int, span time.Duration, now tim
 	v.attempts++
 	l.windows[key] = v
 	return true, false
+}
+
+// window drops the windows that have ended and returns key's current one.
+// crowded reports a new client key that cannot be tracked because
+// authLimiterMaxKeys client keys already are. The caller holds l.mu.
+func (l *authLimiter) window(key string, span time.Duration, now time.Time) (v authWindow, exists, crowded bool) {
+	if l.windows == nil {
+		l.windows = make(map[string]authWindow)
+	}
+	clients := 0
+	for k, w := range l.windows {
+		if now.Sub(w.started) >= w.span {
+			delete(l.windows, k)
+		} else if isClientKey(k) {
+			clients++
+		}
+	}
+	v, exists = l.windows[key]
+	if !exists && isClientKey(key) && clients >= authLimiterMaxKeys {
+		return v, false, true
+	}
+	return v, exists, false
+}
+
+// bump records one attempt for a shared key (never refused) and returns how
+// many key has had in its current window of span.
+func (l *authLimiter) bump(key string, span time.Duration, now time.Time) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	v, exists, _ := l.window(key, span, now)
+	if !exists {
+		v.started, v.span = now, span
+	}
+	v.attempts++
+	l.windows[key] = v
+	return v.attempts
+}
+
+// retryIn is how long until key's current window ends (at least a second),
+// or zero when key has no window.
+func (l *authLimiter) retryIn(key string, now time.Time) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	v, exists := l.windows[key]
+	if !exists {
+		return 0
+	}
+	left := v.started.Add(v.span).Sub(now)
+	if left < time.Second {
+		left = time.Second
+	}
+	return left
 }
 
 // release gives back one attempt recorded for key at reservedAt, unless the
@@ -220,15 +269,20 @@ func requestBodyLimit(r *http.Request) int64 {
 	return maxFormTextBytes
 }
 
-// Default per-minute caps on POSTs to /login and its sub-pages: per client,
-// and global. The global cap is applied separately to failed sign-ins
-// (loginPost) and to the password-reset pages (R4-2).
+// The sign-in limits' defaults (decision 22; see config.Config):
+// wrong passwords per client address and per account in signInWindow, and
+// wrong passwords per minute company-wide before the alarm. Posts to /login
+// and its sub-pages per address per minute are capped at loginFloodFactor
+// times the per-address limit, for raw load only.
 const (
-	defaultLoginLimitPerIP  = 30
-	defaultLoginLimitGlobal = 300
+	defaultLoginLimitPerIP      = 30
+	defaultLoginLimitPerAccount = 10
+	defaultLoginLimitGlobal     = 300
+	loginFloodFactor            = 10
+	signInWindow                = 15 * time.Minute
 )
 
-// loginLimits returns the per-client and global per-minute caps from the
+// loginLimits returns the per-client and global caps from the
 // configuration. A zero or negative value (a Config built by hand, as tests
 // do) means the production default, never "no limit".
 func (a *App) loginLimits() (perIP, global int) {
@@ -240,6 +294,15 @@ func (a *App) loginLimits() (perIP, global int) {
 		global = defaultLoginLimitGlobal
 	}
 	return perIP, global
+}
+
+// loginAccountLimit is the per-account (and per known device) cap on wrong
+// passwords in signInWindow, with the same default rule as loginLimits.
+func (a *App) loginAccountLimit() int {
+	if a.cfg.LoginLimitPerAccount <= 0 {
+		return defaultLoginLimitPerAccount
+	}
+	return a.cfg.LoginLimitPerAccount
 }
 
 // limitBucket is the rate-limit key for a client address: the address itself
@@ -297,6 +360,26 @@ func (a *App) clientIP(r *http.Request) string {
 	return host
 }
 
+// warnUntrustedProxy logs one warning per process the first time a request
+// arrives from a loopback or private address carrying X-Forwarded-For while
+// FERVID_TRUSTED_PROXIES is empty (V-adm-06). Such a request almost
+// certainly came through a reverse proxy, so every visitor is being counted
+// as the proxy: they share one sign-in allowance and the audit log records
+// the proxy's address.
+func (a *App) warnUntrustedProxy(r *http.Request) {
+	if len(a.cfg.TrustedProxies) > 0 || r.Header.Get("X-Forwarded-For") == "" || a.proxyWarned.Load() {
+		return
+	}
+	peer, err := netip.ParseAddr(remoteIP(r.RemoteAddr))
+	if err != nil || !(peer.IsLoopback() || peer.IsPrivate()) {
+		return
+	}
+	if a.proxyWarned.Swap(true) || a.log == nil {
+		return
+	}
+	a.log.Warn("requests are arriving through a reverse proxy, but FERVID_TRUSTED_PROXIES is not set: every visitor is counted as the proxy's address for sign-in limits and the audit log. Set FERVID_TRUSTED_PROXIES to the proxy's address (127.0.0.1 behind Caddy on the same host).", "proxy", peer.String())
+}
+
 // securityBoundary sets the browser security headers on every response. For
 // anything but GET, HEAD and OPTIONS it also refuses cross-site submissions
 // (by Sec-Fetch-Site and Origin; a forwarded Host is never trusted) with 403,
@@ -306,6 +389,7 @@ func (a *App) clientIP(r *http.Request) string {
 // requests); failed sign-ins are held to theirs by loginPost.
 func (a *App) securityBoundary(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a.warnUntrustedProxy(r)
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 		h.Set("X-Frame-Options", "DENY")
@@ -336,10 +420,11 @@ func (a *App) securityBoundary(next http.Handler) http.Handler {
 			if r.URL.Path == "/login" || strings.HasPrefix(r.URL.Path, "/login/") {
 				now := time.Now()
 				perIP, global := a.loginLimits()
-				// Per-client first: a client over its own limit is refused before its
-				// attempts count against the shared allowance, so one noisy client
-				// cannot lock everyone else out.
-				ok, crowded := a.authLimits.take("ip:"+limitBucket(a.clientIP(r)), perIP, now)
+				// Raw load first: every post counts, per client (limitBucket),
+				// against loginFloodFactor times the wrong-password limit. Wrong
+				// passwords themselves are counted by loginPost (decision 22).
+				floodKey := "ip:" + limitBucket(a.clientIP(r))
+				ok, crowded := a.authLimits.take(floodKey, perIP*loginFloodFactor, now)
 				// A sign-in or reset request turned away only because the limiter
 				// is full goes on to its handler, which lets it through only for a
 				// known device (R4-2).
@@ -347,8 +432,12 @@ func (a *App) securityBoundary(next http.Handler) http.Handler {
 					ok = true
 					r = r.WithContext(context.WithValue(r.Context(), crowdedLimiterKey{}, true))
 				}
-				if !ok || r.URL.Path != "/login" && r.URL.Path != "/login/help" && !a.authLimits.allow(resetKey, global, now) {
-					tooManyAttempts(w)
+				if !ok {
+					a.refuseSignIn(w, r, refusalFlood, a.authLimits.retryIn(floodKey, now), "", nil)
+					return
+				}
+				if r.URL.Path != "/login" && r.URL.Path != "/login/help" && !a.authLimits.allow(resetKey, global, now) {
+					a.refuseSignIn(w, r, refusalResetBusy, time.Minute, "", nil)
 					return
 				}
 			}
@@ -372,10 +461,99 @@ func limiterCrowded(r *http.Request) bool {
 	return crowded
 }
 
-// tooManyAttempts answers a sign-in page post refused by a rate limit.
-func tooManyAttempts(w http.ResponseWriter) {
-	w.Header().Set("Retry-After", "60")
-	http.Error(w, "Too many attempts. Try again later.", http.StatusTooManyRequests)
+// signInRefusal is one reason a sign-in page post is refused by a limit:
+// the sentence shown (with %s for the wait, when it has one) and the words
+// the audit line uses.
+type signInRefusal struct {
+	message, audit string
+}
+
+// The sign-in refusals (decision 22, V-adm-02).
+var (
+	refusalFlood     = signInRefusal{"Too many sign-in attempts from your network. Wait %s and try again.", "too many attempts from this address"}
+	refusalCrowded   = signInRefusal{"Sign-in is very busy right now. Wait a minute and try again, or use a device you have signed in on before.", "sign-in very busy, and not a known device"}
+	refusalNetwork   = signInRefusal{"Too many wrong passwords from your network. Wait %s and try again, or use a device you have signed in on before.", "too many wrong passwords from this address"}
+	refusalAccount   = signInRefusal{"Too many wrong passwords for this account. Use a device you have signed in on before, or wait %s and try again.", "too many wrong passwords for this account, and not a known device"}
+	refusalDevice    = signInRefusal{"Too many wrong passwords on this device. Wait %s and try again.", "too many wrong passwords on this known device"}
+	refusalResetBusy = signInRefusal{"Too many password reset requests right now. Wait a minute and try again.", "too many password reset requests"}
+)
+
+// waitText words a wait for a refusal sentence: "a minute", "15 minutes".
+func waitText(d time.Duration) string {
+	minutes := int((d + time.Minute - time.Second) / time.Minute)
+	if minutes <= 1 {
+		return "a minute"
+	}
+	return strconv.Itoa(minutes) + " minutes"
+}
+
+// refusedAuditKey is the shared authLimits key that bounds refusal audit
+// lines when the limiter is too full to track them per client.
+const refusedAuditKey = "refused-audit"
+
+// refuseSignIn answers a sign-in page post refused by a limit with 429 and
+// Retry-After, drawing the page that was posted to (sign-in, sign-in help or
+// set a new password) with the reason as its error. It audits the refusal as
+// one "login_refused" line per client address and reason per minute (email
+// is the address typed, when known; userID the account it names, if any).
+func (a *App) refuseSignIn(w http.ResponseWriter, r *http.Request, why signInRefusal, retry time.Duration, email string, userID *int64) {
+	if retry <= 0 {
+		retry = time.Minute
+	}
+	message := why.message
+	if strings.Contains(message, "%s") {
+		message = strings.Replace(message, "%s", waitText(retry), 1)
+	}
+	a.auditSignInRefusal(r, why, email, userID)
+	w.Header().Set("Retry-After", strconv.Itoa(int((retry+time.Second-1)/time.Second)))
+	if a.tpl == nil || a.auth == nil { // a bare App in a unit test
+		http.Error(w, message, http.StatusTooManyRequests)
+		return
+	}
+	switch r.URL.Path {
+	case "/login/help":
+		data := a.resetPageData(r)
+		data.Error = message
+		a.renderStatus(w, r, http.StatusTooManyRequests, "login_help", data)
+	case "/login":
+		a.renderStatus(w, r, http.StatusTooManyRequests, "login", PageData{Title: "Login", LoginNext: auth.SafeReturnPath(r.FormValue("next")), Error: message})
+	default:
+		a.renderStatus(w, r, http.StatusTooManyRequests, "password_reset", PageData{Title: "Set a new password", Error: message})
+	}
+}
+
+// auditSignInRefusal writes the audit line for a refused sign-in page post,
+// at most once per client address and reason per minute (and, when the
+// limiter is too full to track that, at most ten a minute in all), so a flood
+// cannot flood the log. The actor is the unknown person at that address.
+func (a *App) auditSignInRefusal(r *http.Request, why signInRefusal, email string, userID *int64) {
+	if a.st == nil {
+		return
+	}
+	now := time.Now()
+	client := a.clientIP(r)
+	ok, crowded := a.authLimits.take("refused:"+limitBucket(client)+":"+why.audit, 1, now)
+	if crowded {
+		ok = a.authLimits.allow(refusedAuditKey, 10, now)
+	}
+	if !ok {
+		return
+	}
+	in := store.AuditInput{ActorName: unknownSignInActor(email), Action: "login_refused", EntityType: "user", EntityID: userID,
+		Summary: "Sign-in refused: " + why.audit + ". Further refusals from this address for the same reason within a minute are not listed.", IP: client}
+	if r.URL.Path != "/login" {
+		in.Summary = "Sign-in help refused: " + why.audit + ". Further refusals from this address for the same reason within a minute are not listed."
+	}
+	a.recordAudit(r, in)
+}
+
+// unknownSignInActor is the actor named on a failed or refused sign-in: the
+// person at the keyboard is not known, only the email they typed (V-adm-05).
+func unknownSignInActor(email string) string {
+	if email == "" {
+		return "Unknown (sign-in)"
+	}
+	return "Unknown (sign-in as " + email + ")"
 }
 
 // staticAssets are the release assets publicStatic serves from web/static.

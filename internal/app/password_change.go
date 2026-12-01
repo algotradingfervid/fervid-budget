@@ -49,7 +49,10 @@ func (a *App) accountPasswordPost(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	key := pwChangeKey(u.ID)
 	if !a.authLimits.allowFor(key, pwChangeLimit, pwChangeWindow, now) {
-		tooManyAttempts(w)
+		retry := a.authLimits.retryIn(key, now)
+		w.Header().Set("Retry-After", strconv.Itoa(int((retry+time.Second-1)/time.Second)))
+		message := "Too many wrong current passwords. Wait " + waitText(retry) + " and try again."
+		a.renderStatus(w, r, http.StatusTooManyRequests, "account_password", PageData{Title: "Change password", Error: message})
 		return
 	}
 	current := r.FormValue("current_password")
@@ -57,7 +60,7 @@ func (a *App) accountPasswordPost(w http.ResponseWriter, r *http.Request) {
 		if err := a.st.RecordFailedLogin(r.Context(), u.Email); err != nil {
 			a.log.ErrorContext(r.Context(), "failed to record password change attempt", "request_id", requestID(r), "error", err)
 		}
-		a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "password_change_failed", EntityType: "user", EntityID: &u.ID, Summary: "Wrong current password when changing password", IP: r.RemoteAddr})
+		a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "password_change_failed", EntityType: "user", EntityID: &u.ID, Summary: "Wrong current password when changing password", IP: a.clientIP(r)})
 		refuse("Your current password is not correct.")
 		return
 	}

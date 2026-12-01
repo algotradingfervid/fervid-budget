@@ -93,8 +93,13 @@ func TestEmailOffAppQueuesNoMail(t *testing.T) {
 			_ = anon.get("/login/help")
 			known := responseBody(t, anon.postForm("/login/help", url.Values{"email": {"emailoff-req@example.test"}}))
 			unknown := responseBody(t, anon.postForm("/login/help", url.Values{"email": {"nobody@example.test"}}))
-			mustContain(t, "reset notice, real account", known, "If an active account matches")
-			mustContain(t, "reset notice, unknown address", unknown, "If an active account matches")
+			// With email off the notice says no link is sent (V-adm-33).
+			notice := resetNotice
+			if !c.on {
+				notice = resetOffNotice
+			}
+			mustContain(t, "reset notice, real account", known, notice)
+			mustContain(t, "reset notice, unknown address", unknown, notice)
 			if known != unknown {
 				t.Fatal("sign-in help answers a real account differently from an unknown address")
 			}

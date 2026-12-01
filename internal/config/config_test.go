@@ -72,6 +72,14 @@ func TestLoginLimitsDefaultOverrideAndRejectInvalid(t *testing.T) {
 	if got := Load(); got.LoginLimitPerIP != 30 || got.LoginLimitGlobal != 300 {
 		t.Fatalf("login limit defaults = %d/%d, want 30/300", got.LoginLimitPerIP, got.LoginLimitGlobal)
 	}
+	t.Setenv("FERVID_LOGIN_LIMIT_PER_ACCOUNT", "")
+	if got := Load(); got.LoginLimitPerAccount != 10 {
+		t.Fatalf("per-account limit default = %d, want 10", got.LoginLimitPerAccount)
+	}
+	t.Setenv("FERVID_LOGIN_LIMIT_PER_ACCOUNT", "70")
+	if got := Load(); got.LoginLimitPerAccount != 70 {
+		t.Fatalf("per-account limit override = %d, want 70", got.LoginLimitPerAccount)
+	}
 	t.Setenv("FERVID_LOGIN_LIMIT_PER_IP", "5000")
 	t.Setenv("FERVID_LOGIN_LIMIT_GLOBAL", "20000")
 	if got := Load(); got.LoginLimitPerIP != 5000 || got.LoginLimitGlobal != 20000 {

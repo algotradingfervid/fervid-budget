@@ -35,9 +35,12 @@ export default page({
        administrator/operator contact. Use your organisation's usual support channel when the
        displayed address is local-only. An administrator can set a new password from Users.
 
-       A wrong password does not lock your account. The product limits how fast sign-in attempts
-       may arrive from one place; past that limit it answers "Too many attempts. Try again later."
-       Wait a minute and try again.`),
+       A wrong password does not lock your account. The product counts wrong passwords: 30 from
+       one network, or 10 for one account, in 15 minutes stop sign-in on browsers that have never
+       signed in to that account. The sign-in page then says why and how long to wait, for
+       example "Too many wrong passwords for this account. Use a device you have signed in on
+       before, or wait 15 minutes and try again." A laptop or phone you have signed in on before
+       is never stopped by anyone else's wrong passwords.`),
 
     section(`Change your password`),
 
@@ -50,8 +53,8 @@ export default page({
     prose(`A refused change shows the form again, empty, with the reason at the top: "Your current
        password is not correct.", "The new password and its confirmation do not match.", "Choose a
        new password that is different from your current one." or one of the password rules. After
-       five wrong current passwords in 15 minutes the page answers "Too many attempts. Try again
-       later." until the 15 minutes are up. Wrong current passwords are recorded in the audit
+       five wrong current passwords in 15 minutes the page answers "Too many wrong current
+       passwords. Wait 15 minutes and try again." until the 15 minutes are up. Wrong current passwords are recorded in the audit
        trail as **Password change failed**; a change is recorded as **Password changed**.`),
 
     section(`Access depends on roles`),

@@ -151,6 +151,8 @@ var auditActionTable = []auditActionInfo{
 	{"login", "Logged in", "neutral", true, "", "", ""},
 	{"logout", "Logged out", "neutral", true, "", "", ""},
 	{"login_failed", "Login failed", "bad", true, "", "", ""},
+	{"login_refused", "Sign-in refused", "bad", true, "", "", ""}, // a sign-in limit (decision 22)
+	{"login_alarm", "Sign-in alarm", "bad", true, "", "", ""},     // wrong passwords company-wide past the alarm level
 	{"password_changed", "Password changed", "info", false, "", "", ""},
 	{"password_change_failed", "Password change failed", "bad", false, "", "", ""},
 	{"edit", "Updated", "info", false, "", "", ""},

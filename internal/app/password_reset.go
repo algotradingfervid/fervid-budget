@@ -24,9 +24,17 @@ import (
 // sent, so the page never reveals which addresses have accounts.
 const resetNotice = "If an active account matches and email delivery is available, a reset link will arrive shortly. Check spam. If no email arrives, contact the administrator below."
 
+// resetOffNotice replaces resetNotice while emailed reset links are not
+// available, so the page never promises a link that cannot come (V-adm-33).
+const resetOffNotice = "Email password reset is not enabled here, so no link will be sent. Contact your administrator below."
+
 // badResetLink is the one message for a reset token that is malformed,
-// unknown, expired or already used.
-const badResetLink = "This reset link is invalid, expired or already used. Request a new link below."
+// unknown, expired or already used; badResetLinkOff is its wording while
+// emailed reset links are not available.
+const (
+	badResetLink    = "This reset link is invalid, expired or already used. Request a new link below."
+	badResetLinkOff = "This reset link is invalid, expired or already used. Ask your administrator to reset your password."
+)
 
 // resetHash returns the hex SHA-256 of value. Tokens and throttle keys are
 // stored only in this form.
@@ -89,13 +97,19 @@ func (a *App) passwordResetRequest(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	perIP, global := a.loginLimits()
 	known := a.auth.KnownDevice(r, email)
-	if limiterCrowded(r) && (!known || !a.authLimits.allow(crowdedKey, perIP, now)) ||
-		!known && !a.authLimits.allow(resetKey, global, now) {
-		tooManyAttempts(w)
+	if limiterCrowded(r) && (!known || !a.authLimits.allow(crowdedKey, perIP, now)) {
+		a.refuseSignIn(w, r, refusalCrowded, time.Minute, "", nil)
+		return
+	}
+	if !known && !a.authLimits.allow(resetKey, global, now) {
+		a.refuseSignIn(w, r, refusalResetBusy, time.Minute, "", nil)
 		return
 	}
 	data := a.resetPageData(r)
 	data.Notice = resetNotice
+	if !data.ResetEmailAvailable {
+		data.Notice = resetOffNotice
+	}
 	// The throttle keys on the real client address, resolved and bucketed
 	// (an IPv6 /64 as one client) the same way as the login limiter. Behind a
 	// reverse proxy the connection address is the proxy's, which would put
@@ -181,6 +195,9 @@ func (a *App) passwordResetPost(w http.ResponseWriter, r *http.Request) {
 	data.ResetToken = r.FormValue("token")
 	badLink := func() {
 		data.Error, data.ResetToken = badResetLink, ""
+		if !data.ResetEmailAvailable {
+			data.Error = badResetLinkOff
+		}
 		a.renderStatus(w, r, http.StatusBadRequest, "password_reset", data)
 	}
 	if tokenBytes, err := hex.DecodeString(data.ResetToken); err != nil || len(tokenBytes) != 32 {

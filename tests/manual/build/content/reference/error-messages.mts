@@ -303,7 +303,8 @@ export default page({
       [`What the product says`, `What it means`],
       [
         [`"Invalid email or password"`, `One of the two was wrong. It deliberately does not say which, because that would tell anybody at your keyboard whether an address has an account behind it.`],
-        [`"Too many attempts. Try again later."`, `Too many sign-in attempts arrived from your network in one minute. Nothing is locked: wait a minute and try again. A wrong password never locks the account itself. On **Change password** it means five wrong current passwords in 15 minutes: wait for the 15 minutes to pass.`],
+        [`"Too many wrong passwords from your network…" / "…for this account…"`, `Too many wrong passwords arrived from your network (30) or for this account (10) in 15 minutes, so sign-in from a browser that has never signed in to the account waits until the time named. Nothing is locked: a laptop or phone you have signed in on before still works. A wrong password never locks the account itself.`],
+        [`"Too many wrong current passwords. Wait 15 minutes and try again."`, `On **Change password**: five wrong current passwords in 15 minutes. Wait for the time named.`],
         [`"Your current password is not correct."`, `On **Change password**, the current password you typed is not the one you sign in with. Nothing was changed.`],
         [`"The new password and its confirmation do not match."`, `On **Change password**, the two new-password boxes differ. Type the same password in both.`],
         [`"Choose a new password that is different from your current one."`, `On **Change password**, the new password is the one you already have.`],

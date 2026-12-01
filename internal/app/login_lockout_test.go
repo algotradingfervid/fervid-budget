@@ -18,11 +18,11 @@ import (
 )
 
 // loginLockoutHandler serves a fresh store's app with the given sign-in caps.
-func loginLockoutHandler(t *testing.T, perIP, global int) (*appTestServer, http.Handler) {
+func loginLockoutHandler(t *testing.T, perIP, perAccount, global int) (*appTestServer, http.Handler) {
 	t.Helper()
 	s := newAppTestServer(t)
 	cfg := s.cfg
-	cfg.LoginLimitPerIP, cfg.LoginLimitGlobal = perIP, global
+	cfg.LoginLimitPerIP, cfg.LoginLimitPerAccount, cfg.LoginLimitGlobal = perIP, perAccount, global
 	_, srv, err := build(cfg, s.st)
 	if err != nil {
 		t.Fatal(err)
@@ -55,87 +55,124 @@ func loginLockoutDevice(w *httptest.ResponseRecorder) *http.Cookie {
 	return nil
 }
 
-// ACC-02 / R4-2: clients that each stay under their own limit can use up the
-// global failure allowance. A sign-in from a known device for the email being
-// tried still has its password checked; every other attempt is refused, and
-// password-reset requests keep their own allowance.
-func TestLoginGlobalLockoutSparesKnownDevice(t *testing.T) {
-	s, h := loginLockoutHandler(t, 3, 30)
-	admin := s.cfg.AdminEmail
-
-	first := loginLockoutPost(h, "198.51.100.7", admin, testAdminPassword)
-	if first.Code != http.StatusSeeOther {
-		t.Fatalf("first sign-in = %d, want 303", first.Code)
-	}
-	device := loginLockoutDevice(first)
-	if device == nil {
-		t.Fatal("a successful sign-in set no known-device cookie")
-	}
-
-	// Ten clients, each under its own limit of 3, use up the 30 failures.
-	for i := 1; i <= 10; i++ {
-		for j := 0; j < 3; j++ {
-			if code := loginLockoutPost(h, fmt.Sprintf("203.0.113.%d", i), "nobody@example.test", "").Code; code == http.StatusTooManyRequests {
-				t.Fatalf("attacker attempt %d from client %d refused before the allowance was used up", j+1, i)
-			}
+// Decision 22: the company-wide count of wrong passwords is an alarm only.
+// Clients past it refuse nobody (a new device for another account still signs
+// in), and crossing it writes one "Sign-in alarm" audit line per minute.
+func TestLoginGlobalAllowanceIsAlarmOnly(t *testing.T) {
+	s, h := loginLockoutHandler(t, 1000, 1000, 3)
+	for i := 1; i <= 8; i++ {
+		if code := loginLockoutPost(h, fmt.Sprintf("203.0.113.%d", i), fmt.Sprintf("nobody%d@example.test", i), "x").Code; code != http.StatusOK {
+			t.Fatalf("wrong password %d past the alarm level = %d, want 200 (the alarm refuses nobody)", i, code)
 		}
 	}
-
-	// Refused as now: no cookie, a cookie for a different email, a forged one.
-	if code := loginLockoutPost(h, "198.51.100.20", admin, testAdminPassword).Code; code != http.StatusTooManyRequests {
-		t.Fatalf("sign-in without a known-device cookie after the allowance = %d, want 429", code)
+	if code := loginLockoutPost(h, "198.51.100.20", s.cfg.AdminEmail, testAdminPassword).Code; code != http.StatusSeeOther {
+		t.Fatalf("new device after the alarm = %d, want 303", code)
 	}
-	if code := loginLockoutPost(h, "198.51.100.21", "other@example.test", testAdminPassword, device).Code; code != http.StatusTooManyRequests {
-		t.Fatalf("known-device cookie used for another email = %d, want 429", code)
+	var alarms int
+	if err := s.st.DB().QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action='login_alarm'`).Scan(&alarms); err != nil {
+		t.Fatal(err)
 	}
-	forged := &http.Cookie{Name: "fervid_device", Value: device.Value + "x"}
-	if code := loginLockoutPost(h, "198.51.100.22", admin, testAdminPassword, forged).Code; code != http.StatusTooManyRequests {
-		t.Fatalf("forged known-device cookie = %d, want 429", code)
-	}
-
-	// The known device still has its password checked: wrong is refused as
-	// a wrong password, right signs in.
-	wrong := loginLockoutPost(h, "198.51.100.7", admin, "WrongPass1234", device)
-	if wrong.Code != http.StatusOK || !strings.Contains(wrong.Body.String(), "Invalid email or password") {
-		t.Fatalf("known device, wrong password = %d, want 200 with the wrong-password message", wrong.Code)
-	}
-	if code := loginLockoutPost(h, "198.51.100.7", strings.ToUpper(admin), testAdminPassword, device).Code; code != http.StatusSeeOther {
-		t.Fatalf("known device, right password, during lockout = %d, want 303", code)
-	}
-
-	// Password-reset requests have their own allowance.
-	r := httptest.NewRequest("POST", "/login/help", strings.NewReader(url.Values{"email": {admin}}.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.RemoteAddr = "198.51.100.9:40000"
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	if w.Code == http.StatusTooManyRequests {
-		t.Fatal("password-reset request refused because sign-in failures used up the allowance")
+	if alarms != 1 {
+		t.Fatalf("sign-in alarm audit lines = %d, want 1", alarms)
 	}
 }
 
-// R4-2: the global allowance counts failed attempts only, so successful
-// sign-ins never use it up; failures past it are refused.
-func TestLoginGlobalAllowanceCountsFailuresOnly(t *testing.T) {
-	s, h := loginLockoutHandler(t, 1000, 3)
-	for i := 0; i < 5; i++ {
-		if code := loginLockoutPost(h, fmt.Sprintf("198.51.100.%d", 30+i), s.cfg.AdminEmail, testAdminPassword).Code; code != http.StatusSeeOther {
-			t.Fatalf("successful sign-in %d = %d, want 303", i+1, code)
+// Decision 22 (V-adm-01): only wrong passwords count against a client
+// address. An office behind one address signs in 50 times with 10 typos in a
+// minute and nobody is refused; past the per-address limit of wrong passwords
+// a browser that is not a known device is refused, a known one is not.
+func TestLoginPerClientLimitCountsWrongPasswordsOnly(t *testing.T) {
+	s, h := loginLockoutHandler(t, 30, 10, 300)
+	admin := s.cfg.AdminEmail
+	office := "203.0.113.10"
+	var device *http.Cookie
+	for i := 0; i < 50; i++ {
+		w := loginLockoutPost(h, office, admin, testAdminPassword)
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("office sign-in %d = %d, want 303", i+1, w.Code)
+		}
+		device = loginLockoutDevice(w)
+		if i < 10 {
+			if code := loginLockoutPost(h, office, fmt.Sprintf("typo%d@example.test", i), "x").Code; code != http.StatusOK {
+				t.Fatalf("office typo %d = %d, want 200", i+1, code)
+			}
 		}
 	}
+	// 20 more wrong passwords use up the address's 30.
+	for i := 10; i < 30; i++ {
+		if code := loginLockoutPost(h, office, fmt.Sprintf("typo%d@example.test", i), "x").Code; code != http.StatusOK {
+			t.Fatalf("wrong password %d within the address limit = %d, want 200", i+1, code)
+		}
+	}
+	refused := loginLockoutPost(h, office, admin, testAdminPassword)
+	if refused.Code != http.StatusTooManyRequests || !strings.Contains(refused.Body.String(), "Too many wrong passwords from your network. Wait 15 minutes and try again") {
+		t.Fatalf("new device past the address limit = %d %.300s, want 429 with the network sentence", refused.Code, refused.Body.String())
+	}
+	if code := loginLockoutPost(h, office, admin, testAdminPassword, device).Code; code != http.StatusSeeOther {
+		t.Fatalf("known device past the address limit = %d, want 303", code)
+	}
+	if code := loginLockoutPost(h, "203.0.113.11", admin, testAdminPassword).Code; code != http.StatusSeeOther {
+		t.Fatalf("another address = %d, want 303", code)
+	}
+}
+
+// Decision 22 (V-adm-01, V-adm-03): ten wrong passwords for one account from
+// ten addresses stop the eleventh new device for that account, but never a
+// device that has signed in to it before, and never another account.
+func TestLoginPerAccountLimitStopsNewDevicesOnly(t *testing.T) {
+	s, h := loginLockoutHandler(t, 30, 10, 300)
+	admin := s.cfg.AdminEmail
+	laptop := loginLockoutDevice(loginLockoutPost(h, "198.51.100.7", admin, testAdminPassword))
+	if laptop == nil {
+		t.Fatal("no known-device cookie")
+	}
+	for i := 1; i <= 10; i++ {
+		if code := loginLockoutPost(h, fmt.Sprintf("203.0.113.%d", i), admin, "WrongPass1234").Code; code != http.StatusOK {
+			t.Fatalf("wrong guess %d = %d, want 200", i, code)
+		}
+	}
+	phone := loginLockoutPost(h, "203.0.113.99", admin, testAdminPassword)
+	if phone.Code != http.StatusTooManyRequests || !strings.Contains(phone.Body.String(), "Too many wrong passwords for this account") {
+		t.Fatalf("new device after 10 wrong guesses = %d %.300s, want 429 with the account sentence", phone.Code, phone.Body.String())
+	}
+	// An email with no account behaves the same, so the refusal does not
+	// reveal which addresses have accounts.
+	for i := 1; i <= 10; i++ {
+		loginLockoutPost(h, fmt.Sprintf("203.0.114.%d", i), "ghost@example.test", "WrongPass1234")
+	}
+	if code := loginLockoutPost(h, "203.0.114.99", "ghost@example.test", "WrongPass1234").Code; code != http.StatusTooManyRequests {
+		t.Fatalf("eleventh guess at an address with no account = %d, want 429", code)
+	}
+	if code := loginLockoutPost(h, "203.0.113.50", admin, "WrongPass1234", laptop).Code; code != http.StatusOK {
+		t.Fatalf("known device, wrong password, during the account stop = %d, want 200 (password checked)", code)
+	}
+	if code := loginLockoutPost(h, "203.0.113.50", admin, testAdminPassword, laptop).Code; code != http.StatusSeeOther {
+		t.Fatalf("known device, right password, during the account stop = %d, want 303", code)
+	}
+}
+
+// Decision 22: a known device is capped only by its own wrong passwords, so
+// a stolen cookie buys few guesses; the refusal names the device.
+func TestLoginKnownDeviceOwnCap(t *testing.T) {
+	s, h := loginLockoutHandler(t, 1000, 3, 1000)
+	admin := s.cfg.AdminEmail
+	device := loginLockoutDevice(loginLockoutPost(h, "198.51.100.7", admin, testAdminPassword))
 	for i := 0; i < 3; i++ {
-		if code := loginLockoutPost(h, "198.51.100.50", "nobody@example.test", "x").Code; code != http.StatusOK {
-			t.Fatalf("failure %d within the allowance = %d, want 200", i+1, code)
+		if code := loginLockoutPost(h, fmt.Sprintf("203.0.113.%d", i+1), admin, "WrongPass1234", device).Code; code != http.StatusOK {
+			t.Fatalf("known-device wrong password %d = %d, want 200", i+1, code)
 		}
 	}
-	if code := loginLockoutPost(h, "198.51.100.51", s.cfg.AdminEmail, testAdminPassword).Code; code != http.StatusTooManyRequests {
-		t.Fatalf("sign-in after the failure allowance = %d, want 429", code)
+	w := loginLockoutPost(h, "203.0.113.9", admin, testAdminPassword, device)
+	if w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), "Too many wrong passwords on this device") {
+		t.Fatalf("known device past its own cap = %d %.300s, want 429 with the device sentence", w.Code, w.Body.String())
 	}
 }
 
 // R4-2: one IPv6 host owns a whole /64, so the per-client limit buckets IPv6
 // addresses by /64. Another /64, and IPv4, keep their own allowance.
 func TestLoginPerClientLimitBucketsIPv6By64(t *testing.T) {
+	// The flood cap on posts is loginFloodFactor times the per-client limit:
+	// 2 here, so 20 posts a minute per /64.
 	a := &App{cfg: config.Config{LoginLimitPerIP: 2, LoginLimitGlobal: 1000}}
 	h := a.securityBoundary(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
 	post := func(addr string) int {
@@ -145,7 +182,8 @@ func TestLoginPerClientLimitBucketsIPv6By64(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w.Code
 	}
-	for _, addr := range []string{"[2001:db8::1]:1", "[2001:db8::ffff:2]:1"} {
+	for i := 0; i < 2*loginFloodFactor; i++ {
+		addr := []string{"[2001:db8::1]:1", "[2001:db8::ffff:2]:1"}[i%2]
 		if code := post(addr); code != 204 {
 			t.Fatalf("%s within the /64's limit = %d, want 204", addr, code)
 		}
@@ -231,7 +269,7 @@ func TestLoginFullLimiterSparesKnownDevice(t *testing.T) {
 		defer a.authLimits.mu.Unlock()
 		n := 0
 		for k := range a.authLimits.windows {
-			if strings.HasPrefix(k, "ip:") {
+			if isClientKey(k) {
 				n++
 			}
 		}

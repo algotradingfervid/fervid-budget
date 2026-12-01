@@ -35,6 +35,7 @@ export FERVID_ADMIN_NAME="Priya Sharma"
 export FERVID_ADMIN_PASSWORD="Sunrise@Start2026"
 export FERVID_LOGIN_LIMIT_PER_IP=100000
 export FERVID_LOGIN_LIMIT_GLOBAL=100000
+export FERVID_LOGIN_LIMIT_PER_ACCOUNT=100000
 export FERVID_REQUEST_LIMIT_PER_USER=100000
 # What the installer would allow for Sunrise's mail server (video 7); the app
 # refuses any SMTP host the operator has not listed.

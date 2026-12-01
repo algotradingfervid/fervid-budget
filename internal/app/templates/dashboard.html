@@ -28,7 +28,7 @@
     <span class="metric-value">{{index .Counts "in-progress"}}</span>
   </a>
   {{end}}
-  {{if .Perms.Can "approval" "approve"}}
+  {{if mayUse .Perms "approval" "approve"}}
   <a class="metric{{if index .Counts "approvals"}} warn{{end}}" href="/approvals">
     <span class="metric-label">Awaiting my approval</span>
     <span class="metric-value">{{index .Counts "approvals"}}</span>
@@ -38,7 +38,7 @@
     <span class="metric-value">{{index .Counts "decisions"}}</span>
   </a>
   {{end}}
-  {{if .Perms.Can "approval" "accept_partial"}}
+  {{if mayUse .Perms "approval" "accept_partial"}}
   <a class="metric{{if index .Counts "partials"}} warn{{end}}" href="/approvals?bucket=partial-review">
     <span class="metric-label">Partial payments to review</span>
     <span class="metric-value">{{index .Counts "partials"}}</span>

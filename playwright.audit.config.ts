@@ -67,9 +67,11 @@ export default defineConfig({
       'FERVID_ADMIN_PASSWORD=TestAdmin12345',
       'FERVID_SECURE_COOKIES=false',
       // Every test signs in from 127.0.0.1, far more often than the production
-      // login limits (30 a minute per address, 300 overall) allow.
+      // sign-in limits (30 wrong passwords per address and 10 per account in 15
+      // minutes) allow.
       'FERVID_LOGIN_LIMIT_PER_IP=100000',
       'FERVID_LOGIN_LIMIT_GLOBAL=100000',
+      'FERVID_LOGIN_LIMIT_PER_ACCOUNT=100000',
       // Suites raise far more requests as one person than the production
       // throttle (30 in ten minutes) allows.
       'FERVID_REQUEST_LIMIT_PER_USER=100000',

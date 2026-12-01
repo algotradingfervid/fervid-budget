@@ -161,7 +161,8 @@ func TestHistoryPermissionGatesAndOfflineReset(t *testing.T) {
 	// Public offline recovery does not mint reset credentials or enumerate accounts.
 	known := responseBody(t, s.postForm("/login/help", url.Values{"email": {s.cfg.AdminEmail}}))
 	unknown := responseBody(t, s.postForm("/login/help", url.Values{"email": {"nobody@example.invalid"}}))
-	if known != unknown || !strings.Contains(known, resetNotice) || !strings.Contains(known, "without email") {
+	// With email off the page never promises a link (V-adm-33).
+	if known != unknown || !strings.Contains(known, resetOffNotice) || strings.Contains(known, resetNotice) || !strings.Contains(known, "without email") {
 		t.Fatal("offline reset confirmation diverges or loses fallback")
 	}
 	var n int
