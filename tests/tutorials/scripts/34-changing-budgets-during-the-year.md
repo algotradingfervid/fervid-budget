@@ -1,7 +1,7 @@
 # Video 34 — Changing budgets during the year
 
 Series: *Using DOSA day to day* (shown as Video 14 of 16) · Spec: `tests/tutorials/34-changing-budgets-during-the-year.spec.ts`
-Output: `output/tutorials/videos/34-changing-budgets-during-the-year.*` · Port 4244 · Target length: 5–6 minutes (the first take, 6:04, was cut down: four short lines dropped, unlock reason shortened)
+Output: `output/tutorials/videos/34-changing-budgets-during-the-year.*` · Port 4244 (round 2: 21110) · Target length: 5–6 minutes (the first take, 6:04, was cut down: four short lines dropped, unlock reason shortened)
 Audience: finance and admin staff. On camera: Priya Sharma (Admin). Setup video 05 covers making the first
 budgets; this one only changes them.
 
@@ -19,7 +19,7 @@ with the planner (so next month's heads have budget lines: *Edit lines*); then o
 
 **Ending state** (nothing later depends on it): this month Subcontractor bills ₹18,00,000; new head
 *Pune Metro Package 4 / Site safety equipment* (due day 12) budgeted ₹80,000 this month and next month;
-*Nashik Highway Widening / Survey and testing* retired, next month's budget released; the month after next
+*Nashik Highway Widening / Survey and testing* retired, this month's (nothing paid) and next month's budgets released; the month after next
 made by copying next month (₹76,10,000); last month's Equipment hire ₹7,50,000, month locked again with
 *Correction made. Month closed again.*
 
@@ -27,8 +27,23 @@ Facts checked in the running app (port 4244) and the code:
 - Budgets (`budgets.html`): Month + **Open**, **Create budget**, **Edit budget lines**, **View grid**; each box
   labelled *Budget for <project> / <head>*; **Save Budgets**. A save writes one audit row per changed head:
   *Pune Metro Package 4 / Subcontractor bills 2026-12: ₹15,00,000.00 → ₹18,00,000.00* (`store.SetBudgets`).
-- A head with budget lines (a month made by copying with the planner) shows *Edit lines* and its box is
-  disabled; a new head has a plain box.
+- Round 2 (2026-12-02, port 21110): next month's boxes are all plain and editable after the off-camera copy
+  (no *Edit lines* shown); a head shows *Edit lines* and a disabled box only when it has detailed lines.
+- Deactivate page wording changed: *This head has a budget in 1 future month, ₹2,00,000.00 in all: <next>
+  ₹2,00,000.00.* / *It stays in that month's total until you release it: set it to ₹0 on the Budgets screen.* /
+  tick *I understand this budget stays until I release it*.
+- Retiring a head with a request in flight (checked off camera on Machinery hire): the page lists it (*1 unfinished
+  request is still filed under this head.* … *cannot be paid while the head is inactive. Reactivate the head to pay
+  it.*); the approver sees *This request charges something that was retired … It can still be approved, but Accounts
+  cannot take it for processing or pay it until an administrator reactivates it.* and can approve; the Accounts
+  queue shows *Retired head* and no Take for processing (*Its head was retired; an administrator must reactivate it
+  first*).
+- A retired head's budget THIS month can now be released too when nothing was paid against it: *Release this
+  budget (set to ₹0)* / *Retired, with nothing paid against it this month: its budget can only be released.*
+  (`IsReleaseMonth`, `SetBudgets`). Once released: *Retired: kept for history, not editable.*
+- Locking the running month adds *<month> has not ended. N approved requests are still waiting for payment…*
+  on the grid; this video locks last month, so it does not appear. Admin Home has a *Budget events* tile listing
+  the latest locks and unlocks (seen at sign-in, not narrated).
 - Heads (Masters → Heads): Project, Head name, Due day, Order, Active, **Add Head**; rows have an Active tick
   and **Save**.
 - Unticking Active on a head with budgets in unlocked months after this month shows *Deactivate Survey and
@@ -61,8 +76,8 @@ Plan months ahead, and correct a locked month
 ## Step 1 — Changing this month's budget
 > Priya Sharma, the finance lead, signs in.
 *Sign in.*
-> Plans change. This month, the Pune Metro viaduct needs more subcontract work, so its budget must go up.
-> Select Budgets, under Budget in the menu.
+> This month, the Pune Metro viaduct needs more subcontract work, so its budget must go up.
+> Select Budgets, in the menu.
 *Click Budgets; ring Subcontractor bills.*
 > It opens on this month. Subcontractor bills has fifteen lakh rupees.
 > Type the new amount, eighteen lakh, and select Save Budgets.
@@ -73,7 +88,6 @@ Plan months ahead, and correct a locked month
 *Click Heads.*
 > Choose the project, type the head's name and its usual payment day, then select Add Head.
 *Select project, type name, due day 12, Add Head; ring the new row.*
-> A new project is added the same way, on Projects.
 > A new head has no budget yet. Open Budgets, and give it eighty thousand rupees for this month.
 *Budgets, type 80000 in Site safety equipment, Save Budgets; ring the row.*
 
@@ -83,15 +97,18 @@ Plan months ahead, and correct a locked month
 *Heads; untick Survey and testing's Active, Save; ring the banner.*
 > DOSA stops and asks first. Nothing has been saved yet.
 > This head still has a budget next month, two lakh rupees. It stays in that month's total until you release it.
+> Requests still waiting under a head are listed here too. They can be approved, but not paid until the head is active again.
 *Ring the tick box.*
 > Tick the box, and select Deactivate anyway.
 *Tick, Deactivate anyway.*
 
 ## Step 4 — Next month, and the months ahead
-> Now open next month on Budgets.
-*Budgets, Month = next month, Open; ring Survey and testing.*
-> The survey head shows Retired. Tick Release this budget, to set it to zero.
-*Tick the release box.*
+> Now open Budgets. The survey head shows Retired.
+*Budgets (this month); ring Survey and testing.*
+> Nothing was paid against it this month, so its budget can be released. Tick Release this budget, and save.
+*Tick the release box, Save Budgets; ring the row (kept for history).*
+> Then open next month, and release its budget the same way.
+*Month = next month, Open, tick the release box; ring Site safety equipment.*
 > Next month was copied before the safety head existed, so type its eighty thousand here too. Then save.
 *Type 80000 in Site safety equipment, Save Budgets.*
 > To plan the month after next, select Create budget, and copy next month.
@@ -115,20 +132,19 @@ Plan months ahead, and correct a locked month
 > Now, on Budgets, set last month's Equipment hire to seven lakh fifty thousand, and save.
 *Budgets, Month = last month, Open, type 750000, Save Budgets.*
 > Then lock the month again, with a reason.
-*View grid; type the lock reason; Lock Month; ring the lock line.*
-> Locked again, showing who locked it, and why.
+*View grid; type the lock reason; Lock Month; ring the lock line (who locked it, and why).*
 
 ## Step 6 — Where the changes show
 (Under the card: the variance grid, this month.)
-> The variance grid shows this month with the new figures: eighteen lakh for Subcontractor bills, and the new safety head.
+> The variance grid shows this month's new figures: eighteen lakh for Subcontractor bills, and the new safety head.
 *Ring the two rows.*
-> Audit log, under Admin, lists every change: who made it, when, and the old and new amounts.
 *Click Audit log; ring the newest rows.*
-> The unlock and the lock are there too, each with its reason.
+> Audit log, under Admin, lists every change: who made it, when, and the old and new amounts.
+> The unlock and the lock are there too, with their reasons.
 
 ## Closing card
 Recap: Changed a budget line in this month · Added a head and budgeted it · Retired a head and released its
-next-month budget · Planned the month after next by copying · Unlocked, corrected and relocked last month ·
+unspent budgets · Planned the month after next by copying · Unlocked, corrected and relocked last month ·
 Found every change in the audit log
 > You changed a budget line, added a head, retired another, planned ahead, and corrected a locked month.
 > Next, what to do when you forget your password. See you there.
