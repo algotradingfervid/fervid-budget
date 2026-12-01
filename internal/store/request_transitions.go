@@ -55,11 +55,15 @@ var requestStatuses = map[string]bool{
 
 // legalTransitions says which status changes canTransition allows. Final
 // states (rejected, withdrawn, cancelled, completed, completed_partial) have
-// no entry. 'processing' has no entry either, but it is not final: Accounts'
-// reservation and settlement code moves requests in and out of it with its own
-// guarded UPDATEs rather than through this table.
+// no entry. 'processing' has only the requester's ask to cancel (decision
+// 12): Accounts' reservation and settlement code moves requests in and out of
+// it with its own guarded UPDATEs rather than through this table.
 var legalTransitions = map[string]map[string]bool{
-	"returned": {"pending": true},
+	// A returned request goes back to its approver when resubmitted. The
+	// requester may withdraw it instead, and its approver or an administrator
+	// may reject it with a reason (decision 10), so a returned request nobody
+	// needs any more can be closed.
+	"returned": {"pending": true, "withdrawn": true, "rejected": true},
 	// pending -> accounts_review is a manager's approval while Accounts review
 	// is switched on (CR-03/05); pending -> approved is the same approval
 	// while it is off.
@@ -76,7 +80,12 @@ var legalTransitions = map[string]map[string]bool{
 	// cancellation_requested -> approved (or -> accounts_review, whichever it
 	// left) is used only when the approver declines the cancellation
 	// (DecideCancellation), never by ApproveRequest.
-	"cancellation_requested": {"cancelled": true, "approved": true, "accounts_review": true},
+	//
+	// A request Accounts has started paying (processing) may be asked to be
+	// cancelled too (decision 12): the holder is told at once, and a decline
+	// returns it to them, still reserved.
+	"processing":             {"cancellation_requested": true},
+	"cancellation_requested": {"cancelled": true, "approved": true, "accounts_review": true, "processing": true},
 	// A shortfall the approver accepts closes as completed_partial, so the
 	// record keeps "paid in full" and "balance written off" apart.
 	"partial_review": {"completed_partial": true},
@@ -403,6 +412,57 @@ func (s *Store) RejectRequest(ctx context.Context, actor User, id int64, reason 
 	return s.decideRequest(ctx, actor, id, "rejected", "reject", reason, "a reason is required to reject a request", revisions...)
 }
 
+// RejectReturnedRequest closes a returned request as rejected, with a reason
+// (decision 10): its approver may, and so may an administrator rescuing a
+// request whose requester will not correct it, for instance one who has left
+// (asAdministrator, decided by the caller as for ReassignRequest). The
+// requester withdraws instead, so is never the one rejecting. The request is
+// re-read inside the transaction, so a resubmit that got there first wins
+// and this is refused.
+func (s *Store) RejectReturnedRequest(ctx context.Context, actor User, id int64, reason, revision string, asAdministrator bool) error {
+	reason = strings.TrimSpace(reason)
+	if IsBlank(reason) {
+		return fmt.Errorf("%w: a reason is required to reject a request", ErrValidation)
+	}
+	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
+		return err
+	}
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	before, err := requestInTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if before.RequesterID == actor.ID || (!asAdministrator && before.ManagerID != actor.ID) {
+		return ErrForbidden
+	}
+	if before.Status != "returned" || !canTransition(before.Status, "rejected") {
+		return fmt.Errorf("%w: %s cannot be rejected", ErrValidation, statusPhrase(before.Status))
+	}
+	if err := checkDecisionRevision(ctx, tx, before, []string{revision}); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='rejected', decision_reason=?, updated_at=CURRENT_TIMESTAMP
+ WHERE id=? AND status='returned'`, reason, id)
+	if err != nil {
+		return err
+	}
+	if err := affectedOne(res); err != nil {
+		return err
+	}
+	after := before
+	after.Status, after.DecisionReason = "rejected", reason
+	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
+		Action: "reject", EntityType: "payment_request", EntityID: &id,
+		Summary: actor.Name + " rejected returned request " + before.Number + ": " + reason, Before: before, After: after}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // reassignableStatuses are the states in which a request is waiting on its
 // approver, and so can be handed to another. They match the states the
 // deactivate-user warning lists (approverOpenStatuses), so every request that
@@ -456,6 +516,11 @@ func (s *Store) ReassignRequest(ctx context.Context, actor User, id, newManagerI
 	}
 	if !asAdministrator && before.ManagerID != actor.ID {
 		return fmt.Errorf("%w: this request is with %s now, so it is not yours to reassign", ErrForbidden, before.ManagerName)
+	}
+	// Handing it to the approver it is already with would write a history
+	// line, send a notice and restart the reminders for nothing (V-req-26).
+	if newManagerID == before.ManagerID {
+		return fmt.Errorf("%w: this request is already with %s; choose a different approver", ErrValidation, before.ManagerName)
 	}
 	if newManagerID == before.RequesterID {
 		return fmt.Errorf("%w: a request cannot be reassigned to its own requester", ErrValidation)
@@ -655,6 +720,14 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id, managerID in
 	if strings.TrimSpace(duplicateReason) != "" {
 		srcIn.DuplicateReason = duplicateReason
 	}
+	// With urgent requests switched off since, the copy is raised as a
+	// normal request rather than refused for a flag the requester cannot
+	// untick here (V-req-19); the confirmation page says so.
+	if mode, err := urgencyMode(ctx, tx); err != nil {
+		return 0, false, err
+	} else if mode == "disabled" {
+		srcIn.Urgent, srcIn.UrgencyReason = false, ""
+	}
 	// The requester cannot correct the copy before it is raised, so a
 	// required-by date that has passed since is not held against it (R2-8);
 	// editing the copy later applies the full rule.
@@ -697,10 +770,10 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id, managerID in
   statutory_category,statutory_period,challan_ref,penalty_amount,duplicate_override_reason,reraised_from_id,invoice_key)
  SELECT ?, 'pending', treatment, type, recoverable_category, recoverable_category_id, project_id, head_id,
   vendor_id, vendor_payee, short_title, amount, purpose, needed_by, invoice_no, invoice_date, expense_date,
-  advance_reason, counterparty, expected_return_date, repayment_notes, urgent, urgency_reason,
+  advance_reason, counterparty, expected_return_date, repayment_notes, ?, ?,
   attachment_exception_reason, requester_id, ?, CURRENT_TIMESTAMP,
   statutory_category, statutory_period, challan_ref, penalty_amount, ?, id, invoice_key
- FROM payment_requests WHERE id=? AND status='rejected' AND requester_id=?`, number, in.ManagerID, strings.TrimSpace(in.DuplicateReason), id, actor.ID)
+ FROM payment_requests WHERE id=? AND status='rejected' AND requester_id=?`, number, boolInt(in.Urgent), in.UrgencyReason, in.ManagerID, strings.TrimSpace(in.DuplicateReason), id, actor.ID)
 	// The unique index on reraised_from_id is only a backstop: _txlock=immediate
 	// serialises writers, so the lookup above always sees an earlier copy; if it
 	// ever fired, classify would report it as ErrDuplicate.
@@ -755,10 +828,21 @@ func requestInputOf(r Request) RequestInput {
 	}
 }
 
+// CancellationAskable reports whether a request is in a state its requester
+// may ask to have cancelled: approved and waiting (AwaitingPayment), or with
+// Accounts, who have started paying it (decision 12). Whether money has been
+// paid is checked separately (refuseIfPaid).
+func CancellationAskable(r Request) bool {
+	return r.AwaitingPayment() || r.Status == "processing"
+}
+
 // RequestCancellation lets the requester ask for an approved request to be
-// cancelled, with a reason. Payment freezes at once, because Accounts only
-// reserve requests that are 'approved'. The approver then accepts or declines
-// (DecideCancellation). A request with money already paid cannot be cancelled.
+// cancelled, with a reason. Payment freezes at once: Accounts only reserve
+// requests that are 'approved', and only pay one that is 'processing'. A
+// request Accounts has already reserved keeps its holder (processing_by), who
+// is told at once and gets it back if the approver declines. The approver
+// then accepts or declines (DecideCancellation). A request with money already
+// paid cannot be cancelled.
 func (s *Store) RequestCancellation(ctx context.Context, actor User, id int64, reason string) error {
 	reason = strings.TrimSpace(reason)
 	if IsBlank(reason) {
@@ -779,7 +863,7 @@ func (s *Store) RequestCancellation(ctx context.Context, actor User, id int64, r
 	if before.RequesterID != actor.ID {
 		return ErrForbidden
 	}
-	if !canTransition(before.Status, "cancellation_requested") {
+	if !CancellationAskable(before) || !canTransition(before.Status, "cancellation_requested") {
 		return fmt.Errorf("%w: %s cannot be sent for cancellation", ErrValidation, statusPhrase(before.Status))
 	}
 	if err := refuseIfPaid(before); err != nil {
@@ -794,7 +878,7 @@ func (s *Store) RequestCancellation(ctx context.Context, actor User, id int64, r
 	// pre_cancel_status remembers whether it was approved or in Accounts
 	// review (CR-03/05), so a declined cancellation returns it there.
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='cancellation_requested', pre_cancel_status=status, cancel_reason=?, on_hold=0, updated_at=CURRENT_TIMESTAMP
- WHERE id=? AND status IN ('approved','accounts_review') AND status=? AND requester_id=?`, reason, id, before.Status, actor.ID)
+ WHERE id=? AND status IN ('approved','accounts_review','processing') AND status=? AND requester_id=?`, reason, id, before.Status, actor.ID)
 	if err != nil {
 		return err
 	}
@@ -857,14 +941,14 @@ func (s *Store) DecideCancellation(ctx context.Context, actor User, id int64, ac
 		return fmt.Errorf("%w: there is no cancellation to decide on %s", ErrValidation, statusPhrase(before.Status))
 	}
 	// A declined cancellation returns the request to where it was asked from:
-	// approved, or Accounts review (CR-03/05), with its hold, if it had one
-	// (ruling R3-10).
+	// approved, Accounts review (CR-03/05), or the accountant holding it
+	// (decision 12), with its hold, if it had one (ruling R3-10).
 	if !accept {
 		var prev string
 		if err := tx.QueryRowContext(ctx, `SELECT pre_cancel_status FROM payment_requests WHERE id=?`, id).Scan(&prev); err != nil {
 			return err
 		}
-		if prev == "accounts_review" {
+		if prev == "accounts_review" || prev == "processing" {
 			to = prev
 		}
 	}

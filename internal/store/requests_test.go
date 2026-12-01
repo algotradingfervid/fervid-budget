@@ -226,6 +226,8 @@ func TestValidateRequestInputPerType(t *testing.T) {
 func TestCanTransition(t *testing.T) {
 	legal := map[[2]string]bool{
 		{"returned", "pending"}: true,
+		// Decision 10: a returned request may be withdrawn or rejected.
+		{"returned", "withdrawn"}: true, {"returned", "rejected"}: true,
 		{"pending", "approved"}: true, {"pending", "returned"}: true,
 		{"pending", "rejected"}: true, {"pending", "withdrawn"}: true,
 		{"approved", "cancellation_requested"}: true, {"approved", "cancelled"}: true,
@@ -234,9 +236,11 @@ func TestCanTransition(t *testing.T) {
 		{"pending", "accounts_review"}: true,
 		{"accounts_review", "pending"}: true, {"accounts_review", "cancellation_requested"}: true,
 		{"accounts_review", "cancelled"}: true, {"cancellation_requested", "accounts_review"}: true,
+		// Decision 12: the requester may ask to cancel one Accounts is paying.
+		{"processing", "cancellation_requested"}: true, {"cancellation_requested", "processing"}: true,
 	}
 	all := []string{"draft", "pending", "returned", "rejected", "withdrawn", "approved",
-		"cancellation_requested", "cancelled", "accounts_review"}
+		"cancellation_requested", "cancelled", "accounts_review", "processing"}
 	for _, from := range all {
 		for _, to := range all {
 			want := legal[[2]string{from, to}]

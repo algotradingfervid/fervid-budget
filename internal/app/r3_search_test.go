@@ -16,8 +16,8 @@ import (
 // off) and refuses the approval.
 func TestSearchDeductionParseMatchesServer(t *testing.T) {
 	const gross = 10_000_000 // ₹1,00,000.00
-	refused := []string{"0x10", "Infinity", "1.005", "2,0,0,0", "1 000", "−5", "0", "abc", "\ufeff5", "5\ufeff", "₹\ufeff5", "₹₹5", "1000000000.01", "1e10"}
-	accepted := map[string]int64{"2,000": 200_000, "₹2,000.50": 200_050, "1e3": 100_000, "12,345": 1_234_500, "-5": -500, "\u00855": 500, "5\u0085": 500, "\u00a02,000\u00a0": 200_000, "-\u00855": -500, "1000000000": 100_000_000_000}
+	refused := []string{"0x10", "Infinity", "1.005", "2,0,0,0", "1 000", "−5", "0", "abc", "\ufeff5", "5\ufeff", "₹\ufeff5", "₹₹5", "1000000000.01", "1e10", "1e3", "+5"}
+	accepted := map[string]int64{"2,000": 200_000, "₹2,000.50": 200_050, "12,345": 1_234_500, "-5": -500, "\u00855": 500, "5\u0085": 500, "\u00a02,000\u00a0": 200_000, "-\u00855": -500, "1000000000": 100_000_000_000}
 	for _, typed := range refused {
 		lines := []ReviewDeductionLine{{Kind: "tds", Section: "194C", Amount: typed}}
 		if _, net := deductionSummary(gross, lines); net != gross {

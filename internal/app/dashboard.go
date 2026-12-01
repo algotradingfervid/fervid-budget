@@ -186,6 +186,22 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 				Count: set.Counts.ReservedByMe, Requests: mine.Unavailable,
 				FootText: "Open your assigned work →", FootHref: "/accounts-queue?tab=mine"})
 		}
+		// With Accounts review off, urgent requests to pay on a verbal
+		// approval are Accounts' work too: the verbal tab's own count and
+		// rows, as the nav badge counts them (V-req-11).
+		if a.mayPayVerbal(r) && set.Counts.Verbal > 0 {
+			counts["verbal"] = set.Counts.Verbal
+			verbal, err := a.st.LinkablePaymentRequests(r.Context(), store.LinkableOptions{
+				Scope: scope, ViewerID: u.ID, Status: "verbal", Limit: dashboardRows, NoCounts: true,
+			})
+			if err != nil {
+				a.respondStoreError(w, r, err)
+				return
+			}
+			areas = append(areas, WorkArea{Key: "verbal", Icon: "☎", Title: "Urgent · verbal approval",
+				Count: set.Counts.Verbal, Requests: append(verbal.Available, verbal.Unavailable...),
+				FootText: "Open the Urgent · verbal approval tab →", FootHref: "/accounts-queue?tab=verbal"})
+		}
 		if set.Counts.Approved > 0 {
 			areas = append(areas, WorkArea{Key: "accounts", Icon: "₹", Title: "Approved and unclaimed",
 				Count: set.Counts.Approved, Requests: set.Available,

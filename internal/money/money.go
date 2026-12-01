@@ -16,69 +16,74 @@ import (
 // MaxAmount bounds an individual financial entry to 100 crore rupees.
 const MaxAmount int64 = 100_000_000_000
 
-// groupedAmount matches an amount written with digit-group commas, in either
-// the Indian style (12,34,567) or the international one (1,234,567), with an
-// optional leading "+" and up to two decimal places.
-var groupedAmount = regexp.MustCompile(`^[+]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]{1,2})?$`)
+// ParsePaise's refusals. Their texts are what a form shows after its own
+// question ("Enter the amount you are requesting: invalid amount"); a screen
+// that words them differently (the Budgets box) tells them apart with
+// errors.Is.
+var (
+	ErrAmountRequired  = errors.New("amount is required")
+	ErrAmountNegative  = errors.New("amount must be positive")
+	ErrAmountZero      = errors.New("amount must be positive")
+	ErrAmountGrouping  = errors.New("invalid digit grouping")
+	ErrAmountInvalid   = errors.New("invalid amount")
+	ErrAmountPrecision = errors.New("amount must have at most two decimal places")
+	ErrAmountTooLarge  = errors.New("amount is too large (maximum 100 crore rupees)")
+)
+
+// groupedWhole matches the rupees of an amount written with digit-group
+// commas, in either the Indian style (12,34,567) or the international one
+// (1,234,567). The paise after the decimal point are checked separately, so
+// "25,00,000.555" is refused for its three decimals, not for its grouping.
+var groupedWhole = regexp.MustCompile(`^(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3})$`)
 
 // ParsePaise converts a user-supplied rupee amount into exact integer paise.
-// Grouped digits, a leading rupee symbol and surrounding whitespace are accepted.
-// Decimal scientific notation remains supported when its value has at most two
-// decimal places. Invalid precision is rejected, never rounded or truncated.
+// It is the one reading of a typed amount: every money field (requests,
+// approvals, payments, deductions, the Budgets box) uses it, and
+// fervid-app.js and budget-planner.js follow the same rule. Plain digits with
+// up to two decimal places are accepted, with optional digit-group commas in
+// the Indian or international style, a leading rupee symbol and surrounding
+// whitespace. Scientific notation ("2e5") and a leading "+" are refused: "2e5"
+// is one slip from "205" (V-req-06). Invalid precision is rejected, never
+// rounded or truncated.
 func ParsePaise(input string) (int64, error) {
 	s := strings.TrimSpace(input)
 	s = strings.TrimSpace(strings.TrimPrefix(s, "₹"))
-	if strings.Contains(s, ",") && !groupedAmount.MatchString(s) {
-		return 0, errors.New("invalid digit grouping")
-	}
-	s = strings.ReplaceAll(s, ",", "")
 	if s == "" {
-		return 0, errors.New("amount is required")
+		return 0, ErrAmountRequired
 	}
 	if strings.HasPrefix(s, "-") || strings.HasPrefix(s, "−") {
-		return 0, errors.New("amount must be positive")
-	}
-	s = strings.TrimPrefix(s, "+")
-	var exponent int64
-	if i := strings.IndexAny(s, "eE"); i >= 0 {
-		var err error
-		exponent, err = strconv.ParseInt(s[i+1:], 10, 64)
-		if err != nil {
-			return 0, errors.New("invalid amount")
-		}
-		s = s[:i]
+		return 0, ErrAmountNegative
 	}
 	whole, fraction, _ := strings.Cut(s, ".")
+	if strings.Contains(whole, ",") {
+		if !groupedWhole.MatchString(whole) {
+			return 0, ErrAmountGrouping
+		}
+		whole = strings.ReplaceAll(whole, ",", "")
+	}
 	digits := whole + fraction
 	if digits == "" {
-		return 0, errors.New("invalid amount")
+		return 0, ErrAmountInvalid
 	}
 	for _, digit := range digits {
 		if digit < '0' || digit > '9' {
-			return 0, errors.New("invalid amount")
+			return 0, ErrAmountInvalid
 		}
 	}
-	digits = strings.TrimLeft(digits, "0")
+	if len(fraction) > 2 {
+		return 0, ErrAmountPrecision
+	}
+	digits = strings.TrimLeft(whole+fraction+strings.Repeat("0", 2-len(fraction)), "0")
 	if digits == "" {
-		return 0, errors.New("amount must be positive")
+		return 0, ErrAmountZero
 	}
-
-	// Bound the exponent before subtracting or allocating. At most nineteen
-	// digits fit in positive int64 paise, including the two decimal places.
-	fractionDigits := int64(len(fraction))
-	if exponent < fractionDigits-2 {
-		return 0, errors.New("amount must have at most two decimal places")
+	// At most nineteen digits fit in positive int64 paise.
+	if len(digits) > 19 {
+		return 0, ErrAmountTooLarge
 	}
-	if exponent > fractionDigits+19 {
-		return 0, errors.New("amount is too large")
-	}
-	zeros := 2 - (fractionDigits - exponent)
-	if int64(len(digits))+zeros > 19 {
-		return 0, errors.New("amount is too large")
-	}
-	paise, err := strconv.ParseInt(digits+strings.Repeat("0", int(zeros)), 10, 64)
+	paise, err := strconv.ParseInt(digits, 10, 64)
 	if err != nil || paise > MaxAmount {
-		return 0, errors.New("amount is too large (maximum 100 crore rupees)")
+		return 0, ErrAmountTooLarge
 	}
 	return paise, nil
 }

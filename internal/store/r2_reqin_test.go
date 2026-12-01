@@ -138,9 +138,9 @@ func TestR2ReqinDateRanges(t *testing.T) {
 		{"expense tomorrow", func(in *RequestInput) { in.ExpenseDate = day(now.AddDate(0, 0, 1)) }, "expense date"},
 		{"required-by today", func(in *RequestInput) { in.NeededBy = day(now) }, ""},
 		{"required-by in five years", func(in *RequestInput) { in.NeededBy = day(now.AddDate(5, 0, 0)) }, ""},
-		{"required-by yesterday", func(in *RequestInput) { in.NeededBy = day(now.AddDate(0, 0, -1)) }, "required-by date"},
-		{"required-by past five years", func(in *RequestInput) { in.NeededBy = day(now.AddDate(5, 0, 1)) }, "required-by date"},
-		{"required-by in 9999", func(in *RequestInput) { in.NeededBy = "9999-12-31" }, "required-by date"},
+		{"required-by yesterday", func(in *RequestInput) { in.NeededBy = day(now.AddDate(0, 0, -1)) }, "needed-by date"},
+		{"required-by past five years", func(in *RequestInput) { in.NeededBy = day(now.AddDate(5, 0, 1)) }, "needed-by date"},
+		{"required-by in 9999", func(in *RequestInput) { in.NeededBy = "9999-12-31" }, "needed-by date"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := r2ReqinInput(manager.ID, head)
@@ -315,8 +315,10 @@ func TestR2ReqinSubmissionKeyMakesOneRequest(t *testing.T) {
 	if _, err := s.RequestBySubmission(ctx, manager.ID, in.SubmissionKey); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another user found the request by its key: %v", err)
 	}
-	// Positive control: a new form (new key) raises a second request.
+	// Positive control: a new form (new key) raises a second request once the
+	// requester confirms it is a separate one (V-req-07).
 	in.SubmissionKey = "r2-reqin-key-bbbbbbbbbbbbbbbb"
+	in.RepeatConfirmed = true
 	second, err := s.CreateRequest(ctx, requester, in)
 	if err != nil || second == first {
 		t.Fatalf("a fresh form did not make a new request: id=%d first=%d err=%v", second, first, err)
@@ -379,7 +381,7 @@ func TestR2ReqinReraiseIgnoresAPassedRequiredByDate(t *testing.T) {
 	// Positive control: a new request with the same date is still refused.
 	in.NeededBy = past
 	_, err = s.CreateRequest(ctx, requester, in)
-	r2ReqinWantRefusal(t, err, "required-by date")
+	r2ReqinWantRefusal(t, err, "needed-by date")
 
 	t.Run("statutory", func(t *testing.T) {
 		p := seedStatutoryParty(t, s)
@@ -417,5 +419,5 @@ func TestR2ReqinStatutoryDueDateMayBePast(t *testing.T) {
 	in.NeededBy = time.Now().AddDate(5, 0, 1).Format("2006-01-02")
 	in.StatutoryPeriod = "2026-09"
 	_, err := s.CreateRequest(ctx, p.am, in)
-	r2ReqinWantRefusal(t, err, "required-by date")
+	r2ReqinWantRefusal(t, err, "needed-by date")
 }

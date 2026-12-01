@@ -83,7 +83,9 @@ type PageData struct {
 	DecisionError        string              // why it was refused, said inside the reopened sheet
 	DecisionOpen         bool                // it opens on load; not after a stale refusal, so the changes are read first
 	DuplicateReason      string
-	DuplicateRefused     bool // the save was refused as a duplicate vendor invoice (showDuplicateInvoices)
+	DuplicateRefused     bool                     // the save was refused as a duplicate vendor invoice (showDuplicateInvoices)
+	RecentRepeat         *store.RecentRepeatError // the new request repeats one the requester raised minutes ago (V-req-07)
+	RepeatConfirmed      bool                     // the requester ticked "This is a separate request"
 	Attachments          []store.Attachment
 	MonthPlans           []store.MonthPlan
 	Audit                []store.AuditEntry
@@ -239,6 +241,7 @@ type PageData struct {
 	// cancelled (mayAskCancellation): the request page's one rule for its
 	// Request cancellation button and the lock banner's offer.
 	MayAskCancellation bool
+	MayRejectReturned  bool // the reader may reject this returned request (decision 10)
 	// MayHold, MayUnhold and MayCloseBalance are whether the reader may put
 	// Request2 on hold or lift it (ruling R3-10), or close its unpaid balance
 	// (ruling R3-3): the request page's one rule for each button and sheet.

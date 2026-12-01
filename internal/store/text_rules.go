@@ -92,6 +92,24 @@ func CleanLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+// CleanMultiline cleans a multi-line free-text field (a comment) for
+// storing: like CleanLine it drops control characters and the invisible
+// format characters, bidi overrides included, and keeps ZWNJ (U+200C) and
+// ZWJ (U+200D); unlike CleanLine it keeps line breaks and tabs as typed.
+func CleanMultiline(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\u200c' || r == '\u200d' || r == '\n' || r == '\t':
+			return r
+		case r == '\r':
+			return -1
+		case unicode.Is(unicode.Cf, r) || unicode.IsControl(r):
+			return -1
+		}
+		return r
+	}, s)
+}
+
 // visibleText is s with whitespace folded and every control, format and
 // filler character removed, joiners too: what a reader sees of it.
 func visibleText(s string) string { return CleanToken(s) }

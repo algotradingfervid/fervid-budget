@@ -544,21 +544,24 @@ type Request struct {
 	RequesterInactive bool
 	ManagerID         int64
 	ManagerName       string
-	ApprovedAmount    *int64
-	ApprovedBy        *int64
-	ApprovedByName    string
-	ApprovedAt        *time.Time
-	PastApprovers     []int64 `json:"-"` // everyone who approved it at any point, from its history (RaisedOrApprovedBy)
-	WrittenOffBy      string  `json:"-"` // who wrote off a completed_partial balance, from its history; only Request fills it, so revisions and audit snapshots leave it out
-	DecisionReason    string
-	CancelReason      string
-	PreCancelStatus   string // where a declined cancellation returns it: 'accounts_review', or 'approved' ('' on older rows)
-	OnHold            bool
-	HoldReason        string
-	HoldAnswered      bool // on hold, and the requester has commented or added a document since; it now waits on Accounts
-	ProcessingBy      *int64
-	ProcessingAt      *time.Time
-	ProcessingByName  string // joined name of the reserver; "" when unreserved
+	// ManagerInactive is true once the approver's account is deactivated, so
+	// the requester's pages say who it waits on is inactive (V-req-22).
+	ManagerInactive  bool
+	ApprovedAmount   *int64
+	ApprovedBy       *int64
+	ApprovedByName   string
+	ApprovedAt       *time.Time
+	PastApprovers    []int64 `json:"-"` // everyone who approved it at any point, from its history (RaisedOrApprovedBy)
+	WrittenOffBy     string  `json:"-"` // who wrote off a completed_partial balance, from its history; only Request fills it, so revisions and audit snapshots leave it out
+	DecisionReason   string
+	CancelReason     string
+	PreCancelStatus  string // where a declined cancellation returns it: 'accounts_review', or 'approved' ('' on older rows)
+	OnHold           bool
+	HoldReason       string
+	HoldAnswered     bool // on hold, and the requester has commented or added a document since; it now waits on Accounts
+	ProcessingBy     *int64
+	ProcessingAt     *time.Time
+	ProcessingByName string // joined name of the reserver; "" when unreserved
 	// ConcernOpen is set by RaiseConcern and cleared when the accountant who
 	// holds the request answers in the conversation. It is a flag, not a status
 	// (the request stays 'partial_review'), exactly as on_hold is a flag on
@@ -666,6 +669,9 @@ type RequestInput struct {
 	// DuplicateReason explains why the requester went ahead although a similar
 	// request exists.
 	DuplicateReason string
+	// RepeatConfirmed says the requester means a second request although
+	// they raised the same one a few minutes ago (RecentRepeatError).
+	RepeatConfirmed bool
 	// RequesterID is filled by the store from the actor, never from the form,
 	// so validateRequestInput can reject a requester approving their own request.
 	RequesterID int64

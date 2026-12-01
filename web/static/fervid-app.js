@@ -26,29 +26,24 @@ function rawAmount(value) {
 
 // Parses a typed amount into integer paise, kept as a decimal string the
 // same way the Go parser works. A floating-point conversion would lose paise
-// before they could be validated. Returns { raw, error, paise, decimal }.
+// before they could be validated. Plain digits with up to two decimals only:
+// scientific notation ("2e5") and a leading "+" are refused, as
+// money.ParsePaise refuses them (V-req-06). Returns { raw, error, paise, decimal }.
 function moneyValue(value) {
   const raw = rawAmount(value);
   const result = { raw, error: "", paise: "", decimal: "" };
   if (!raw) result.error = "Enter an amount.";
   else if (/^[-−]/.test(raw)) result.error = "Enter a positive amount; negative amounts are not supported.";
-  const match = /^\+?(\d*\.?\d*)(?:[eE]([+-]?\d+))?$/.exec(raw);
-  if (!result.error && (!match || !/\d/.test(match[1]))) result.error = "Enter a valid amount using digits and up to two decimal places.";
+  const match = /^(\d*)(?:\.(\d*))?$/.exec(raw);
+  if (!result.error && (!match || !/\d/.test(raw))) result.error = "Enter a valid amount using digits and up to two decimal places.";
   if (result.error) return result;
-  const parts = match[1].split(".");
-  const fraction = parts[1] || "";
-  const digits = (parts[0] + fraction).replace(/^0+/, "");
-  const exponent = Number(match[2] || "0");
-  if (!digits) result.error = "Enter an amount greater than zero.";
-  else if (exponent < fraction.length - 2) result.error = "Use no more than two decimal places; the amount has not been rounded.";
-  else if (exponent > fraction.length + 19 || !Number.isSafeInteger(exponent)) result.error = "This amount is too large.";
+  const fraction = match[2] || "";
+  const digits = (match[1] + fraction + "0".repeat(Math.max(0, 2 - fraction.length))).replace(/^0+/, "");
+  if (fraction.length > 2) result.error = "Use no more than two decimal places; the amount has not been rounded.";
+  else if (!digits) result.error = "Enter an amount greater than zero.";
+  else if (digits.length > 19) result.error = "This amount is too large.";
   if (result.error) return result;
-  const zeros = 2 - (fraction.length - exponent);
-  if (digits.length + zeros > 19) {
-    result.error = "This amount is too large.";
-    return result;
-  }
-  const paise = digits + "0".repeat(zeros);
+  const paise = digits;
   // 9223372036854775807 is the largest int64, the server's limit.
   if (paise.length === 19 && paise > "9223372036854775807") {
     result.error = "This amount is too large.";
@@ -480,10 +475,9 @@ function moneyValue(value) {
       return;
     }
 
-    // Keep exponent notation while typing, and never put grouping commas into
-    // number inputs, where the browser would erase the entire value.
-    const grouped = /[eE]/.test(value.raw) || input.type === "number"
-      ? value.raw : indianGroup(value.raw.replace(/^\+/, ""));
+    // Never put grouping commas into number inputs, where the browser would
+    // erase the entire value.
+    const grouped = input.type === "number" ? value.raw : indianGroup(value.raw);
     if (grouped !== before) {
       const caret = keepCaret && input.selectionStart != null
         ? significantBefore(before, input.selectionStart)
@@ -1252,7 +1246,7 @@ function moneyValue(value) {
      counts as space is trimmed (it trims NEL but not a BOM, unlike JS trim).
      null when the server would refuse it, so it counts for nothing in the
      net, as in the server's own summary. */
-  const groupedAmount = /^[+]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]{1,2})?$/;
+  const groupedAmount = /^(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]{1,2})?$/;
   const goSpace = "[\\t\\n\\v\\f\\r \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]";
   const goTrim = (text) => text.replace(new RegExp(`^${goSpace}+|${goSpace}+$`, "gu"), "");
   const maxAmount = 100000000000n; // money.MaxAmount, 100 crore rupees in paise

@@ -154,7 +154,7 @@ const requestSelect = `SELECT r.id,r.number,r.status,r.treatment,r.type,r.recove
  r.invoice_no,COALESCE(r.invoice_date,''),COALESCE(r.expense_date,''),r.advance_reason,
  r.counterparty,COALESCE(r.expected_return_date,''),r.repayment_notes,
  r.urgent,r.urgency_reason,r.attachment_exception_reason,
- r.requester_id,COALESCE(ru.name,''),ru.active=0,r.manager_id,COALESCE(mu.name,''),
+ r.requester_id,COALESCE(ru.name,''),ru.active=0,r.manager_id,COALESCE(mu.name,''),mu.active=0,
  r.approved_amount,r.approved_by,COALESCE(au.name,''),r.approved_at,
  r.decision_reason,r.cancel_reason,r.pre_cancel_status,r.on_hold,r.hold_reason,r.processing_by,COALESCE(pu.name,''),r.processing_at,r.concern_open,
  r.verbal_how,COALESCE(r.verbal_on,''),r.verbal_note,r.verbal_recorded_by,COALESCE(vru.name,''),
@@ -183,7 +183,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 	var r Request
 	var catID, projID, headID, vendorID, approvedAmt, approvedBy, processingBy, verbalRecordedBy, verbalCheckedBy, reviewedBy, assignedBy sql.NullInt64
 	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt sql.NullTime
-	var urgent, onHold, holdAnswered, concernOpen, paidOnVerbal, requesterInactive, vendorInactive int
+	var urgent, onHold, holdAnswered, concernOpen, paidOnVerbal, requesterInactive, managerInactive, vendorInactive int
 	err := sc.Scan(&r.ID, &r.Number, &r.Status, &r.Treatment, &r.Type, &r.RecoverableCategory, &catID,
 		&projID, &r.Project, &headID, &r.Head,
 		&vendorID, &r.Vendor, &r.VendorGSTIN, &vendorInactive, &r.VendorPayee, &r.ShortTitle,
@@ -191,7 +191,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 		&r.InvoiceNo, &r.InvoiceDate, &r.ExpenseDate, &r.AdvanceReason,
 		&r.Counterparty, &r.ExpectedReturnDate, &r.RepaymentNotes,
 		&urgent, &r.UrgencyReason, &r.AttachmentExceptionReason,
-		&r.RequesterID, &r.RequesterName, &requesterInactive, &r.ManagerID, &r.ManagerName,
+		&r.RequesterID, &r.RequesterName, &requesterInactive, &r.ManagerID, &r.ManagerName, &managerInactive,
 		&approvedAmt, &approvedBy, &r.ApprovedByName, &approvedAt,
 		&r.DecisionReason, &r.CancelReason, &r.PreCancelStatus, &onHold, &r.HoldReason, &processingBy, &r.ProcessingByName, &processingAt, &concernOpen,
 		&r.VerbalHow, &r.VerbalOn, &r.VerbalNote, &verbalRecordedBy, &r.VerbalRecordedByName,
@@ -207,6 +207,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 	}
 	r.Urgent = urgent == 1
 	r.RequesterInactive = requesterInactive == 1
+	r.ManagerInactive = managerInactive == 1
 	r.VendorInactive = vendorInactive == 1
 	r.OnHold = onHold == 1
 	r.HoldAnswered = holdAnswered == 1
@@ -348,6 +349,9 @@ func (s *Store) CreateRequest(ctx context.Context, actor User, in RequestInput) 
 		return 0, err
 	}
 	if err := checkStatutoryTx(ctx, tx, &in, 0); err != nil {
+		return 0, err
+	}
+	if err := refuseRecentRepeatTx(ctx, tx, actor.ID, in); err != nil {
 		return 0, err
 	}
 	if err := s.requireRequestCreateRate(ctx, tx, actor.ID); err != nil {
@@ -839,29 +843,54 @@ func duplicateNote(in RequestInput) string {
 // id. When the accountant holding a partial review replies while a concern is
 // open, the reply closes the concern.
 func (s *Store) AddRequestComment(ctx context.Context, actor User, requestID int64, body string) (int64, error) {
-	body = strings.TrimSpace(body)
+	id, _, err := s.AddRequestCommentOnce(ctx, actor, requestID, body)
+	return id, err
+}
+
+// commentRepeatWindow is how long the same comment from the same person on
+// the same request counts as one press of Post comment (V-req-29).
+const commentRepeatWindow = 2 * time.Minute
+
+// AddRequestCommentOnce is AddRequestComment that also reports a repeat: the
+// same author posting the same text on the same request within
+// commentRepeatWindow (a double press, or a refresh that posts again) adds
+// nothing and returns the first comment's id with repeated true, so the
+// caller tells nobody a second time. The text is stored with bidi overrides,
+// control and other invisible format characters removed (CleanMultiline),
+// keeping its lines, ZWJ and ZWNJ.
+func (s *Store) AddRequestCommentOnce(ctx context.Context, actor User, requestID int64, body string) (id int64, repeated bool, err error) {
+	body = strings.TrimSpace(CleanMultiline(body))
 	if IsBlank(body) {
-		return 0, fmt.Errorf("%w: comment cannot be empty", ErrValidation)
+		return 0, false, fmt.Errorf("%w: comment cannot be empty", ErrValidation)
 	}
 	if err := checkLength("comment", body, MaxCommentRunes); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer tx.Rollback()
 	before, err := requestInTx(ctx, tx, requestID)
 	if err != nil {
-		return 0, err
+		return 0, false, err
+	}
+	since := time.Now().UTC().Add(-commentRepeatWindow).Format(time.DateTime)
+	err = tx.QueryRowContext(ctx, `SELECT id FROM request_comments
+ WHERE request_id=? AND author_id=? AND body=? AND created_at>=? ORDER BY id DESC LIMIT 1`, requestID, actor.ID, body, since).Scan(&id)
+	if err == nil {
+		return id, true, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return 0, false, err
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO request_comments(request_id,author_id,body) VALUES(?,?,?)`, requestID, actor.ID, body)
 	if err != nil {
-		return 0, classify(err)
+		return 0, false, classify(err)
 	}
-	id, err := res.LastInsertId()
+	id, err = res.LastInsertId()
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	// A concern is a question put to the accountant who recorded the shortfall,
 	// so their reply is what answers it — not the manager's follow-up and not the
@@ -869,18 +898,18 @@ func (s *Store) AddRequestComment(ctx context.Context, actor User, requestID int
 	// partial_review and the manager still owes the decision.
 	if before.Status == "partial_review" && before.ConcernOpen && before.ProcessingBy != nil && *before.ProcessingBy == actor.ID {
 		if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET concern_open=0, updated_at=CURRENT_TIMESTAMP WHERE id=?`, requestID); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
 		Action: "comment", EntityType: "payment_request", EntityID: &requestID,
 		Summary: "Commented on request", After: map[string]any{"comment_id": id}}); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	return id, nil
+	return id, false, nil
 }
 
 // RequestComments lists a request's comments with their authors, oldest first.

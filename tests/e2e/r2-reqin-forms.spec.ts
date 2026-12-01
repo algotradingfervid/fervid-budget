@@ -33,8 +33,12 @@ test('one new-request form posted twice raises one request', async ({ adminPage,
   await adminPage.goto(`/requests?bucket=all&q=${encodeURIComponent(title)}`);
   await expect(adminPage.locator('.rc-title', { hasText: title })).toHaveCount(1);
 
-  // Positive control: a second, freshly opened form raises a second request.
+  // Positive control: a second, freshly opened form raises a second request
+  // once the requester confirms it is a separate one (V-req-07).
   await fillReimbursement(adminPage, title, approver.name);
+  await adminPage.getByRole('button', { name: 'Submit request' }).click();
+  await expect(adminPage.locator('#recent-repeat')).toContainText('You already raised this request');
+  await adminPage.getByLabel('This is a separate request').check();
   await adminPage.getByRole('button', { name: 'Submit request' }).click();
   await expect(adminPage).toHaveURL(/\/requests\/\d+\/submitted$/);
   await adminPage.goto(`/requests?bucket=all&q=${encodeURIComponent(title)}`);
@@ -48,7 +52,7 @@ test('a refused form names the file it did not keep', async ({ adminPage, runId 
   await adminPage.locator('#needed-by').fill('2020-01-01');
   await adminPage.locator('#attachment').setInputFiles(pdfUpload(`bill-${runId}.pdf`));
   await adminPage.getByRole('button', { name: 'Submit request' }).click();
-  await expect(adminPage.locator('.alert.error')).toContainText('required-by date must be between today and five years from today');
+  await expect(adminPage.locator('.alert.error')).toContainText('needed-by date must be between today and five years from today');
   await expect(adminPage.getByRole('alert').filter({ hasText: `“bill-${runId}.pdf” was not saved` })).toBeVisible();
   // What was typed is kept.
   await expect(adminPage.getByLabel('Short title')).toHaveValue(`R2 file ${runId}`);

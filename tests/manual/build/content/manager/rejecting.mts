@@ -69,10 +69,17 @@ export default page({
       ['What you see', 'Why'],
       [
         ['*a reason is required to reject a request*', 'The reason box was empty. It is checked before anything else.'],
-        ['*You do not have permission to perform this action.*', 'You are not the approver this request was routed to.'],
+        ['*This request is now with … , so nothing was saved.*', 'The request was moved to another approver after you opened it. You are told when one leaves your queue.'],
         ['*this request changed; reload and review it before deciding*', 'The request changed after you opened it. Reload it, read what changed, and decide again.'],
         ['A message such as *an approved request cannot be rejected*', 'Only a `pending` request can be rejected. Somebody has already decided it, or the requester withdrew it.'],
       ],
+    ),
+
+    section('Closing a returned request'),
+    prose(
+      `A request you returned for correction waits on the requester. If they no longer need it they can
+       withdraw it; if they will not correct it (they have left, say), you, or an administrator, can
+       select **Reject** on the request, give a reason and close it for good. The requester is told.`,
     ),
 
     section('Choosing between reject and return'),

@@ -17,14 +17,13 @@ import { test, expect, admin, approveOnSheet, capturePageErrors, createUser, log
 const unreadable = "Enter each deduction's amount in rupees, for example 2,000.";
 const refused = [
   '0x10', 'Infinity', '1.005', '2,0,0,0', '1 000', '−5', '0', 'abc',
-  '﻿5', '5﻿', '₹﻿5', '₹₹5', '1000000000.01', '1e10',
+  '﻿5', '5﻿', '₹﻿5', '₹₹5', '1000000000.01', '1e10', '1e3', '+5',
 ];
 const cases: { typed: string; net: string; why: string }[] = [
   ...refused.map((typed) => ({ typed, net: '₹1,00,000.00', why: unreadable })),
   // Accepted spellings (positive controls).
   { typed: '2,000', net: '₹98,000.00', why: '' },
   { typed: '₹2,000.50', net: '₹97,999.50', why: '' },
-  { typed: '1e3', net: '₹99,000.00', why: '' },
   { typed: '12,345', net: '₹87,655.00', why: '' },
   { typed: '\u00855', net: '₹99,995.00', why: '' },
   { typed: '5\u0085', net: '₹99,995.00', why: '' },

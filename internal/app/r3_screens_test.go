@@ -550,9 +550,11 @@ func TestR3ScreensAmountInWordsMatchesTheBrowserForEveryValue(t *testing.T) {
 		{"90071992547409920", "Amount too large to display in words"},
 		{"1500000000", "One hundred fifty crore rupees only"},
 		{"₹ 1,234.50", "One thousand two hundred thirty four rupees and fifty paise only"},
-		{"1e-99999999999999999999", "Use no more than two decimal places; the amount has not been rounded."},
-		{"0e99999999999999999999", "Enter an amount greater than zero."},
-		{"1e99999999999999999999", "This amount is too large."},
+		// V-req-06: scientific notation is not an amount, at any size.
+		{"2e5", "Enter a valid amount using digits and up to two decimal places."},
+		{"1e-99999999999999999999", "Enter a valid amount using digits and up to two decimal places."},
+		{"1e99999999999999999999", "Enter a valid amount using digits and up to two decimal places."},
+		{"+500", "Enter a valid amount using digits and up to two decimal places."},
 	} {
 		if got := amountInWords(c.shown); got != c.want {
 			t.Errorf("amountInWords(%q) = %q, want %q", c.shown, got, c.want)

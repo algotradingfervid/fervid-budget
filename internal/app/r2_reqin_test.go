@@ -178,7 +178,10 @@ func TestR2ReqinDoubleSubmitMakesOneRequest(t *testing.T) {
 	if n := p.requestCount(t); n != 1 {
 		t.Fatalf("two presses of one form made %d requests", n)
 	}
+	// A second form with the same request needs the requester to say it is a
+	// separate one (V-req-07).
 	form.Set("submission_key", key())
+	form.Set("repeat_confirmed", "1")
 	requireStatus(t, p.s.postForm("/requests", form), http.StatusSeeOther)
 	if n := p.requestCount(t); n != 2 {
 		t.Fatalf("a second form made %d requests in all, want 2", n)

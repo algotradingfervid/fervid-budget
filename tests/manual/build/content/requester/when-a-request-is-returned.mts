@@ -106,8 +106,14 @@ export default page({
     faq([
       {
         q: 'Can I withdraw a returned request instead of fixing it?',
-        a: `Not directly — withdrawal is offered only while a request is awaiting approval. Resubmit it
-            and then withdraw it, or ask your approver to reject it.`,
+        a: `Yes. **Withdraw** sits in the bar at the foot of the correction screen; it asks you to confirm,
+            because a withdrawal cannot be undone. Your approver is told it needs nothing more.`,
+      },
+      {
+        q: 'My approver has left. Who does it go to when I resubmit?',
+        a: `The screen says *… can no longer approve requests*. With approver choice on, choose another
+            approver there before you resubmit; with it off, it goes to your default approver, or the
+            screen asks you to have an administrator set one.`,
       },
       {
         q: 'I resubmitted and it was refused.',

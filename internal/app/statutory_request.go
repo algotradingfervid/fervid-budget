@@ -318,7 +318,12 @@ func splitsOf(rows []statutorySplitRow) ([]store.Split, error) {
 		sp := store.Split{ProjectID: row.ProjectID, HeadID: row.HeadID}
 		if row.Amount != "" {
 			amount, err := money.ParsePaise(row.Amount)
-			if err != nil {
+			switch {
+			case errors.Is(err, money.ErrAmountZero) || errors.Is(err, money.ErrAmountNegative):
+				// A ₹0 line is a real number, just not one a line may carry
+				// (V-req-30).
+				return nil, fmt.Errorf("%w: each project line's amount must be more than ₹0; remove a line that has nothing to pay", store.ErrValidation)
+			case err != nil:
 				return nil, fmt.Errorf("%w: enter each project line's amount in rupees", store.ErrValidation)
 			}
 			sp.Amount = amount

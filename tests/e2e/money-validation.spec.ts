@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
 
 test('invalid money stays intact, cannot submit, and clears its error after correction', async ({ page }) => {
   const amount = page.getByLabel('Amount', { exact: true });
-  for (const invalid of ['-77.89', '−88.90', '1.001', '2.998', '1.2.3', '12abc', '₹ -1.01', '0', '92233720368547758.08', '1e999999']) {
+  for (const invalid of ['-77.89', '−88.90', '1.001', '2.998', '1.2.3', '12abc', '₹ -1.01', '0', '92233720368547758.08', '1e999999', '2e5', '1e-2', '1.001e3', '+500']) {
     await amount.fill(invalid);
     await amount.blur();
     await expect(amount).toHaveValue(invalid);
@@ -34,11 +34,10 @@ test('invalid money stays intact, cannot submit, and clears its error after corr
   await expect(page).toHaveURL(/amount=400.13/);
 });
 
-test('grouping, fractional rupees, exponent notation and large exact values keep their value', async ({ page }) => {
+test('grouping, fractional rupees and large exact values keep their value', async ({ page }) => {
   const amount = page.getByLabel('Amount', { exact: true });
   for (const [entered, submitted] of [
     ['₹ 1,23,456.78', '123456.78'], ['.5', '.5'], ['1.', '1.'],
-    ['1e1', '1e1'], ['1e-2', '1e-2'], ['1.001e3', '1.001e3'],
     ['90071992547409.93', '90071992547409.93'],
     ['92233720368547758.07', '92233720368547758.07']
   ]) {

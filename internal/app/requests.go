@@ -330,6 +330,8 @@ func (a *App) renderRejectedRequestForm(w http.ResponseWriter, r *http.Request, 
 	data.UrgencyReasonError = errors.Is(refusal, store.ErrUrgencyReasonRequired)
 	data.DuplicateReason = in.DuplicateReason
 	data.DroppedAttachment = droppedAttachmentName(r, refusal)
+	errors.As(refusal, &data.RecentRepeat)
+	data.RepeatConfirmed = in.RepeatConfirmed
 	if data.SubmissionKey, err = submissionKeyFor(r); err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -408,6 +410,11 @@ func (a *App) requestSubmitted(w http.ResponseWriter, r *http.Request) {
 		}
 		if src.ManagerID != req.ManagerID {
 			data.Notice = "Raised again. It goes to " + req.ManagerName + ", because " + src.ManagerName + " can no longer approve it."
+		}
+		// Urgency switched off since: the copy went in as a normal request
+		// (V-req-19).
+		if src.Urgent && !req.Urgent {
+			data.Notice = strings.TrimSpace(data.Notice + " Raised as a normal request, because urgent requests are switched off.")
 		}
 	}
 	a.render(w, r, "request_submitted", data)
@@ -562,6 +569,7 @@ func requestInput(r *http.Request) (store.RequestInput, error) {
 		AttachmentExceptionReason: r.FormValue("attachment_exception_reason"),
 		ManagerID:                 parseID(r.FormValue("manager_id")),
 		SubmissionKey:             r.PostFormValue("submission_key"),
+		RepeatConfirmed:           r.PostFormValue("repeat_confirmed") == "1",
 	}
 	if in.Type == "statutory" {
 		if err := readStatutoryFields(r, &in); err != nil {
@@ -783,7 +791,7 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 		return PageData{}, err
 	}
 	data := PageData{Title: title, Request2: req, Thread: thread, RequestAtts: atts,
-		MayAskCancellation: a.mayAskCancellation(auth.CurrentUser(r), req), MayHold: a.mayHold(r, req), MayUnhold: a.mayUnhold(r, req), MayCloseBalance: a.mayCloseBalance(r, req)}
+		MayAskCancellation: a.mayAskCancellation(auth.CurrentUser(r), req), MayRejectReturned: a.mayRejectReturned(auth.CurrentUser(r), req), MayHold: a.mayHold(r, req), MayUnhold: a.mayUnhold(r, req), MayCloseBalance: a.mayCloseBalance(r, req)}
 	data.RequestRevision, err = a.st.RequestEditRevision(r.Context(), req)
 	if err != nil {
 		return PageData{}, err
@@ -889,7 +897,7 @@ func (a *App) loadEditableRequest(w http.ResponseWriter, r *http.Request) (store
 // gets it as PageData.MayAskCancellation for its Request cancellation button.
 // Nothing may be paid against it yet.
 func (a *App) mayAskCancellation(u store.User, req store.Request) bool {
-	return req.RequesterID == u.ID && req.AwaitingPayment() && req.PaidAmount == 0 && a.auth.Can(u, "request", "cancel")
+	return req.RequesterID == u.ID && store.CancellationAskable(req) && req.PaidAmount == 0 && a.auth.Can(u, "request", "cancel")
 }
 
 // reqStatusExplain is a short sentence saying why a request in status cannot
@@ -1079,8 +1087,15 @@ func (a *App) requestEdit(w http.ResponseWriter, r *http.Request) {
 	// The approver is told the request "was edited and re-sent for approval".
 	// That is true for a resubmit and for an edit of a pending request, but not
 	// for "Save corrections" on a returned request, which stays returned.
+	// When the edit sent it to a different approver, that approver was never
+	// asked before: they are told it was sent to them, and the approver it
+	// left that it needs nothing more from them (V-req-17).
 	if resubmitting || req.Status == "pending" {
-		a.fire(r, notify.EventRequestEdited, req.ID)
+		if after, aerr := a.st.Request(r.Context(), req.ID); aerr == nil && after.ManagerID != req.ManagerID {
+			a.fireApproverChanged(r, req.ID, req.ManagerID, u.ID)
+		} else {
+			a.fire(r, notify.EventRequestEdited, req.ID)
+		}
 	}
 	// Ticking "Marked urgent" on a pending request is urgent news for the approver.
 	if req.Status == "pending" && !req.Urgent && in.Urgent {
@@ -1298,7 +1313,17 @@ func editedRequest(stored store.Request, in store.RequestInput) store.Request {
 func (a *App) requestApprove(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
 	req, err := a.st.Request(r.Context(), pathID(r))
-	if err != nil || req.ManagerID != u.ID {
+	if err != nil {
+		a.respondStoreError(w, r, store.ErrNotFound)
+		return
+	}
+	if req.ManagerID != u.ID {
+		// Moved to someone else since the page was drawn: say where it went,
+		// to a reader who may still see it (V-req-17).
+		if a.canSeeRequest(r, req) && a.postedFromOlderPage(r, req) {
+			a.renderNotYours(w, r, req)
+			return
+		}
 		a.respondStoreError(w, r, store.ErrNotFound)
 		return
 	}
@@ -1392,13 +1417,54 @@ func (a *App) decideRequest(w http.ResponseWriter, r *http.Request, event, dest 
 		return
 	}
 	if err := change(r.Context(), auth.CurrentUser(r), req.ID); err != nil {
-		if !a.refuseMovedOn(w, r, err, decidable) && !a.refuseDecision(w, r, err, sheet) {
+		if !a.refuseMovedApprover(w, r, err) && !a.refuseMovedOn(w, r, err, decidable) && !a.refuseDecision(w, r, err, sheet) {
 			a.respondStoreError(w, r, err)
 		}
 		return
 	}
 	a.fire(r, event, req.ID)
 	http.Redirect(w, r, strings.ReplaceAll(dest, "{id}", strconv.FormatInt(req.ID, 10)), http.StatusSeeOther)
+}
+
+// refuseMovedApprover answers a decision the store refused as not the
+// reader's (ErrForbidden) because the request now has a different approver,
+// and reports whether it did: the reader, who may still see it, gets the
+// request as it stands with where it went (V-req-17) instead of a bare 403.
+func (a *App) refuseMovedApprover(w http.ResponseWriter, r *http.Request, err error) bool {
+	if !errors.Is(err, store.ErrForbidden) {
+		return false
+	}
+	req, rerr := a.st.Request(r.Context(), pathID(r))
+	if rerr != nil || !a.canSeeRequest(r, req) || req.ManagerID == auth.CurrentUser(r).ID || !a.postedFromOlderPage(r, req) {
+		return false
+	}
+	a.renderNotYours(w, r, req)
+	return true
+}
+
+// postedFromOlderPage reports whether the post carries the revision of a page
+// drawn before req last changed: a decision sheet that was open when the
+// request moved. Someone who was never its approver has no such sheet, so
+// their post keeps its plain refusal.
+func (a *App) postedFromOlderPage(r *http.Request, req store.Request) bool {
+	posted := strings.TrimSpace(r.FormValue("revision"))
+	if posted == "" {
+		return false
+	}
+	current, err := a.st.RequestEditRevision(r.Context(), req)
+	return err == nil && posted != current
+}
+
+// renderNotYours shows req as it stands now (400) to an approver it has moved
+// away from, saying who has it and that nothing was saved.
+func (a *App) renderNotYours(w http.ResponseWriter, r *http.Request, req store.Request) {
+	data, err := a.requestDetailData(r, req, req.Number)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	data.Error = "This request is now with " + req.ManagerName + ", so nothing was saved. This is the request as it stands now."
+	a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
 }
 
 // refuseMovedOn answers a decision refused with err when the request in the
@@ -1510,11 +1576,43 @@ func (a *App) changeRequest(w http.ResponseWriter, r *http.Request, event, dest 
 		return
 	}
 	if err := change(r.Context(), auth.CurrentUser(r), req.ID); err != nil {
-		a.respondStoreError(w, r, err)
+		if !a.refuseOnRequestPage(w, r, err) {
+			a.respondStoreError(w, r, err)
+		}
 		return
 	}
 	a.fire(r, event, req.ID)
 	http.Redirect(w, r, strings.ReplaceAll(dest, "{id}", strconv.FormatInt(req.ID, 10)), http.StatusSeeOther)
+}
+
+// refuseOnRequestPage answers a refusal (a validation error) by drawing the
+// request as it stands now, the page the reader acted from, with the refusal
+// as a sentence (V-req-23), instead of a bare error page; it reports whether
+// it did. The requester of a returned request gets its correction screen, as
+// requestDetail shows it.
+func (a *App) refuseOnRequestPage(w http.ResponseWriter, r *http.Request, err error) bool {
+	if !errors.Is(err, store.ErrValidation) {
+		return false
+	}
+	req, rerr := a.st.Request(r.Context(), pathID(r))
+	if rerr != nil || !a.canSeeRequest(r, req) || req.Type == "statutory" {
+		return false
+	}
+	page, data := "request_detail", PageData{}
+	var derr error
+	if a.showsReturnedCorrection(r, req) {
+		page = "request_returned"
+		data, derr = a.requestEditData(r, req)
+	} else {
+		data, derr = a.requestDetailData(r, req, req.Number)
+	}
+	if derr != nil {
+		a.respondStoreError(w, r, derr)
+		return true
+	}
+	data.Error = sentence(friendly(err))
+	a.renderStatus(w, r, storeErrorStatus(err), page, data)
+	return true
 }
 
 // requestReturn sends a pending request back to its requester for correction.
@@ -1524,12 +1622,32 @@ func (a *App) requestReturn(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// requestReject rejects a pending request. A rejection is final.
+// requestReject rejects a pending request. A rejection is final. A returned
+// request may be rejected too (decision 10), by its approver or by an
+// administrator (mayRejectReturned), from its own sheet; the reader goes back
+// to the request.
 func (a *App) requestReject(w http.ResponseWriter, r *http.Request) {
+	if req, err := a.st.Request(r.Context(), pathID(r)); err == nil && req.Status == "returned" {
+		a.decideRequest(w, r, notify.EventRequestRejected, "/requests/{id}", returnedDecision, decisionSheet{"reject-returned-sheet", "reason", "request_detail"}, func(ctx context.Context, u store.User, id int64) error {
+			return a.st.RejectReturnedRequest(ctx, u, id, r.FormValue("reason"), r.FormValue("revision"), req.ManagerID != u.ID && a.auth.Can(u, "user", "edit"))
+		})
+		return
+	}
 	a.decideRequest(w, r, notify.EventRequestRejected, "/approvals", pendingDecision, decisionSheet{"reject-sheet", "reason", "request_detail"}, func(ctx context.Context, u store.User, id int64) error {
 		return a.st.RejectRequestAtRevision(ctx, u, id, r.FormValue("reason"), r.FormValue("revision"))
 	})
 }
+
+// mayRejectReturned reports whether u may reject req while it is returned
+// for correction (decision 10): its approver, or an administrator (user:edit)
+// rescuing a request its requester will not correct, holding approval:reject;
+// never its requester, who withdraws it instead.
+func (a *App) mayRejectReturned(u store.User, req store.Request) bool {
+	return req.Status == "returned" && req.RequesterID != u.ID && a.auth.Can(u, "approval", "reject") &&
+		(req.ManagerID == u.ID || a.auth.Can(u, "user", "edit"))
+}
+
+func returnedDecision(req store.Request) bool { return req.Status == "returned" }
 
 // pendingDecision and cancellableDecision say whether a request is still in a
 // state the approver's decision applies to: returning and rejecting decide a
@@ -1635,7 +1753,8 @@ func (a *App) requestComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := auth.CurrentUser(r)
-	if _, err := a.st.AddRequestComment(r.Context(), u, req.ID, r.FormValue("body")); err != nil {
+	_, repeated, err := a.st.AddRequestCommentOnce(r.Context(), u, req.ID, r.FormValue("body"))
+	if err != nil {
 		if errors.Is(err, store.ErrValidation) && r.FormValue("return_to") != "partial-review" {
 			a.renderRefusedComment(w, r, req, err)
 			return
@@ -1643,10 +1762,18 @@ func (a *App) requestComment(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	// The requester's first comment on a request on hold is their answer
-	// to Accounts, who are waiting for it; later ones are not news.
-	if activeHold(req) && req.RequesterID == u.ID && !req.HoldAnswered {
-		a.fire(r, notify.EventHoldAnswered, req.ID)
+	// A second press of the same comment added nothing, so nobody is told
+	// again (V-req-29).
+	if !repeated {
+		// The people on the request hear of it in-app: the requester, the
+		// approver and the accountant holding it, never the author
+		// (decision 13).
+		a.fireExcept(r, notify.EventRequestComment, req.ID, u.ID)
+		// The requester's first comment on a request on hold is their answer
+		// to Accounts, who are waiting for it; later ones are not news.
+		if activeHold(req) && req.RequesterID == u.ID && !req.HoldAnswered {
+			a.fire(r, notify.EventHoldAnswered, req.ID)
+		}
 	}
 	dest := fmt.Sprintf("/requests/%d", req.ID)
 	// A comment made from the partial-review screen returns there. return_to
@@ -1726,7 +1853,7 @@ func (a *App) requestCancelForm(w http.ResponseWriter, r *http.Request) {
 			"Only the person who raised a request may ask for it to be cancelled.", nil)
 		return
 	}
-	if !req.AwaitingPayment() {
+	if !store.CancellationAskable(req) {
 		a.respondError(w, r, http.StatusBadRequest,
 			"Only an approved request is cancelled this way. "+reqStatusExplain(req.Status), nil)
 		return
@@ -1737,9 +1864,29 @@ func (a *App) requestCancelForm(w http.ResponseWriter, r *http.Request) {
 // requestCancelAsk records the requester's request to cancel an approved
 // request. Payment is frozen until the approver decides.
 func (a *App) requestCancelAsk(w http.ResponseWriter, r *http.Request) {
-	a.changeRequest(w, r, notify.EventCancellationRequested, "/requests/{id}", func(ctx context.Context, u store.User, id int64) error {
-		return a.st.RequestCancellation(ctx, u, id, r.FormValue("reason"))
-	})
+	req, ok := a.loadViewableRequest(w, r)
+	if !ok {
+		return
+	}
+	u := auth.CurrentUser(r)
+	if err := a.st.RequestCancellation(r.Context(), u, req.ID, r.FormValue("reason")); err != nil {
+		// A reason to correct is asked for again on the same form, with
+		// what was typed (V-req-23); a request that moved on is shown as it
+		// stands.
+		if errors.Is(err, store.ErrValidation) && req.RequesterID == u.ID && store.CancellationAskable(req) {
+			if now, rerr := a.st.Request(r.Context(), req.ID); rerr == nil && store.CancellationAskable(now) {
+				a.renderStatus(w, r, http.StatusBadRequest, "request_cancel", PageData{Title: "Request cancellation", Request2: now,
+					Error: sentence(friendly(err)), DecisionText: r.FormValue("reason")})
+				return
+			}
+		}
+		if !a.refuseOnRequestPage(w, r, err) {
+			a.respondStoreError(w, r, err)
+		}
+		return
+	}
+	a.fire(r, notify.EventCancellationRequested, req.ID)
+	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
 }
 
 // requestCancellationForm shows the approver's cancellation screen, used both

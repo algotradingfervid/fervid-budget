@@ -17,7 +17,7 @@ export default page({
       ['Status', 'Edit', 'Withdraw', 'Instead'],
       [
         ['`pending` — awaiting approval', 'Yes', 'Yes', '—'],
-        ['`returned` — sent back to you', 'Yes', 'No', 'Correct and resubmit, then withdraw if you must'],
+        ['`returned` — sent back to you', 'Yes', 'Yes', 'Correct and resubmit, or withdraw it if you no longer need it'],
         ['`approved` and later', 'No', 'No', '[Ask for it to be cancelled](page:requester/asking-to-cancel)'],
         ['`rejected`', 'No', 'No', '[Raise it again](page:requester/after-a-rejection)'],
         ['`withdrawn`, `cancelled`', 'No', 'No', 'Raise a new request'],
@@ -83,11 +83,12 @@ export default page({
        is wrong enough that starting again is cleaner than correcting it.`,
     ),
     steps([
-      { text: 'Open the request. It must still say **Awaiting approval**.' },
+      { text: 'Open the request. It must say **Awaiting approval** or **Returned for correction**.' },
       {
         text: 'Select **Withdraw**.',
-        note: 'There is no confirmation step. The request is withdrawn as soon as you press it.',
+        note: 'A sheet asks you to confirm, because a withdrawal cannot be undone.',
       },
+      { text: 'Select **Withdraw request**, or **Keep it** to change your mind.' },
     ]),
     shot('requester/detail-withdrawn', 'A withdrawn request. The pill reads Withdrawn, the sentence beside it says who did it, and the action bar is empty.'),
     prose(
