@@ -68,13 +68,15 @@ func TestMigrationV9SeedsTheNineMissingEvents(t *testing.T) {
 	// three for Accounts review; v26 one Accounts review reminder (R1-1); v34 the hold-answered rule (USR-06);
 	// v37 the balance-closed rule (R3 ACCOUNTS-Q3); v40 the record-approval reminder (R3 JOB-07);
 	// v48 the balance-payable rule (R4 USR-10); v54 the payment-reversed rule; v57 the vendor-bank-changed rule;
-	// v59 the verbal-approval-disputed and withdrawn-after-a-verbal-approval rules.
+	// v59 the verbal-approval-disputed and withdrawn-after-a-verbal-approval rules;
+	// v61 the installment-paid, balance-review and reversal-for-Accounts rules.
 	want := len(defaultNotificationSettings) + len(auditNotificationSettings) + len(reassignmentNotificationSettings) + len(verbalApprovalNotificationSettings) +
 		len(accountsManagerNotificationSettings) + len(mailOutboxNotificationSettings) + len(holdAnsweredNotificationSettings) +
 		len(balanceClosedNotificationSettings) + len(approvalToRecordReminderSettings) + len(balancePayableNotificationSettings) +
-		len(paymentReversedNotificationSettings) + len(vendorBankChangedNotificationSettings) + len(verbalGiverNotificationSettings)
-	if want != 37 {
-		t.Fatalf("event catalogue = %d, want 37 (v7's twelve, v9's nine, v11's two, v21's two, v22's three, v26's one, v34's one, v37's one, v40's one, v48's one, v54's one, v57's one, v59's two)", want)
+		len(paymentReversedNotificationSettings) + len(vendorBankChangedNotificationSettings) + len(verbalGiverNotificationSettings) +
+		len(payuxNotificationSettings)
+	if want != 40 {
+		t.Fatalf("event catalogue = %d, want 40 (v7's twelve, v9's nine, v11's two, v21's two, v22's three, v26's one, v34's one, v37's one, v40's one, v48's one, v54's one, v57's one, v59's two, v61's three)", want)
 	}
 	var count int
 	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM notification_settings`).Scan(&count); err != nil {
@@ -210,7 +212,8 @@ func TestMigrationV9IsIdempotentAndKeepsAdministratorEdits(t *testing.T) {
 	if want := len(defaultNotificationSettings) + len(auditNotificationSettings) + len(reassignmentNotificationSettings) + len(verbalApprovalNotificationSettings) +
 		len(accountsManagerNotificationSettings) + len(mailOutboxNotificationSettings) + len(holdAnsweredNotificationSettings) +
 		len(balanceClosedNotificationSettings) + len(approvalToRecordReminderSettings) + len(balancePayableNotificationSettings) +
-		len(paymentReversedNotificationSettings) + len(vendorBankChangedNotificationSettings) + len(verbalGiverNotificationSettings); count != want {
+		len(paymentReversedNotificationSettings) + len(vendorBankChangedNotificationSettings) + len(verbalGiverNotificationSettings) +
+		len(payuxNotificationSettings); count != want {
 		t.Fatalf("events after three applications = %d, want %d", count, want)
 	}
 	for _, in := range edits {

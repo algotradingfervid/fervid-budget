@@ -65,7 +65,7 @@ export default page({
     ]),
 
     tip(`Send the test before you enable email on any event. A test that fails costs you nothing;
-       thirty-seven events quietly failing to deliver costs you a week of people saying they were
+       forty events quietly failing to deliver costs you a week of people saying they were
        never told.`),
 
     section(`The events`),
@@ -84,7 +84,7 @@ export default page({
       ],
     ),
 
-    subsection(`What the 37 events are`),
+    subsection(`What the 40 events are`),
 
     table(
       [`Event`, `Internal name`, `Goes to`],
@@ -126,6 +126,9 @@ export default page({
         [`Vendor bank details changed`, `\`vendor_bank_changed\``, `Accounts Managers and administrators`],
         [`Verbal approval disputed`, `\`verbal_approval_disputed\``, `Accounts group, Accounts Managers and administrators`],
         [`Withdrawn after a verbal approval — do not pay`, `\`request_withdrawn_verbal\``, `Those who may pay on a verbal approval`],
+        [`Installment paid`, `\`payment_installment_paid\``, `Requester`],
+        [`Balance back for Accounts review`, `\`accounts_review_balance\``, `Accounts Managers`],
+        [`Payment reversed — told to Accounts`, `\`payment_reversed_accounts\``, `Payer + accountant who held it`],
       ],
       `The event catalogue, in the order the screen lists it. The "Goes to" column is the audience each rule starts with; it changes when you tick a different one. It names the usual audience: some events narrow it by the request's state at the time, such as an urgent request telling the approver only while it is pending.`,
     ),

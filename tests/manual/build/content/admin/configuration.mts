@@ -96,7 +96,7 @@ export default page({
       {
         name: 'Payment modes offered',
         required: false,
-        note: 'Comma separated, in the order the payment form should offer them. Seeded as `NEFT, RTGS, UPI, Cheque, Cash, Card, DD`.',
+        note: 'Comma separated, in the order the payment form should offer them. Seeded as `NEFT, RTGS, UPI, Cheque, Cash, Card, DD`. At least one is required, and a mode listed twice is kept once. Paying and correcting a payment accept only these modes.',
       },
     ]),
     note(

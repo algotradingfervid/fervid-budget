@@ -556,6 +556,9 @@ func TestRecoverableAgeingLabels(t *testing.T) {
 		{"overdue", "2026-02-12", "2026-06-30", false, -25, "25 days overdue", "bad", true},
 		{"due_today", "2026-02-12", "2026-07-25", false, 0, "Due today", "neutral", false},
 		{"future", "2026-04-03", "2027-01-15", false, 174, "174 days to go", "neutral", false},
+		// V-pay-25: one day is singular.
+		{"payux one day overdue", "2026-02-12", "2026-06-30", false, -1, "1 day overdue", "bad", true},
+		{"payux one day to go", "2026-04-03", "2027-01-15", false, 1, "1 day to go", "neutral", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

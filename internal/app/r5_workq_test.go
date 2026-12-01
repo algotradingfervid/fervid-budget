@@ -200,9 +200,11 @@ func TestWORKQStaleRecordPaymentNeedsTheStaleScreensPermission(t *testing.T) {
 	}
 	cl := newAppTestClient(t, w.s)
 	cl.login("workq-payer@example.test", "WorkqPass12345")
-	// Positive control: a recent reservation offers the payment form.
-	mustContain(t, "a recent reservation's page", cl.get(fmt.Sprintf("/requests/%d", id)),
-		fmt.Sprintf(`href="/payments/new?request=%d">Record payment</a>`, id))
+	// Paying needs payment:process too (V-adm-16), so even a recent
+	// reservation offers this holder no payment form, only the release.
+	recent := cl.get(fmt.Sprintf("/requests/%d", id))
+	mustContain(t, "a recent reservation's page", recent, fmt.Sprintf(`href="/requests/%d/reservation">Release reservation</a>`, id))
+	mustNotContain(t, "a recent reservation's page", recent, fmt.Sprintf(`href="/payments/new?request=%d">Record payment</a>`, id))
 
 	old := time.Now().UTC().Add(-30 * 24 * time.Hour).Format("2006-01-02 15:04:05")
 	if _, err := w.s.st.DB().Exec(`UPDATE payment_requests SET processing_at=? WHERE id=?`, old, id); err != nil {

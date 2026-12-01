@@ -401,7 +401,7 @@ func TestSettlementPreviewWritesNothingAndRendersTheSheet(t *testing.T) {
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 
-	form := url.Values{"amount": {"98000.00"}, "paid_on": {"2026-07-25"}, "payment_mode": {"bank_transfer"}, "reference_no": {"N221260725004417"}}
+	form := url.Values{"amount": {"98000.00"}, "paid_on": {"2026-07-25"}, "payment_mode": {"neft"}, "reference_no": {"N221260725004417"}}
 	resp := s.postForm(fmt.Sprintf("/requests/%d/settlement-preview", reqID), form)
 	requireStatus(t, resp, http.StatusOK)
 	body := responseBody(t, resp)
@@ -413,7 +413,7 @@ func TestSettlementPreviewWritesNothingAndRendersTheSheet(t *testing.T) {
 		`class="outcome good"`, "Completed",
 		`class="outcome warn"`, "Manager review",
 		`name="partial_reason"`, `value="installment"`,
-		`class="banner info"`, "cannot be edited or cancelled",
+		`class="banner info"`, "cannot be edited afterwards; an Admin or Accounts Manager can reverse it",
 		`value="settled"`, `value="partial"`,
 	)
 	// Nothing was persisted, and the request is still merely reserved.
@@ -443,7 +443,7 @@ func TestSettlementPreviewMatchesRowAndNoJSFullPage(t *testing.T) {
 	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 500000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
-	form := url.Values{"amount": {"5000.00"}, "paid_on": {"2026-07-25"}, "payment_mode": {"bank_transfer"}, "reference_no": {"N1"}}
+	form := url.Values{"amount": {"5000.00"}, "paid_on": {"2026-07-25"}, "payment_mode": {"neft"}, "reference_no": {"N1"}}
 
 	// No-JS: a whole page, shell and all, wrapping the same sheet.
 	page := responseBody(t, s.postForm(fmt.Sprintf("/requests/%d/settlement-preview", reqID), form))
@@ -1504,7 +1504,7 @@ func TestTheVendorNameSurvivesTheWholeSettlementFlow(t *testing.T) {
 	if !strings.Contains(entry, vendorName) {
 		t.Fatalf("the payment entry screen does not name the vendor:\n%s", entry)
 	}
-	form := url.Values{"amount": {"5000.00"}, "paid_on": {"2026-07-25"}, "payment_mode": {"bank_transfer"}, "reference_no": {"N1"}}
+	form := url.Values{"amount": {"5000.00"}, "paid_on": {"2026-07-25"}, "payment_mode": {"neft"}, "reference_no": {"N1"}}
 	sheet := responseBody(t, s.postFormHX(fmt.Sprintf("/requests/%d/settlement-preview", reqID), form))
 	if !strings.Contains(sheet, vendorName) {
 		t.Fatalf("the settlement sheet does not name the vendor:\n%s", sheet)
@@ -1513,7 +1513,7 @@ func TestTheVendorNameSurvivesTheWholeSettlementFlow(t *testing.T) {
 	// Settling carries the payee onto the payment row itself.
 	settle := url.Values{
 		"request_id": {strconvFormat(reqID)}, "head_id": {strconvFormat(headID)},
-		"paid_on": {"2026-07-25"}, "amount": {"5000.00"}, "payment_mode": {"bank_transfer"},
+		"paid_on": {"2026-07-25"}, "amount": {"5000.00"}, "payment_mode": {"neft"},
 		"reference_no": {"N1"}, "vendor_payee": {vendorName}, "settlement": {"settled"},
 	}
 	resp := s.postPayment(settle)

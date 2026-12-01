@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fervidbudget/internal/money"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -196,7 +197,7 @@ const paymentSelect = `SELECT py.id,COALESCE(py.head_id,0),COALESCE(h.project_id
 		py.request_id,COALESCE(py.settlement,''),COALESCE(py.partial_reason,''),COALESCE(pr.treatment,''),
 		COALESCE(pr.paid_on_verbal,0),pr.approval_recorded_at,
 		COALESCE((SELECT MIN(fp.paid_on) FROM payments fp WHERE fp.request_id=py.request_id AND fp.voided_at IS NULL),''),
-		py.deductions_total,(SELECT COUNT(*) FROM payment_splits sc WHERE sc.payment_id=py.id) ` + paymentFrom
+		py.deductions_total,(SELECT COUNT(*) FROM payment_splits sc WHERE sc.payment_id=py.id),COALESCE((SELECT vu.name FROM users vu WHERE vu.id=py.voided_by),'') ` + paymentFrom
 
 // paymentFrom is the FROM clause behind paymentSelect, which the ledger's
 // count and total reuse so they match exactly the rows listed.
@@ -208,7 +209,7 @@ func scanPayment(sc rowScanner) (Payment, error) {
 	var p Payment
 	var paidOnVerbal int
 	err := sc.Scan(&p.ID, &p.HeadID, &p.ProjectID, &p.Project, &p.Head, &p.PaidOn, &p.Amount, &p.VendorPayee, &p.PaymentMode, &p.InvoiceNo, &p.ReferenceNo, &p.Remarks, &p.EnteredBy, &p.EnteredByName, &p.UpdatedBy, &p.VoidedBy, &p.VoidReason, &p.VoidedAt, &p.CreatedAt, &p.UpdatedAt, &p.RequestID, &p.Settlement, &p.PartialReason, &p.Treatment,
-		&paidOnVerbal, &p.ApprovalRecordedAt, &p.RequestFirstPaidOn, &p.DeductionsTotal, &p.SplitHeads)
+		&paidOnVerbal, &p.ApprovalRecordedAt, &p.RequestFirstPaidOn, &p.DeductionsTotal, &p.SplitHeads, &p.VoidedByName)
 	p.PaidOnVerbal = paidOnVerbal == 1
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
@@ -642,6 +643,67 @@ func IsPaymentMode(value string) bool {
 	return false
 }
 
+// paymentModeLabels are the words for each payment mode key.
+var paymentModeLabels = map[string]string{
+	"neft":          "NEFT",
+	"rtgs":          "RTGS",
+	"dd":            "Demand draft",
+	"bank_transfer": "Bank transfer",
+	"cash":          "Cash",
+	"cheque":        "Cheque",
+	"card":          "Card",
+	"upi":           "UPI",
+	"other":         "Other",
+}
+
+// PaymentModeLabel is the label of a payment mode. Older rows may store a
+// label ("Bank transfer") rather than a key, so the mode is first turned into
+// its key; a mode with no label is shown exactly as stored.
+func PaymentModeLabel(mode string) string {
+	if label, ok := paymentModeLabels[CanonicalPaymentMode(mode)]; ok {
+		return label
+	}
+	return mode
+}
+
+// CompanyPaymentModes are the stored codes of the modes the company offers
+// (the "Payment modes offered" setting, raw), in its order and without
+// repeats, keeping only modes in the vocabulary. An empty result means the
+// setting names none, which only older data can hold (configuration refuses
+// a blank list): every mode is then offered and accepted.
+func CompanyPaymentModes(raw string) []string {
+	var out []string
+	for _, label := range strings.Split(raw, ",") {
+		if mode := CanonicalPaymentMode(label); IsPaymentMode(mode) && !slices.Contains(out, mode) {
+			out = append(out, mode)
+		}
+	}
+	return out
+}
+
+// ErrPaymentModeNotOffered refuses a payment mode the company does not use.
+var ErrPaymentModeNotOffered = fmt.Errorf("%w: choose a payment mode from the list", ErrValidation)
+
+// checkCompanyPaymentModeTx refuses mode on a payment against a request when
+// it is not one the company offers (CompanyPaymentModes), read on q. keep is
+// the payment's current mode on a correction, which stays allowed so an
+// unrelated fix never forces a new mode; "" on a new payment.
+func checkCompanyPaymentModeTx(ctx context.Context, q rowQuerier, mode, keep string) error {
+	mode = CanonicalPaymentMode(mode)
+	if !IsPaymentMode(mode) {
+		return ErrPaymentModeNotOffered
+	}
+	raw, err := appSetting(ctx, q, "payment_modes")
+	if err != nil {
+		return err
+	}
+	offered := CompanyPaymentModes(raw)
+	if len(offered) == 0 || slices.Contains(offered, mode) || (keep != "" && CanonicalPaymentMode(keep) == mode) {
+		return nil
+	}
+	return ErrPaymentModeNotOffered
+}
+
 // validatePayment runs the check against the pool, for the callers that have not
 // opened a transaction yet.
 func (s *Store) validatePayment(ctx context.Context, in PaymentInput, headOptional bool) error {
@@ -659,7 +721,10 @@ func (s *Store) validatePayment(ctx context.Context, in PaymentInput, headOption
 // It also refuses a mode outside the list, a date after today and a locked
 // month.
 func validatePaymentTx(ctx context.Context, q rowQuerier, in PaymentInput, headOptional bool) error {
-	if in.Amount <= 0 || in.Amount > money.MaxAmount || !validDate(in.PaidOn) || (in.HeadID == 0 && !headOptional) {
+	if !validDate(in.PaidOn) {
+		return fmt.Errorf("%w: enter the date the money left the bank, as YYYY-MM-DD", ErrValidation)
+	}
+	if in.Amount <= 0 || in.Amount > money.MaxAmount || (in.HeadID == 0 && !headOptional) {
 		return fmt.Errorf("%w: valid head, date, and positive amount are required", ErrValidation)
 	}
 	// The mode is optional, but when given it must be one the forms offer:

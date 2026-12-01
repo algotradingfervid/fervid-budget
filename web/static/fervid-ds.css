@@ -4871,3 +4871,16 @@ td .net-big ~ .btn { margin-top: 6px; font-family: var(--font-ui); }
 .head-row .hr-add {
   margin-top: 8px;
 }
+
+/* V-pay-23: the payment page's Correct and Reverse disclosures are full
+   44 px tap targets, as every other control on a phone is. */
+#payment-fix > details > summary { display: flex; align-items: center; min-height: 44px; box-sizing: border-box; }
+
+/* A deduction whose amount is not its rate of the gross (V-pay-28): a
+   warning under its line in the net block, never a refusal. */
+.rate-warn { margin: 0 0 6px; color: var(--warn, #8a5a00); font-size: 13px; }
+
+/* A refused htmx request's sentence, shown where the request came from
+   (fervid-app.js showHtmxRefusal). */
+.htmx-refusal:focus { outline: 3px solid var(--bad); outline-offset: 3px; }
+.htmx-refusal p { margin: 4px 0 0; }

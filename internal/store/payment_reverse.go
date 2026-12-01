@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"fervidbudget/internal/money"
 )
@@ -107,52 +108,76 @@ func linkedPaymentChangeTx(ctx context.Context, tx *sql.Tx, actor User, paymentI
 // A recoverable advance cannot be reversed below what has already been
 // recovered on it, overall or on any recovery's date.
 func (s *Store) ReversePayment(ctx context.Context, actor User, paymentID int64, reason string) (int64, error) {
+	out, err := s.ReversePaymentOutcome(ctx, actor, paymentID, reason)
+	return out.RequestID, err
+}
+
+// ReverseOutcome is what a reversal changed, for the notices it sends: the
+// request, who recorded the reversed payment, who held the request until the
+// reversal ended their reservation (0 when nobody did), and where the
+// request went.
+type ReverseOutcome struct {
+	RequestID      int64
+	Payer          int64
+	PreviousHolder int64
+	Status         string
+}
+
+// ReversePaymentOutcome is ReversePayment returning the whole outcome.
+//
+// A request whose balance was written off (completed_partial: a shortfall
+// accepted, or a balance closed) goes back to its approver in partial review
+// rather than straight back to be paid: the write-off was a decision about
+// the payment now undone, so the approver decides again whether the balance
+// is payable (decision 2 of the 2026-12-01 journeys).
+func (s *Store) ReversePaymentOutcome(ctx context.Context, actor User, paymentID int64, reason string) (ReverseOutcome, error) {
+	var out ReverseOutcome
 	reason = CleanLine(reason)
 	if IsBlank(reason) {
-		return 0, fmt.Errorf("%w: give a reason for reversing this payment, so the requester and approver know why", ErrValidation)
+		return out, fmt.Errorf("%w: give a reason for reversing this payment, so the requester and approver know why", ErrValidation)
 	}
 	if err := checkLength("reason", reason, MaxReasonRunes); err != nil {
-		return 0, err
+		return out, err
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
-		return 0, err
+		return out, err
 	}
 	defer tx.Rollback()
 	p, req, err := linkedPaymentChangeTx(ctx, tx, actor, paymentID)
 	if err != nil {
-		return 0, err
+		return out, err
 	}
 	requestID := req.ID
 	if !reversibleStatuses[req.Status] {
-		return 0, fmt.Errorf("%w: this request is %s, so its payment cannot be reversed", ErrValidation, strings.ReplaceAll(req.Status, "_", " "))
+		return out, fmt.Errorf("%w: this request is %s, so its payment cannot be reversed", ErrValidation, strings.ReplaceAll(req.Status, "_", " "))
 	}
 	var later sql.NullInt64
 	if err := tx.QueryRowContext(ctx, `SELECT MAX(id) FROM payments WHERE request_id=? AND voided_at IS NULL AND id>?`, requestID, p.ID).Scan(&later); err != nil {
-		return 0, err
+		return out, err
 	}
 	if later.Valid {
-		return 0, fmt.Errorf("%w: PAY-%d was recorded on this request after this payment. Reverse PAY-%d first.", ErrValidation, later.Int64, later.Int64)
+		return out, fmt.Errorf("%w: PAY-%d was recorded on this request after this payment. Reverse PAY-%d first.", ErrValidation, later.Int64, later.Int64)
 	}
 	var paid int64
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM payments WHERE request_id=? AND voided_at IS NULL`, requestID).Scan(&paid); err != nil {
-		return 0, err
+		return out, err
 	}
 	if req.Treatment == "recoverable" {
 		if err := reverseRecoverableCheckTx(ctx, tx, requestID, p, paid); err != nil {
-			return 0, err
+			return out, err
 		}
 	}
 	if err := reverseRepayableTx(ctx, tx, req); err != nil {
-		return 0, err
+		return out, err
 	}
 
 	res, err := tx.ExecContext(ctx, `UPDATE payments SET voided_by=?, void_reason=?, voided_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=? AND voided_at IS NULL`, actor.ID, reason, p.ID)
 	if err != nil {
-		return 0, err
+		return out, err
 	}
 	if err := affectedOne(res); err != nil {
-		return 0, err
+		return out, err
 	}
 	// The payment keeps its own deduction lines in history; copies of them go
 	// back to the request, after any lines a later review already set there.
@@ -160,23 +185,26 @@ func (s *Store) ReversePayment(ctx context.Context, actor User, paymentID int64,
 		SELECT ?,kind,section,rate,amount,note,(SELECT COALESCE(MAX(sort_order),-1) FROM request_deductions WHERE request_id=?)+ROW_NUMBER() OVER (ORDER BY id)
 		FROM payment_deductions WHERE payment_id=? ORDER BY id`, requestID, requestID, p.ID)
 	if err != nil {
-		return 0, classify(err)
+		return out, classify(err)
 	}
 	movedLines, err := moved.RowsAffected()
 	if err != nil {
-		return 0, err
+		return out, err
 	}
 	newStatus := "approved"
 	if on, err := appSetting(ctx, tx, SettingAccountsReview); err != nil {
-		return 0, err
+		return out, err
 	} else if on == "1" {
 		newStatus = "accounts_review"
+	}
+	if req.Status == "completed_partial" {
+		newStatus = "partial_review"
 	}
 	// Nobody holds it now, so the assignment and its note go with the holder,
 	// and an open concern about a shortfall ends with the payment it was about.
 	if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?, processing_by=NULL, processing_at=NULL,
 		assigned_by=NULL, assign_note='', concern_open=0, updated_at=CURRENT_TIMESTAMP WHERE id=?`, newStatus, requestID); err != nil {
-		return 0, err
+		return out, err
 	}
 
 	after := p
@@ -185,16 +213,19 @@ func (s *Store) ReversePayment(ctx context.Context, actor User, paymentID int64,
 	after.VoidedAt = &now
 	amount := money.FormatPaise(p.Amount)
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "reverse", "payment", &p.ID, "Reversed payment "+amount+": "+reason).withChange(p, after)); err != nil {
-		return 0, err
+		return out, err
 	}
 	left := paid - p.Amount
 	summary := fmt.Sprintf("%s reversed PAY-%d (%s); ", actor.Name, p.ID, amount)
 	if left > 0 {
 		summary += money.FormatPaise(left) + " stays paid by earlier payments, and "
 	}
-	if newStatus == "accounts_review" {
+	switch newStatus {
+	case "partial_review":
+		summary += "its balance had been written off, so the request is back with " + approverName(ctx, tx, req) + " to decide again whether the balance is paid"
+	case "accounts_review":
 		summary += "the request is back in Accounts review to be paid again"
-	} else {
+	default:
 		summary += "the request is approved and back in the queue to be paid again"
 	}
 	summary += ". Reason: " + reason
@@ -207,12 +238,26 @@ func (s *Store) ReversePayment(ctx context.Context, actor User, paymentID int64,
 		afterReq["deduction_lines_restored"] = movedLines
 	}
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "reverse", "payment_request", &requestID, summary).withChange(before, afterReq)); err != nil {
-		return 0, err
+		return out, err
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return out, err
 	}
-	return requestID, nil
+	out = ReverseOutcome{RequestID: requestID, Payer: p.EnteredBy, Status: newStatus}
+	if req.ProcessingBy != nil {
+		out.PreviousHolder = *req.ProcessingBy
+	}
+	return out, nil
+}
+
+// approverName names r's approver for a history line, or "the approver" when
+// the name cannot be read.
+func approverName(ctx context.Context, q rowQuerier, r Request) string {
+	var name string
+	if err := q.QueryRowContext(ctx, `SELECT name FROM users WHERE id=?`, r.ManagerID).Scan(&name); err != nil || name == "" {
+		return "the approver"
+	}
+	return name
 }
 
 // reverseRepayableTx refuses reversing a payment on req when the request
@@ -282,6 +327,7 @@ type PaymentCorrection struct {
 func (s *Store) CorrectLinkedPayment(ctx context.Context, actor User, paymentID int64, in PaymentCorrection) error {
 	in.ReferenceNo = CleanToken(in.ReferenceNo)
 	in.PaymentMode = CanonicalPaymentMode(in.PaymentMode)
+	in.Remarks = CleanLine(in.Remarks)
 	in.Reason = CleanLine(in.Reason)
 	if IsBlank(in.Reason) {
 		return fmt.Errorf("%w: give a reason for the correction", ErrValidation)
@@ -293,18 +339,27 @@ func (s *Store) CorrectLinkedPayment(ctx context.Context, actor User, paymentID 
 		return err
 	}
 	if !IsPaymentMode(in.PaymentMode) {
-		return fmt.Errorf("%w: choose a payment mode from the list", ErrValidation)
+		return ErrPaymentModeNotOffered
 	}
-	if in.PaymentMode != "other" && IsBlank(in.ReferenceNo) {
+	// Every payment against a request was recorded with a reference (the pay
+	// form requires one whatever the mode), so a correction may fix it but
+	// never blank it or swap it for a placeholder.
+	if IsBlank(in.ReferenceNo) {
 		return fmt.Errorf("%w: enter a transaction or payment reference; spaces alone are not a reference", ErrValidation)
+	}
+	if placeholderReference(in.ReferenceNo) {
+		return fmt.Errorf("%w: %q is not a transaction reference. Enter the UTR, cheque number or other reference the bank gave", ErrValidation, in.ReferenceNo)
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	p, _, err := linkedPaymentChangeTx(ctx, tx, actor, paymentID)
+	p, req, err := linkedPaymentChangeTx(ctx, tx, actor, paymentID)
 	if err != nil {
+		return err
+	}
+	if err := checkCompanyPaymentModeTx(ctx, tx, in.PaymentMode, p.PaymentMode); err != nil {
 		return err
 	}
 	if p.ReferenceNo == in.ReferenceNo && CanonicalPaymentMode(p.PaymentMode) == in.PaymentMode && p.Remarks == in.Remarks {
@@ -319,7 +374,55 @@ func (s *Store) CorrectLinkedPayment(ctx context.Context, actor User, paymentID 
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "update", "payment", &p.ID, "Corrected the reference, mode or remarks: "+in.Reason).withChange(before, after)); err != nil {
 		return err
 	}
+	// The request's own history says so too, so whoever follows the request
+	// sees that the payment was corrected and why (V-pay-17). It names what
+	// changed but not the values: a reference is shown only to readers who
+	// may open the payment (ruling R3-6), and the payment's own history above
+	// keeps the before and after.
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "correct_payment", "payment_request", &req.ID,
+		correctionSummary(actor, p, in))); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// correctionSummary is the request's history line for a corrected payment:
+// "Suresh Menon corrected PAY-1's reference and mode. Reason: typo".
+func correctionSummary(actor User, p Payment, in PaymentCorrection) string {
+	var changes []string
+	if p.ReferenceNo != in.ReferenceNo {
+		changes = append(changes, "reference")
+	}
+	if CanonicalPaymentMode(p.PaymentMode) != in.PaymentMode {
+		changes = append(changes, "mode")
+	}
+	if p.Remarks != in.Remarks {
+		changes = append(changes, "remarks")
+	}
+	what := strings.Join(changes, " and ")
+	if len(changes) == 3 {
+		what = "reference, mode and remarks"
+	}
+	return fmt.Sprintf("%s corrected PAY-%d's %s. Reason: %s", actor.Name, p.ID, what, in.Reason)
+}
+
+// placeholderReference reports whether ref is a stand-in rather than a
+// reference: "N/A", "NA", "nil", "none", "-", "0000", "TBD" and the like.
+func placeholderReference(ref string) bool {
+	key := strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, ref)
+	if strings.Trim(key, "0") == "" {
+		return true
+	}
+	switch key {
+	case "na", "nil", "none", "null", "nr", "notapplicable", "notavailable", "tbd", "tba", "pending", "unknown", "x", "xx", "xxx", "xxxx":
+		return true
+	}
+	return false
 }
 
 // LastReversedAmount is the amount of the request's most recently reversed
@@ -333,4 +436,21 @@ func (s *Store) LastReversedAmount(ctx context.Context, requestID int64) (int64,
 		return 0, nil
 	}
 	return amount, err
+}
+
+// PartialReviewAfterReversal reports whether request id reached partial
+// review because a payment was reversed after its balance had been written
+// off (ReversePaymentOutcome), rather than because a shortfall was recorded:
+// its latest mark_partial or reverse history row is the reversal. The
+// partial-review screen then asks the approver to decide again instead of
+// quoting a shortfall reason.
+func (s *Store) PartialReviewAfterReversal(ctx context.Context, id int64) (bool, error) {
+	var action string
+	err := s.db.QueryRowContext(ctx, `SELECT action FROM audit_log
+		WHERE entity_type='payment_request' AND entity_id=? AND action IN ('mark_partial','reverse')
+		ORDER BY created_at DESC, id DESC LIMIT 1`, id).Scan(&action)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return action == "reverse", err
 }

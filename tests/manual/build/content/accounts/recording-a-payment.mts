@@ -72,9 +72,9 @@ export default page({
        it are the payment, the proof and the history.
 
        Who is told depends on your choice. Under the default notification rules, a full settlement notifies the requester and the
-       approver; a shortfall sent for review notifies the approver. An installment sends no
-       notification at all — the payment shows in the request’s history, and the request goes back
-       to the first tab of the queue. Another installment requires a fresh reservation on the same
+       approver; a shortfall sent for review notifies the approver. An installment tells the requester
+       in-app how much has been paid so far (with Accounts review on, the Accounts Managers are told
+       the balance is back with them), and the request goes back to the first tab of the queue. Another installment requires a fresh reservation on the same
        request. The payment ceiling is recalculated when confirming, so an old form cannot
        spend past the remaining approval.
 

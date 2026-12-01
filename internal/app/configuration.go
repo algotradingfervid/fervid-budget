@@ -361,6 +361,14 @@ func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 				"Payment modes offered: "+strings.Join(unknown, ", ")+" is not a payment mode the app can record. Use NEFT, RTGS, Bank transfer, Cheque, UPI, Cash, Card, DD (or Demand draft) or Other.", values)
 			return
 		}
+		// An empty list would offer every mode the app knows on the pay
+		// form (V-adm-17), so at least one is required.
+		if len(store.CompanyPaymentModes(raw)) == 0 {
+			a.renderConfigurationTyped(w, r, http.StatusBadRequest,
+				"Payment modes offered: list at least one payment mode, such as NEFT, RTGS, UPI or Cheque.", values)
+			return
+		}
+		values["payment_modes"] = distinctPaymentModes(raw)
 	}
 	clash, err := a.numberFormatClash(r, values)
 	if err != nil {
@@ -443,6 +451,24 @@ func unknownPaymentModes(raw string) []string {
 		}
 	}
 	return unknown
+}
+
+// distinctPaymentModes is the "Payment modes offered" list as typed, with
+// blanks and later spellings of a mode already listed ("NEFT, neft") left
+// out, so the pay form offers each mode once.
+func distinctPaymentModes(raw string) string {
+	var out []string
+	seen := map[string]bool{}
+	for _, label := range strings.Split(raw, ",") {
+		label = strings.TrimSpace(label)
+		mode := store.CanonicalPaymentMode(label)
+		if label == "" || seen[mode] {
+			continue
+		}
+		seen[mode] = true
+		out = append(out, label)
+	}
+	return strings.Join(out, ", ")
 }
 
 // boolSetting stores a checkbox value as "1" (on, 1, true, yes) or "0".

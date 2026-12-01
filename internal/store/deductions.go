@@ -100,6 +100,17 @@ func installmentRemains(left int64, status string) string {
 	return money.FormatPaise(left) + " remains approved for payment"
 }
 
+// shortfallWrittenOff ends the history line of a payment settled short in
+// full: what was written off and why, "; ₹5,000.00 short of the approved
+// amount was written off: Discount agreed".
+func shortfallWrittenOff(short int64, reason string) string {
+	out := "; " + money.FormatPaise(short) + " short of the approved amount was written off"
+	if reason = strings.TrimSpace(reason); reason != "" {
+		out += ": " + reason
+	}
+	return out
+}
+
 // deductionsSettleSummary is the request's history line for a payment that
 // carried deductions, in the mock-up's words, for example "Lakshmi Iyer
 // recorded ₹98,000.00 paid to the bank and completed it at ₹1,00,000.00

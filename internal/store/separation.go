@@ -79,18 +79,50 @@ func refuseDecideOwnPaymentTx(ctx context.Context, q querier, r Request, uid int
 
 // writtenOffBySQL is writtenOffByQ's query, read through one request's
 // history rows (idx_audit_entity_id_created).
-const writtenOffBySQL = `SELECT COALESCE(actor_name,'') FROM audit_log
+const writtenOffBySQL = `SELECT COALESCE(actor_name,''),action FROM audit_log
 	WHERE entity_type='payment_request' AND entity_id=? AND action IN ('accept_partial','close_balance')
 	ORDER BY created_at DESC, id DESC LIMIT 1`
 
 // writtenOffByQ names who wrote off request id's balance, from its latest
 // accept_partial or close_balance history row, or "" when there is none
 // (ruling R5-1: screens name who decided, not the current approver).
-func writtenOffByQ(ctx context.Context, q rowQuerier, id int64) (string, error) {
-	var name string
-	err := q.QueryRowContext(ctx, writtenOffBySQL, id).Scan(&name)
+// It also says how ("accept_partial" or "close_balance"), so a screen can
+// tell an accepted shortfall from a closed balance.
+func writtenOffByQ(ctx context.Context, q rowQuerier, id int64) (name, how string, err error) {
+	err = q.QueryRowContext(ctx, writtenOffBySQL, id).Scan(&name, &how)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return "", "", nil
 	}
-	return name, err
+	return name, how, err
+}
+
+// ErrPayAfterReversing refuses the person who reversed a payment on a request
+// taking, being given or recording its payment again: reversing and paying
+// again alone would let one person change a payment's amount, date and
+// destination (ruling R4-1). They may reverse; someone else pays again, as
+// the payer may not reverse their own payment.
+var ErrPayAfterReversing = fmt.Errorf("%w: you reversed a payment on this request, so someone else must pay it again", ErrForbidden)
+
+// reversedOnRequestQ reports whether uid reversed a payment on request id.
+func reversedOnRequestQ(ctx context.Context, q rowQuerier, id, uid int64) (bool, error) {
+	var yes bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM payments WHERE request_id=? AND voided_by=?)`, id, uid).Scan(&yes)
+	return yes, err
+}
+
+// refuseReverserPayQ is ErrPayAfterReversing when uid reversed a payment on
+// request id, else nil.
+func refuseReverserPayQ(ctx context.Context, q rowQuerier, id, uid int64) error {
+	if reversed, err := reversedOnRequestQ(ctx, q, id, uid); err != nil {
+		return err
+	} else if reversed {
+		return ErrPayAfterReversing
+	}
+	return nil
+}
+
+// ReversedOnRequest is reversedOnRequestQ on the store: the request page
+// hides "Record payment" from whoever reversed one of its payments.
+func (s *Store) ReversedOnRequest(ctx context.Context, id, uid int64) (bool, error) {
+	return reversedOnRequestQ(ctx, s.db, id, uid)
 }

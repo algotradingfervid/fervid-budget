@@ -100,7 +100,7 @@
           <td class="num" data-label="Bank · deductions">{{money .BankAmount}}{{if .DeductionsTotal}}<span class="t-sub">less {{money .DeductionsTotal}}</span>{{end}}</td>
           <td data-label="Payee">{{.VendorPayee}}</td>
           <td data-label="Reference"><span><span class="nowrap">{{.InvoiceNo}}</span><br><small>{{paymentMode .PaymentMode}}{{if .ReferenceNo}} · {{.ReferenceNo}}{{end}}</small></span></td>
-          <td data-label="Status">{{if voided .}}<span class="pill bad">{{if .RequestID}}Reversed{{else}}Removed{{end}}</span>{{else}}<span class="pill good">Active</span>{{end}}{{template "verbal_ledger_pill" .}}<span class="t-sub">by {{.EnteredByName}}</span></td>
+          <td data-label="Status">{{if voided .}}<span class="pill bad">{{if .RequestID}}Reversed{{else}}Removed{{end}}</span>{{else}}<span class="pill good">Active</span>{{end}}{{template "verbal_ledger_pill" .}}<span class="t-sub">{{if voided .}}{{if .RequestID}}Reversed{{else}}Removed{{end}}{{with .VoidedByName}} by {{.}}{{end}} · paid by {{.EnteredByName}}{{else}}Recorded by {{.EnteredByName}}{{end}}</span></td>
           <td class="actions-cell" data-label="Actions"><span><a class="btn small" href="/payments/{{.ID}}">View</a>{{if and ($.Perms.Can "payment" "edit") (not .RequestID) (not $.Locked) (not (voided .))}}<a class="btn small outline" href="/payments/{{.ID}}/edit">Edit</a>{{if $.Perms.Can "payment" "void"}}
                 <details class="inline-danger">
                   <summary>Remove</summary>
@@ -218,7 +218,7 @@
        so only the request status can tell "still owed" from "written off". */}}
   {{if eq .Request2.Status "completed_partial"}}
   <div class="cmp-row">
-    <span class="l">Balance written off{{with .Request2.WrittenOffBy}} · shortfall accepted by {{.}}{{end}}</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span>
+    <span class="l">Balance written off{{with .Request2.WrittenOffBy}} · {{if eq $.Request2.WrittenOffHow "close_balance"}}balance closed{{else}}shortfall accepted{{end}} by {{.}}{{end}}</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span>
   </div>
   {{else if ne .Request2.Status "completed"}}
   <div class="cmp-row diff">
@@ -247,7 +247,10 @@
          payment was recorded; only for a reader with vendor_bank:view. */}}
     {{if and .PaidTo .Request2.VendorID}}<div style="grid-column:1/-1" data-paid-to><dt>Paid to</dt><dd>{{if .PaidTo.Recorded}}{{if .PaidTo.AccountNumber}}{{.PaidTo.AccountName}} · account <span class="num">{{.PaidTo.AccountNumber}}</span> · IFSC <span class="num">{{.PaidTo.IFSC}}</span>{{end}}{{if and .PaidTo.AccountNumber .PaidTo.UPIID}}<br>{{end}}{{if .PaidTo.UPIID}}UPI ID {{.PaidTo.UPIID}}{{end}}{{if .PaidTo.ConfirmedChange}}<br><span class="t-sub">The vendor's bank details had changed recently; {{.Payment.EnteredByName}} confirmed them with the vendor.</span>{{end}}{{else}}Not recorded. Payments saved before the destination was kept do not have it.{{end}}</dd></div>{{end}}
     {{if .Payment.InvoiceNo}}<div><dt>Invoice</dt><dd class="num">{{.Payment.InvoiceNo}}</dd></div>{{end}}
-    <div><dt>Recorded settlement</dt><dd>{{if eq .Payment.Settlement "partial"}}Partial payment recorded{{else if .PayDeductions}}Fully settled at {{money .Payment.Amount}} ({{.PayDeductions.Breakdown}}){{else if lt .Request2.PaidAmount (approvedOf .Request2)}}Fully settled — deductions recorded with this payment{{else}}Fully settled{{end}}</dd></div>
+    <div><dt>Recorded settlement</dt><dd>{{/* An installment is stored as settlement "partial" with no reason;
+     a shortfall sent to the approver always has one (V-pay-06). The
+     live-total branch is skipped for a reversed payment, whose request
+     total no longer includes it. */}}{{if and (eq .Payment.Settlement "partial") (not .Payment.PartialReason)}}Installment — balance payable later{{else if eq .Payment.Settlement "partial"}}Partial payment — shortfall sent to the approver{{else if .PayDeductions}}Fully settled at {{money .Payment.Amount}} ({{.PayDeductions.Breakdown}}){{else if and (not (voided .Payment)) (lt .Request2.PaidAmount (approvedOf .Request2))}}Fully settled — deductions recorded with this payment{{else}}Fully settled{{end}}</dd></div>
     {{if .Payment.PartialReason}}<div style="grid-column:1/-1"><dt>Settlement reason</dt><dd>{{.Payment.PartialReason}}</dd></div>{{end}}
     {{if .Payment.Remarks}}<div style="grid-column:1/-1"><dt>Processing note</dt><dd>{{.Payment.Remarks}}</dd></div>{{end}}
   </dl>
@@ -262,12 +265,13 @@
 {{if .MayReversePayment}}
 <div class="card stack-12" id="payment-fix">
   <div class="card-head"><h2>Put this payment right</h2></div>
-  {{if .Locked}}<p class="hint">The month this payment was made in is locked, so it can be neither corrected nor reversed until the month is unlocked.</p>{{end}}
+  {{/* A locked month refuses both, so neither form is drawn (V-pay-04). */}}
+  {{if .Locked}}<p class="hint">The month this payment was made in is locked, so it can be neither corrected nor reversed until the month is unlocked.</p>{{else}}
   <details id="correct-payment"{{if eq .PaymentFixForm "correct"}} open{{end}}>
     <summary>Correct the reference, mode or remarks</summary>
     <form method="post" action="/payments/{{.Payment.ID}}/correct" class="stack-12">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <div class="field"><label for="fix-reference">Transaction / UTR reference</label><input id="fix-reference" name="reference_no" class="num" value="{{.PaymentFix.ReferenceNo}}" maxlength="120"></div>
+      <div class="field"><label for="fix-reference">Transaction / UTR reference</label><input id="fix-reference" name="reference_no" class="num" value="{{.PaymentFix.ReferenceNo}}" required maxlength="120"></div>
       <div class="field"><label for="fix-mode">Payment mode</label><select id="fix-mode" name="payment_mode" required>
         {{range .PaymentModeChoices}}<option value="{{.Value}}" {{select .Value $.PaymentFix.PaymentMode}}>{{.Label}}</option>{{end}}
       </select></div>
@@ -277,15 +281,19 @@
       <div><button class="btn">Save correction</button></div>
     </form>
   </details>
+  {{/* Only the latest live payment reverses (V-pay-13). */}}
+  {{if .LaterPaymentID}}<p class="hint">PAY-{{.LaterPaymentID}} was recorded on {{.Request2.Number}} after this payment, so it is reversed first: <a href="/payments/{{.LaterPaymentID}}">reverse PAY-{{.LaterPaymentID}} first</a>.</p>{{else}}
   <details id="reverse-payment" class="inline-danger"{{if eq .PaymentFixForm "reverse"}} open{{end}}>
     <summary>Reverse payment</summary>
     <form method="post" action="/payments/{{.Payment.ID}}/reverse" class="stack-12" data-confirm="Reverse PAY-{{.Payment.ID}} for {{money .Payment.Amount}}? It will stop counting in every total and {{.Request2.Number}} goes back to be paid again.">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <p class="hint">Use this when the amount, date or payee was wrong, or the money did not go out. The payment stays in the history, stops counting in every total, and {{.Request2.Number}} goes back {{if .AccountsReview.Enabled}}to Accounts review{{else}}to the queue as approved{{end}} for Accounts to pay again. Its deductions go back onto the request. The requester and approver are told. This is not a refund.</p>
+      <p class="hint">Use this when the amount, date or payee was wrong, or the money did not go out. The payment stays in the history, stops counting in every total, and {{if eq .Request2.Status "completed_partial"}}because its balance was written off{{with .Request2.WrittenOffBy}} by {{.}}{{end}}, {{.Request2.Number}} goes back to {{.Request2.ManagerName}} to decide again whether the balance is paid{{else}}{{.Request2.Number}} goes back {{if .AccountsReview.Enabled}}to Accounts review{{else}}to the queue as approved{{end}} for Accounts to pay again{{end}}. Its deductions go back onto the request. The requester, the approver, {{.Payment.EnteredByName}} and whoever holds the request are told. You cannot then pay it yourself. This is not a refund.</p>
       <div class="field"><label for="reverse-reason">Reason for reversing <span class="req" aria-hidden="true">*</span></label><textarea id="reverse-reason" name="reason" required maxlength="2000">{{if eq .PaymentFixForm "reverse"}}{{.PaymentFix.Reason}}{{end}}</textarea></div>
       <div><button class="btn danger">Reverse payment</button></div>
     </form>
   </details>
+  {{end}}
+  {{end}}
 </div>
 {{end}}
 

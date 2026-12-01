@@ -292,6 +292,18 @@
   <div class="cmp-row diff"><span class="l">Still owed to the payee</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span></div>
 </div>
 
+{{if .ReopenedByReversal}}
+{{/* A written-off balance whose payment was reversed (decision 2): the
+     write-off no longer matches what was paid, so the approver decides
+     again. The reason for the reversal is in the history below. */}}
+<div class="banner warn">
+  <span class="b-ico" aria-hidden="true">↩</span>
+  <div>
+    <b>A payment was reversed after the balance had been written off</b>
+    <p>{{money .Request2.PaidAmount}} of {{money (approvedOf .Request2)}} stays paid. Decide again: keep the balance payable on this approval, or accept what stays paid and close. Why it was reversed is in the history below.</p>
+  </div>
+</div>
+{{else}}
 <div class="banner warn">
   <span class="b-ico" aria-hidden="true">i</span>
   <div>
@@ -299,6 +311,7 @@
     <p>“{{.Payment.PartialReason}}”</p>
   </div>
 </div>
+{{end}}
 
 {{/* An open concern shows as "Partial — under discussion", and the accountant
      who recorded the shortfall owes the answer. The request status does not
@@ -315,8 +328,14 @@
 </div>
 {{end}}
 
+{{if not .Payment.ID}}
 <div class="card">
-  <div class="card-head"><h2>The payment that was recorded</h2><span class="pill neutral no-dot">Cannot be edited</span></div>
+  <div class="card-head"><h2>No payment stays recorded</h2></div>
+  <p class="hint">Every payment on this request was reversed. Its history is below.</p>
+</div>
+{{else}}
+<div class="card">
+  <div class="card-head"><h2>{{if .ReopenedByReversal}}The latest payment that stays recorded{{else}}The payment that was recorded{{end}}</h2><span class="pill neutral no-dot">Cannot be edited</span></div>
   {{/* Its details for a party to the request or a reader who may open the payment; its proof (Attachments) only for the latter (PaymentAccess, R3-6). */}}
   {{if not (index .PaymentAccess.Summary .Payment.ID)}}
   <p class="hint">{{money .Payment.Amount}} was paid. Its bank details are on the payment, which you can't open.</p>
@@ -331,6 +350,7 @@
   </dl>
   {{end}}
 </div>
+{{end}}
 
 {{/* One stream, both entities: the request's own history, the payment's and the
      words people wrote, interleaved oldest-first by the handler — two blocks
@@ -365,7 +385,7 @@
        comments. */}}
   {{if eq .User.ID .Request2.ManagerID}}
   <label for="cmt" class="flabel">Reply to Accounts</label>
-  <textarea id="cmt" name="body" placeholder="Ask {{.Payment.EnteredByName}} something before you decide." required maxlength="4000"></textarea>
+  <textarea id="cmt" name="body" placeholder="Ask {{with .Payment.EnteredByName}}{{.}}{{else}}Accounts{{end}} something before you decide." required maxlength="4000"></textarea>
   {{else if and .Request2.ConcernOpen .Request2.ProcessingBy (eq (deref .Request2.ProcessingBy) .User.ID)}}
   <label for="cmt" class="flabel">Answer {{.Request2.ManagerName}}’s concern</label>
   <textarea id="cmt" name="body" placeholder="Your reply is recorded on the thread and the review returns to {{.Request2.ManagerName}}." required maxlength="4000"></textarea>
@@ -385,7 +405,8 @@
 <div class="action-bar">
   <span class="ab-note d-only">Choose a writeoff only when the balance is no longer owed.</span>
   <span class="row-end"></span>
-  <button class="btn outline" type="button" data-open="concern-sheet" popovertarget="concern-sheet">Raise a concern</button>
+  {{/* A concern asks the accountant who recorded a shortfall; after a reversal there is none to ask. */}}
+  {{if not .ReopenedByReversal}}<button class="btn outline" type="button" data-open="concern-sheet" popovertarget="concern-sheet">Raise a concern</button>{{end}}
   {{/* Each button opens its confirmation sheet below; nothing is posted until
        the sheet is submitted. */}}
   <button class="btn primary" type="button" data-open="close-sheet" popovertarget="close-sheet">Accept and close</button>
@@ -538,7 +559,7 @@
       {{end}}
       <div class="field span-12">
         <label for="reason">Reason <span class="req" aria-hidden="true">*</span></label>
-        <textarea id="reason" name="reason" required placeholder="Recorded in the history and visible to everyone who can see this request." maxlength="2000"></textarea>
+        <textarea id="reason" name="reason" required placeholder="Recorded in the history and visible to everyone who can see this request." maxlength="2000">{{.DecisionText}}</textarea>
       </div>
       <div class="field span-12">
         <label class="checkline"><input type="checkbox" name="confirm" value="on" required> I confirm no payment has been initiated for this request</label>

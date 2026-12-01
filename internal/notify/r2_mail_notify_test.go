@@ -217,7 +217,7 @@ func TestR2MailPaidNotificationShowsBankAndDeductions(t *testing.T) {
 		treatment='recoverable', type='employee_advance', recoverable_category='other' WHERE id=?`, manager, reqID)
 	must(t, err)
 	must(t, st.ReserveRequest(ctx, acc, reqID))
-	payID, err := historicalSettlement(ctx, st, acc, reqID, store.PaymentInput{PaidOn: "2026-07-20", Amount: 10000000, VendorPayee: "Acme", PaymentMode: "bank_transfer", ReferenceNo: "R2-MAIL-TDS"}, "settled", "", nil)
+	payID, err := historicalSettlement(ctx, st, acc, reqID, store.PaymentInput{PaidOn: "2026-07-20", Amount: 10000000, VendorPayee: "Acme", PaymentMode: "neft", ReferenceNo: "R2-MAIL-TDS"}, "settled", "", nil)
 	must(t, err)
 	_, err = st.DB().ExecContext(ctx, `INSERT INTO payment_deductions(payment_id,kind,section,rate,amount) VALUES(?,'tds','194C','2',200000)`, payID)
 	must(t, err)

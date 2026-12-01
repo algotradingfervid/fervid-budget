@@ -41,6 +41,9 @@ var (
 	ErrPayOwnApproved = fmt.Errorf("%w: you approved this request, so someone else must pay it", ErrForbidden)
 	// ErrPayDisputedVerbal: the verbal approval it was taken on is disputed.
 	ErrPayDisputedVerbal = fmt.Errorf("%w: the approver says they did not give the verbal approval this request was taken on, so nothing more can be paid on it. Release it so it goes back for approval", ErrValidation)
+	// ErrPayNeedsProcess refuses recording a request's payment to someone
+	// without payment:process, even one still holding its reservation.
+	ErrPayNeedsProcess = fmt.Errorf("%w: paying a request needs the Payments · Process permission, which your role no longer holds. Ask an administrator, or ask a colleague to pay it", ErrForbidden)
 )
 
 // RaisedOrApprovedBy reports whether uid raised r, is the approver it is
@@ -162,6 +165,9 @@ func (s *Store) ReserveRequest(ctx context.Context, actor User, id int64) error 
 		return err
 	}
 	if err := refuseOwnPayment(actor.ID, req); err != nil {
+		return err
+	}
+	if err := refuseReverserPayQ(ctx, tx, id, actor.ID); err != nil {
 		return err
 	}
 	if req.Status == "approved" {
@@ -437,6 +443,9 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if mode := CanonicalPaymentMode(in.PaymentMode); IsPaymentMode(mode) && mode != "other" && strings.TrimSpace(in.ReferenceNo) == "" {
 		return 0, fmt.Errorf("%w: enter a transaction or payment reference; spaces alone are not a reference", ErrValidation)
 	}
+	// Remarks are one line of free text (R3-15): no NUL, bidi override or
+	// other invisible format character is stored, but ZWJ and ZWNJ are kept.
+	in.Remarks = CleanLine(in.Remarks)
 
 	settlement = strings.TrimSpace(settlement)
 	partialReason = strings.TrimSpace(partialReason)
@@ -522,6 +531,17 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	if err := refuseOwnPayment(actor.ID, owner); err != nil {
 		return 0, err
 	}
+	if err := refuseReverserPayQ(ctx, tx, requestID, actor.ID); err != nil {
+		return 0, err
+	}
+	// Paying needs payment:process, the grant the stranded-work warning and
+	// CanPayRequest count: removing it from a holder stops them paying, as
+	// that warning says (V-adm-16).
+	if ps, err := effectivePermissionsQ(ctx, tx, actor.ID); err != nil {
+		return 0, err
+	} else if !ps.Can("payment", "process") {
+		return 0, ErrPayNeedsProcess
+	}
 	if onHold == 1 {
 		return 0, ErrPayHeld
 	}
@@ -529,6 +549,13 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	// gave (decision 9): nothing more is paid on it.
 	if disputed == 1 {
 		return 0, ErrPayDisputedVerbal
+	}
+	// An unset mode from older callers stays allowed, as validatePaymentTx
+	// allows it; a mode that is given must be one the company offers.
+	if strings.TrimSpace(in.PaymentMode) != "" {
+		if err := checkCompanyPaymentModeTx(ctx, tx, in.PaymentMode, ""); err != nil {
+			return 0, err
+		}
 	}
 	// Overwrite, never compare: the form's copies of these fields are display
 	// values from the entry screen, not input.
@@ -733,6 +760,9 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 		return 0, err
 	}
 	reqAction, reqSummary := "settle", actor.Name+" settled the request as completed"
+	if settlement == "settled" && in.Amount < remaining {
+		reqSummary += shortfallWrittenOff(remaining-in.Amount, partialReason)
+	}
 	if settlement == "partial" {
 		reqAction, reqSummary = "mark_partial", actor.Name+" recorded a partial settlement: "+partialReason
 	}
@@ -741,6 +771,9 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	}
 	if len(deductions) > 0 {
 		reqSummary = deductionsSettleSummary(actor, settlement, bank, previouslyPaid+in.Amount, remaining-in.Amount, newStatus, deductions, partialReason)
+		if settlement == "settled" && in.Amount < remaining {
+			reqSummary += shortfallWrittenOff(remaining-in.Amount, partialReason)
+		}
 	}
 	auditAfter["status"], auditAfter["payment_id"] = newStatus, id
 	if err := recordAuditTx(ctx, tx, auditBy(actor, reqAction, "payment_request", &requestID, reqSummary+verbalNote).withChange(auditBefore, auditAfter)); err != nil {

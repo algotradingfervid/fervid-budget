@@ -344,7 +344,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     expect(reqCountAfter, 'the requester who asked to cancel gets no row of their own from this event').toBe(reqCountBefore);
   });
 
-  // The rules screen lists the 37 seeded events in notify.AllEvents order.
+  // The rules screen lists the 40 seeded events in notify.AllEvents order.
   // This catches an event that is declared but never seeded, or seeded in the
   // wrong place.
   test('TC-F-010 — the admin rules screen renders exactly the seeded events, in notify.AllEvents order', async () => {
@@ -383,7 +383,10 @@ test.describe.serial('TC-F — notifications & reminders', () => {
       'vendor_bank_changed',
       // fix round 2: a verbal approval disputed by its giver, and a request
       // withdrawn after a verbal approval
-      'verbal_approval_disputed', 'request_withdrawn_verbal'
+      'verbal_approval_disputed', 'request_withdrawn_verbal',
+      // journeys round 2: an installment paid, a balance back for Accounts
+      // review, and a reversal told to Accounts
+      'payment_installment_paid', 'accounts_review_balance', 'payment_reversed_accounts'
     ]);
   });
 
@@ -395,7 +398,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     const pills = await adminPage.locator('.t-cards tbody tr td[data-label="Email"] .pill').allTextContents();
     // Asserted as a count, because a row that failed to seed would otherwise
     // pass this test silently.
-    expect(pills.length, 'every seeded event has an Email cell').toBe(37);
+    expect(pills.length, 'every seeded event has an Email cell').toBe(40);
     for (const text of pills) {
       expect(text.trim(), 'every seeded event ships with email Off').toBe('Off');
     }
@@ -745,7 +748,7 @@ test.describe.serial('TC-F — notifications & reminders', () => {
     await adminPage.goto('/admin/notifications');
     const rows = adminPage.locator('.t-cards tbody tr');
     const count = await rows.count();
-    expect(count, 'one row per seeded event').toBe(37);
+    expect(count, 'one row per seeded event').toBe(40);
     for (let i = 0; i < count; i++) {
       await expect(rows.nth(i).locator('td[data-label="In-app"] .pill')).toHaveText('On');
     }

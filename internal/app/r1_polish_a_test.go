@@ -56,7 +56,7 @@ func TestR1PolishADeductionReasonStarFollowsTheStoreRule(t *testing.T) {
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	preview := func(amount string) string {
-		form := url.Values{"amount": {amount}, "paid_on": {"2026-07-23"}, "payment_mode": {"bank_transfer"}, "reference_no": {"UTR-STAR"}}
+		form := url.Values{"amount": {amount}, "paid_on": {"2026-07-23"}, "payment_mode": {"neft"}, "reference_no": {"UTR-STAR"}}
 		return responseBody(t, s.postFormHX(fmt.Sprintf("/requests/%d/settlement-preview", reqID), form))
 	}
 	star := func(sheet string) string {
@@ -72,7 +72,7 @@ func TestR1PolishADeductionReasonStarFollowsTheStoreRule(t *testing.T) {
 	// comes back with the star showing.
 	form := url.Values{"request_id": {strconvFormat(reqID)}, "head_id": {strconvFormat(headID)}, "paid_on": {"2026-07-23"},
 		"amount": {"45000.00"}, "vendor_payee": {"Acme Landlord"}, "settlement": {"settled"},
-		"reference_no": {"UTR-STAR"}, "payment_mode": {"bank_transfer"}}
+		"reference_no": {"UTR-STAR"}, "payment_mode": {"neft"}}
 	resp := s.postPayment(form)
 	requireStatus(t, resp, http.StatusBadRequest)
 	refused := star(responseBody(t, resp))

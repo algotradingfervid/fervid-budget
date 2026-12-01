@@ -572,7 +572,7 @@ test.describe('approving', () => {
       request_id: String(req.id),
       amount,
       paid_on: today(),
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-C014B-${req.id}`,
       settlement: 'settled'
     });

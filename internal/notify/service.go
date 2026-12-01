@@ -241,10 +241,10 @@ func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.Not
 		return nil, nil
 	}
 	switch {
-	case event == EventAccountsReviewNeeded, event == EventReminderAccountsReview,
+	case event == EventAccountsReviewNeeded, event == EventReminderAccountsReview, event == EventAccountsReviewBalance,
 		event == EventRequestUrgent && req.Status == "accounts_review":
 		return s.st.UsersWithPermission(ctx, "accounts_review", "approve")
-	case event == EventRequestAssigned,
+	case event == EventRequestAssigned, event == EventPaymentReversedAccounts,
 		event == EventRequestUrgent && req.Status == "processing" && req.AssignedBy != nil:
 		return nil, nil
 	case event == EventRequestVerbalApproval, event == EventVerbalWithdrawn:
@@ -566,9 +566,12 @@ func routesToHolder(event string) bool {
 	// request_assigned is about one assignment, so it goes to the assignee
 	// (processing_by) alone; accountsUsers leaves its group empty so that an
 	// unassigned request tells nobody rather than everyone.
+	//
+	// payment_reversed_accounts is sent once to each person it is for, the
+	// payer and the holder the reversal ended, each named as the holder.
 	case EventCancellationRequested, EventReminderStaleReservation,
 		EventReservationReassigned, EventRequestAssigned, EventPaymentPartialAccepted, EventPaymentPartialConcern,
-		EventCancellationAccepted, EventCancellationDeclined:
+		EventCancellationAccepted, EventCancellationDeclined, EventPaymentReversedAccounts:
 		return true
 	}
 	return false

@@ -149,7 +149,7 @@
 <p>The line under the block repeats the rule: &quot;Self-approval is blocked always. A person can never approve a request they raised, whatever roles they hold.&quot;</p>
 <h2 id="payments">Payments</h2>
 <div class="table-wrap"><table class="fields"><thead><tr><th scope="col">Field</th><th scope="col"></th><th scope="col">What it is for</th></tr></thead><tbody>
-<tr><td><strong>Payment modes offered</strong></td><td><span class="opt">Optional</span></td><td>Comma separated, in the order the payment form should offer them. Seeded as <code>NEFT, RTGS, UPI, Cheque, Cash, Card, DD</code>.</td></tr>
+<tr><td><strong>Payment modes offered</strong></td><td><span class="opt">Optional</span></td><td>Comma separated, in the order the payment form should offer them. Seeded as <code>NEFT, RTGS, UPI, Cheque, Cash, Card, DD</code>. At least one is required, and a mode listed twice is kept once. Paying and correcting a payment accept only these modes.</td></tr>
 </tbody></table></div>
 <aside class="callout callout-note"><p class="callout-title">No direct payments</p><p>There is no switch for payments without a request. The note under the block says so plainly: &quot;Every payment starts from an approved request. There is no direct-entry path, and no setting that opens one.&quot; A payment nobody approved cannot be recorded, so the approval trail stays unbroken.</p></aside>
 <h2 id="reminders-and-ageing">Reminders and ageing</h2>

@@ -145,6 +145,7 @@ var auditActionTable = []auditActionInfo{
 	{"recovery", "Recovery recorded", "neutral", true, "", "", ""},
 	{"void", "Voided", "bad", true, "bad", "✕", "voided the payment"},
 	{"reverse", "Payment reversed", "bad", true, "bad", "↩", "sent the request back to be paid again"}, // after reversing its payment
+	{"correct_payment", "Payment corrected", "info", true, "", "✎", "corrected a payment"},             // its reference, mode or remarks
 	{"lock", "Locked", "warn", true, "", "", ""},
 	{"unlock", "Unlocked", "warn", true, "", "", ""},
 	{"settings", "Settings saved", "info", true, "", "", ""},

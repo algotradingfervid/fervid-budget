@@ -515,6 +515,7 @@ ON CONFLICT(key) DO NOTHING;
 	{Version: 57, Name: "vendor_bank_change", Up: upVendorBankChange},
 	{Version: 59, Name: "verbal_giver", Up: upVerbalGiver},
 	{Version: 60, Name: "dupes_rekey", Up: upDupesRekey},
+	{Version: 61, Name: "payux_notifications", Up: upPayuxNotifications},
 	// v63 (fix round 2, budget): a due day saved as "05" is stored as "5",
 	// as new saves now are (V-bud-25).
 	{Version: 63, Name: "due_day_digits", Up: func(tx *sql.Tx) error {

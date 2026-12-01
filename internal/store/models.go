@@ -162,10 +162,12 @@ type Payment struct {
 	EnteredByName string
 	UpdatedBy     *int64
 	VoidedBy      *int64
-	VoidReason    string
-	VoidedAt      *time.Time
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// VoidedByName names who reversed or removed it ("" while live).
+	VoidedByName string
+	VoidReason   string
+	VoidedAt     *time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 	// RequestID is nil for a payment entered directly in the ledger, which
 	// keeps it editable and voidable. A payment that settles a request has it
 	// set and cannot be edited, voided or given new attachments.
@@ -564,16 +566,20 @@ type Request struct {
 	ApprovedAt        *time.Time
 	PastApprovers     []int64 `json:"-"` // everyone who approved it at any point, from its history (RaisedOrApprovedBy)
 	WrittenOffBy      string  `json:"-"` // who wrote off a completed_partial balance, from its history; only Request fills it, so revisions and audit snapshots leave it out
-	DecisionReason    string
-	CancelReason      string
-	PreCancelStatus   string // where a declined cancellation returns it: 'accounts_review', or 'approved' ('' on older rows)
-	OnHold            bool
-	HoldReason        string
-	ChargesRetired    bool `json:"-"` // charges a head or project retired since (retiredChargeSQL): approvable with a warning, not payable until reactivated
-	HoldAnswered      bool // on hold, and the requester has commented or added a document since; it now waits on Accounts
-	ProcessingBy      *int64
-	ProcessingAt      *time.Time
-	ProcessingByName  string // joined name of the reserver; "" when unreserved
+	// WrittenOffHow is how that balance was written off: "accept_partial"
+	// (the approver accepted a shortfall) or "close_balance" (closed with the
+	// balance unpaid). Filled with WrittenOffBy.
+	WrittenOffHow    string `json:"-"`
+	DecisionReason   string
+	CancelReason     string
+	PreCancelStatus  string // where a declined cancellation returns it: 'accounts_review', or 'approved' ('' on older rows)
+	OnHold           bool
+	HoldReason       string
+	ChargesRetired   bool `json:"-"` // charges a head or project retired since (retiredChargeSQL): approvable with a warning, not payable until reactivated
+	HoldAnswered     bool // on hold, and the requester has commented or added a document since; it now waits on Accounts
+	ProcessingBy     *int64
+	ProcessingAt     *time.Time
+	ProcessingByName string // joined name of the reserver; "" when unreserved
 	// ConcernOpen is set by RaiseConcern and cleared when the accountant who
 	// holds the request answers in the conversation. It is a flag, not a status
 	// (the request stays 'partial_review'), exactly as on_hold is a flag on

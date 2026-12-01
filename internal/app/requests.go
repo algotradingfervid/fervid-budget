@@ -788,6 +788,13 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 	if err != nil {
 		return PageData{}, err
 	}
+	// Whoever reversed one of its payments is not offered "Record payment"
+	// (store.ErrPayAfterReversing). Only an approved request offers it.
+	if req.Status == "approved" {
+		if data.ReversedByMe, err = a.st.ReversedOnRequest(r.Context(), req.ID, auth.CurrentUser(r).ID); err != nil {
+			return PageData{}, err
+		}
+	}
 	data.RequestPayments, err = a.st.RequestPayments(r.Context(), req.ID)
 	if err != nil {
 		return PageData{}, err
