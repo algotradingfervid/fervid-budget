@@ -81,10 +81,7 @@ defineTutorial({
           await t.moveTo(card(t, firstRequest.shortTitle).locator('.rc-title'));
           await t.ring(card(t, firstRequest.shortTitle));
         }),
-        say(
-          'Here is the cement bill Vikram raised earlier. It is completed: paid in full.',
-          'Every request takes the same path: your approver approves it, accounts pays it, and then it closes.'
-        ),
+        say('Here is the cement bill Vikram raised earlier. It is completed: paid in full.'),
         act((t) => t.unring())
       ]
     },
@@ -100,8 +97,6 @@ defineTutorial({
         say('First, pick what kind of request it is.', 'Vendor invoice payment is for a bill from a vendor that the company must pay.'),
         act((t) => t.ring(t.page.locator('a[href*="type=reimbursement"]'))),
         say('Reimbursement is for money you already spent from your own pocket, and want back.'),
-        act((t) => t.ring(t.page.locator('a[href*="type=vendor_advance"], a[href*="type=employee_advance"], a[href*="type=deposit"]'))),
-        say('The other kinds are for advances and deposits.'),
         act((t) => t.unring())
       ]
     },
@@ -125,7 +120,7 @@ defineTutorial({
           await expect(t.page.locator('#head option').filter({ hasNotText: `${re.project} /` })).toHaveCount(1);
           await t.select(t.page.locator('#head'), `${re.project} / ${re.head}`);
         }),
-        say('Now the amount, in rupees.'),
+        say('Now the amount, in rupees. Type the full number, in digits.'),
         act(async (t) => {
           await t.type(t.page.locator('#amount'), String(re.amount));
           await expect(t.page.getByText(re.amountWords)).toBeVisible();
@@ -134,12 +129,6 @@ defineTutorial({
         say('The form writes it out in words, so a wrong zero is easy to spot.'),
         act(async (t) => {
           await t.unring();
-          await t.ring(t.page.locator('#needed-by'));
-        }),
-        say('Needed by is optional. It tells your approver how soon you need the money.'),
-        act(async (t) => {
-          await t.unring();
-          await typeDate(t, '#needed-by', isoDate(re.neededInDays));
           await t.scrollTo(t.page.locator('#expense-date'));
           await t.ring(t.page.locator('#expense-date'));
         }),
@@ -151,7 +140,10 @@ defineTutorial({
         say('In Purpose, explain the spend for someone who was not there.'),
         act(async (t) => {
           await t.scrollTo(t.page.locator('#purpose'));
-          await t.type(t.page.locator('#purpose'), re.purpose);
+          // Pasted, not typed: the long sentence would hold the narration up.
+          await t.click(t.page.locator('#purpose'));
+          await t.page.locator('#purpose').fill(re.purpose);
+          await t.pause(0.8);
           await t.moveTo(t.page.getByRole('button', { name: 'Submit request' }));
         }),
         say('Now, suppose Vikram forgets the hotel bill, and selects Submit request.'),
@@ -182,7 +174,16 @@ defineTutorial({
           await ripple(t);
           await t.page.locator('#attachment').setInputFiles(pdfUpload(re.attachmentName));
           expect(await t.page.locator('#attachment').evaluate((el) => (el as HTMLInputElement).files?.length)).toBe(1);
+          await expect(t.page.locator('[data-hides-with-file]')).toBeHidden();
           await t.pause(0.8);
+          await t.ring(t.page.locator('#attachment').locator('xpath=ancestor::div[contains(@class,"field")][1]'), 4);
+        }),
+        say(
+          'Once a file is chosen, the box asking why goes away.',
+          'A file that cannot be used, such as a locked P D F, is refused with a clear message.'
+        ),
+        act(async (t) => {
+          await t.unring();
           await t.scrollTo(t.page.locator('#approver'));
           await t.ring(t.page.locator('#approver'));
         }),
@@ -206,24 +207,51 @@ defineTutorial({
           await t.ring(t.page.locator('ol.thread'), 6);
         }),
         say('What happens next shows the same path: Anita reviews it, accounts pays it, and it settles.'),
+        act(async (t) => {
+          await t.unring();
+        }),
+        say('Now, what if Vikram goes back to the form by mistake, and submits it again?'),
+        act(async (t) => {
+          // Back to the filled form: the page before is the refused form's
+          // POST, which Chrome would only offer to resubmit, so go two back.
+          await t.page.evaluate(() => history.go(-2));
+          await t.page.waitForURL(/\/requests\/new/);
+          await t.page.waitForLoadState('domcontentloaded');
+          await expect(t.page.locator('#short-title')).toHaveValue(re.shortTitle);
+          await t.pause(0.6);
+          await t.scrollTo(t.page.locator('#attachment'));
+          await t.moveTo(t.page.locator('#attachment'), { dx: 60 });
+          await ripple(t);
+          await t.page.locator('#attachment').setInputFiles(pdfUpload(re.attachmentName));
+          await t.pause(0.6);
+          await t.click(t.page.getByRole('button', { name: 'Submit request' }));
+          const repeat = t.page.locator('#recent-repeat');
+          await expect(repeat).toContainText('You already raised this request as');
+          await t.scrollTo(repeat);
+          await t.moveTo(repeat.locator('b'));
+          await t.ring(repeat);
+        }),
+        say(
+          'DOSA notices. He already raised this request a few minutes ago, so it is not raised a second time.',
+          'Tick This is a separate request only if you really need a second one.'
+        ),
         act((t) => t.unring())
       ]
     },
     {
       title: 'A vendor bill, and the duplicate warning',
-      before: (t) => t.goto('/requests/new?type=vendor_invoice'),
+      before: async (t) => {
+        await t.goto('/requests/new?type=vendor_invoice');
+        await t.page.locator('#amount').fill(String(firstRequest.amount));
+      },
       steps: [
-        say(
-          'Next, a bill from a vendor. Deccan Cement has emailed Vikram a copy of an invoice.',
-          'He picks Vendor invoice payment, and starts filling it in.'
-        ),
+        say('Next, a vendor invoice. Deccan Cement has sent Vikram a bill, and he starts filling in the form.'),
         act(async (t) => {
-          await t.type(t.page.locator('#amount'), String(firstRequest.amount));
           await t.scrollTo(t.page.locator('#vendor'));
           await t.type(t.page.locator('#vendor'), 'Deccan');
           await t.click(t.page.locator('#vendor-options .co', { hasText: firstRequest.vendor }).first());
           await expect(t.page.locator('#vendor-id')).not.toHaveValue('');
-          await t.type(t.page.locator('#invoice-no'), firstRequest.invoiceNo);
+          await t.type(t.page.locator('#invoice-no'), firstRequest.invoiceNo.replace(/\//g, ' '));
           await t.click(t.page.locator('#invoice-date'));
           const warning = t.page.locator('#dup-check .banner.warn');
           await expect(warning).toContainText('A similar request already exists');
@@ -232,7 +260,7 @@ defineTutorial({
           await t.ring(warning);
         }),
         say(
-          'As soon as he types the invoice number, a warning appears: A similar request already exists.',
+          'He types the invoice number with spaces instead of slashes, and still a warning appears: A similar request already exists.',
           'It is the same invoice, already paid. He must not raise it again.'
         ),
         act(async (t) => {
@@ -244,7 +272,7 @@ defineTutorial({
           await t.click(t.page.getByRole('link', { name: 'Cancel' }));
           await expect(t.page.getByRole('heading', { name: `Good day, ${vikram.name}` })).toBeVisible();
         }),
-        say('If a bill really must be paid twice, the form asks you to explain why. That reason goes on record.')
+        say('If the same invoice really must be paid again within a year, the form asks you to explain why. That reason goes on record.')
       ]
     },
     {
@@ -286,11 +314,11 @@ defineTutorial({
   recap: [
     'Found My requests, with its Open and Closed tabs',
     'Raised a reimbursement with project, head, amount, dates and the bill',
-    'Saw a refused form, and the duplicate invoice warning',
+    'Saw a refused form, the repeat check, and the duplicate invoice warning',
     'Followed the request: who has it now, and its history'
   ],
   outro: [
-    'You raised a request, attached the bill, and saw what the form says when something is missing or already raised.',
+    'You raised a request, attached the bill, and saw how the form stops mistakes.',
     'Next, we see the same request from the other side: how Anita approves it.'
   ],
   next: { n: 22, title: 'Approving requests' }
