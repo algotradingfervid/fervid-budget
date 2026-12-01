@@ -48,10 +48,6 @@ function blurServerDetails() {
   else blur();
 }
 
-async function ripple(t: Tut) {
-  await t.page.evaluate(() => (window as unknown as { __tut: { ripple: () => void } }).__tut.ripple());
-}
-
 const sideLink = (t: Tut, href: string) => t.page.locator(`aside.sidebar a[href="${href}"]`);
 const auditRows = (t: Tut) => t.page.locator('main table tbody tr');
 
@@ -286,7 +282,7 @@ defineTutorial({
         ),
         act(async (t) => {
           await t.unring();
-          const where = t.page.locator('main p', { hasText: /Stored on the application server|To get a copy, ask the operator/ });
+          const where = t.page.locator('main p', { hasText: /Backups are kept on the application server|To get a copy, ask the operator/ });
           await expect(where).toHaveCount(2);
           await t.moveTo(where.last());
           await t.ring(where, 4);
@@ -304,33 +300,24 @@ defineTutorial({
         say('Bringing a backup back is called a restore. It replaces everything, so it is not a button in DOSA.'),
         act(async (t) => {
           const summary = t.page.locator('main tbody tr').first().locator('summary', { hasText: 'Operator restore command' });
-          await t.click(summary);
-          const box = t.page.locator('main tbody tr').first().locator('details[open]');
-          await expect(box.locator('pre')).toBeVisible();
-          await t.ring(box, 4);
+          await t.moveTo(summary);
+          await t.ring(summary, 3);
         }),
-        say(
-          'Each backup has an Operator restore command, for the person who runs the server, with DOSA stopped.'
-        ),
+        say('Each backup has an Operator restore command. It is for the person who runs the server, with DOSA stopped.'),
         act(async (t) => {
           await t.unring();
-          const steps = t.page.locator('#recovery-instructions');
-          await t.scrollTo(steps, 'start');
-          await t.ring(steps.locator('ol li').nth(0), 3);
+          const box = t.page.locator('details#recovery-instructions');
+          await expect(box).not.toHaveAttribute('open', /.*/);
+          const summary = box.locator('summary', { hasText: 'For the operator: restore safely' });
+          await t.scrollTo(box, 'start');
+          await t.moveTo(summary);
+          await t.ring(summary, 3);
         }),
-        say('Agree these steps with them. First, choose the backup. Anything done after it was taken is lost.'),
-        act(async (t) => {
-          const li = t.page.locator('#recovery-instructions ol li');
-          await t.ring(li.nth(2).or(li.nth(3)).or(li.nth(4)), 3);
-        }),
-        say('They test it on a separate copy first. Then they stop DOSA, keep a copy of today’s records, and restore.'),
-        act(async (t) => {
-          const last = t.page.locator('#recovery-instructions ol li').nth(5);
-          await t.moveTo(last);
-          await ripple(t);
-          await t.ring(last, 3);
-        }),
-        say('Last, you sign in and check the totals, requests and documents yourself.'),
+        say(
+          'Below, For the operator: restore safely holds their steps. Leave it closed: it is for them.',
+          'Agree with them which backup to use, because anything done after it was taken is lost.',
+          'When they have finished, you sign in and check the totals, requests and documents yourself.'
+        ),
         act((t) => t.unring())
       ]
     }

@@ -1,7 +1,7 @@
 # Video 36 — Audit log and backups
 
 Series: *Using DOSA day to day* (shown as video 16 of 16, the last) · Spec: `tests/tutorials/36-audit-log-and-backups.spec.ts`
-Output: `output/tutorials/videos/36-audit-log-and-backups.*` · Port 4246 (round 2: 21112) · Target length: 4–6 minutes · No `next`:
+Output: `output/tutorials/videos/36-audit-log-and-backups.*` · Port 4246 (round 2: 21112; round 4: 21201) · Target length: 4–6 minutes · No `next`:
 the closing card says the series is complete.
 
 For administrators. Setup video 8 showed the audit log (one Payment Request filter) and Create Backup briefly; this
@@ -49,12 +49,14 @@ audit log to find who changed something, and when, and then look after your back
    can see the request.
 6. **Backups** — the 02:00 automatic row; full copy of everything incl. attachments; nightly; kept 30 days daily plus
    one a month for 12 months (defaults). *Create Backup* → new row at top; *Readiness* "Files present ·
-   not restore-tested"; ring the two paragraphs "Stored on the application server … Operator: …" and "To get a copy, ask the operator:
+   not restore-tested"; ring the two paragraphs "Backups are kept on the application server. Operator: …" and "To get a copy, ask the operator:
    there is no download here, because a backup holds password hashes and bank details"; ask them to copy one
    somewhere safe every week.
-7. **How a restore works** — not a button; open *Operator restore command* (blurred) — for whoever runs the server,
-   DOSA stopped; then *Restore safely with your operator* steps: agree the backup (later work is lost), test on a
-   separate copy, stop DOSA and keep a rollback copy, run it, restart and check totals, requests and documents.
+7. **How a restore works** — not a button; ring the closed *Operator restore command* — for whoever runs the server,
+   DOSA stopped; then ring the closed disclosure *For the operator: restore safely* (left closed on camera: it holds
+   the server path and the operator's steps). Narration: it is for the operator; agree with them which backup to use
+   (later work is lost); afterwards you sign in and check totals, requests and documents. The steps themselves are
+   not walked through on screen (fix4 moved them behind the disclosure).
 
 Recap card (no next): four ticks; "That completes the series: Using DOSA day to day." Outro: "You can now answer who
 changed what, and when, and you know your records are safe, and how to get them back." / "That completes the
@@ -80,14 +82,18 @@ series on using DOSA day to day. Thank you for watching."
 - Restricted readers (`auditReader`, `store.AuditReader`): rows about requests and payments are hidden unless the
   reader can open them; every other row is shown.
 - Vendor tabs **Record / Requests / Payments / History** (History needs `audit:view`); History columns When, By,
-  Change, with *Details*. Request page: **History and conversation**, "Everyone who can see this request sees this
+  Change, with *Details*. Since fix4 the vendor's create row reads "Type: “Company” | Status: “Active” | Payment
+  details given: account number, IFSC." (not a change); the video opens only the Updated row. Request history orders
+  same-second lines by audit row (an attachment follows the submit); the video names submit, approve, reserve, settle. Request page: **History and conversation**, "Everyone who can see this request sees this
   whole stream".
-- **Backups** (eyebrow *Operations*): **Create Backup**; "Stored on the application server: <path>. Operator: Priya
-  Sharma · email"; "To get a copy, ask the operator: there is no download here, because a backup holds password
+- **Backups** (eyebrow *Operations*): **Create Backup**; "Backups are kept on the application server. Operator: Priya
+  Sharma · email" (no path shown); "To get a copy, ask the operator: there is no download here, because a backup holds password
   hashes and bank details. …"; Backup folder column shows only the folder name; columns Created, Backup folder, Readiness, Recovery; Readiness **Files present · not
   restore-tested**; Recovery **Operator restore command** (details: "Run on the server as the account the
   application runs as, with the application stopped; the restore refuses to start while the database is in use.");
-  section **Restore safely with your operator** with six steps. No download route exists (`routes.go`: only
+  a closed disclosure **For the operator: restore safely** (`details#recovery-instructions`, fix4) holding "Stored on
+  the application server: <path>" and six steps (1: agree the recovery point, newer changes replaced; 6: restart,
+  sign in and verify totals, requests and attachments). No download route exists (`routes.go`: only
   `GET /backups`, `POST /backups`).
 - Nightly backup: `store.DailyBackup`, once a day after `FERVID_BACKUP_HOUR` (default 2); retention
   `FERVID_BACKUP_KEEP_DAYS` 30, `FERVID_BACKUP_KEEP_MONTHS` 12 (`config.go`, `PruneBackups`). A manual backup also
