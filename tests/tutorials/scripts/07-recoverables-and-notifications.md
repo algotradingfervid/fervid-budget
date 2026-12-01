@@ -1,57 +1,54 @@
 # Video 7 — Recoverable categories and notifications
 
 Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/07-recoverables-and-notifications.spec.ts`
-Output: `output/tutorials/videos/07-recoverables-and-notifications.*` · Port 4227 · Target length: 5–6 minutes
+Output: `output/tutorials/videos/07-recoverables-and-notifications.*` · Port 21007 (round 2) · Target length: 4–5 minutes
 
 **Starting state:** `companyAfter(page, 6)`: everything up to the three vendors.
-**Ending state** (what `companyAfter(page, 7)` reproduces, unchanged `afterVideo7`): the recoverable category
+**Ending state** (what `companyAfter(page, 7)` reproduces, `afterVideo7`): the recoverable category
 **Site rental deposit** (Related project, active) added through the **Add category** form (the form posts exactly
-active=on, name, requires); the Email delivery settings of `story.notifications` (From name *Sunrise Infra — DOSA*) saved with **Save email settings**.
-No notification rule is changed: the rule editor is opened and closed with **Cancel**. No test email is sent.
+active=on, name, requires). **Email stays off**: nothing is saved in Email delivery (round 2: `afterVideo7` no longer
+saves the sender, base URL or management copy). No notification rule is changed: the rule editor is opened and closed
+with **Cancel**. No test email is sent, and no mail server is shown being set up.
 
-Facts checked against the running app (port 4227, 2026-11-30, re-checked for DOSA) and the manual:
+Facts checked against the running app (port 21007, 2026-12-02, app bf70101 + helper fixes 0b0f370):
 - Recoverable categories have no menu entry: they are the **Recoverable categories** block near the foot of
-  **Configuration**, below **Save configuration** (Accounts review and Statutory categories follow it). Columns: Category, Requires, Active, In use, Actions.
-- The six built-in categories and what they require: Employee advance (Nothing extra), EMD (Related project), PBG
-  (Related project), ICD (Counterparty company), Security deposit (Counterparty company), Other (Nothing extra).
-- The add form: **New category** (placeholder "e.g. Retention deposit"), **Must also capture** (Nothing extra,
-  Related project, Counterparty company, Related project and counterparty company), **Add category**. The hint
-  under it: "All recoverables always capture the reason, an expected return date and the refund terms."
-- A new category goes to the top of the list (sort order 0) and the page returns to the top of Configuration.
-- Each row has its own **Save**; Employee advance is built in (no Delete: "Built in: employee advances need it. Untick
-  Active to retire it."). Unticking **Active** saves at once; the category stops being offered on new requests, and requests already
-  using it keep it. **Delete** works only for a category no request uses (manual).
-- The register (Recoverables) groups by category (manual).
-- Notification rules: "In-app notifications always fire; email is opt-in per event." Every event's Email is
-  **Off** in a new company. The running app lists 33 events (the manual says 28), so the narration gives no count.
-  Goes to reads e.g. "Approver", "Requester + Accounts group", "Assigned accountant", "Accounts Managers".
-- **Email is off** (`internal/app/notification_rules.go` `mailWarnings`): a warning banner inside Email delivery.
-  With no SMTP host saved: "Email is off: no mail server is set up, so notifications are shown in the app only."
-  With a saved host the installer has not allowed: "Email is off: the saved SMTP host … is not in
-  FERVID_SMTP_ALLOWED_HOSTS, so no email is sent and notifications are shown in the app only." serve.sh allows
-  `smtp.sunriseinfra.example`, so the recording shows the first notice before saving and none after.
-- Failed emails (`admin.html`): a red banner at the top lists emails the app gave up on, with **Retry** / **Retry all**
-  (hidden while email is off) and **Dismiss**. Not present in a new company, so only mentioned.
-- In-app notifications are under **Notifications** in the menu (an envelope icon, not a bell).
-- The rule editor for **Request submitted**: **Also send an email for this event**, **Who it goes to** (The
-  requester / The approver / The Accounts group; the boxes decide the in-app audience too), Always also send To,
-  Always copy (Cc), Subject, Message, with placeholders in double braces; **Cancel**, **Save rule**.
-- **Email delivery**: SMTP host, Port, Username, From name, From address, Base URL for links, Management copy list
-  ("Copied on approvals and on urgent requests once they are approved."). The password is not on the screen: "The
-  mail server password is set on the server by whoever installed DOSA (see the deployment guide). It is never stored
-  in the database, and there is deliberately no field for it here." **Send a test email to** is prefilled with your own address.
-- The recording server sends nothing: a test email would fail, so it is never clicked (README gotcha).
-- Pending reminder timings come from Configuration (video 2: 3 days, repeat every 2).
+  **Configuration**, below **Save configuration** (Accounts review and Statutory categories follow it). Columns:
+  Category, Requires, Active, In use, Actions. Each row edits in place: the name is an input and **Requires** is a
+  select (Nothing extra / Related project / Counterparty company / Related project and counterparty company), with a
+  per-row **Save**; the Active tick saves on change.
+- Stale check (commit 45b536d): each row form now carries `revision` and `seen`; a save from an older page is refused
+  and redrawn with a sentence naming the change. The **Add category** form has no stamp and still adds normally; the
+  video only adds, so nothing on camera meets the refusal. `afterVideo7`'s post (active, name, requires) still works.
+- The six built-in categories: Employee advance (Nothing extra), EMD (Related project), PBG (Related project), ICD
+  (Counterparty company), Security deposit (Counterparty company), Other (Nothing extra).
+- The add form: **New category** (placeholder "e.g. Retention deposit"), **Must also capture**, **Add category**.
+- Employee advance is built in (no Delete: "Built in: employee advances need it. Untick Active to retire it.").
+  **Delete** is refused by the server for a category requests use (template comment, manual).
+- Notification rules: 43 events (counted on screen; the spec asserts 43 rows). The intro line: "Who is told what, and
+  how. The person who must act next is always told in the app; you choose who else is told, and whether an email
+  goes out too." Every In-app pill is **On**; every Email pill is **Off** in a new company.
+- Goes to wording now reads e.g. Cancellation requested: "Approver + the accountant holding it (all of Accounts if
+  nobody holds it)" (the spec asserts this exact text).
+- Rule editor for **Request submitted**: **Also send an email for this event**; **Who it goes to**: The requester /
+  **The approver (always: they must act on it)** ticked and disabled (the locked box) / The Accounts group; hint "The
+  person who must act next is always told in the app. You can add other recipients."; then To, Cc, Subject, Message;
+  **Cancel**, **Save rule**.
+- **Email delivery** with no host saved shows the warning "Email is off: no mail server is set up, so notifications are
+  shown in the app only." (`mailOffWarning`, `internal/app/notification_rules.go`). Fields are left empty on camera.
+- **Notifications** (menu, ✉): heading Notifications, tabs All / Unread / Mentions / Reminders; empty state "Nothing
+  here yet — You will be told when something needs you." Each notice ends "Open request →" (`notifOpenLabel`). No
+  notice exists before video 8, so the empty inbox is shown and video 8's first notice to Anita is pointed to.
+- serve.sh still allows `smtp.sunriseinfra.example`; nothing shown relies on it.
 
 ---
 
 ## Title card (narrated)
 
-Bullets: Understand recoverables, and why their categories matter · Add Sunrise Infra's own category · Decide who
-is told what, and set up email
+Bullets: Understand recoverables, and why their categories matter · Add Sunrise Infra's own category · See who is
+told what, with email off for now
 
 > Welcome back to Setting up DOSA for a new company.
-> In this video, you set up the kinds of money Sunrise Infra expects back, and decide who is told what, and how.
+> In this video, you set up the kinds of money Sunrise Infra expects back, and see who is told what, and how.
 
 ## Step 1 — Money that comes back
 
@@ -92,49 +89,48 @@ Under the card: scroll to the New category form.
 Under the card: Notification rules, scrolled to the table.
 
 > On Notification rules, under Admin, each row is something that happens to a request: submitted, approved, paid, and so on.
+> There are 43 in all.
 *Ring the In-app pills.*
-> In-app notifications are always on. People see them under Notifications, the moment it happens.
+> In-app is On for every one. People see these under Notifications, in the menu, the moment it happens.
 *Ring the Email pills.*
-> Email is your choice, event by event. In a new company, every email starts switched off.
-*Ring Goes to.*
-> Goes to says who is told: for example the requester, the approver, or the accounts team.
+> Email is Off for every one, and it can stay off until your company decides to use email.
+*Ring Goes to on Cancellation requested.*
+> Goes to says who is told.
+> A cancellation request, for example, goes to the approver and the accountant holding it, or to all of Accounts if nobody holds it.
 > Now select Edit on Request submitted.
-*Click Edit; ring Also send an email for this event.*
-> Also send an email turns on email for this event.
-*Ring Who it goes to.*
-> Who it goes to picks the people: here, the approver.
-*Ring Subject and Message.*
-> Below are the subject and the message. Words in double curly brackets are filled in from each request, such as its number.
-> Leave email off until your email settings work, so select Cancel.
+*Click Edit; ring Who it goes to, cursor on the locked approver box.*
+> In Who it goes to, The approver is ticked and greyed out, because they must act on it.
+> The person who must act next is always told in the app, and that cannot be switched off.
+*Cursor to The Accounts group.*
+> You can tick the requester or the Accounts group too, if they should also know.
+> Nothing needs changing today, so select Cancel.
 *Click Cancel (nothing saved).*
 
-## Step 5 — Email settings
+## Step 5 — Email is off for now
 
 Under the card: top of Notification rules.
 
 *Ring the "Email is off" notice inside Email delivery.*
-> Email needs a mail server. Until one is set up, this notice says Email is off, and people are told in the app only.
-> Your IT team will give you the details: the SMTP host, the port, and the mailbox username.
-*Fill smtp.sunriseinfra.example, type 587; fill budget@sunriseinfra.example.*
-> From name and From address are what people see in their inbox.
-> Base URL for links is the address of DOSA, so a link in an email opens the right request.
-*Fill Sunrise Infra — DOSA, budget@sunriseinfra.example, https://budget.sunriseinfra.example.*
-> The Management copy list is copied on approvals, and on urgent requests once approved. Sunrise Infra adds its Managing Director, Rajesh Iyer.
-> Then select Save email settings.
-*Fill rajesh.iyer@sunriseinfra.example; click Save email settings; the notice is gone (the host is allowed); ring SMTP host.*
-> The notice has gone, because whoever installed DOSA has allowed this mail server.
-> If yours still says Email is off after saving, the server is not allowed yet. That is normal. DOSA keeps everyone informed under Notifications until it is.
-*Ring the password note.*
-> The mailbox password is never typed here. Whoever installed DOSA keeps it safely on the server.
-*Ring Send a test email to / Send a test email (never clicked).*
-> Send a test email proves the settings work. If it fails, ask whoever installed DOSA to check the mail server.
-> Any email that cannot be sent is listed at the top of this page, ready to retry.
-> Once a test email arrives, come back and switch on email for the events that matter most, such as Request submitted.
+> At the top, Email delivery says Email is off. No mail server is set up, so everyone is told in the app only.
+> That is fine. Sunrise Infra runs DOSA alongside its usual email approvals for now, so it leaves email off.
+*Ring the whole Email delivery block (fields empty).*
+> When the company is ready, whoever installed DOSA sets up the mail server, and email is turned on here, event by event.
+> Until then, leave these settings empty.
+
+## Step 6 — In-app notices still work
+
+> Now open Notifications, in the menu.
+*Click Notifications in the sidebar; ring the tabs.*
+> This is where each person's notices arrive, with tabs for Unread, Mentions and Reminders.
+*Ring the empty-state row.*
+> It is empty for now, because no request has been raised yet.
+> Each notice says what happened, and ends with Open request, which takes you straight to it.
+> In the next video, Vikram raises the first request, and Anita is told here, with email still off.
 
 ## Recap (closing card, narrated)
 
 Ticks: Learned what recoverables are, and why categories matter · Added Site rental deposit, tied to a project · Saw
-who is told about each event, in the app and by email · Saved the email settings, ready for a test email
+who is told about each event; the person who must act always is · Left email off: everyone is told in the app
 
-> In this video, you added a recoverable category, saw who is told about each event, and saved the email settings.
+> In this video, you added a recoverable category, saw who is told about each event, and saw that DOSA tells everyone in the app while email is off.
 > Next is the go-live check: the first request, from start to finish. See you there.

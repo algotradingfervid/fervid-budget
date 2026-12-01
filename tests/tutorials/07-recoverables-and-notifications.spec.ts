@@ -1,7 +1,7 @@
 import { defineTutorial, say, act, expect, type Tut } from './tutorial';
 import { listCard } from './cards';
 import { companyAfter } from './state';
-import { admin, notifications, recoverableCategoryAdded, series, videos } from './story';
+import { admin, recoverableCategoryAdded, series, videos } from './story';
 
 /** Video 7 — the script with its reasons is scripts/07-recoverables-and-notifications.md. */
 
@@ -27,27 +27,20 @@ const sheet = (t: Tut) => t.page.locator('#ev-request_submitted');
 const field = (t: Tut, id: string) => t.page.locator(`#${id}`);
 const emailBlock = (t: Tut) => t.page.locator('fieldset', { has: t.page.locator('legend', { hasText: 'Email delivery' }) });
 
-/** Glides to a field and fills it in one go. */
-async function quick(t: Tut, id: string, value: string) {
-  await t.moveTo(field(t, id));
-  await field(t, id).fill(value);
-  await t.pause(0.3);
-}
-
 defineTutorial({
   number: 7,
   slug: videos[6].slug,
   title: videos[6].title,
   summary:
-    'What recoverables are and why their categories matter, adding Sunrise Infra’s own category, who is told about each event in the app and by email, and the email settings.',
+    'What recoverables are and why their categories matter, adding Sunrise Infra’s own category, who is told about each event, and why email can stay off while everyone is told in the app.',
   bullets: [
     'Understand recoverables, and why their categories matter',
     'Add Sunrise Infra’s own category',
-    'Decide who is told what, and set up email'
+    'See who is told what, with email off for now'
   ],
   intro: [
     `Welcome back to ${series.title}.`,
-    'In this video, you set up the kinds of money Sunrise Infra expects back, and decide who is told what, and how.'
+    'In this video, you set up the kinds of money Sunrise Infra expects back, and see who is told what, and how.'
   ],
   setup: (page) => companyAfter(page, 6),
   scenes: [
@@ -142,47 +135,54 @@ defineTutorial({
         await t.page.locator('table').first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
       },
       steps: [
-        say('On Notification rules, under Admin, each row is something that happens to a request: submitted, approved, paid, and so on.'),
+        say(
+          'On Notification rules, under Admin, each row is something that happens to a request: submitted, approved, paid, and so on.',
+          'There are 43 in all.'
+        ),
         act(async (t) => {
+          await expect(t.page.locator('table tbody tr')).toHaveCount(43);
           await t.moveTo(rows(t, 'In-app').first());
           await t.ring(rows(t, 'In-app'), 3);
         }),
-        say('In-app notifications are always on. People see them under Notifications, the moment it happens.'),
+        say('In-app is On for every one. People see these under Notifications, in the menu, the moment it happens.'),
         act(async (t) => {
           await t.moveTo(rows(t, 'Email').first());
           await t.ring(rows(t, 'Email'), 3);
         }),
-        say('Email is your choice, event by event. In a new company, every email starts switched off.'),
+        say('Email is Off for every one, and it can stay off until your company decides to use email.'),
         act(async (t) => {
-          await t.moveTo(rows(t, 'Goes to').first());
-          await t.ring(rows(t, 'Goes to'), 3);
+          const cell = t.page.locator('tr', { hasText: 'request_cancellation_requested' }).locator('td[data-label="Goes to"]');
+          await expect(cell).toHaveText('Approver + the accountant holding it (all of Accounts if nobody holds it)');
+          await t.scrollTo(cell);
+          await t.moveTo(cell);
+          await t.ring(cell, 4);
         }),
-        say('Goes to says who is told: for example the requester, the approver, or the accounts team.', 'Now select Edit on Request submitted.'),
+        say(
+          'Goes to says who is told.',
+          'A cancellation request, for example, goes to the approver and the accountant holding it, or to all of Accounts if nobody holds it.',
+          'Now select Edit on Request submitted.'
+        ),
         act(async (t) => {
           await t.unring();
           const row = t.page.locator('tr', { hasText: 'request_submitted' });
           await t.scrollTo(row);
           await t.click(row.getByRole('button', { name: 'Edit' }));
           await expect(sheet(t)).toBeVisible();
-          await t.moveTo(sheet(t).locator('label.checkline').first());
-          await t.ring(sheet(t).locator('label.checkline').first(), 4);
-        }),
-        say('Also send an email turns on email for this event.'),
-        act(async (t) => {
-          const who = sheet(t).locator('.field', { hasText: 'Who it goes to' });
-          await t.moveTo(who.getByText('The approver'));
-          await t.ring(who, 4);
-        }),
-        say('Who it goes to picks the people: here, the approver.'),
-        act(async (t) => {
-          const words = sheet(t).locator('#sub-request_submitted, #body-request_submitted');
-          await t.moveTo(words.first());
-          await t.ring(words, 4);
+          const locked = sheet(t).locator('label.checkline', { hasText: 'The approver' });
+          await expect(locked.locator('input')).toBeChecked();
+          await expect(locked.locator('input')).toBeDisabled();
+          await t.moveTo(locked);
+          await t.ring(sheet(t).locator('.field', { hasText: 'Who it goes to' }), 4);
         }),
         say(
-          'Below are the subject and the message. Words in double curly brackets are filled in from each request, such as its number.',
-          'Leave email off until your email settings work, so select Cancel.'
+          'In Who it goes to, The approver is ticked and greyed out, because they must act on it.',
+          'The person who must act next is always told in the app, and that cannot be switched off.'
         ),
+        act(async (t) => {
+          const who = sheet(t).locator('.field', { hasText: 'Who it goes to' });
+          await t.moveTo(who.getByText('The Accounts group'));
+        }),
+        say('You can tick the requester or the Accounts group too, if they should also know.', 'Nothing needs changing today, so select Cancel.'),
         act(async (t) => {
           await t.unring();
           await t.click(sheet(t).getByRole('button', { name: 'Cancel' }));
@@ -191,70 +191,55 @@ defineTutorial({
       ]
     },
     {
-      title: 'Email settings',
+      title: 'Email is off for now',
       before: async (t) => {
         await t.page.evaluate(() => window.scrollTo(0, 0));
       },
       steps: [
         act(async (t) => {
           const off = emailBlock(t).locator('.banner.warn');
-          await expect(off).toContainText('Email is off: no mail server is set up');
+          await expect(off).toContainText('Email is off: no mail server is set up, so notifications are shown in the app only.');
           await t.moveTo(off);
           await t.ring(off, 4);
         }),
         say(
-          'Email needs a mail server. Until one is set up, this notice says Email is off, and people are told in the app only.',
-          'Your IT team will give you the details: the SMTP host, the port, and the mailbox username.'
+          'At the top, Email delivery says Email is off. No mail server is set up, so everyone is told in the app only.',
+          'That is fine. Sunrise Infra runs DOSA alongside its usual email approvals for now, so it leaves email off.'
         ),
         act(async (t) => {
-          await t.unring();
-          await quick(t, 'smtp_host', notifications.smtpHost);
-          await t.type(field(t, 'smtp_port'), String(notifications.smtpPort));
-          await quick(t, 'smtp_username', notifications.smtpUsername);
-        }),
-        say(
-          'From name and From address are what people see in their inbox.',
-          'Base URL for links is the address of DOSA, so a link in an email opens the right request.'
-        ),
-        act(async (t) => {
-          await quick(t, 'smtp_from_name', notifications.fromName);
-          await quick(t, 'smtp_from_addr', notifications.fromAddress);
-          await quick(t, 'base_url', notifications.baseUrl);
-        }),
-        say(
-          'The Management copy list is copied on approvals, and on urgent requests once approved. Sunrise Infra adds its Managing Director, Rajesh Iyer.',
-          'Then select Save email settings.'
-        ),
-        act((t) => quick(t, 'management_recipients', notifications.managementCopy)),
-        act(async (t) => {
-          await t.click(t.page.getByRole('button', { name: 'Save email settings' }));
-          await expect(field(t, 'smtp_host')).toHaveValue(notifications.smtpHost);
-          await expect(field(t, 'management_recipients')).toHaveValue(notifications.managementCopy);
-          await expect(t.page.getByRole('alert')).toHaveCount(0);
-          await expect(emailBlock(t).locator('.banner.warn')).toHaveCount(0);
           await t.moveTo(emailBlock(t).locator('legend'));
-          await t.ring(field(t, 'smtp_host'), 4);
+          await t.ring(emailBlock(t), 4);
         }),
         say(
-          'The notice has gone, because whoever installed DOSA has allowed this mail server.',
-          'If yours still says Email is off after saving, the server is not allowed yet. That is normal. DOSA keeps everyone informed under Notifications until it is.'
+          'When the company is ready, whoever installed DOSA sets up the mail server, and email is turned on here, event by event.',
+          'Until then, leave these settings empty.'
         ),
+        act((t) => t.unring())
+      ]
+    },
+    {
+      title: 'In-app notices still work',
+      steps: [
+        say('Now open Notifications, in the menu.'),
         act(async (t) => {
-          await t.unring();
-          const note = t.page.getByText('The mail server password is set on the server');
-          await t.moveTo(note);
-          await t.ring(note, 6);
+          const link = t.page.locator('aside.sidebar a[href="/notifications"]');
+          await t.scrollTo(link);
+          await t.click(link);
+          await expect(t.page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
+          const tabs = t.page.locator('.segmented');
+          await t.moveTo(tabs);
+          await t.ring(tabs, 4);
         }),
-        say('The mailbox password is never typed here. Whoever installed DOSA keeps it safely on the server.'),
+        say('This is where each person’s notices arrive, with tabs for Unread, Mentions and Reminders.'),
         act(async (t) => {
-          const test = t.page.locator('#test_to, button:text-is("Send a test email")');
-          await t.moveTo(t.page.locator('#test_to'));
-          await t.ring(test, 4);
+          const empty = t.page.locator('.notif', { hasText: 'Nothing here yet' });
+          await t.moveTo(empty);
+          await t.ring(empty, 4);
         }),
         say(
-          'Send a test email proves the settings work. If it fails, ask whoever installed DOSA to check the mail server.',
-          'Any email that cannot be sent is listed at the top of this page, ready to retry.',
-          'Once a test email arrives, come back and switch on email for the events that matter most, such as Request submitted.'
+          'It is empty for now, because no request has been raised yet.',
+          'Each notice says what happened, and ends with Open request, which takes you straight to it.',
+          'In the next video, Vikram raises the first request, and Anita is told here, with email still off.'
         ),
         act((t) => t.unring())
       ]
@@ -263,11 +248,11 @@ defineTutorial({
   recap: [
     'Learned what recoverables are, and why categories matter',
     'Added Site rental deposit, tied to a project',
-    'Saw who is told about each event, in the app and by email',
-    'Saved the email settings, ready for a test email'
+    'Saw who is told about each event; the person who must act always is',
+    'Left email off: everyone is told in the app'
   ],
   outro: [
-    'In this video, you added a recoverable category, saw who is told about each event, and saved the email settings.',
+    'In this video, you added a recoverable category, saw who is told about each event, and saw that DOSA tells everyone in the app while email is off.',
     'Next is the go-live check: the first request, from start to finish. See you there.'
   ],
   next: { n: 8, title: videos[7].title }
