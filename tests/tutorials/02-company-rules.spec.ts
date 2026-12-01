@@ -184,13 +184,24 @@ defineTutorial({
           await t.moveTo(row.locator('td').first());
           await t.ring(row);
         }),
-        say('The top row is the save you just made: when, who, and Settings saved, with the changed settings listed.'),
+        say('The top row is the save you just made: when, who, and Settings saved.'),
         act(async (t) => {
-          await t.click(t.page.locator('tbody tr').first().locator('summary', { hasText: 'Before / after' }));
-          await t.ring(t.page.locator('tbody tr').first().locator('details'));
+          const changes = t.page.locator('tbody tr').first().locator('ul.audit-changes');
+          await expect(changes).toContainText(`Number Width: 6 → ${c.numberWidth}`);
+          await t.moveTo(changes.locator('li', { hasText: 'Number Width' }));
+          await t.ring(changes);
         }),
         say(
-          'Open Before / after to see the old values above, and the new values below.',
+          'Below it, each setting you changed is listed with its old value, an arrow, and its new value.',
+          'For example, Number Width went from 6 to 5.'
+        ),
+        act(async (t) => {
+          const raw = t.page.locator('tbody tr').first().locator('details.audit-raw summary', { hasText: 'Technical details' });
+          await t.moveTo(raw);
+          await t.ring(raw);
+        }),
+        say(
+          'Technical details holds the same change in full, if anyone ever needs the exact record.',
           'So if a rule ever changes, you can see who changed it, when, and what it was before.'
         ),
         act((t) => t.unring())
