@@ -1,12 +1,11 @@
 import { defineTutorial, say, act, expect, type Tut } from './tutorial';
 import { admin, person } from './story';
 import { companyAfter } from './state';
-import { afterState35, emailOn, resetLinkFor, wrongPassword, tempPassword, kavyaNewPassword } from './state-35';
+import { wrongPassword, tempPassword, vikramOwnPassword } from './state-35';
 
 /** Video 35 — the script with its reasons is scripts/35-forgot-your-password.md. */
 
 const vikram = person('vikram');
-const kavya = person('kavya');
 
 const signedOut = async (t: Tut, url: string) => {
   await t.page.context().clearCookies();
@@ -19,21 +18,18 @@ defineTutorial({
   slug: '35-forgot-your-password',
   title: 'Forgot your password',
   summary:
-    'For everyone, and for administrators: what to do when you cannot sign in, how the administrator resets a password while email is off, and the emailed reset link once email is on.',
+    'For everyone, and for administrators: what to do when you cannot sign in, how the administrator sets a temporary password, and how you change your own password.',
   bullets: [
     'What a wrong password looks like, and where to get help',
-    'How the administrator resets a password while email is off',
-    'The one-time reset link, once email is switched on'
+    'How the administrator sets a temporary password from Users',
+    'Changing your own password on the Change password page'
   ],
   intro: [
     'Welcome to Using DOSA day to day.',
     'This video is for everyone who signs in to DOSA, and for the administrators who help them.',
-    'You will see what to do when you cannot sign in, and how a password is reset, with email and without it.'
+    'You will see what to do when you cannot sign in, how the administrator gets you back in, and how you change your own password.'
   ],
-  setup: async (page) => {
-    await companyAfter(page, 8);
-    await afterState35(page);
-  },
+  setup: (page) => companyAfter(page, 8),
   scenes: [
     {
       title: 'A wrong password',
@@ -54,9 +50,9 @@ defineTutorial({
         ),
         act((t) => t.unring()),
         say(
-          'DOSA does not lock your account after wrong tries.',
-          'But if too many tries are made in one minute, it shows: Too many attempts. Try again later.',
-          'Wait a minute, and then try again.'
+          'Only wrong passwords count against you.',
+          'After many wrong passwords in a short time, DOSA stops sign-in for a while, with a message such as: Too many wrong passwords for this account.',
+          'The message tells you how many minutes to wait, or to use a computer or phone you have signed in on before.'
         ),
         act(async (t) => {
           const link = t.page.getByRole('link', { name: "Can't sign in?" });
@@ -79,7 +75,7 @@ defineTutorial({
         }),
         say(
           'Sunrise Infra runs DOSA with email switched off for now, so this page says: Email password reset is not enabled for this installation.',
-          'No reset email can be sent. Your administrator gets you back in instead.'
+          'No reset email can be sent. Your administrator can get you back in without email.'
         ),
         act(async (t) => {
           const contact = t.page.locator('section', { has: t.page.getByRole('heading', { name: 'Contact your administrator' }) });
@@ -96,7 +92,7 @@ defineTutorial({
       ]
     },
     {
-      title: 'The administrator resets the password',
+      title: 'The administrator sets a temporary password',
       before: (t) => signedOut(t, '/login'),
       steps: [
         say(`Now we are ${admin.name}, the administrator. She signs in, and opens Users.`),
@@ -120,13 +116,26 @@ defineTutorial({
           const sheet = t.page.locator('.overlay:not([hidden])').filter({ hasText: vikram.name });
           await expect(sheet).toBeVisible();
           await t.pause(0.4);
+          const email = sheet.getByLabel('Sign-in email');
+          await expect(email).toHaveValue(vikram.email);
+          await t.moveTo(email);
+          await t.ring(sheet.locator('.field', { has: t.page.getByLabel('Sign-in email') }));
+        }),
+        say(
+          'At the top is Sign-in email.',
+          'If an address was typed wrong when someone was added, the administrator can correct it here.',
+          'Saving a new address signs the person out everywhere, and they then sign in with the new one.'
+        ),
+        act(async (t) => {
+          await t.unring();
+          const sheet = t.page.locator('.overlay:not([hidden])').filter({ hasText: vikram.name });
           const field = sheet.locator('.field', { has: t.page.getByLabel('Reset password') });
           await t.moveTo(sheet.getByLabel('Reset password'));
           await t.ring(field);
         }),
         say(
-          'Near the bottom is Reset password. Left blank, the password stays as it is.',
-          'She types a new, temporary password: at least twelve characters, with a letter and a number.'
+          'Vikram’s address is right, so Priya leaves it. Near the bottom is Reset password. Left blank, the password stays as it is.',
+          'She types a temporary password: at least twelve characters, with a letter and a number.'
         ),
         act(async (t) => {
           await t.unring();
@@ -144,12 +153,12 @@ defineTutorial({
         }),
         say(
           'The new password works at once. The old one stops working, and Vikram is signed out of DOSA everywhere.',
-          'Priya tells him the new password privately, by phone or in person. Never in a group chat.'
+          'Priya tells him the temporary password privately, by phone or in person. Never in a group chat.'
         )
       ]
     },
     {
-      title: 'Signing in with the new password',
+      title: 'Signing in with the temporary password',
       before: (t) => signedOut(t, '/login'),
       steps: [
         say('Vikram signs in with the password Priya gave him.'),
@@ -163,83 +172,67 @@ defineTutorial({
           await t.ring(hello);
         }),
         say('He is in, and his work is just as he left it.'),
-        act((t) => t.unring()),
-        say(
-          'DOSA has no page where you change your own password.',
-          'So keep this one to yourself, and do not write it where others can see it.',
-          'Once email is switched on, Can’t sign in? lets you choose your own. Here is how that works.'
-        )
-      ]
-    },
-    {
-      title: 'When email is switched on',
-      before: async (t) => {
-        await emailOn(t.page.context().browser()!, new URL(t.page.url()).origin);
-        await signedOut(t, '/login/help');
-      },
-      steps: [
         act(async (t) => {
-          const form = t.page.locator('form[action="/login/help"]');
-          await expect(form).toBeVisible();
-          const intro = t.page.getByText('Request a one-time password reset link.');
-          await t.moveTo(intro);
-          await t.ring(intro);
+          await t.unring();
+          const link = t.page.locator('aside.sidebar a.side-account');
+          await expect(link).toHaveText('Change password');
+          await t.scrollTo(link);
+          await t.moveTo(link);
+          await t.ring(link, 4);
         }),
         say(
-          'When email is on, the same page offers a reset link by email.',
-          'The link can be used once, and it expires after thirty minutes.'
-        ),
-        act((t) => t.unring()),
-        say(`${kavya.name} has forgotten her password. She types her account email, and selects Send reset link.`),
-        act(async (t) => {
-          await t.type(t.page.getByLabel('Account email'), kavya.email);
-          await t.click(t.page.getByRole('button', { name: 'Send reset link' }));
-          const notice = t.page.locator('.alert.success');
-          await expect(notice).toContainText('a reset link will arrive shortly');
-          await t.moveTo(notice);
-          await t.ring(notice);
-        }),
-        say(
-          'DOSA shows the same message for any address, so nobody can use this page to find out who has an account.',
-          'If no email comes within a few minutes, check the spam folder. Then contact the administrator.'
+          'Priya knows this temporary password, so Vikram changes it straight away to one only he knows.',
+          'Change password is at the bottom of the menu, just under his name.'
         ),
         act((t) => t.unring())
       ]
     },
     {
-      title: 'Choosing a new password from the link',
-      before: async (t) => {
-        const url = new URL(t.page.url());
-        await t.goto(resetLinkFor(url.port, kavya.email));
-      },
+      title: 'Changing your own password',
       steps: [
-        say('The email is called Reset your DOSA password. Its link opens this page: Set a new password.'),
         act(async (t) => {
-          const rules = t.page.getByText('Use at least 12 characters');
-          await expect(rules).toBeVisible();
-          await t.moveTo(rules);
-          await t.ring(rules);
+          await t.click(t.page.locator('aside.sidebar a.side-account'));
+          await expect(t.page.getByRole('heading', { name: 'Change password' })).toBeVisible();
+          const sub = t.page.locator('.page-banner .sub');
+          await t.moveTo(sub);
+          await t.ring(sub);
         }),
         say(
-          'The new password needs at least twelve characters, with a letter and a number.',
-          'Saving it signs her out anywhere she is still signed in.'
+          'This is the Change password page. Everyone in DOSA has it, and you can use it at any time.',
+          'The new password needs at least twelve characters, with a letter and a number.'
         ),
         act(async (t) => {
           await t.unring();
-          await t.type(t.page.getByLabel('New password'), kavyaNewPassword);
-          await t.type(t.page.getByLabel('Confirm password'), kavyaNewPassword);
-          const button = t.page.getByRole('button', { name: 'Reset password' });
+          await t.type(t.page.getByLabel('Current password'), tempPassword);
+        }),
+        say('First he types his current password. That is the temporary one from Priya.'),
+        act(async (t) => {
+          await t.type(t.page.getByLabel('New password', { exact: true }), vikramOwnPassword);
+          await t.type(t.page.getByLabel('Confirm new password'), vikramOwnPassword);
+          const button = t.page.getByRole('button', { name: 'Change password' });
           await t.moveTo(button);
           await t.ring(button, 4);
         }),
-        say('She types it twice. Reset password saves it, and then she signs in with her new password.'),
+        say(
+          'Then his new password, twice, so a typing mistake cannot lock him out.',
+          'He selects Change password.'
+        ),
         act(async (t) => {
           await t.unring();
-          const again = t.page.getByRole('link', { name: 'Request another reset link' });
-          await t.moveTo(again);
-          await t.ring(again, 4);
+          await t.click(t.page.getByRole('button', { name: 'Change password' }));
+          const notice = t.page.getByText('Your password has been changed.');
+          await expect(notice).toBeVisible();
+          await t.moveTo(notice);
+          await t.ring(notice);
         }),
-        say('If the link has expired, or was already used, Request another reset link starts again.'),
+        say(
+          'DOSA says: Your password has been changed.',
+          'He stays signed in on this computer. Anywhere else he was signed in, he is signed out.'
+        ),
+        say(
+          'If the current password is typed wrong, DOSA says so, and nothing changes.',
+          'Keep your password to yourself, and do not write it where others can see it.'
+        ),
         act((t) => t.unring())
       ]
     }
@@ -247,12 +240,12 @@ defineTutorial({
   recap: [
     'Read Invalid email or password, and checked the email and Caps Lock',
     'Opened Can’t sign in? and found who to contact',
-    'Reset a password from Users while email is off, and passed it on privately',
-    'Signed in with the new password',
-    'Asked for a one-time reset link once email is on'
+    'Set a temporary password from Users, and passed it on privately',
+    'Signed in with the temporary password',
+    'Changed it on the Change password page'
   ],
   outro: [
-    'In this video, you saw what to do when you cannot sign in, how the administrator resets a password, and how the emailed reset link works.',
+    'In this video, you saw what to do when you cannot sign in, how the administrator gets you back in, and how to change your own password.',
     'Never share your password, and when in doubt, contact your administrator.'
   ],
   next: { n: 36, title: 'Audit log and backups' }
