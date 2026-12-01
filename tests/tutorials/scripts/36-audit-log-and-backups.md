@@ -1,11 +1,11 @@
 # Video 36 — Audit log and backups
 
 Series: *Using DOSA day to day* (shown as video 16 of 16, the last) · Spec: `tests/tutorials/36-audit-log-and-backups.spec.ts`
-Output: `output/tutorials/videos/36-audit-log-and-backups.*` · Port 4246 · Target length: 4–6 minutes · No `next`:
+Output: `output/tutorials/videos/36-audit-log-and-backups.*` · Port 4246 (round 2: 21112) · Target length: 4–6 minutes · No `next`:
 the closing card says the series is complete.
 
 For administrators. Setup video 8 showed the audit log (one Payment Request filter) and Create Backup briefly; this
-goes deeper: the filters (Entity, Action, Actor, From/To, Reset), Before / after, a record's own history (vendor
+goes deeper: the filters (Entity, Action, Actor, From/To, Reset), the plain-words change lines and Technical details, a record's own history (vendor
 History tab, a request's History and conversation), who can see what, the nightly backup and retention, Readiness,
 no download, and how a restore is done by whoever runs the server.
 
@@ -23,7 +23,7 @@ left it), all through the app's forms:
 
 On camera as Priya: she is signed in under the Step 2 card (a typed sign-in made the first cut too long). Filesystem paths, `fervid.db` and `FERVID_*` names on the Backups screen
 are blurred on every load (`blurServerDetails`, the approach of video 8: every `code` and `pre` in `main` on
-/backups, and any audit table cell naming a folder).
+/backups). Backup rows and backup audit lines now show only the folder name, so nothing else is blurred.
 
 ## Scenes and narration
 
@@ -34,21 +34,24 @@ audit log to find who changed something, and when, and then look after your back
    lit in turn) → "Both are answered in the Admin part of the menu, so here we are signed in as Priya Sharma,
    the administrator." 
 2. **The audit log** — (signed in under the card) scroll the menu to Admin, select *Audit log*; ring the column headings (When, Actor, Entity, Action,
-   Summary); "no screen to change or delete it"; ring the *Logged in* rows: sign-ins are recorded too, so filters matter.
+   Summary); "no screen to change or delete it"; ring the *Logged in* rows: sign-ins are recorded too, with the address they came from ("· From …"), so filters matter.
 3. **Find a change with the filters** — Entity *Vendor*, Action *Updated*, *Filter* → one row "Updated vendor
-   Sahyadri Earthmovers" by Priya. Open *Before / after*; ring the two `"bank_changed"` lines (false → true).
-   Account numbers are never copied into the log. Then Entity *Budget* (Action still *Updated*), *Filter* → one row,
+   Sahyadri Earthmovers; changed where the vendor is paid" by Priya. Ring its change line "Where the vendor is paid
+   changed: account number, IFSC, bank name. …" — account numbers are never copied into the log. Ring the closed
+   *Technical details* (the stored record, for whoever supports DOSA; rarely needed; not opened). Then Entity *Budget* (Action still *Updated*), *Filter* → one row,
    summary "Pune Metro Package 4 / Equipment hire …: ₹6,00,000.00 → ₹7,50,000.00". Then *Reset*, Actor "Meera",
-   *Filter* → her four rows: Logged in, Reserved, Created (payment), Settled. From and To mentioned.
-4. **A record's own history** — Sahyadri's vendor record → *History* tab → *Details*: "Payment details changed. Bank
-   and UPI values are kept out of the audit log." Then *All requests* → the request → *History and conversation*.
+   *Filter* → her four rows: Logged in, Reserved, Created (payment), Settled. Ring the payment row's change lines
+   (screen labels: Amount, Payment mode, Reference number …). From and To mentioned.
+4. **A record's own history** — Sahyadri's vendor record → *History* tab → *Details*: "Where the vendor is paid changed:
+   account number, IFSC, bank name. Bank and UPI values are kept out of the audit log." Then *All requests* → the request → *History and conversation*.
 5. **Who can see what** (card, three items): only Admin by default; *Audit · view* can be given to another role on Roles; such a
    reader sees request/payment rows only for records they can open; a request's history is open to everyone who
    can see the request.
 6. **Backups** — the 02:00 automatic row; full copy of everything incl. attachments; nightly; kept 30 days daily plus
    one a month for 12 months (defaults). *Create Backup* → new row at top; *Readiness* "Files present ·
-   not restore-tested"; no download button: kept on the server, the screen names the operator; ask them to copy it
-   elsewhere every week.
+   not restore-tested"; ring the two paragraphs "Stored on the application server … Operator: …" and "To get a copy, ask the operator:
+   there is no download here, because a backup holds password hashes and bank details"; ask them to copy one
+   somewhere safe every week.
 7. **How a restore works** — not a button; open *Operator restore command* (blurred) — for whoever runs the server,
    DOSA stopped; then *Restore safely with your operator* steps: agree the backup (later work is lost), test on a
    separate copy, stop DOSA and keep a rollback copy, run it, restart and check totals, requests and documents.
@@ -67,16 +70,21 @@ series on using DOSA day to day. Thank you for watching."
   **Actor** (placeholder *Name*; substring, case-insensitive), **From**, **To**, **Filter**, **Reset**. Columns
   When, Actor, Entity, Action, Summary; newest first; 100 a page with Newer/Older links. Only `GET /audit` exists:
   no edit or delete route. Sign-ins are written as *Logged in*.
-- **Before / after** is a `<details>` with the stored JSON. A vendor row stores no bank values, only
-  `"bank_changed": true/false` (`vendorAuditChanges` in `audit_text.go`). Budget update summary:
-  "Pune Metro Package 4 / Equipment hire 2026-12: ₹6,00,000.00 → ₹7,50,000.00".
+- Each row shows readable change lines ("Label: old → new", `ul.audit-changes`) under the summary; the stored
+  JSON is under a closed **Technical details** (`details.audit-raw`). Sign-in rows end "· From <address>". A
+  vendor row stores no bank values, only which parts changed (`vendorAuditChanges` in `audit_text.go`): "Where the
+  vendor is paid changed: account number, IFSC, bank name. Bank and UPI values are kept out of the audit log."
+  Budget update summary: "Pune Metro Package 4 / Equipment hire 2026-12: ₹6,00,000.00 → ₹7,50,000.00", line
+  "Amount: ₹6,00,000.00 → ₹7,50,000.00". Payment line labels: Head, Paid on, Amount, Paid to, Payment mode, Invoice
+  number, Reference number, Entered by, Request, Settlement, Deductions.
 - Restricted readers (`auditReader`, `store.AuditReader`): rows about requests and payments are hidden unless the
   reader can open them; every other row is shown.
 - Vendor tabs **Record / Requests / Payments / History** (History needs `audit:view`); History columns When, By,
   Change, with *Details*. Request page: **History and conversation**, "Everyone who can see this request sees this
   whole stream".
 - **Backups** (eyebrow *Operations*): **Create Backup**; "Stored on the application server: <path>. Operator: Priya
-  Sharma · email"; columns Created, Backup folder, Readiness, Recovery; Readiness **Files present · not
+  Sharma · email"; "To get a copy, ask the operator: there is no download here, because a backup holds password
+  hashes and bank details. …"; Backup folder column shows only the folder name; columns Created, Backup folder, Readiness, Recovery; Readiness **Files present · not
   restore-tested**; Recovery **Operator restore command** (details: "Run on the server as the account the
   application runs as, with the application stopped; the restore refuses to start while the database is in use.");
   section **Restore safely with your operator** with six steps. No download route exists (`routes.go`: only

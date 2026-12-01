@@ -35,17 +35,14 @@ const whoSees = (active?: number) =>
 /**
  * The Backups screen prints the server's folders and its setting names, which
  * Sunrise's administrator would never see on the recording machine, so every
- * code and command box on it is blurred on each load (as in video 8). So is
- * any audit summary that names a folder.
+ * code and command box on it is blurred on each load (as in video 8). Backup
+ * rows and audit lines show only the folder name, so they stay sharp.
  */
 function blurServerDetails() {
   const blur = () => {
     if (location.pathname === '/backups') {
       document.querySelectorAll('main code, main pre').forEach((el) => ((el as HTMLElement).style.filter = 'blur(5px)'));
     }
-    if (location.pathname !== '/backups') document.querySelectorAll('main td').forEach((el) => {
-      if (/\/output\/tutorials\/|fervid/i.test(el.textContent ?? '')) (el as HTMLElement).style.filter = 'blur(5px)';
-    });
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', blur);
   else blur();
@@ -89,7 +86,6 @@ defineTutorial({
         await t.overlay({ panel: questions() }, 0, true);
       },
       steps: [
-        say('Sooner or later, someone will ask you two questions.'),
         act((t) => t.showPanel(questions(0))),
         say(`First: who changed this, and when? For example, ${meera.name} in accounts sees that ${sahyadri.shortName}’s bank account is different.`),
         act((t) => t.showPanel(questions(1))),
@@ -114,15 +110,15 @@ defineTutorial({
           await t.ring(t.page.locator('main table thead'), 3);
         }),
         say(
-          'Every change made in DOSA is written here, newest first: when, who, what kind of record, what they did, and a short summary.',
+          'Every change in DOSA is written here, newest first: when, who, what, and a short summary.',
           'Nobody can change or delete it. That is what makes it trustworthy.'
         ),
         act(async (t) => {
           const login = auditRows(t).filter({ hasText: 'Logged in' }).first();
-          await t.moveTo(login.locator('td').nth(3));
+          await t.moveTo(login.locator('td').nth(4));
           await t.ring(login);
         }),
-        say('Even sign-ins are recorded, so the list grows fast. The filters at the top find things.'),
+        say('Even sign-ins are recorded, with the address they came from. The filters at the top find things.'),
         act((t) => t.unring())
       ]
     },
@@ -140,21 +136,22 @@ defineTutorial({
         say(`One row. ${admin.name} changed ${sahyadri.name}, on this date, at this time.`),
         act(async (t) => {
           await t.unring();
-          const summary = auditRows(t).first().locator('details summary', { hasText: 'Before / after' });
-          await t.click(summary);
-          await t.page.locator('main details[open] pre').evaluateAll((pres) =>
-            pres.forEach((p) => (p.innerHTML = p.innerHTML.replace(/("bank_changed": (?:true|false))/, '<span class="tut36-bank">$1</span>')))
-          );
-          const lines = t.page.locator('main .tut36-bank');
-          await expect(lines).toHaveCount(2);
-          await t.scrollTo(lines.last());
-          await t.moveTo(lines.last());
-          await t.ring(lines, 3);
+          const line = auditRows(t).first().locator('ul.audit-changes li', { hasText: 'Where the vendor is paid changed' });
+          await expect(line).toBeVisible();
+          await t.moveTo(line);
+          await t.ring(line, 3);
         }),
         say(
-          'Before / after shows the record as it was, then as it became. Here, bank changed went from false to true.',
-          'Account numbers are never copied into the log, only the fact that they changed.'
+          'Under it, in plain words: where the vendor is paid changed, the account number, IFSC and bank name.',
+          'The numbers themselves are never copied into the log.'
         ),
+        act(async (t) => {
+          await t.unring();
+          const raw = auditRows(t).first().locator('details.audit-raw summary', { hasText: 'Technical details' });
+          await t.moveTo(raw);
+          await t.ring(raw, 3);
+        }),
+        say('Technical details, folded away below, is for whoever supports DOSA.'),
         act(async (t) => {
           await t.unring();
           await t.scrollTo(t.page.locator('form.toolbar'));
@@ -167,7 +164,7 @@ defineTutorial({
         }),
         say(
           'The same works for money. Choose Budget, and filter again.',
-          `Here, ${admin.name.split(' ')[0]} raised ${budgetChange36.head} on Pune Metro from ₹6,00,000 to ₹7,50,000 this month. The summary shows both amounts.`
+          `Here, ${admin.name.split(' ')[0]} raised ${budgetChange36.head} on Pune Metro from ₹6,00,000 to ₹7,50,000 this month.`
         ),
         act(async (t) => {
           await t.unring();
@@ -175,13 +172,27 @@ defineTutorial({
           await t.type(t.page.locator('input[name="actor"]'), meera.name.split(' ')[0]);
           await t.click(t.page.getByRole('button', { name: 'Filter' }));
           await expect(auditRows(t).filter({ hasNotText: meera.name })).toHaveCount(0);
+          await expect(auditRows(t)).toHaveCount(4);
           await t.ring(auditRows(t).locator('td[data-label="Action"]'), 3);
         }),
         say(
-          `To see everything one person did, type their name under Actor. ${meera.name} signed in, reserved the request, recorded the payment, and settled it.`,
+          `To see everything one person did, type their name under Actor. ${meera.name} signed in, reserved the request, recorded the payment, and settled it.`
+        ),
+        act(async (t) => {
+          await t.unring();
+          const paid = auditRows(t).filter({ hasText: 'Recorded payment' }).locator('ul.audit-changes');
+          await expect(paid).toContainText('Payment mode: NEFT');
+          await t.moveTo(paid);
+          await t.ring(paid, 3);
+        }),
+        say(
+          'The payment lines use the names on the payment screen: amount, payment mode, reference number.',
           'From and To narrow it to a range of days.'
         ),
-        act((t) => t.unring())
+        act(async (t) => {
+          await t.unring();
+          await t.scrollTo(t.page.locator('form.toolbar'));
+        })
       ]
     },
     {
@@ -197,7 +208,7 @@ defineTutorial({
           await t.click(t.page.locator('nav.segmented a', { hasText: 'History' }));
           const row = auditRows(t).filter({ hasText: `Updated vendor ${sahyadri.name}` });
           await t.click(row.locator('details summary', { hasText: 'Details' }));
-          const line = row.getByText('Payment details changed.');
+          const line = row.getByText('Where the vendor is paid changed');
           await expect(line).toBeVisible();
           await t.ring(row, 3);
         }),
@@ -227,7 +238,7 @@ defineTutorial({
         act((t) => t.showPanel(whoSees(0))),
         say('Out of the box, only administrators can open the Audit log and Backups.'),
         act((t) => t.showPanel(whoSees(1))),
-        say('An auditor’s role can be given Audit view, on Roles. They then see requests and payments only if they could open them anyway.'),
+        say('An auditor’s role can be given Audit view, on Roles. It sees requests and payments only if it could open them.'),
         act((t) => t.showPanel(whoSees(2))),
         say('And a request’s own history is open to everyone who can see that request.')
       ]
@@ -275,13 +286,14 @@ defineTutorial({
         ),
         act(async (t) => {
           await t.unring();
-          const where = t.page.locator('main p', { hasText: 'Stored on the application server' });
-          await t.moveTo(where);
+          const where = t.page.locator('main p', { hasText: /Stored on the application server|To get a copy, ask the operator/ });
+          await expect(where).toHaveCount(2);
+          await t.moveTo(where.last());
           await t.ring(where, 4);
         }),
         say(
-          'There is no download button. Backups stay on the computer that runs DOSA, looked after by the person named here.',
-          'Ask them to copy them somewhere else every week.'
+          'Backups stay on the computer that runs DOSA, with the operator named here. There is no download: to get a copy, ask them.',
+          'Ask them to copy one somewhere safe every week.'
         ),
         act((t) => t.unring())
       ]
