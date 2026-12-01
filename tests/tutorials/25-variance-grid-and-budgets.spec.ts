@@ -129,6 +129,13 @@ defineTutorial({
           await t.ring(t.page.locator('#grid-metrics'), 6);
         }),
         say('About ₹71 lakh was paid, against ₹77 lakh budgeted: 92% used.'),
+        act(async (t) => {
+          const print = t.page.locator('[data-print]');
+          await t.unring();
+          await t.moveTo(print);
+          await t.ring(print, 4);
+        }),
+        say('Print gives a paper copy of the grid, for the month-end meeting.'),
         act((t) => t.unring())
       ]
     },
@@ -157,7 +164,11 @@ defineTutorial({
         act((t) => showRow(t, 'Site safety equipment')),
         say('No activity means no budget and no spend, so Due says No planned spend.'),
         act((t) => showRow(t, 'Survey and testing')),
-        say('Not paid means a budget was set, but nothing was paid, and here the due day has passed.'),
+        act(async (t) => {
+          await t.moveTo(headRow(t, 'Survey and testing').locator('td.due .duepill'));
+          await expect(headRow(t, 'Survey and testing').locator('td.due .duepill')).toHaveText('Not paid (closed)');
+        }),
+        say('Not paid means a budget was set, but nothing was paid.', 'The month is closed now, so Due says Not paid, closed.'),
         act((t) => showRow(t, 'Legal and registration')),
         say(
           'Unbudgeted spend means money was paid against a head with no budget.',

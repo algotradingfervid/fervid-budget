@@ -22,7 +22,7 @@ is the same as 7: there is no `afterVideo8`), then off camera:
 
 Last month on the grid (fixed by the data): Budget ₹77.30 L, Actual ₹70.98 L, Remaining ₹6.32 L, Used 92%;
 Cement and steel ₹25,00,000 / ₹26,60,000 / −₹1,60,000 Over budget; Equipment hire ₹6,00,000 paid in full
-On track; Subcontractor bills Under; Survey and testing Not paid, Due *Overdue*; Machinery hire Over;
+On track; Subcontractor bills Under; Survey and testing Not paid, Due *Not paid (closed)* (a past locked month); Machinery hire Over;
 Office rent On track; legend: No activity 1, Not paid 1, Unbudgeted 1, Under 5, On track 2, Over 2.
 
 **Ending state:** unchanged (nothing is saved on camera).
@@ -38,9 +38,11 @@ Facts checked in the running app (port 4235), not just the manual:
   remaining = budget - actual`; figures Budget, Actual, Remaining, Used; filters Month, Status, Search, Apply;
   columns Project, Head, Due, Budget, Actual, Remaining ₹, Used, Status, Action (no "Remaining %").
   Due pill texts from `dueText` (`internal/app/display_text.go`): Payment recorded, Overdue, Due today,
-  Upcoming, Usual day N, No planned spend. *No planned spend* = no budget, no spend, no due day.
+  Upcoming, Usual day N, No planned spend, Not paid (closed) (past locked month), Locked (a locked month that
+  has not ended; not shown: this month stays open). *No planned spend* = no budget, no spend, no due day.
 - Statuses (manual `docs/manual/manager/the-variance-grid.html`): On track is spend equal to budget to the
   rupee; Unbudgeted may be a missing budget or a wrong head; approvals are invisible until paid.
+- Print button (`[data-print]`) beside the `3 projects` and `Locked` pills.
 - Locked month: `Locked` pill and *Month X is locked by Priya Sharma. Reason: …*.
 - Project line: a toggle button (`aria-expanded`) folds its heads.
 - Status options: All, Unbudgeted spend, Over budget, Under budget, On track, No activity, Not paid.
@@ -51,6 +53,15 @@ Facts checked in the running app (port 4235), not just the manual:
   *Month history*, *View grid*; columns Project, Head, Status, Budget, Actual, Used; *Save Budgets*.
 - Amounts in lakhs with decimals (₹70.98 L) are not read correctly by `voice.ts`, so the narration rounds:
   "about ₹71 lakh … about ₹77 lakh".
+
+Re-checked 2026-12-02 (round 2, port 21101, app on vid2/base2):
+- Grid, last month: Survey and testing's Due reads *Not paid (closed)*; the narration says so. *Locked* (a
+  locked month that has not ended) is not shown: this month stays open (video 8 and later pay in it).
+- *Print* button on the grid: shown and named, not clicked (it opens the browser's print dialog).
+- Phone grid (390 px): heads as cards with the same Due pills and statuses; not shown on camera.
+- Budgets: the Budget boxes are only pointed at; nothing is saved (empty is refused, 0 is a real budget).
+- Retired heads, *Take for processing* refusal, and *Split across N heads* payments: none in this video's
+  data (no retired head, no statutory split), so nothing here claims or shows them.
 
 ---
 
@@ -86,6 +97,8 @@ search · Follow one head to the payments and budgets behind it.
 > Last month is marked Locked. Priya closed it after the month-end review, so nothing in it can change.
 *Ring the figures.*
 > About ₹71 lakh was paid, against ₹77 lakh budgeted: 92% used.
+*Ring Print.*
+> Print gives a paper copy of the grid, for the month-end meeting.
 
 ## Step 4 — Projects, and what each status means
 > Select a project's name to fold its heads away, and again to open them.
@@ -95,7 +108,7 @@ search · Follow one head to the payments and budgets behind it.
 *Equipment hire.* > On track means spend equals the budget exactly, to the rupee.
 *Subcontractor bills.* > Under budget, in green, means spend is below the budget: the healthy state.
 *Site safety equipment.* > No activity means no budget and no spend, so Due says No planned spend.
-*Survey and testing.* > Not paid means a budget was set, but nothing was paid, and here the due day has passed.
+*Survey and testing; point at its Due pill.* > Not paid means a budget was set, but nothing was paid. The month is closed now, so Due says Not paid, closed.
 *Legal and registration.*
 > Unbudgeted spend means money was paid against a head with no budget.
 > Perhaps a budget is missing, or a payment went to the wrong head. Ask about it.
