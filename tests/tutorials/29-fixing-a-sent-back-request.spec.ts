@@ -29,7 +29,7 @@ defineTutorial({
   intro: [
     'Welcome to Using DOSA day to day.',
     'This video is for everyone who raises requests.',
-    'Sometimes a request comes back to you. You will see where you find out, how to fix it and send it again, and what to do when a request is rejected.'
+    'Sometimes a request comes back to you. You will see how to fix it and send it again, and what to do when one is rejected.'
   ],
   setup: async (page) => {
     await companyAfter(page, 8);
@@ -62,7 +62,7 @@ defineTutorial({
           await t.moveTo(menu(t, '/notifications'));
           await t.ring(menu(t, '/notifications'), 4);
         }),
-        say('The number next to Notifications counts his unread messages. DOSA tells you here whenever something happens to your request.'),
+        say('The number next to Notifications counts his unread messages.'),
         act(async (t) => {
           await t.click(menu(t, '/notifications'));
           await expect(t.page.locator('a.notif')).toHaveCount(4);
@@ -87,7 +87,7 @@ defineTutorial({
         }),
         say(
           'A notification opens the request it is about.',
-          `At the top is ${anita.name}’s reason, in her own words. The file he attached is the quotation. She needs the final invoice, which is for ₹48,000.`
+          `At the top is ${anita.name}’s reason: his file is the quotation, and she needs the final invoice, for ₹48,000.`
         ),
         act(async (t) => {
           const hint = t.page.locator('p.hint', { hasText: 'Returned is not rejected' });
@@ -147,15 +147,36 @@ defineTutorial({
           await t.moveTo(bar.getByRole('link', { name: 'Edit every field' }));
           await t.ring(bar.getByRole('link', { name: 'Edit every field' }), 4);
         }),
-        say('To change anything else, such as the project, the head or the vendor, Edit every field opens the full form.'),
+        say(
+          'To change anything else, such as the project, the head or the vendor, Edit every field opens the full form.',
+          'Those changes show in the history too.'
+        ),
         act(async (t) => {
+          await t.unring();
+          const bar = t.page.locator('.action-bar').first();
+          await t.click(bar.getByRole('button', { name: 'Withdraw' }));
+          const sheet = t.page.locator('#withdraw-sheet');
+          await expect(sheet).toBeVisible();
+          await expect(sheet).toContainText('This cannot be undone');
+          await t.moveTo(sheet.locator('.banner b'));
+          await t.ring(sheet.locator('.sheet'));
+        }),
+        say(
+          'If the request is no longer needed, Withdraw closes it.',
+          'DOSA asks first, because this cannot be undone. Here, he keeps it.'
+        ),
+        act(async (t) => {
+          await t.unring();
+          const sheet = t.page.locator('#withdraw-sheet');
+          await t.click(sheet.getByRole('button', { name: 'Keep it' }));
+          await expect(sheet).toBeHidden();
           const bar = t.page.locator('.action-bar').first();
           await t.moveTo(bar.getByRole('button', { name: 'Save corrections' }));
           await t.ring(bar.getByRole('button', { name: /Save corrections|Resubmit for approval/ }), 4);
         }),
         say(
           'Save corrections keeps it with him, to finish later.',
-          `Resubmit for approval sends it back to ${anita.name}.`
+          `Resubmit for approval sends it back to ${anita.name}. If she could no longer approve, this screen would say so, and show who it goes to instead.`
         ),
         act(async (t) => {
           await t.unring();
@@ -165,17 +186,22 @@ defineTutorial({
           await t.moveTo(head(t).locator('.pill').first());
           await t.ring(head(t));
         }),
-        say(
-          `It is back with ${anita.name}, Awaiting approval, for ₹48,000.`,
-          'Its history shows exactly what he changed.'
-        ),
+        say(`It is back with ${anita.name}, Awaiting approval, for ₹48,000. She gets one notice that it is back.`),
+        act(async (t) => {
+          await t.unring();
+          const edited = t.page.locator('.thread li', { hasText: 'edited request' });
+          await expect(edited).toContainText('₹45,000.00 → ₹48,000.00');
+          await t.scrollTo(edited);
+          await t.moveTo(edited.locator('b').first());
+          await t.ring(edited);
+        }),
+        say('Its history shows exactly what he changed, and the invoice he added.'),
         act((t) => t.unring())
       ]
     },
     {
       title: 'Sent back from Accounts review',
       steps: [
-        say(`Next, the message from Accounts review.`),
         act(async (t) => {
           await t.click(menu(t, '/notifications'));
           await t.click(notice(t, 'sent back from Accounts review'));
@@ -232,9 +258,6 @@ defineTutorial({
           'Rejected is different. It is final: the request is closed, and can no longer be changed or paid.',
           `${anita.name}’s reason: the client has put the girder lift on hold.`
         ),
-        say(
-          'So, returned means fix it and send it again. Rejected means this request is closed for good.'
-        ),
         act(async (t) => {
           await t.unring();
           const again = t.page.getByRole('button', { name: 'Raise it again' });
@@ -242,7 +265,7 @@ defineTutorial({
           await t.ring(again, 4);
         }),
         say(
-          'A week later, the client restarts the work. He does not have to type it all again.',
+          'When the work restarts, he does not have to type it all again.',
           'Raise it again makes a new request from the rejected one.'
         ),
         act(async (t) => {
@@ -273,19 +296,8 @@ defineTutorial({
         }),
         say(
           'Its history starts fresh, and says which request it came from. The old one stays rejected, with its reason.',
-          'If a detail has changed, such as the invoice date, Edit request lets him correct it until she decides.'
+          'A rejected request can be raised again only once.'
         ),
-        act(async (t) => {
-          await t.unring();
-          await t.click(menu(t, '/requests'));
-          await t.click(t.page.locator('.segmented a', { hasText: /^Closed/ }));
-          await t.click(t.page.locator('.req-card', { hasText: toReraise.shortTitle }));
-          const view = t.page.getByRole('link', { name: 'View re-raised request' });
-          await expect(view).toBeVisible();
-          await t.moveTo(view);
-          await t.ring(view, 4);
-        }),
-        say('A rejected request can be raised again only once. After that, it links to its copy.'),
         act((t) => t.unring())
       ]
     }
