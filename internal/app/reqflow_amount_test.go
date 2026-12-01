@@ -48,7 +48,7 @@ func TestReqflowBudgetsBoxUsesTheOneAmountRule(t *testing.T) {
 		resp := s.postForm("/budgets", url.Values{"month": {"2026-04"}, fmt.Sprintf("budget_%d", head): {typed}})
 		requireStatus(t, resp, http.StatusBadRequest)
 		body := html.UnescapeString(responseBody(t, resp))
-		if !strings.Contains(body, "Not saved: "+want) {
+		if !strings.Contains(body, "Not saved. "+want) {
 			t.Errorf("%q: want field message %q", typed, want)
 		}
 		if b, err := s.st.Budget(s.ctx, head, "2026-04"); err != nil || b.Amount != 50000 {

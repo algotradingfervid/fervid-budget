@@ -292,23 +292,24 @@ func budgetInputValue(inputs map[int64]string, headID, amount int64) string {
 func parseBudgetPaise(raw string) (int64, error) {
 	s := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "₹"))
 	if s == "" {
-		return 0, errors.New("Enter an amount, or 0 to clear this budget.")
+		return 0, errBudgetEmpty
 	}
 	if s == "0" || s == "0.0" || s == "0.00" {
 		return 0, nil
 	}
-	amt, err := money.ParsePaise(raw)
-	if err != nil {
-		return 0, errors.New(sentence("Enter the budget in rupees, such as 250000 or 2,50,000.50 (" + err.Error() + ")"))
-	}
-	return amt, nil
+	return money.ParsePaise(raw)
 }
+
+// errBudgetEmpty refuses an emptied Budgets box (decision 17, V-bud-05).
+var errBudgetEmpty = errors.New("Enter an amount, or 0 to clear this budget.")
 
 // budgetAmountRefusal words money.ParsePaise's refusal of a Budgets box as a
 // sentence that gives the real reason (V-bud-16). A budget may be 0, so a
 // minus sign is "can't be negative", not "must be positive".
 func budgetAmountRefusal(err error) string {
 	switch {
+	case errors.Is(err, errBudgetEmpty):
+		return err.Error()
 	case errors.Is(err, money.ErrAmountNegative):
 		return "A budget can't be negative. Type 0 for no budget."
 	case errors.Is(err, money.ErrAmountPrecision):
