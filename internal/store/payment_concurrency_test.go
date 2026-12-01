@@ -59,7 +59,7 @@ func TestConcurrentSettlementsAllSucceedAndLeaveTheDatabaseWritable(t *testing.T
 			_, errs[i] = historicalSettlement(ctx, s, actors[i], ids[i], PaymentInput{
 				PaidOn:      "2026-07-21",
 				Amount:      500000,
-				PaymentMode: "bank_transfer",
+				PaymentMode: "neft",
 				ReferenceNo: "UTR-CONCURRENT",
 				Now:         time.Date(2026, 7, 27, 0, 0, 0, 0, time.UTC),
 			}, "settled", "", nil)

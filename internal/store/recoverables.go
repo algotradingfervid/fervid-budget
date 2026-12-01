@@ -436,10 +436,16 @@ func recoverableAgeing(paidOn, expectedReturn string, onHold bool, days int) (la
 	case expectedReturn == "":
 		return "No fixed date", "neutral", false
 	case days < 0:
+		if days == -1 {
+			return "1 day overdue", "bad", true
+		}
 		return fmt.Sprintf("%d days overdue", -days), "bad", true
 	case days == 0:
 		return "Due today", "neutral", false
 	default:
+		if days == 1 {
+			return "1 day to go", "neutral", false
+		}
 		return fmt.Sprintf("%d days to go", days), "neutral", false
 	}
 }

@@ -31,7 +31,12 @@ export default page({
 
     prose(`Do not accept and close a balance that is still owed next week. Use **Keep balance payable**
        and record the plan. Closing does not reverse a payment or move money, and reopening a
-       completed request is not supported.`),
+       completed request is not supported.
+
+       The one exception: if an Admin or Accounts Manager later reverses a payment on a request
+       whose balance was written off, the request comes back to you here, because the write-off no
+       longer matches what was paid. The banner says a payment was reversed; decide again whether
+       the balance is payable or what stays paid is accepted.`),
 
     shot('manager/partial-close-sheet', 'The Accept and close panel names the amount that will never be paid, and sets Total paid and accepted against Written off from this request.'),
 

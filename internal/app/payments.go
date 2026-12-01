@@ -108,16 +108,18 @@ func (a *App) paymentCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	// A settled payment tells the requester the request is closed; a partial
 	// one asks the approver to accept the shortfall.
-	// An installment that sent the balance back to Accounts review (switch
-	// on) tells the Accounts Managers, as a manager's approval does; the
-	// helper fires only when the request is in review.
+	// An installment tells the requester what has gone out so far, and one
+	// that sent the balance back to Accounts review (switch on) tells the
+	// Accounts Managers, in words about the balance; the helper fires only
+	// when the request is in review.
 	switch settlement {
 	case "settled":
 		a.fire(r, notify.EventPaymentSettled, linkedID)
 	case "partial":
 		a.fire(r, notify.EventPaymentPartialReview, linkedID)
 	case "installment":
-		a.fireAccountsReviewNeeded(r, linkedID)
+		a.fire(r, notify.EventInstallmentPaid, linkedID)
+		a.fireBalanceReview(r, linkedID)
 	}
 	a.redirectToPayment(w, r, payID, "saved")
 }
@@ -222,6 +224,19 @@ func (a *App) renderLinkedPayment(w http.ResponseWriter, r *http.Request, status
 	}
 	if data.MayReversePayment {
 		data.AccountsReview.Enabled = a.reviewEnabled(r)
+		// Only the latest live payment can be reversed (store.ReversePayment),
+		// so an earlier installment names the one to reverse first instead of
+		// offering a form that can only be refused (V-pay-13).
+		pays, err := a.st.RequestPayments(r.Context(), req.ID)
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		for _, later := range pays {
+			if later.ID > p.ID && later.VoidedAt == nil {
+				data.LaterPaymentID = later.ID
+			}
+		}
 	}
 	if data.PaymentFixForm == "" {
 		data.PaymentFix = store.PaymentCorrection{ReferenceNo: p.ReferenceNo, PaymentMode: canonicalPaymentMode(p.PaymentMode), Remarks: p.Remarks}

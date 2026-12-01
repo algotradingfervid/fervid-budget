@@ -192,6 +192,7 @@ func TestR1QueueReferenceRuleUsesTheCanonicalModes(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s := newTestStore(t)
 			acc, req, mgrID, headID := seedRequestParty(t, s)
+			payuxOfferAllModes(t, s)
 			reqID := seedApprovedRequest(t, s, i+1, req.ID, mgrID, headID, 5000, 5000)
 			if err := s.ReserveRequest(t.Context(), acc, reqID); err != nil {
 				t.Fatal(err)
@@ -215,6 +216,10 @@ func TestR1QueueOtherModeNeedsNoReference(t *testing.T) {
 	acc, req, mgrID, headID := seedRequestParty(t, s)
 	reqID := seedApprovedRequest(t, s, 1, req.ID, mgrID, headID, 5000, 5000)
 	if err := s.ReserveRequest(t.Context(), acc, reqID); err != nil {
+		t.Fatal(err)
+	}
+	// The company must offer Other for it to be used (V-pay-11).
+	if _, err := s.DB().Exec(`UPDATE app_settings SET value='NEFT, Other' WHERE key='payment_modes'`); err != nil {
 		t.Fatal(err)
 	}
 	in := PaymentInput{HeadID: headID, PaidOn: "2026-06-15", Amount: 5000, VendorPayee: "Acme Landlord", PaymentMode: "other"}

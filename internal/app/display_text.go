@@ -254,28 +254,8 @@ func dueDayNumber(dueDay string) (int, bool) {
 	return n, err == nil && n >= 1 && n <= 31
 }
 
-// paymentModeLabels are the words for each payment mode key.
-var paymentModeLabels = map[string]string{
-	"neft":          "NEFT",
-	"rtgs":          "RTGS",
-	"dd":            "Demand draft",
-	"bank_transfer": "Bank transfer",
-	"cash":          "Cash",
-	"cheque":        "Cheque",
-	"card":          "Card",
-	"upi":           "UPI",
-	"other":         "Other",
-}
-
-// paymentModeText is the label of a payment mode. Older rows may store a
-// label ("Bank transfer") rather than a key, so the mode is first turned into
-// its key; a mode with no label is shown exactly as stored.
-func paymentModeText(mode string) string {
-	if label, ok := paymentModeLabels[canonicalPaymentMode(mode)]; ok {
-		return label
-	}
-	return mode
-}
+// paymentModeText is the label of a payment mode (store.PaymentModeLabel).
+func paymentModeText(mode string) string { return store.PaymentModeLabel(mode) }
 
 // vendorTypeText is the label of a vendor type.
 func vendorTypeText(t string) string {

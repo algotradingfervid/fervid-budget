@@ -5,6 +5,7 @@ package app
 // store.CorrectLinkedPayment). Both need payment:reverse.
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -55,7 +56,7 @@ func (a *App) paymentReverse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := auth.CurrentUser(r)
-	reqID, err := a.st.ReversePayment(r.Context(), u, p.ID, r.FormValue("reason"))
+	out, err := a.st.ReversePaymentOutcome(r.Context(), u, p.ID, r.FormValue("reason"))
 	if err != nil {
 		if p.RequestID != nil && paymentFixRefusal(err) {
 			a.renderPaymentFixRefusal(w, r, p, "reverse", store.PaymentCorrection{Reason: r.FormValue("reason")}, err)
@@ -64,8 +65,55 @@ func (a *App) paymentReverse(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	a.fireExcept(r, notify.EventPaymentReversed, reqID, u.ID)
+	a.fireReversal(r, out, u.ID)
 	a.redirectToPayment(w, r, p.ID, "reversed")
+}
+
+// fireReversal sends a reversal's notices (decisions 2 and 3): the requester
+// and the approver as before; the person who recorded the payment and
+// whoever held the request until the reversal ended their reservation, each
+// personally; the Accounts Managers when the balance went back to Accounts
+// review; and the approver, asked to decide again, when the request had its
+// balance written off and went back to partial review. The reverser is told
+// nothing about their own action.
+func (a *App) fireReversal(r *http.Request, out store.ReverseOutcome, reverser int64) {
+	a.fireExcept(r, notify.EventPaymentReversed, out.RequestID, reverser)
+	a.firePersonally(r, notify.EventPaymentReversedAccounts, out.RequestID, reverser, out.Payer, out.PreviousHolder)
+	switch out.Status {
+	case "accounts_review":
+		a.fireExcept(r, notify.EventAccountsReviewBalance, out.RequestID, reverser)
+	case "partial_review":
+		a.fireExcept(r, notify.EventPaymentPartialReview, out.RequestID, reverser)
+	}
+}
+
+// firePersonally sends event on request reqID to each of people (0s and
+// repeats skipped, except never), naming each in turn as the request's holder
+// so an event routesToHolder names reaches exactly that person.
+func (a *App) firePersonally(r *http.Request, event string, reqID, except int64, people ...int64) {
+	if a.notify == nil || reqID == 0 {
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	req, err := a.st.Request(ctx, reqID)
+	if err != nil {
+		a.log.WarnContext(ctx, "notification skipped: request unreadable",
+			"request_id", requestID(r), "event", event, "payment_request_id", reqID, "error", err)
+		return
+	}
+	seen := map[int64]bool{0: true, except: true}
+	for _, uid := range people {
+		if seen[uid] {
+			continue
+		}
+		seen[uid] = true
+		addressed := req
+		addressed.ProcessingBy = &uid
+		if err := a.notify.NotifyExcept(ctx, event, addressed, except); err != nil {
+			a.log.WarnContext(ctx, "notification not delivered",
+				"request_id", requestID(r), "event", event, "payment_request", req.Number, "error", err)
+		}
+	}
 }
 
 // paymentCorrect saves a corrected reference, mode or remarks on a payment

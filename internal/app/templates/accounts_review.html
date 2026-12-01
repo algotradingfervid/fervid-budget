@@ -166,7 +166,7 @@
         <div class="cmp-row"><span class="l">Paid earlier</span><span class="v">− {{money $v.PaidEarlier}}</span></div>
         <div class="cmp-row"><span class="l">Unpaid balance (gross)</span><span class="v">{{money $v.Gross}}</span></div>
         {{else}}<div class="cmp-row"><span class="l">Approved (gross)</span><span class="v">{{money $v.Gross}}</span></div>{{end}}
-        <div data-ded-summary>{{range $v.Summary}}<div class="cmp-row ded"><span class="l">{{.Label}}</span><span class="v">− {{money .Amount}}</span></div>{{end}}</div>
+        <div data-ded-summary>{{range $v.Summary}}<div class="cmp-row ded"><span class="l">{{.Label}}</span><span class="v">− {{money .Amount}}</span></div>{{with .Warn}}<p class="hint rate-warn" role="status">{{.}}</p>{{end}}{{end}}</div>
         <div class="cmp-row net{{if le $v.Net 0}} is-bad{{end}}"><span class="l">Net to transfer</span><span class="v" data-net>{{money $v.Net}}</span></div>
       </div>
       {{/* fervid-app.js keeps the net live as amounts are typed. Without it,

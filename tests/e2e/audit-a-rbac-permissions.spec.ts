@@ -1476,7 +1476,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     const req = W.callers['C-req'];
     for (const [path, form] of [
       [`/requests/${W.ownApproved}/record-payment`, {}],
-      ['/payments', { request_id: String(W.ownApproved), amount: '10.00', paid_on: W.today, head_id: W.headId, payment_mode: 'bank_transfer', settlement: 'settled' }],
+      ['/payments', { request_id: String(W.ownApproved), amount: '10.00', paid_on: W.today, head_id: W.headId, payment_mode: 'neft', settlement: 'settled' }],
       [`/requests/${W.ownApproved}/settlement-preview`, { amount: '10.00' }],
       [`/requests/${W.ownApproved}/hold`, { reason: 'stop' }]
     ] as Array<[string, Record<string, string>]>) {
@@ -1490,7 +1490,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     // id must not create a payment against it.
     const probe = await probePost(W.a2.page, '/payments', {
       request_id: String(W.tApproved), amount: '10.00', paid_on: W.today,
-      head_id: W.headId, payment_mode: 'bank_transfer', reference_no: `UTR-${W.runId}-swap`, settlement: 'settled'
+      head_id: W.headId, payment_mode: 'neft', reference_no: `UTR-${W.runId}-swap`, settlement: 'settled'
     });
     // A settlement for a request the caller does not hold answers 409 with the
     // confirmation sheet, saying the payment was not saved.
@@ -1519,7 +1519,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
   test('TC-A-103 — a forged settlement value is refused', async () => {
     const probe = await probePost(W.a2.page, '/payments', {
       request_id: String(W.tProc), amount: '10.00', paid_on: W.today,
-      head_id: W.headId, payment_mode: 'bank_transfer', reference_no: `UTR-${W.runId}-forged`, settlement: 'written-off'
+      head_id: W.headId, payment_mode: 'neft', reference_no: `UTR-${W.runId}-forged`, settlement: 'written-off'
     });
     expect(probe.status, 'settlement is an explicit disposition vocabulary checked in the store').toBe(400);
     expect(probe.body.toLowerCase().includes('choose how the remaining balance should be handled'), 'and named').toBe(true);
@@ -1528,7 +1528,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
   test('TC-A-104 — an amount above the approved ceiling is refused', async () => {
     const probe = await probePost(W.a2.page, '/payments', {
       request_id: String(W.tProc), amount: '9999999.00', paid_on: W.today,
-      head_id: W.headId, payment_mode: 'bank_transfer', reference_no: `UTR-${W.runId}-ceiling`, settlement: 'settled'
+      head_id: W.headId, payment_mode: 'neft', reference_no: `UTR-${W.runId}-ceiling`, settlement: 'settled'
     });
     expect(probe.status, 'the approved amount is a hard ceiling, not a suggestion').toBe(400);
     expect(probe.body.includes('more than the approved'), 'and the refusal explains the ceiling').toBe(true);
@@ -2054,7 +2054,7 @@ test.describe('TC-A — RBAC and permission enforcement', () => {
     // And an edit gets the same answer, which is the point: a payment the screen
     // calls read-only refuses every kind of change alike.
     const edit = await probePost(W.callers['C-acc'].page, `/payments/${W.payId}/edit`, {
-      amount: '1.00', paid_on: W.today, head_id: W.headId, payment_mode: 'bank_transfer'
+      amount: '1.00', paid_on: W.today, head_id: W.headId, payment_mode: 'neft'
     });
     expect(
       edit.status,
@@ -2401,7 +2401,7 @@ async function buildWorld(browser: Browser, baseURL: string): Promise<World> {
   const advice = `bank-advice-${runId}.pdf`;
   const paid = await expectStatus(settleWithAttachment(a2.page, {
     request_id: String(world.tPaid), amount: '104.00', paid_on: today, head_id: world.headId,
-    payment_mode: 'bank_transfer', reference_no: `UTR-${runId}-paid`, settlement: 'settled'
+    payment_mode: 'neft', reference_no: `UTR-${runId}-paid`, settlement: 'settled'
   }, advice), 303, 'recording the settled payment and its bank advice');
   world.payId = Number(/\/payments\/(\d+)/.exec(paid.location ?? '')?.[1] ?? 0);
   if (!world.payId) throw new Error(`could not read the payment id from ${paid.location}`);
@@ -2409,7 +2409,7 @@ async function buildWorld(browser: Browser, baseURL: string): Promise<World> {
 
   await expectStatus(probePost(a2.page, '/payments', {
     request_id: String(world.tPartial), amount: '50.00', paid_on: today, head_id: world.headId,
-    payment_mode: 'bank_transfer', reference_no: `UTR-${runId}-part`, settlement: 'partial',
+    payment_mode: 'neft', reference_no: `UTR-${runId}-part`, settlement: 'partial',
     partial_reason: 'Only half was released by the bank.'
   }), 303, 'recording the partial payment');
 

@@ -2205,7 +2205,7 @@ it.describe('I · documents', () => {
           request_id: String(id),
           amount: '5000',
           paid_on: today(),
-          payment_mode: 'bank_transfer',
+          payment_mode: 'neft',
           reference_no: `UTR-B85-${runId}`,
           settlement: 'settled',
           attachment: pdfUpload('bank-advice.pdf')

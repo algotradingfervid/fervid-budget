@@ -878,7 +878,7 @@ test.describe('D · giving a reservation up', () => {
       request_id: String(request.id),
       amount: '9999.00',
       paid_on: PAID_ON,
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-${request.id}`,
       settlement: 'settled',
       ...(await entryFields(adminPage, request.id))
@@ -921,12 +921,12 @@ test.describe('D · giving a reservation up', () => {
 
     const noConfirm = await probePost(adminPage, `/requests/${request.id}/release`, { reason: 'Wrong invoice' });
     expect(noConfirm.status, 'an unconfirmed release must not release').toBe(400);
-    expect(noConfirm.body).toContain('confirm that no payment was initiated');
+    expect(noConfirm.body.toLowerCase()).toContain('confirm that no payment was initiated');
     expect(await isTakeable(adminPage, request), 'and the reservation survives the refusal').toBe(false);
 
     const noReason = await probePost(adminPage, `/requests/${request.id}/release`, { confirm: 'on' });
     expect(noReason.status, 'a reason is required').toBe(400);
-    expect(noReason.body).toContain('a reason is required');
+    expect(noReason.body.toLowerCase()).toContain('a reason is required');
     expect(await isTakeable(adminPage, request)).toBe(false);
 
     const whitespace = await probePost(adminPage, `/requests/${request.id}/release`, {
@@ -1559,7 +1559,7 @@ test.describe('D · the entry screen and its prefill', () => {
       request_id: String(request.id),
       amount: '4400.00',
       paid_on: PAID_ON,
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-TAMPER-${runId}`,
       settlement: 'settled',
       head_id: foreignHead,
@@ -1632,7 +1632,7 @@ test.describe('D · the settlement preview writes nothing', () => {
     const preview = await probePost(adminPage, `/requests/${request.id}/settlement-preview`, {
       amount: '4000.00',
       paid_on: PAID_ON,
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-PURE-${runId}`,
       ...fields
     });
@@ -1668,7 +1668,7 @@ test.describe('D · the settlement preview writes nothing', () => {
     // "Not saved yet" is the no-JS confirmation page's pill (TC-D-061); the
     // fragment says the same thing in its own banner.
     await expect(sheet.locator('.banner.info')).toContainText('Confirming saves the payment');
-    await expect(sheet.locator('.banner.info')).toContainText('It cannot be edited or cancelled afterwards');
+    await expect(sheet.locator('.banner.info')).toContainText('It cannot be edited afterwards; an Admin or Accounts Manager can reverse it');
 
     const goBack = sheet.locator('.sh-foot a').filter({ hasText: 'Go back' });
     await expect(goBack, 'going back must not post anything, so it is an anchor').toHaveCount(1);
@@ -1716,7 +1716,7 @@ test.describe('D · the settlement preview writes nothing', () => {
     const probe = await probePost(adminPage, `/requests/${request.id}/settlement-preview`, {
       amount: 'not-money',
       paid_on: PAID_ON,
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-BAD-${runId}`,
       ...(await entryFields(adminPage, request.id))
     });
@@ -1788,7 +1788,7 @@ test.describe('D · settlement outcomes', () => {
       request_id: String(request.id),
       amount: '6200.01',
       paid_on: PAID_ON,
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-OVER-${runId}`,
       settlement: 'settled',
       ...(await entryFields(adminPage, request.id))
@@ -1810,7 +1810,7 @@ test.describe('D · settlement outcomes', () => {
         request_id: String(request.id),
         amount: '3000.00',
         paid_on: PAID_ON,
-        payment_mode: 'bank_transfer',
+        payment_mode: 'neft',
         reference_no: `UTR-NOREASON-${runId}`,
         settlement: 'partial',
         partial_reason,
@@ -1993,7 +1993,7 @@ test.describe('D · duplicate confirmations and immutable payment history', () =
       request_id: String(request.id),
       amount: '7100.00',
       paid_on: PAID_ON,
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-ONCE-${runId}`,
       settlement: 'settled',
       ...(await entryFields(adminPage, request.id))
@@ -2091,7 +2091,7 @@ test.describe('D · duplicate confirmations and immutable payment history', () =
     const base = {
       amount: '100.00',
       paid_on: PAID_ON,
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-NOLINK-${runId}`,
       settlement: 'settled',
       head_id: c.heads.get('Operations / Office Rent')!,
@@ -2245,7 +2245,7 @@ test.describe('D · tampering with the settlement', () => {
       request_id: String(request.id),
       amount: '100.00',
       paid_on: PAID_ON,
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-TAMPER2-${runId}`,
       ...(await entryFields(adminPage, request.id))
     };
@@ -2278,7 +2278,7 @@ test.describe('D · tampering with the settlement', () => {
     const base = {
       request_id: String(request.id),
       amount: '8200.00',
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-DATE-${runId}`,
       settlement: 'settled',
       ...(await entryFields(adminPage, request.id))
@@ -2287,7 +2287,7 @@ test.describe('D · tampering with the settlement', () => {
     for (const paid_on of ['', '2026-13-45', '20-07-2026', 'yesterday']) {
       const probe = await probePost(adminPage, '/payments', { ...base, paid_on });
       expect(probe.status, `paid_on=${JSON.stringify(paid_on)} is not a date`).toBe(400);
-      expect(probe.body.toLowerCase()).toContain('valid head, date, and positive amount are required');
+      expect(probe.body.toLowerCase()).toContain('enter the date the money left the bank, as yyyy-mm-dd');
     }
 
     // A locked month is the store's other refusal, and it is a conflict rather
@@ -2316,7 +2316,7 @@ test.describe('D · tampering with the settlement', () => {
       request_id: String(request.id),
       amount: '8300.00',
       paid_on: '2029-12-31',
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-FUTURE-${runId}`,
       settlement: 'settled',
       ...(await entryFields(adminPage, request.id))
@@ -2331,7 +2331,7 @@ test.describe('D · tampering with the settlement', () => {
       request_id: String(request.id),
       amount: '8400.00',
       paid_on: PAID_ON,
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-CSRF-${runId}`,
       settlement: 'settled',
       ...(await entryFields(adminPage, request.id))
@@ -2395,7 +2395,7 @@ test.describe('D · recoverable settlements and the settlement gates', () => {
         request_id: String(request.id),
         amount: '5000.00',
         paid_on: PAID_ON,
-        payment_mode: 'bank_transfer',
+        payment_mode: 'neft',
         reference_no: `UTR-REC-${category}-${runId}`,
         settlement: 'settled',
         head_id: '0',
@@ -2459,7 +2459,7 @@ test.describe('D · recoverable settlements and the settlement gates', () => {
         request_id: String(full.id),
         amount: '3900.00',
         paid_on: PAID_ON,
-        payment_mode: 'bank_transfer',
+        payment_mode: 'neft',
         reference_no: `UTR-NOSETTLE-${runId}`,
         settlement: 'settled',
         head_id: head,
@@ -2469,7 +2469,7 @@ test.describe('D · recoverable settlements and the settlement gates', () => {
         request_id: String(part.id),
         amount: '1000.00',
         paid_on: PAID_ON,
-        payment_mode: 'bank_transfer',
+        payment_mode: 'neft',
         reference_no: `UTR-NOMARK-${runId}`,
         settlement: 'partial',
         partial_reason: `Balance to follow ${runId}`,

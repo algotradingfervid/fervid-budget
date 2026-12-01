@@ -137,8 +137,9 @@ func TestSOD5ScreensNameWhoDecided(t *testing.T) {
 	}
 	s.login("rita@example.test", "RitaPass12345")
 	page := s.get(fmt.Sprintf("/requests/%d", id))
-	if !strings.Contains(page, "Balance written off · shortfall accepted by Asha Accounts") ||
-		strings.Contains(page, "shortfall accepted by "+admin.Name) {
+	// A closed balance says so, not "shortfall accepted" (V-pay-19).
+	if !strings.Contains(page, "Balance written off · balance closed by Asha Accounts") ||
+		strings.Contains(page, "closed by "+admin.Name) {
 		t.Fatal("the request page does not credit the person who closed the balance")
 	}
 

@@ -406,7 +406,7 @@ func threadGlyph(e store.ThreadEntry) string {
 		return "↩"
 	case "reject", "withdraw":
 		return "✕"
-	case "update":
+	case "update", "correct_payment":
 		return "✎"
 	case "cancel", "cancel_request", "cancel_decline", "hold":
 		return "⏸"

@@ -242,7 +242,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 func (s *Store) Request(ctx context.Context, id int64) (Request, error) {
 	r, err := oneRequestQ(ctx, s.db, id)
 	if err == nil && r.Status == "completed_partial" {
-		r.WrittenOffBy, err = writtenOffByQ(ctx, s.db, id)
+		r.WrittenOffBy, r.WrittenOffHow, err = writtenOffByQ(ctx, s.db, id)
 	}
 	return r, err
 }

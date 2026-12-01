@@ -243,6 +243,15 @@ type PageData struct {
 	// Request2 on hold or lift it (ruling R3-10), or close its unpaid balance
 	// (ruling R3-3): the request page's one rule for each button and sheet.
 	MayHold, MayUnhold, MayCloseBalance bool
+	// ReversedByMe is whether the reader reversed a payment on the request,
+	// so may not pay it again (store.ErrPayAfterReversing).
+	ReversedByMe bool
+	// LaterPaymentID is the request's latest live payment recorded after the
+	// one shown, which must be reversed first; 0 when there is none.
+	LaterPaymentID int64
+	// ReopenedByReversal is whether the partial review is a written-off
+	// balance sent back to its approver by a reversal (decision 2).
+	ReopenedByReversal bool
 	// RecCategory is the recoverable category the form is on. Its Requires
 	// flags decide whether the project and counterparty fields are shown.
 	RecCategory store.RecoverableCategory

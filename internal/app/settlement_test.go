@@ -20,7 +20,7 @@ func (s *appTestServer) recordPartial(reqID, headID, paid int64) {
 	requireStatus(s.t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	form := url.Values{"request_id": {strconvFormat(reqID)}, "head_id": {strconvFormat(headID)}, "paid_on": {"2026-07-23"},
 		"amount": {money2(paid)}, "vendor_payee": {"Acme Landlord"}, "settlement": {"partial"},
-		"partial_reason": {"Retention held back by agreement."}, "reference_no": {"UTR-PART"}, "payment_mode": {"bank_transfer"}}
+		"partial_reason": {"Retention held back by agreement."}, "reference_no": {"UTR-PART"}, "payment_mode": {"neft"}}
 	requireStatus(s.t, s.postPayment(form), http.StatusSeeOther)
 }
 
@@ -178,7 +178,7 @@ func TestPaymentSavedBannerAppearsOnlyAfterTheConfirmingPost(t *testing.T) {
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
 	form := url.Values{"submission_key": {"saved-banner-fixture"}, "request_id": {strconvFormat(reqID)}, "head_id": {strconvFormat(headID)}, "paid_on": {"2026-07-23"},
-		"amount": {"5500.00"}, "vendor_payee": {"Acme Landlord"}, "settlement": {"settled"}, "reference_no": {"UTR-1"}, "payment_mode": {"bank_transfer"}}
+		"amount": {"5500.00"}, "vendor_payee": {"Acme Landlord"}, "settlement": {"settled"}, "reference_no": {"UTR-1"}, "payment_mode": {"neft"}}
 	resp := s.postPayment(form)
 	requireStatus(t, resp, http.StatusSeeOther)
 	// The landing URL is the payment's own — the outcome rides on a one-shot
@@ -228,7 +228,7 @@ func TestSettlementSheetClosersDismissInPlaceOnTheHtmxPath(t *testing.T) {
 	reqID := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 5000000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
-	form := url.Values{"amount": {"45000.00"}, "paid_on": {"2026-07-23"}, "payment_mode": {"bank_transfer"}, "reference_no": {"UTR-A-001"}}
+	form := url.Values{"amount": {"45000.00"}, "paid_on": {"2026-07-23"}, "payment_mode": {"neft"}, "reference_no": {"UTR-A-001"}}
 	fragment := responseBody(t, s.postFormHX(fmt.Sprintf("/requests/%d/settlement-preview", reqID), form))
 	href := fmt.Sprintf(`href="/payments/new?request=%d"`, reqID)
 	mustContain(t, "htmx sheet", fragment,
@@ -427,7 +427,7 @@ func TestStaleSettlementConfirmationShowsCurrentHolderAndCannotResubmit(t *testi
 	id := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 12345)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", id), url.Values{}), http.StatusSeeOther)
-	form := url.Values{"request_id": {strconvFormat(id)}, "head_id": {strconvFormat(headID)}, "amount": {"123.45"}, "paid_on": {"2026-07-23"}, "payment_mode": {"bank_transfer"}, "reference_no": {"STALE-REF-123"}, "remarks": {"Keep this processing note"}, "settlement": {"settled"}}
+	form := url.Values{"request_id": {strconvFormat(id)}, "head_id": {strconvFormat(headID)}, "amount": {"123.45"}, "paid_on": {"2026-07-23"}, "payment_mode": {"neft"}, "reference_no": {"STALE-REF-123"}, "remarks": {"Keep this processing note"}, "settlement": {"settled"}}
 	preview := responseBody(t, s.postForm(fmt.Sprintf("/requests/%d/settlement-preview", id), form))
 	mustContain(t, "original confirmation", preview, "Reserved by you", "Confirm and save payment")
 	if err := s.st.ReassignReservation(s.ctx, admin, id, next.ID, "Shift handover", true, false); err != nil {

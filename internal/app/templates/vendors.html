@@ -324,7 +324,7 @@
             <td data-label="Paid on">{{.PaidOn}}</td>
             <td data-label="Amount">{{money .Amount}}</td>
             <td data-label="Invoice">{{.InvoiceNo}}</td>
-            <td data-label="Status">{{if .VoidedAt}}Voided{{else}}Recorded{{end}}</td>
+            <td data-label="Status">{{if .VoidedAt}}{{if .RequestID}}Reversed{{else}}Removed{{end}}{{else}}Recorded{{end}}</td>
           </tr>
         {{else}}
           <tr><td colspan="5" data-label="">No payments for this vendor within your access.</td></tr>

@@ -10,6 +10,7 @@ func TestPaymentReferenceRejectsWhitespaceWithoutWriting(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	acc, requester, manager, head := seedRequestParty(t, s)
+	payuxOfferAllModes(t, s)
 	for i, mode := range []string{"neft", "rtgs", "upi", "cheque", "card", "dd", "bank_transfer", "cash"} {
 		t.Run(mode, func(t *testing.T) {
 			id := seedApprovedRequest(t, s, i+1, requester.ID, manager, head, 101, 101)
@@ -29,5 +30,14 @@ func TestPaymentReferenceRejectsWhitespaceWithoutWriting(t *testing.T) {
 				t.Fatalf("corrected reference rejected: %v", err)
 			}
 		})
+	}
+}
+
+// payuxOfferAllModes makes the company offer every mode in the vocabulary,
+// for tests that loop over modes the default list leaves out (V-pay-11).
+func payuxOfferAllModes(t *testing.T, s *Store) {
+	t.Helper()
+	if _, err := s.DB().Exec(`UPDATE app_settings SET value='NEFT, RTGS, Bank transfer, Cheque, UPI, Cash, Card, DD, Other' WHERE key='payment_modes'`); err != nil {
+		t.Fatal(err)
 	}
 }

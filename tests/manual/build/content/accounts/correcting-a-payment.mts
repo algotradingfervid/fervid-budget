@@ -15,8 +15,8 @@ export default page({
        amount, date or payee was wrong or the money did not go out, after which the request goes back
        to Accounts to be paid again. Both need a reason.
 
-       The confirmation step tells the accountant that confirming saves the payment and it cannot be
-       edited or cancelled afterwards; for them that stays true. The saved payment's detail card
+       The confirmation step tells the accountant that confirming saves the payment, that it cannot be
+       edited afterwards, and that an Admin or Accounts Manager can reverse it if it was wrong. The saved payment's detail card
        carries a **Read-only** badge.`),
 
     warning(`The amount, date and payee of a saved payment are never rewritten. To change any of them,
@@ -94,8 +94,10 @@ export default page({
 
     prose(`On the payment's own page, under **Put this payment right**, open **Correct the reference,
        mode or remarks**. Change the field that is wrong, type a **Reason for the correction** and
-       select **Save correction**. The trail records the old and new values with your reason. The
-       amount, date and payee are not on this form.`),
+       select **Save correction**. The payment's trail and the request's own history both record the
+       old and new values with your reason. The reference cannot be blanked or replaced with a
+       placeholder such as \`N/A\`, and the mode is one the company offers (or the one the payment
+       already has). The amount, date and payee are not on this form.`),
 
     section(`Reversing a payment`),
 
@@ -103,15 +105,16 @@ export default page({
       { text: `Open the payment from the ledger or from the request's payment history.` },
       { text: `Under **Put this payment right**, open **Reverse payment**.` },
       { text: `Type the **Reason for reversing**. It is required, and the requester and approver read it.` },
-      { text: `Select **Reverse payment** and confirm.`, note: `In one step the payment is marked **Reversed** with your reason and stops counting in the grid, the reports, the vendor's spend and the TDS figures; the request goes back to **Approved** (or to **Accounts review** while that is switched on) with nobody holding it; and the TDS and other deductions the payment carried go back onto the request, so the next payment carries them again. The requester and the approver get an in-app notice.` },
-      { text: `Accounts then takes the request from the queue and pays it again in the usual way.` },
+      { text: `Select **Reverse payment** and confirm.`, note: `In one step the payment is marked **Reversed** with your reason and stops counting in the grid, the reports, the vendor's spend and the TDS figures; the request goes back to **Approved** (or to **Accounts review** while that is switched on) with nobody holding it; and the TDS and other deductions the payment carried go back onto the request, so the next payment carries them again. The requester and the approver get an in-app notice, and so do the accountant who recorded the payment and whoever held the request (their reservation ends); with Accounts review on, the Accounts Managers are told the balance is back with them.` },
+      { text: `Someone else in Accounts then takes the request from the queue and pays it again in the usual way. You may not pay it again yourself.` },
     ]),
 
     table(
       [`Situation`, `What happens`],
       [
-        [`The request was paid in installments`, `Only the latest payment can be reversed. Reverse the later ones first. Earlier installments stay paid, and the balance is payable on the same approval, exactly as after an installment.`],
-        [`The month the payment was made in is locked`, `Refused. The month has to be unlocked first.`],
+        [`The request's balance had been written off (a shortfall accepted, or the balance closed)`, `The request goes back to its approver in partial review, who decides again: keep the balance payable, or accept what stays paid and close. The reverse form says so before you confirm.`],
+        [`The request was paid in installments`, `Only the latest payment can be reversed. An earlier installment's page links to the later payment to reverse first instead of offering the form. Earlier installments stay paid, and the balance is payable on the same approval, exactly as after an installment.`],
+        [`The month the payment was made in is locked`, `Neither form is offered; the page says the month must be unlocked first.`],
         [`You raised or approved the request, or recorded, reserved or checked a payment on it`, `Refused, and the forms are not offered. Someone else must reverse or correct it, as someone else must pay it or close its balance.`],
         [`The request's project or head (or one on a split line) has been retired since it was paid`, `Refused: the request could not be paid again. Reactivate it first, then reverse.`],
         [`Deductions were already set for the next payment when you reverse`, `They stay, and the reversed payment's deductions are added beside them: each covers a different part of the request, so paying it all again deducts each once.`],

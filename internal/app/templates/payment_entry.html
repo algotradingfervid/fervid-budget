@@ -90,7 +90,8 @@
         <div class="banner good" id="diff-banner" style="margin:0">
           <span class="b-ico" aria-hidden="true">✓</span>
           <div><b id="diff-text">Matches the approved amount exactly</b>
-            <p>You will be asked whether this settles the obligation in full or leaves a balance due.</p></div>
+            {{/* Over the approved amount is refused outright, so fervid-app.js hides this then (V-pay-24). */}}
+            <p id="diff-note" data-match-note="You will be asked whether this settles the obligation in full or leaves a balance due." data-less-note="You will be asked whether this settles the obligation in full or leaves a balance due.">You will be asked whether this settles the obligation in full or leaves a balance due.</p></div>
         </div>
       </div>
       {{end}}
@@ -247,7 +248,7 @@
         <span class="b-ico" aria-hidden="true">i</span>
         <div>
           <b>Confirming saves the payment</b>
-          <p>It cannot be edited or cancelled afterwards.{{if gt .Settlement.Difference 0}} Choose an installment to keep the remaining approved balance payable.{{end}}</p>
+          <p>It cannot be edited afterwards; an Admin or Accounts Manager can reverse it if it was wrong.{{if gt .Settlement.Difference 0}} Choose an installment to keep the remaining approved balance payable.{{end}}</p>
         </div>
       </div>
       {{end}}

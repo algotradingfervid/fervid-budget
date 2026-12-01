@@ -104,6 +104,21 @@ const (
 	// be paid. Told to the requester and the approver, never to the person who
 	// reversed it.
 	EventPaymentReversed = "payment_reversed"
+	// EventPaymentReversedAccounts: the same reversal, told on the Accounts
+	// side to the person who recorded the payment and to whoever held the
+	// request until the reversal ended their reservation (decision 3). The
+	// reversal clears the holder, so internal/app sends it once per person,
+	// naming each as the holder (routesToHolder); it never falls back to the
+	// whole Accounts group.
+	EventPaymentReversedAccounts = "payment_reversed_accounts"
+	// EventInstallmentPaid: Accounts paid part of a request as an
+	// installment. Told to the requester, whom vendors ask (decision 5).
+	EventInstallmentPaid = "payment_installment_paid"
+	// EventAccountsReviewBalance: a partly paid request's balance is back in
+	// Accounts review, after an installment or a reversal. Told to the
+	// Accounts Managers, as accounts_review_needed is, in words about the
+	// balance rather than the approval.
+	EventAccountsReviewBalance = "accounts_review_balance"
 
 	// Reservations (an accountant claiming an approved request to pay it).
 
@@ -147,6 +162,7 @@ var AllEvents = []string{
 	EventReminderApprovalToRecord,
 	EventBalancePayable,
 	EventPaymentReversed,
+	EventInstallmentPaid, EventAccountsReviewBalance, EventPaymentReversedAccounts,
 }
 
 // reminderLabel names which reminder went out, for the history row

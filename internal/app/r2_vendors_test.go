@@ -214,7 +214,7 @@ func TestR2VendorsInactiveVendorIsMarkedOnTheScreens(t *testing.T) {
 	mustContain(t, "payment entry", entry, "Vendor inactive")
 	// Payment is not blocked.
 	saved := s.postPayment(url.Values{"request_id": {fmt.Sprint(reqID)}, "head_id": {fmt.Sprint(f.headID)}, "amount": {"123.45"},
-		"paid_on": {time.Now().Format("2006-01-02")}, "payment_mode": {"bank_transfer"}, "reference_no": {"R2-VENDOR-INACTIVE"}, "settlement": {"settled"}})
+		"paid_on": {time.Now().Format("2006-01-02")}, "payment_mode": {"neft"}, "reference_no": {"R2-VENDOR-INACTIVE"}, "settlement": {"settled"}})
 	requireStatus(t, saved, http.StatusSeeOther)
 }
 

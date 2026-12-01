@@ -55,7 +55,7 @@ func TestAuditFilterOptionsOrder(t *testing.T) {
 		"accounts_approve", "accounts_return", "cancel_decline", "continue_payment",
 		"process", "reserve_verbal", "release", "reassign", "hold", "unhold",
 		"settle", "mark_partial", "accept_partial", "concern", "remind",
-		"recovery", "void", "reverse", "lock", "unlock", "settings", "export",
+		"recovery", "void", "reverse", "correct_payment", "lock", "unlock", "settings", "export",
 		"login", "logout", "login_failed",
 	}
 	if !reflect.DeepEqual(actions, wantActions) {

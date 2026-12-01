@@ -299,7 +299,7 @@
        keeps settlement="partial" but is written off, not still owed. */}}
   {{if eq .Request2.Status "completed_partial"}}
   <div class="cmp-row">
-    <span class="l">Balance written off{{with .Request2.WrittenOffBy}} · shortfall accepted by {{.}}{{end}}</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span>
+    <span class="l">Balance written off{{with .Request2.WrittenOffBy}} · {{if eq $.Request2.WrittenOffHow "close_balance"}}balance closed{{else}}shortfall accepted{{end}} by {{.}}{{end}}</span><span class="v">{{money (sub (approvedOf .Request2) .Request2.PaidAmount)}}</span>
   </div>
   {{else if ne .Request2.Status "completed"}}
   <div class="cmp-row diff">
@@ -428,7 +428,7 @@
   {{/* "Record payment" on the request itself when it is approved, unclaimed and
        not on hold. It posts to the same reservation route the payments queue
        uses. Whoever raised or approved it may not pay it (ruling R3-5). */}}
-  {{if and (not $held) (eq .Request2.Status "approved") (not .Request2.ProcessingBy) (.Perms.Can "reservation" "reserve") (not (.Request2.RaisedOrApprovedBy .User.ID))}}
+  {{if and (not $held) (eq .Request2.Status "approved") (not .Request2.ProcessingBy) (.Perms.Can "reservation" "reserve") (not (.Request2.RaisedOrApprovedBy .User.ID)) (not .ReversedByMe)}}
     <form method="post" action="/requests/{{.Request2.ID}}/record-payment"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">Record payment</button></form>
   {{end}}
   {{/* The reader holds the reservation, taken or assigned to them (USR-01):
@@ -438,7 +438,8 @@
        both until it is lifted. */}}
   {{if and (not $held) (eq .Request2.Status "processing") .Request2.ProcessingBy (eq (deref .Request2.ProcessingBy) .User.ID)}}
     {{if .Perms.Can "reservation" "release"}}<a class="btn outline" href="/requests/{{.Request2.ID}}/reservation">Release reservation</a>{{end}}
-    {{if .Perms.Can "payment" "create"}}
+    {{/* Paying needs payment:process as well (store.ErrPayNeedsProcess). */}}
+    {{if and (.Perms.Can "payment" "create") (.Perms.Can "payment" "process")}}
       {{if not (stale .Request2.ProcessingAt .Reminders)}}<a class="btn primary" href="/payments/new?request={{.Request2.ID}}">Record payment</a>
       {{else if .Perms.Can "payment" "process"}}<a class="btn primary" href="/requests/{{.Request2.ID}}/reservation/stale">Record payment</a>{{end}}
     {{end}}

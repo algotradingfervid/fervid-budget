@@ -33,7 +33,7 @@ func deductionsAppFixture(t *testing.T) (*appTestServer, int64) {
 
 func deductionsPaymentForm(reqID int64, amount string) url.Values {
 	return url.Values{"request_id": {strconvFormat(reqID)}, "paid_on": {time.Now().Format(time.DateOnly)},
-		"amount": {amount}, "settlement": {"settled"}, "reference_no": {"N309261105004217"}, "payment_mode": {"bank_transfer"}}
+		"amount": {amount}, "settlement": {"settled"}, "reference_no": {"N309261105004217"}, "payment_mode": {"neft"}}
 }
 
 // Screen D: the assignee sees the gross, each deduction read-only and the net,
@@ -97,7 +97,7 @@ func TestPaymentWithDeductionsShownAfterPayment(t *testing.T) {
 	// 1280 px with Actions in view.
 	mustContain(t, "payments register", register, `<th class="num">Bank · deductions</th>`,
 		`data-label="Bank · deductions">₹98,000.00<span class="t-sub">less ₹2,000.00</span>`,
-		`<small>Bank transfer · N309261105004217</small>`, `<span class="t-sub">by `)
+		`<small>NEFT · N309261105004217</small>`, `<span class="t-sub">Recorded by `)
 	mustNotContain(t, "payments register", register, "<th>Mode</th>", `<th class="num">Deductions</th>`, "<th>Entered by</th>")
 }
 

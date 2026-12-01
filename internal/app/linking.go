@@ -128,7 +128,7 @@ func (a *App) requestRecordPayment(w http.ResponseWriter, r *http.Request) {
 	if err := a.st.ReserveRequest(r.Context(), u, id); err != nil {
 		// Their own request is not a conflict with anybody: the request's
 		// page says why, in a sentence (ruling R3-5).
-		if errors.Is(err, store.ErrPayOwnRaised) || errors.Is(err, store.ErrPayOwnApproved) {
+		if errors.Is(err, store.ErrPayOwnRaised) || errors.Is(err, store.ErrPayOwnApproved) || errors.Is(err, store.ErrPayAfterReversing) {
 			a.renderRequestRefusal(w, r, id, err)
 			return
 		}
@@ -326,6 +326,12 @@ func (a *App) paymentEntry(w http.ResponseWriter, r *http.Request, linkedID int6
 		a.renderRequestRefusal(w, r, req.ID, store.ErrPayHeld)
 		return
 	}
+	// Holding the reservation is not enough to pay: the holder needs
+	// payment:process too (store.ErrPayNeedsProcess, V-adm-16).
+	if !a.auth.Can(u, "payment", "process") {
+		a.renderRequestRefusal(w, r, req.ID, store.ErrPayNeedsProcess)
+		return
+	}
 	headID := deref(req.HeadID)
 	paidOn := time.Now().Format(time.DateOnly)
 	token, err := newFormToken()
@@ -455,6 +461,10 @@ func (a *App) settlementPreview(w http.ResponseWriter, r *http.Request) {
 		a.renderRequestRefusal(w, r, req.ID, store.ErrPayHeld)
 		return
 	}
+	if !a.auth.Can(u, "payment", "process") {
+		a.renderRequestRefusal(w, r, req.ID, store.ErrPayNeedsProcess)
+		return
+	}
 	paid, perr := money.ParsePaise(r.FormValue("amount"))
 	if perr != nil {
 		a.settlementError(w, r, id, store.PaymentInput{}, r.FormValue("amount"), "", "",
@@ -524,9 +534,12 @@ func (a *App) settlementError(w http.ResponseWriter, r *http.Request, linkedID i
 	if !ok {
 		return
 	}
+	// A reversal ends the reservation too, but says so in its own words.
 	if !heldByCaller(req, auth.CurrentUser(r).ID) {
 		status = http.StatusConflict
-		cause = fmt.Errorf("%w: this request is no longer reserved by you. Your payment was not saved", store.ErrForbidden)
+		if !errors.Is(cause, store.ErrPaymentReversedMeanwhile) {
+			cause = fmt.Errorf("%w: this request is no longer reserved by you. Your payment was not saved", store.ErrForbidden)
+		}
 	}
 	// An amount that does not parse counts as zero here; the form field still
 	// shows exactly what was typed.
@@ -574,7 +587,16 @@ func (a *App) requestPartialReview(w http.ResponseWriter, r *http.Request) {
 // documents, the merged history and who raised an open concern (decidedBy). A request with no payment is
 // store.ErrNotFound.
 func (a *App) partialReviewData(r *http.Request, req store.Request) (PageData, error) {
+	// A request sent back to its approver by a reversal (decision 2) may have
+	// no live payment left; its screen then shows none rather than a 404.
+	reopened, err := a.st.PartialReviewAfterReversal(r.Context(), req.ID)
+	if err != nil {
+		return PageData{}, err
+	}
 	pay, err := a.st.PaymentForRequest(r.Context(), req.ID)
+	if errors.Is(err, store.ErrNotFound) && reopened {
+		pay, err = store.Payment{}, nil
+	}
 	if err != nil {
 		return PageData{}, err
 	}
@@ -591,7 +613,7 @@ func (a *App) partialReviewData(r *http.Request, req store.Request) (PageData, e
 	// to the latter (R3-6).
 	access := a.readablePayments(r, req, pay)
 	var atts []store.Attachment
-	if access.Open[pay.ID] {
+	if pay.ID != 0 && access.Open[pay.ID] {
 		if atts, err = a.st.Attachments(r.Context(), pay.ID); err != nil {
 			return PageData{}, err
 		}
@@ -601,13 +623,14 @@ func (a *App) partialReviewData(r *http.Request, req store.Request) (PageData, e
 		return PageData{}, err
 	}
 	return PageData{
-		DecidedBy:     decided,
-		Title:         "Partial payment " + req.Number,
-		Request2:      req,
-		Payment:       pay,
-		PaymentAccess: access,
-		Attachments:   atts,
-		Trail:         partialTrail(trail, comments),
+		ReopenedByReversal: reopened,
+		DecidedBy:          decided,
+		Title:              "Partial payment " + req.Number,
+		Request2:           req,
+		Payment:            pay,
+		PaymentAccess:      access,
+		Attachments:        atts,
+		Trail:              partialTrail(trail, comments),
 	}, nil
 }
 
@@ -762,11 +785,18 @@ func (a *App) requestRaiseConcern(w http.ResponseWriter, r *http.Request) {
 // their own reservation, or reassign it (see mayHandOn; 403 otherwise). The route only
 // requires a signed-in user, because it cannot demand "either permission".
 func (a *App) reservationForm(w http.ResponseWriter, r *http.Request) {
-	u := auth.CurrentUser(r)
 	req, ok := a.loadViewableRequest(w, r)
 	if !ok {
 		return
 	}
+	a.renderReservationForm(w, r, req, http.StatusOK, "", "")
+}
+
+// renderReservationForm draws the reservation page for req with status. A
+// refused release (errMsg) comes back here with the refusal as a sentence
+// and the typed reason kept.
+func (a *App) renderReservationForm(w http.ResponseWriter, r *http.Request, req store.Request, status int, errMsg, reason string) {
+	u := auth.CurrentUser(r)
 	if req.Status != "processing" || req.ProcessingBy == nil {
 		a.respondError(w, r, http.StatusConflict, "This request is not reserved by anyone.", nil)
 		return
@@ -798,12 +828,14 @@ func (a *App) reservationForm(w http.ResponseWriter, r *http.Request) {
 	if !mayRelease {
 		title = "Reassign reservation"
 	}
-	a.render(w, r, "reservation_form", PageData{
-		Title:       title,
-		Request2:    a.withHolderName(r, req),
-		Users:       users,
-		Audit:       reservationTrail(trail),
-		ReserveMine: mine,
+	a.renderStatus(w, r, status, "reservation_form", PageData{
+		Title:        title,
+		Request2:     a.withHolderName(r, req),
+		Users:        users,
+		Audit:        reservationTrail(trail),
+		ReserveMine:  mine,
+		Error:        errMsg,
+		DecisionText: reason,
 	})
 }
 
@@ -876,6 +908,12 @@ func (a *App) requestRelease(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, store.ErrReleaseOwn) {
 		// Whoever raised or approved it reads why on the request (R5-1).
 		a.renderRequestRefusal(w, r, req.ID, err)
+		return
+	}
+	if errors.Is(err, store.ErrValidation) {
+		// A missing reason or confirmation redraws the form with what was
+		// typed, rather than a bare error page (V-pay-21).
+		a.renderReservationForm(w, r, req, http.StatusBadRequest, sentence(friendly(err)), r.FormValue("reason"))
 		return
 	}
 	if err != nil {

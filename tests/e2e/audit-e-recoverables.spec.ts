@@ -930,7 +930,7 @@ test.describe('TC-E — Recoverables', () => {
       head_id: '0', // exactly what the payment form's hidden field carries for a recoverable request
       amount,
       paid_on: today(),
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-${id}`,
       settlement: 'settled'
     });

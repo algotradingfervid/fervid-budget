@@ -407,7 +407,7 @@ func TestPaymentReceiptDoesNotInventNotificationRecipients(t *testing.T) {
 	reqID := s.seedApprovedRequest(1, requester.ID, manager.ID, headID, 550000)
 	s.loginAdmin()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/record-payment", reqID), url.Values{}), http.StatusSeeOther)
-	resp := s.postPayment(url.Values{"request_id": {strconvFormat(reqID)}, "head_id": {strconvFormat(headID)}, "paid_on": {"2026-07-23"}, "amount": {"4000.13"}, "settlement": {"partial"}, "partial_reason": {"Agreed retention"}, "reference_no": {"AUDIENCE-13"}, "payment_mode": {"bank_transfer"}})
+	resp := s.postPayment(url.Values{"request_id": {strconvFormat(reqID)}, "head_id": {strconvFormat(headID)}, "paid_on": {"2026-07-23"}, "amount": {"4000.13"}, "settlement": {"partial"}, "partial_reason": {"Agreed retention"}, "reference_no": {"AUDIENCE-13"}, "payment_mode": {"neft"}})
 	requireStatus(t, resp, http.StatusSeeOther)
 	body := s.get(resp.Header.Get("Location"))
 	mustContain(t, "partial receipt", body, "Payment saved. The request is with the manager", "The payment is recorded against this request.")

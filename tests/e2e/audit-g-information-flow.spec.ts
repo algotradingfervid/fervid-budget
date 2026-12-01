@@ -1641,7 +1641,7 @@ test.describe('G · the audit trail', () => {
       request_id: String(request.id),
       amount: '99999.00',
       paid_on: today(),
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-N2-${runId}`,
       head_id: '1',
       settlement: 'settled'
@@ -3867,7 +3867,7 @@ test.describe('G · idempotence', () => {
       head_id: headID,
       amount: '3800.00',
       paid_on: today(),
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-D3-${runId}`,
       remarks: `Replay settle ${runId}`,
       vendor_payee: `Payee ${runId}`,
@@ -4691,7 +4691,7 @@ test.describe('G · referential integrity', () => {
       head_id: '99999999',
       amount: '1500.00',
       paid_on: today(),
-      payment_mode: 'bank_transfer',
+      payment_mode: 'neft',
       reference_no: `UTR-FK-${runId}`,
       settlement: 'settled'
     });

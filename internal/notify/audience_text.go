@@ -36,9 +36,11 @@ func AudienceText(cfg store.NotificationSetting) string {
 	}
 	if cfg.IncludeAccounts {
 		switch {
+		case cfg.Event == EventPaymentReversedAccounts:
+			parts = append(parts, "accountant who recorded the payment + accountant who held it")
 		case routesToHolder(cfg.Event) || cfg.Event == EventRequestAssigned:
 			parts = append(parts, "assigned accountant")
-		case cfg.Event == EventAccountsReviewNeeded || cfg.Event == EventReminderAccountsReview:
+		case cfg.Event == EventAccountsReviewNeeded || cfg.Event == EventReminderAccountsReview || cfg.Event == EventAccountsReviewBalance:
 			parts = append(parts, "Accounts Managers")
 		case cfg.Event == EventRequestVerbalApproval:
 			parts = append(parts, "those who may pay on a verbal approval")

@@ -112,6 +112,25 @@ type ReviewDeductionLine struct {
 type DeductionSummaryLine struct {
 	Label  string
 	Amount int64
+	// Warn says the amount is not its rate of the gross (V-pay-28,
+	// decision 6): a warning only, since rounding and lower-deduction
+	// certificates are legitimate. "" when they agree.
+	Warn string
+}
+
+// rateMismatch is the warning for a deduction of amount at rate on gross,
+// when the two differ by more than ₹1, or "".
+func rateMismatch(gross int64, rate string, amount int64) string {
+	f, ok := ratePercent(rate)
+	if !ok || f <= 0 || gross <= 0 {
+		return ""
+	}
+	want := rateAmount(gross, rate)
+	if diff := want - amount; diff >= -100 && diff <= 100 {
+		return ""
+	}
+	return "At " + strings.TrimSuffix(strings.TrimSpace(rate), "%") + "% of " + money.FormatPaise(gross) + " this would be " +
+		money.FormatPaise(want) + ". Check the amount or the rate; it is saved as typed."
 }
 
 // AssigneeOption is one person in the assignee picker.
@@ -612,6 +631,9 @@ func lineDeductions(lines []ReviewDeductionLine) ([]store.Deduction, error) {
 		if err != nil {
 			lines[i].Bad = true
 			bad = fmt.Errorf("%w: Enter each deduction's amount in rupees, for example 2,000.", store.ErrValidation)
+			if zeroAmount(strings.TrimSpace(lines[i].Amount)) {
+				bad = fmt.Errorf("%w: Each deduction needs an amount above zero. Remove a line you do not need.", store.ErrValidation)
+			}
 			continue
 		}
 		out = append(out, store.Deduction{Kind: lines[i].Kind, Section: lines[i].Section, Rate: lines[i].Rate, Note: lines[i].Note, Amount: amount})
@@ -642,7 +664,7 @@ func deductionSummary(gross int64, lines []ReviewDeductionLine) ([]DeductionSumm
 		if err != nil || amount == 0 {
 			continue
 		}
-		out = append(out, DeductionSummaryLine{Label: deductionLabel(l.Kind, l.Section, l.Rate), Amount: amount})
+		out = append(out, DeductionSummaryLine{Label: deductionLabel(l.Kind, l.Section, l.Rate), Amount: amount, Warn: rateMismatch(gross, l.Rate, amount)})
 		net -= amount
 	}
 	return out, net
@@ -726,7 +748,7 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 				a.respondStoreError(w, r, derr)
 				return
 			}
-			data.Error = friendly(err)
+			data.Error = sentence(friendly(err))
 			a.renderStatus(w, r, http.StatusConflict, "request_detail", data)
 			return
 		}
@@ -742,7 +764,7 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 			if len(v.Lines) == 0 {
 				v.Lines = []ReviewDeductionLine{{Kind: "tds"}}
 			}
-			v.Error = friendly(err)
+			v.Error = sentence(friendly(err))
 			switch v.Error {
 			case msgAddADeduction:
 				v.DedError, v.ErrorBody = v.Error, "You chose to deduct from this payment, but every deduction line is blank. Nothing was saved."
@@ -873,7 +895,7 @@ func (a *App) accountsSendBack(w http.ResponseWriter, r *http.Request) {
 			// changes on the page are read first (ruling R2-17).
 			var stale store.StaleRevisionError
 			if errors.As(err, &stale) {
-				v.Error = friendly(err)
+				v.Error = sentence(friendly(err))
 				return
 			}
 			v.SendBack = true
@@ -902,6 +924,15 @@ func (a *App) deductionRow(w http.ResponseWriter, r *http.Request) {
 func (a *App) fireAccountsReviewNeeded(r *http.Request, id int64) {
 	if req, err := a.st.Request(r.Context(), id); err == nil && req.Status == "accounts_review" {
 		a.fire(r, notify.EventAccountsReviewNeeded, id)
+	}
+}
+
+// fireBalanceReview tells the Accounts Managers that a partly paid request's
+// balance is back in Accounts review (after an installment), in words about
+// the balance rather than the approval (V-pay-20).
+func (a *App) fireBalanceReview(r *http.Request, id int64) {
+	if req, err := a.st.Request(r.Context(), id); err == nil && req.Status == "accounts_review" {
+		a.fire(r, notify.EventAccountsReviewBalance, id)
 	}
 }
 

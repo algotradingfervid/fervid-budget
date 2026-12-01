@@ -201,6 +201,11 @@ func payerTx(ctx context.Context, tx *sql.Tx, payerID int64, name string, req Re
 	if !CanPayRequest(ps, payerID, req) {
 		return fmt.Errorf("%w: %s cannot see this request. Choose someone else to pay it.", ErrValidation, name)
 	}
+	if reversed, err := reversedOnRequestQ(ctx, tx, req.ID, payerID); err != nil {
+		return err
+	} else if reversed {
+		return fmt.Errorf("%w: %s reversed a payment on this request, so someone else must pay it again. Choose someone else to pay it.", ErrValidation, name)
+	}
 	return nil
 }
 

@@ -1205,6 +1205,117 @@ function moneyValue(value) {
   });
   document.addEventListener("htmx:historyRestore", () => { lastFilters = new WeakMap(); });
 
+  /* A refused htmx request (V-pay-02, V-adm-15, V-bud-09). htmx 2 swaps no
+     4xx or 5xx answer, so a refusal used to change nothing on screen: the
+     pay form's "Payment settled" button looked broken and a grid filter kept
+     the old rows under the new filter. Now:
+       - an answer drawn as a fragment for this request (the settlement sheet
+         with its refusal inside) is swapped in like any other answer;
+       - a whole page (the error page, the reservation conflict, the request
+         page with its refusal) has its sentence shown in a banner where the
+         request came from: inside the open sheet, else at the top of the
+         page, saying the screen was not updated, with a way to reload it.
+     Handlers only need to answer with a refusal sentence; nothing here
+     decides what is allowed. */
+  function refusalText(html, status) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const main = doc.querySelector("#main-content") || doc.body;
+    const text = (el) => (el ? el.textContent.replace(/\s+/g, " ").trim() : "");
+    const out = { title: "", lines: [], id: "" };
+    const alert = main && main.querySelector(".alert.error");
+    const errorState = main && main.querySelector(".error-state");
+    const banner = main && main.querySelector(".banner.bad, .banner.warn, .banner.info");
+    if (alert) {
+      out.lines.push(text(alert));
+    } else if (errorState) {
+      for (const p of errorState.querySelectorAll("p:not(.request-id)")) out.lines.push(text(p));
+      out.id = text(errorState.querySelector(".request-id"));
+    } else if (banner) {
+      out.title = text(banner.querySelector("b"));
+      for (const p of banner.querySelectorAll("p")) out.lines.push(text(p));
+    } else if (main) {
+      out.title = text(main.querySelector("h1"));
+      const p = main.querySelector("p");
+      if (p) out.lines.push(text(p));
+    }
+    out.lines = out.lines.filter((line) => line !== "");
+    if (!out.title && !out.lines.length) {
+      // A plain-text answer (http.Error) is its own sentence.
+      const plain = /</.test(html) ? "" : html.trim();
+      out.lines.push(plain && plain.length < 400 ? plain : `The server refused this request (${status}).`);
+    }
+    return out;
+  }
+
+  function showHtmxRefusal(elt, message) {
+    const sheet = elt instanceof Element ? elt.closest(".overlay:not([hidden]) .sheet") : null;
+    const page = document.querySelector("#main-content .page-inner") || document.body;
+    const host = sheet ? sheet.querySelector(".sh-body") || sheet : page;
+    for (const old of host.querySelectorAll(":scope > .htmx-refusal")) old.remove();
+    const box = document.createElement("div");
+    box.className = "alert error htmx-refusal";
+    box.setAttribute("role", "alert");
+    box.setAttribute("tabindex", "-1");
+    // One column inside the alert's flex row.
+    const body = document.createElement("div");
+    box.append(body);
+    if (message.title) {
+      const b = document.createElement("b");
+      b.textContent = message.title;
+      body.append(b);
+    }
+    for (const line of message.lines) {
+      const p = document.createElement("p");
+      p.textContent = line;
+      body.append(p);
+    }
+    const after = document.createElement("p");
+    after.append("This screen was not updated. ");
+    const reload = document.createElement("a");
+    reload.href = window.location.href;
+    reload.textContent = "Reload the page";
+    after.append(reload, " to see it as it stands now.");
+    if (message.id) {
+      const id = document.createElement("small");
+      id.textContent = " " + message.id;
+      after.append(id);
+    }
+    body.append(after);
+    const back = sheet ? null : host.querySelector(":scope > .context-back");
+    if (back) back.after(box);
+    else host.prepend(box);
+    box.focus({ preventScroll: true });
+    box.scrollIntoView({ block: "nearest" });
+  }
+
+  document.addEventListener("htmx:beforeSwap", (event) => {
+    const detail = event.detail || {};
+    const xhr = detail.xhr;
+    if (!xhr || xhr.status < 400) return;
+    const html = String(xhr.responseText || "");
+    // Only markup is a fragment; a plain-text error is a refusal like a page.
+    if (/</.test(html) && !/<html[\s>]|<body[\s>]/i.test(html)) {
+      detail.shouldSwap = true;
+      detail.isError = false;
+      return;
+    }
+    detail.shouldSwap = false;
+    showHtmxRefusal(detail.elt || (detail.requestConfig && detail.requestConfig.elt), refusalText(html, xhr.status));
+  });
+  // No answer at all: the connection failed.
+  document.addEventListener("htmx:sendError", (event) => {
+    const detail = event.detail || {};
+    showHtmxRefusal(detail.elt, { title: "", id: "",
+      lines: ["The server could not be reached, so nothing was sent. Check your connection and try again."] });
+  });
+  // A later request that goes through clears the refusal it answered.
+  document.addEventListener("htmx:afterRequest", (event) => {
+    const xhr = event.detail && event.detail.xhr;
+    if (xhr && xhr.status >= 200 && xhr.status < 400) {
+      for (const old of document.querySelectorAll(".htmx-refusal")) old.remove();
+    }
+  });
+
   document.addEventListener("htmx:afterSettle", redrawValidationSummaries);
   document.addEventListener("htmx:afterSwap", () => { init(); });
   document.addEventListener("htmx:load", () => { init(); });
@@ -1338,13 +1449,23 @@ function moneyValue(value) {
       net -= amount;
     }
     if (summary) {
-      summary.replaceChildren(...rows.map(([label, amount]) => {
+      summary.replaceChildren(...rows.flatMap(([label, amount, rate]) => {
         const div = document.createElement("div");
         div.className = "cmp-row ded";
         const l = document.createElement("span"); l.className = "l"; l.textContent = label;
         const v = document.createElement("span"); v.className = "v"; v.textContent = "− " + fmt(amount);
         div.append(l, v);
-        return div;
+        // V-pay-28: an amount that is not its rate of the gross is warned
+        // about, never refused (the server's rateMismatch says the same).
+        const percent = ratePercent(rate);
+        if (!percent || percent <= 0 || gross <= 0) return [div];
+        const want = Math.round(gross * percent / 100 / 100) * 100;
+        if (Math.abs(want - amount) <= 100) return [div];
+        const warn = document.createElement("p");
+        warn.className = "hint rate-warn";
+        warn.setAttribute("role", "status");
+        warn.textContent = `At ${rate}% of ${fmt(gross)} this would be ${fmt(want)}. Check the amount or the rate; it is saved as typed.`;
+        return [div, warn];
       }));
     }
     if (netRow) {

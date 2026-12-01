@@ -58,7 +58,7 @@ func payStatutory(t *testing.T, s *Store, f splitFixture, id, amount int64, sett
 			t.Fatal(err)
 		}
 	}
-	return historicalSettlement(t.Context(), s, f.acc, id, PaymentInput{PaidOn: "2026-06-15", Amount: amount, PaymentMode: "other"}, settlement, "", nil)
+	return historicalSettlement(t.Context(), s, f.acc, id, PaymentInput{PaidOn: "2026-06-15", Amount: amount, PaymentMode: "neft", ReferenceNo: "UTR-SPLIT"}, settlement, "", nil)
 }
 
 // gridActuals reads June 2026's grid as head id -> actual, plus the total.

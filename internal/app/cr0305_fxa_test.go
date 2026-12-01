@@ -193,11 +193,13 @@ func TestFxaInstallmentBackToReviewNotifiesAccountsManagers(t *testing.T) {
 		if got := requestStatusApp(t, s, f.id); got != want {
 			t.Fatalf("switch on=%v: status %q, want %q", on, got, want)
 		}
-		if n := countEvent(t, s, f.am.ID, "accounts_review_needed"); n != wantAM {
-			t.Errorf("switch on=%v: Accounts Manager got %d accounts_review_needed, want %d: %v", on, n, wantAM, notificationTitles(t, s, f.am.ID))
+		// The balance comes back in its own words (V-pay-20), not as a
+		// second "approved — needs Accounts review".
+		if n := countEvent(t, s, f.am.ID, "accounts_review_balance"); n != wantAM {
+			t.Errorf("switch on=%v: Accounts Manager got %d accounts_review_balance, want %d: %v", on, n, wantAM, notificationTitles(t, s, f.am.ID))
 		}
-		if n := countEvent(t, s, f.acc.ID, "accounts_review_needed"); n != 0 {
-			t.Errorf("switch on=%v: plain Accounts got %d accounts_review_needed, want 0", on, n)
+		if n := countEvent(t, s, f.acc.ID, "accounts_review_balance"); n != 0 {
+			t.Errorf("switch on=%v: plain Accounts got %d accounts_review_balance, want 0", on, n)
 		}
 	}
 }
