@@ -820,11 +820,11 @@ func wrapValidation(msg string) error {
 }
 
 // vendorNameTaken refuses name when a vendor other than id has the same
-// NameKey (R3-15), naming that vendor. q is the caller's write transaction,
+// VendorKey (R3-15, V-req-14), naming that vendor. q is the caller's write transaction,
 // or the database for CheckVendorName's early check.
 func vendorNameTaken(ctx context.Context, q rowQuerier, name string, id int64) error {
 	var other string
-	err := q.QueryRowContext(ctx, `SELECT name FROM vendors WHERE name_key=? AND id<>? ORDER BY id LIMIT 1`, NameKey(name), id).Scan(&other)
+	err := q.QueryRowContext(ctx, `SELECT name FROM vendors WHERE name_key=? AND id<>? ORDER BY id LIMIT 1`, VendorKey(name), id).Scan(&other)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -883,7 +883,7 @@ func (s *Store) CreateVendor(ctx context.Context, actor User, in VendorInput) (i
 		gstin,pan,msme_udyam,tds_section,tds_rate,
 		contact_person,phone,email,address,city,state,state_code,notes)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		in.Name, NameKey(in.Name), in.DisplayName, in.VendorType, in.Status, in.Categories,
+		in.Name, VendorKey(in.Name), in.DisplayName, in.VendorType, in.Status, in.Categories,
 		in.GSTIN, in.PAN, in.MSMEUdyam, in.TDSSection, in.TDSRate,
 		in.ContactPerson, in.Phone, in.Email, in.Address, in.City, in.State, in.StateCode, in.Notes)
 	if err != nil {
@@ -966,7 +966,7 @@ func (s *Store) UpdateVendor(ctx context.Context, actor User, id int64, in Vendo
 		gstin=?,pan=?,msme_udyam=?,tds_section=?,tds_rate=?,
 		contact_person=?,phone=?,email=?,address=?,city=?,state=?,state_code=?,notes=?,
 		updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-		in.Name, NameKey(in.Name), in.DisplayName, in.VendorType, in.Status, in.Categories,
+		in.Name, VendorKey(in.Name), in.DisplayName, in.VendorType, in.Status, in.Categories,
 		in.GSTIN, in.PAN, in.MSMEUdyam, in.TDSSection, in.TDSRate,
 		in.ContactPerson, in.Phone, in.Email, in.Address, in.City, in.State, in.StateCode, in.Notes,
 		id); err != nil {

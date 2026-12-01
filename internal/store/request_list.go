@@ -135,8 +135,11 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 		args = append(args, opts.VendorID)
 	}
 	if opts.ProjectID > 0 {
-		where = append(where, `r.project_id=?`)
-		args = append(args, opts.ProjectID)
+		// A split statutory request carries its first line's project, so its
+		// other lines' projects are found through request_splits (V-req-15).
+		// A UNION of the two indexed reads, not an OR, keeps both indexes.
+		where = append(where, `r.id IN (SELECT id FROM payment_requests WHERE project_id=? UNION SELECT request_id FROM request_splits WHERE project_id=?)`)
+		args = append(args, opts.ProjectID, opts.ProjectID)
 	}
 	if q := escapeLike(opts.Query); q != "" {
 		// A viewer whose scope is the whole company searches through

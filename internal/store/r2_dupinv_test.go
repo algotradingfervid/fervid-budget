@@ -43,6 +43,8 @@ func TestR2DupinvVariantsAreOneInvoice(t *testing.T) {
 		"DUP‐77",   // hyphen U+2010
 		"DUP–77",   // en dash U+2013
 		"DUP−77",   // minus sign U+2212
+		"DUP77",    // no separator (V-req-12)
+		"DUP/77",   // another separator (V-req-12)
 	} {
 		in := r2DupinvInvoice(mgr, headID, vendorID, variant, "")
 		dups, err := s.DuplicateInvoices(ctx, in, 0, RequestListOptions{Scope: ScopeAll, ViewerID: req.ID})
@@ -68,7 +70,7 @@ func TestR2DupinvDifferentInvoiceStillSaves(t *testing.T) {
 	if _, err := s.CreateRequest(ctx, req, r2DupinvInvoice(mgr, headID, vendorID, "DUP-77", "")); err != nil {
 		t.Fatal(err)
 	}
-	for _, other := range []string{"DUP-78", "DUP77", "DUP-77A"} {
+	for _, other := range []string{"DUP-78", "DUP-77A"} {
 		if _, err := s.CreateRequest(ctx, req, r2DupinvInvoice(mgr, headID, vendorID, other, "")); err != nil {
 			t.Errorf("%q was refused as a duplicate of DUP-77: %v", other, err)
 		}
@@ -209,8 +211,8 @@ func TestR2DupinvMigrationBackfillsAndReraiseCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	var key string
-	if err := s.DB().QueryRow(`SELECT invoice_key FROM payment_requests WHERE id=?`, id).Scan(&key); err != nil || key != "old-1" {
-		t.Fatalf("backfilled key = %q (%v), want old-1", key, err)
+	if err := s.DB().QueryRow(`SELECT invoice_key FROM payment_requests WHERE id=?`, id).Scan(&key); err != nil || key != "old1" {
+		t.Fatalf("backfilled key = %q (%v), want old1", key, err)
 	}
 	if _, err := s.CreateRequest(ctx, req, r2DupinvInvoice(mgr, headID, vendorID, "OLD-1", "")); !errors.Is(err, ErrDuplicateInvoice) {
 		t.Fatalf("a backfilled row is not matched: %v", err)
@@ -228,7 +230,7 @@ func TestR2DupinvMigrationBackfillsAndReraiseCopies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DB().QueryRow(`SELECT invoice_key FROM payment_requests WHERE id=?`, copyID).Scan(&key); err != nil || key != "rr-5" {
-		t.Fatalf("re-raised key = %q (%v), want rr-5", key, err)
+	if err := s.DB().QueryRow(`SELECT invoice_key FROM payment_requests WHERE id=?`, copyID).Scan(&key); err != nil || key != "rr5" {
+		t.Fatalf("re-raised key = %q (%v), want rr5", key, err)
 	}
 }

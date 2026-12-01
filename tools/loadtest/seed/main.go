@@ -553,7 +553,7 @@ func (g *gen) masters(ctx context.Context, tx *sql.Tx) error {
 			status = "inactive"
 		}
 		pan := fmt.Sprintf("ABCDE%04dF", i%10000)
-		res, err := vStmt.ExecContext(ctx, name, store.NameKey(name), name, []string{"company", "proprietor", "individual"}[g.rng.IntN(3)], status, "general",
+		res, err := vStmt.ExecContext(ctx, name, store.VendorKey(name), name, []string{"company", "proprietor", "individual"}[g.rng.IntN(3)], status, "general",
 			"36"+pan+"1Z5", pan, firstNames[g.rng.IntN(len(firstNames))], fmt.Sprintf("98%08d", g.rng.IntN(1e8)), fmt.Sprintf("accounts%04d@vendor.example", i+1),
 			cities[g.rng.IntN(len(cities))], "Telangana", name, fmt.Sprintf("%012d", g.rng.Int64N(1e12)), "HDFC0001234", "HDFC Bank", "NEFT", 30, created, created)
 		if err != nil {

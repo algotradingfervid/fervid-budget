@@ -172,9 +172,12 @@ func validateStatutoryTx(ctx context.Context, tx *sql.Tx, in *RequestInput) erro
 		return statutoryRefusal(MsgTooManySplitLines)
 	}
 	var total int64
-	for _, sp := range in.Splits {
+	for i, sp := range in.Splits {
 		if sp.ProjectID <= 0 || sp.HeadID <= 0 || sp.Amount <= 0 {
 			return statutoryRefusal("each project line needs a project, a head and an amount above zero")
+		}
+		if err := splitHeadOfProjectTx(ctx, tx, i+1, sp); err != nil {
+			return err
 		}
 		if err := validateRequestRefs(ctx, tx, RequestInput{ManagerID: in.ManagerID, ProjectID: sp.ProjectID, HeadID: sp.HeadID}); err != nil {
 			return err
@@ -191,7 +194,10 @@ func validateStatutoryTx(ctx context.Context, tx *sql.Tx, in *RequestInput) erro
 
 // requireStatutoryDuplicateReasonTx warns about a statutory request whose
 // category and period are already live on another request (for a split
-// category, only when that request charges the same projects). Like the
+// category, only when that request charges any of the same projects, V-req-02:
+// a subset or a superset of the projects is the same month paid twice for
+// those projects; a company that raises EPF per project, on disjoint
+// projects, is not warned). Like the
 // vendor-invoice guard it is a warning: an override reason of at least 10
 // characters lets it through. excludeID is the request being edited.
 func requireStatutoryDuplicateReasonTx(ctx context.Context, tx *sql.Tx, in RequestInput, excludeID int64) error {
@@ -227,13 +233,44 @@ func requireStatutoryDuplicateReasonTx(ctx context.Context, tx *sql.Tx, in Reque
 		if err != nil {
 			return err
 		}
-		if !slices.Equal(splitProjectSet(splits), want) {
-			continue
+		have := splitProjectSet(splits)
+		which := ""
+		if len(want) > 0 || len(have) > 0 {
+			shared := slices.DeleteFunc(slices.Clone(want), func(id int64) bool { return !slices.Contains(have, id) })
+			if len(shared) == 0 {
+				continue
+			}
+			names, err := projectNamesTx(ctx, tx, shared)
+			if err != nil {
+				return err
+			}
+			which = ", which also charges " + joinAnd(names)
 		}
-		return &StatutoryDuplicateError{Msg: fmt.Sprintf("%s for %s was already raised as %s. Give a reason to raise it again.",
-			StatutoryShortName(in.StatutoryCategory), StatutoryPeriodLabel(in.StatutoryPeriod, false), m.number), MatchID: m.id}
+		return &StatutoryDuplicateError{Msg: fmt.Sprintf("%s for %s was already raised as %s%s. Give a reason to raise it again.",
+			StatutoryShortName(in.StatutoryCategory), StatutoryPeriodLabel(in.StatutoryPeriod, false), m.number, which), MatchID: m.id}
 	}
 	return nil
+}
+
+// projectNamesTx is the names of the projects ids, in id order.
+func projectNamesTx(ctx context.Context, tx *sql.Tx, ids []int64) ([]string, error) {
+	var names []string
+	for _, id := range ids {
+		var name string
+		if err := tx.QueryRowContext(ctx, `SELECT name FROM projects WHERE id=?`, id).Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, nil
+}
+
+// joinAnd reads a list as "A", "A and B" or "A, B and C".
+func joinAnd(parts []string) string {
+	if len(parts) < 2 {
+		return strings.Join(parts, "")
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
 }
 
 // splitProjectSet is the sorted, distinct project ids of some split lines.
@@ -286,4 +323,26 @@ func checkStatutoryTx(ctx context.Context, tx *sql.Tx, in *RequestInput, exclude
 		return err
 	}
 	return requireStatutoryDuplicateReasonTx(ctx, tx, *in, excludeID)
+}
+
+// splitHeadOfProjectTx refuses split line n (from 1) when its head belongs to
+// another project than the line names, naming both (V-pay-29): "Line 2: Pune
+// Metro / Staff salaries is not a head of Nashik Highway Widening." A head or
+// project that does not exist is left to validateRequestRefs.
+func splitHeadOfProjectTx(ctx context.Context, tx *sql.Tx, n int, sp Split) error {
+	var headProject int64
+	var headName, headProjectName, lineProjectName string
+	err := tx.QueryRowContext(ctx, `SELECT h.project_id, h.name, p.name, COALESCE((SELECT name FROM projects WHERE id=?),'')
+ FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.id=?`, sp.ProjectID, sp.HeadID).
+		Scan(&headProject, &headName, &headProjectName, &lineProjectName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if headProject == sp.ProjectID || lineProjectName == "" {
+		return nil
+	}
+	return statutoryRefusal(fmt.Sprintf("Line %d: %s / %s is not a head of %s.", n, headProjectName, headName, lineProjectName))
 }

@@ -512,7 +512,9 @@ func TestSOD5ListsDoNoPerRowApproverLookup(t *testing.T) {
 func TestSOD5SendBackOfAHeldOwnRequest(t *testing.T) {
 	f := newReviewFixture(t)
 	f.enable(t, true)
-	am2 := withRole(t, f.s, f.admin, "meera@example.com", "Meera Menon", "Accounts Manager")
+	// The colleague is an administrator: a second Accounts Manager would
+	// take the review from the raiser altogether (decision 14).
+	am2 := f.admin
 	id := f.inReview(t, requestRow{"requester_id": f.am.ID, "type": "statutory", "treatment": "budget"})
 	if err := f.s.HoldRequest(t.Context(), am2, id, "Which challan is this for?"); err != nil {
 		t.Fatal(err)

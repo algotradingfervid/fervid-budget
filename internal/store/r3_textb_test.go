@@ -439,7 +439,7 @@ func TestR3TextBVendorNameKeyFoldsHyphens(t *testing.T) {
 			t.Errorf("%q: err = %v, want the twin-name refusal", twin, err)
 		}
 	}
-	in.Name = "Shree Ganesh Traders" // positive control: a space is not a hyphen
+	in.Name = "Shree Ganesh Stores" // positive control: another name (since V-req-14 a hyphen reads as a space)
 	if _, err := s.CreateVendor(ctx, admin, in); err != nil {
 		t.Errorf("a different name was refused: %v", err)
 	}

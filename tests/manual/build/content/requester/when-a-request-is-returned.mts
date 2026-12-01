@@ -50,7 +50,7 @@ export default page({
       `The uploader at the foot is labelled **Attach the corrected document**, and any documents
        already on the request are listed above it with their own **Download** buttons. On a vendor
        invoice, a **Duplicate invoice override reason** box sits below the buttons. Leave it empty
-       unless the invoice matches another request from the same vendor in the same year — see
+       unless the invoice matches another request from the same vendor dated within a year of it — see
        [the duplicate warning](page:requester/raising-a-request#the-duplicate-warning).`,
     ),
     note(
