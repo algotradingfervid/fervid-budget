@@ -72,7 +72,7 @@ defineTutorial({
   slug: '28-notifications-search-and-history',
   title: 'Notifications, search and history',
   summary:
-    'For everyone: the menu badges and the Notifications page (unread, mentions, reminders), a request’s history and comments, searching all requests, DOSA on a phone, where to find these videos, and how to get a new password.',
+    'For everyone: the menu badges and the Notifications page (unread, mentions, reminders), a request’s history and comments, searching all requests, DOSA on a phone, where to find these videos, and how to change or reset your password.',
   bullets: [
     'See what is waiting for you, in the badges and Notifications',
     'Follow a request’s history, and find any request fast',
@@ -114,7 +114,7 @@ defineTutorial({
           await t.moveTo(side(t, '/approvals'));
           await t.ring(side(t, '/approvals'), 4);
         }),
-        say('Approvals shows one request waiting for her decision. When nothing is waiting, the badge goes away.'),
+        say('Approvals shows one request waiting for her decision.'),
         act((t) => t.unring())
       ]
     },
@@ -123,7 +123,7 @@ defineTutorial({
       steps: [
         act(async (t) => {
           await t.click(side(t, '/notifications'));
-          await expect(t.page.getByText('4 unread of 6')).toBeVisible();
+          await expect(t.page.getByText('4 unread of 7')).toBeVisible();
           await t.ring(t.page.locator('a.notif.unread'), 2);
         }),
         say(
@@ -139,7 +139,7 @@ defineTutorial({
           await t.moveTo(t.page.locator('.segmented'));
           await t.ring(t.page.locator('.segmented'), 4);
         }),
-        say('The tabs filter the list. Unread shows only what is new.'),
+        say('The tabs filter the list.'),
         act(async (t) => {
           await t.unring();
           await t.click(t.page.locator('.segmented a', { hasText: 'Mentions' }));
@@ -153,7 +153,7 @@ defineTutorial({
           await t.moveTo(rem);
           await t.ring(rem, 4);
         }),
-        say('Reminders is where DOSA nudges you. At Sunrise Infra, a request that waits on you for three days brings a reminder, and another every two days.'),
+        say('Reminders holds DOSA’s nudges. At Sunrise Infra, a request waiting on you for three days brings one, and another every two days.'),
         act(async (t) => {
           await t.unring();
           await t.click(t.page.locator('.segmented a', { hasText: 'All' }));
@@ -163,18 +163,19 @@ defineTutorial({
         }),
         say(
           'Mark all read clears the shading in one go.',
-          'For now, DOSA keeps these notices in the app. It sends no emails unless your administrator has switched email on. So look here every day.'
+          'For now, DOSA sends no emails, so look here every day.'
         ),
         act(async (t) => {
           await t.unring();
           const row = notice(t, `${jcb.vendor}`).filter({ hasText: 'needs your approval' });
+          await expect(row.locator('.n-open')).toHaveText('Open request →');
           await t.moveTo(row.locator('b'));
           await t.ring(row, 2);
         }),
-        say('The JCB hire bill needs her approval. She selects the notice.'),
+        say('The JCB hire bill needs her approval. Every notice ends with Open request, and she selects it.'),
         act(async (t) => {
           await t.unring();
-          await t.click(notice(t, `${jcb.vendor}`).filter({ hasText: 'needs your approval' }).locator('b'));
+          await t.click(notice(t, `${jcb.vendor}`).filter({ hasText: 'needs your approval' }).locator('.n-open'));
           await expect(t.page.locator('.req-head').first()).toContainText(jcb.shortTitle);
           await expect(side(t, '/notifications').locator('.n')).toHaveText('3');
           await t.moveTo(side(t, '/notifications'));
@@ -195,7 +196,7 @@ defineTutorial({
         }),
         say('At the bottom of every request is its history and conversation.'),
         act((t) => t.ring(t.page.locator('ol.thread'), 6)),
-        say('It lists every step, who took it, and when.'),
+        say('It lists every step, who took it, and when.', 'If someone changes a detail, like the vendor or the head, it shows the old value and the new one.'),
         act(async (t) => {
           const c = t.page.locator('ol.thread li.is-comment');
           await t.moveTo(c);
@@ -213,7 +214,7 @@ defineTutorial({
           await t.moveTo(mine);
           await t.ring(mine, 4);
         }),
-        say('Her comment joins the history, with her name and the time.', 'A comment does not send anyone a notice. If it is urgent, tell the person too.'),
+        say('Her comment joins the history, with her name and the time.', 'Vikram gets a notice about it, and so would the approver and the accountant handling it.'),
         act((t) => t.unring())
       ]
     },
@@ -226,7 +227,7 @@ defineTutorial({
           await t.moveTo(t.page.locator('#q'));
           await t.ring(t.page.locator('#q'));
         }),
-        say('The search box takes a request number, a vendor, a person, an invoice number, or any word from the purpose.'),
+        say('The search box takes a request number, a vendor, a person, or any word from the purpose.', 'For an invoice number, type it as it is on the bill, or just its last few digits.'),
         act(async (t) => {
           await t.unring();
           await t.type(t.page.locator('#q'), 'Deccan');
@@ -253,12 +254,11 @@ defineTutorial({
         await t.overlay({ panel: phoneCard() }, 0, true);
       },
       steps: [
-        say('DOSA works on your phone too. Open the same address in your phone’s browser, and sign in.'),
+        say('DOSA works on your phone too, in its browser.'),
         act((t) => t.showPanel(phoneCard(0))),
         say(
           'Along the bottom are tabs: Home and Requests on the left. The big round button in the middle is your main job: Approve, for a manager like Anita.',
-          'For accounts it is Pay, and for someone who only raises requests, New.',
-          'The envelope at the top shows your unread notices.'
+                    'The envelope at the top shows your unread notices.'
         ),
         act((t) => t.showPanel(phoneCard(1))),
         say('More, at the bottom right, opens the full menu, with the same badges.')
@@ -281,7 +281,7 @@ defineTutorial({
           await t.moveTo(t.page.locator('.tut-tabs'));
           await t.ring(t.page.locator('.tut-tabs'), 4);
         }),
-        say('Day to day is for everyday work. Setup is for getting DOSA ready for a new company.'),
+        say('Day to day is for everyday work. Setup is for a new company.'),
         act(async (t) => {
           await t.moveTo(t.page.locator('.tut-for'));
           await t.ring(t.page.locator('.tut-for'), 4);
@@ -293,7 +293,7 @@ defineTutorial({
           await expect(t.page).toHaveURL(/for=approvers/);
           await t.ring(t.page.locator('ol.tut-list'), 6);
         }),
-        say('Now the list shows only the videos for approvers. She selects one to watch it here.'),
+        say('Now the list shows only videos for approvers. She selects one.'),
         act(async (t) => {
           await t.unring();
           await t.click(t.page.locator('.tut-row', { hasText: 'Approving requests' }));
@@ -302,28 +302,42 @@ defineTutorial({
         }),
         say('The video plays on this page, with Previous and Next below it.'),
         act((t) => t.unring()),
-        say('Last, your password. Keep it to yourself, and never send it to anyone.'),
+        say('Last, your password, which is yours alone.'),
         act(async (t) => {
+          const link = t.page.locator('aside.sidebar a.side-account');
+          await t.scrollTo(link, 'end');
+          await t.moveTo(link);
+          await t.ring(link, 4);
+        }),
+        say('To change it, select Change password, at the bottom of the menu.'),
+        act(async (t) => {
+          await t.unring();
+          await t.click(t.page.locator('aside.sidebar a.side-account'));
+          await expect(t.page.getByRole('heading', { name: 'Change password' })).toBeVisible();
+          await t.moveTo(t.page.getByLabel('Current password'));
+          await t.ring(t.page.locator('form.form'), 6);
+        }),
+        say('Type your current password, then the new one twice: twelve characters or more, with a letter and a number.'),
+        act(async (t) => {
+          await t.unring();
           await t.scrollTo(t.page.locator('aside.sidebar .side-logout'), 'end');
           await t.click(t.page.locator('aside.sidebar .side-logout button'));
           await expect(t.page).toHaveURL(/\/login/);
-          const help = t.page.getByRole('link', { name: 'Can’t sign in?' }).or(t.page.getByRole('link', { name: "Can't sign in?" }));
+          const help = t.page.locator('a[href="/login/help"]');
           await t.moveTo(help);
           await t.ring(help);
         }),
-        say('To change it, or if you forget it, select Can’t sign in on the sign-in page.'),
+        say('If you forget it, select Can’t sign in on the sign-in page.'),
         act(async (t) => {
           await t.unring();
           await t.click(t.page.locator('a[href="/login/help"]'));
           const contact = t.page.getByRole('heading', { name: 'Contact your administrator' });
           await expect(contact).toBeVisible();
+          await expect(t.page.getByText('Email password reset is not enabled')).toBeVisible();
           await t.moveTo(contact);
-          await t.ring(contact.locator('xpath=following-sibling::p[1]').or(contact), 6);
+          await t.ring(contact.locator('..'), 6);
         }),
-        say(
-          'Your administrator sets a new password for you on the Users screen, and gives it to you privately.',
-          'When email is switched on, DOSA can also send you a reset link.'
-        ),
+        say('Reset by email is off here, so ask your administrator. They set a new password on the Users screen, and give it to you privately.'),
         act((t) => t.unring())
       ]
     }
@@ -333,7 +347,7 @@ defineTutorial({
     'Used Unread, Mentions and Reminders, and opened a notice',
     'Read a request’s history, and added a comment',
     'Searched all requests, open and closed',
-    'Saw DOSA on a phone, the Help videos, and how to get a new password'
+    'Saw DOSA on a phone, the Help videos, and how to change your password'
   ],
   outro: [
     'You saw where your work waits for you, how to follow a request’s story, and how to find any request in seconds.',
