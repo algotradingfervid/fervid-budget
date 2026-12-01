@@ -1,7 +1,7 @@
 # Video 29 — Fixing a sent-back request
 
 Series: *Using DOSA day to day* (shown as Video 9 of 16) · Spec: `tests/tutorials/29-fixing-a-sent-back-request.spec.ts`
-Output: `output/tutorials/videos/29-fixing-a-sent-back-request.*` · Target length: 4–5 minutes · Port 4239
+Output: `output/tutorials/videos/29-fixing-a-sent-back-request.*` · Target length: 4–6 minutes · Port 21105 (re-recorded 2 Dec 2026 on vid2/base2)
 
 Audience: anyone who raises requests.
 
@@ -23,12 +23,12 @@ setup series left it. Off camera, through the app's own screens:
 **Ending state:** 3 resubmitted at ₹48,000 with the invoice added (awaiting Anita); 1 awaiting Anita again; 2
 rejected, re-raised once as SIP-…-00004 (awaiting Anita). No later video depends on it.
 
-## Facts checked in the running app (port 4239, 1 Dec 2026) and the code
+## Facts checked in the running app (port 21105, 2 Dec 2026) and the code
 
 - Vikram (Requester) sees the menu *Home*, *Notifications* (with an unread count), *My requests*, *Help videos*.
   Home tiles: *Needs my action* (→ `/requests?bucket=needs-me`) and *My open requests*; areas *Needs your action*
   and *In progress*; card pills *Returned for correction* → *Waiting on you*.
-- Notifications are in-app (email is off). Vikram's four: *SIP-…-00001 was sent back from Accounts review*
+- Notifications are in-app (email is off); each row ends *Open request →*. Vikram's four: *SIP-…-00001 was sent back from Accounts review*
   (body: *The Accounts Manager sent … back to Anita Desai with a comment. It is waiting on Anita Desai again.*),
   *SIP-…-00003 was returned for correction*, *SIP-…-00002 was rejected* (*… This is final.*), *SIP-…-00001
   approved*. Newest first; a row opens the request (`/notifications/N/open`).
@@ -36,8 +36,24 @@ rejected, re-raised once as SIP-…-00004 (awaiting Anita). No later video depen
   with the reason in quotes; hint *Returned is not rejected. This request keeps its number and its history —
   correct it and send it again.*; fieldset *Correct and resubmit* (Short title, Invoice number, Invoice date,
   Amount with the amount in words, Purpose, Documents with *Attach the corrected document*); action bar note
-  *Saving keeps it with you; resubmitting sends it back to Anita Desai.*; buttons **Edit every field**, **Save
-  corrections**, **Resubmit for approval**; the comment box *Add a comment* in the history.
+  *Saving keeps it with you; resubmitting sends it back to Anita Desai.*; buttons **Withdraw**, **Edit every field**,
+  **Save corrections**, **Resubmit for approval**; the comment box *Add a comment* in the history.
+- **Withdraw** on a returned request opens a confirm sheet: *Withdraw SIP-…-00003?*, red box *This cannot be
+  undone* — *The request is closed and Anita Desai is told it needs nothing more. If you still need the money,
+  raise a new request.*; buttons **Keep it** and **Withdraw request**.
+- Approver no longer able to approve: checked by deactivating Anita (after setting Vikram's default approver to
+  Rajesh Iyer). The correction screen then shows a warning *Anita Desai can no longer approve requests.* and
+  *Resubmitting sends it to your default approver, Rajesh Iyer.* (with approver choice on, it offers an *Approver*
+  list instead); resubmitting sent it to Rajesh and the history showed *Approver Anita Desai → Rajesh Iyer*.
+  Not shown on camera (video 33 covers someone leaving); the narration says the screen *would say so, and show
+  who it goes to instead*.
+- The full edit form (*Edit every field* / *Edit request*) shows *If you cannot attach a document, say why* only
+  while the request has no document; with a file already attached it is not drawn at all (checked: 0 fields).
+- History on edit shows readable changes: amount (*Amount ₹45,000.00 → ₹48,000.00*), and for a full-form edit,
+  *Vendor Deccan Cement and Steel Traders → Sahyadri Earthmovers* and *Head Cement and steel → Equipment hire*
+  (checked off camera on SIP-…-00001).
+- Resubmitting gives Anita exactly one new notice: *SIP-…-00003 was edited and re-sent for approval* — *Vikram
+  Singh edited SIP-…-00003 and sent it back for your approval. It is now ₹48,000.00 to Sahyadri Earthmovers.*
 - Resubmitting adds the new file beside the old one (both listed under Attachments; there is no route that
   deletes a request attachment). Status → *Awaiting approval*, *Waiting on Anita Desai*; the history shows
   *Vikram Singh edited request …* with *Amount ₹45,000.00 → ₹48,000.00*, and *resubmitted*.
@@ -66,7 +82,7 @@ again · Know the difference between returned and rejected, and raise a rejected
 
 > Welcome to Using DOSA day to day.
 > This video is for everyone who raises requests.
-> Sometimes a request comes back to you. You will see where you find out, how to fix it and send it again, and what to do when a request is rejected.
+> Sometimes a request comes back to you. You will see how to fix it and send it again, and what to do when one is rejected.
 
 ## Step 1 — Where you find out
 
@@ -76,7 +92,7 @@ again · Know the difference between returned and rejected, and raise a rejected
 > On his home screen, Needs my action shows one request waiting on him. Below it, the request is marked Returned for correction, and Waiting on you.
 
 *Ring Notifications in the menu (4).*
-> The number next to Notifications counts his unread messages. DOSA tells you here whenever something happens to your request.
+> The number next to Notifications counts his unread messages.
 
 *Open Notifications; ring the three rows.*
 > Notifications lists what happened, newest first. One request was returned for correction, one was rejected, and one was sent back from Accounts review.
@@ -84,7 +100,7 @@ again · Know the difference between returned and rejected, and raise a rejected
 ## Step 2 — Reading the reason
 
 *Click the returned notification; ring the banner.*
-> A notification opens the request it is about. At the top is Anita Desai's reason, in her own words. The file he attached is the quotation. She needs the final invoice, which is for ₹48,000.
+> A notification opens the request it is about. At the top is Anita Desai's reason: his file is the quotation, and she needs the final invoice, for ₹48,000.
 
 *Ring the hint.*
 > Returned is not rejected. The request keeps its number and its history. He only has to correct it and send it again.
@@ -104,17 +120,21 @@ again · Know the difference between returned and rejected, and raise a rejected
 > Next, under Attach the corrected document, he adds the invoice. The quotation stays on the request too, next to the invoice.
 
 *Ring Edit every field.*
-> To change anything else, such as the project, the head or the vendor, Edit every field opens the full form.
+> To change anything else, such as the project, the head or the vendor, Edit every field opens the full form. Those changes show in the history too.
 
-*Ring Save corrections and Resubmit for approval.*
-> Save corrections keeps it with him, to finish later. Resubmit for approval sends it back to Anita Desai.
+*Click Withdraw; ring the confirm sheet.*
+> If the request is no longer needed, Withdraw closes it. DOSA asks first, because this cannot be undone. Here, he keeps it.
+
+*Keep it; ring Save corrections and Resubmit for approval.*
+> Save corrections keeps it with him, to finish later. Resubmit for approval sends it back to Anita Desai. If she could no longer approve, this screen would say so, and show who it goes to instead.
 
 *Resubmit; ring the request head.*
-> It is back with Anita Desai, Awaiting approval, for ₹48,000. Its history shows exactly what he changed.
+> It is back with Anita Desai, Awaiting approval, for ₹48,000. She gets one notice that it is back.
+
+*Scroll to the history; ring the edited line (Amount ₹45,000.00 → ₹48,000.00).*
+> Its history shows exactly what he changed, and the invoice he added.
 
 ## Step 4 — Sent back from Accounts review
-
-> Next, the message from Accounts review.
 
 *Notifications → the sent-back row; ring the request head.*
 > Before anything is paid, Suresh Menon, the Accounts Manager, checks each approved request. He sent this one back. See where it went: back to Anita Desai, Awaiting approval. Accounts sends a request back to the approver, not to you.
@@ -132,10 +152,9 @@ again · Know the difference between returned and rejected, and raise a rejected
 
 *Open it; ring the status and the red banner.*
 > Rejected is different. It is final: the request is closed, and can no longer be changed or paid. Anita Desai's reason: the client has put the girder lift on hold.
-> So, returned means fix it and send it again. Rejected means this request is closed for good.
 
 *Ring Raise it again.*
-> A week later, the client restarts the work. He does not have to type it all again. Raise it again makes a new request from the rejected one.
+> When the work restarts, he does not have to type it all again. Raise it again makes a new request from the rejected one.
 
 *Click it; ring the new number and the Submitted banner.*
 > It gets a new number, and goes straight to Anita Desai for approval.
@@ -144,10 +163,7 @@ again · Know the difference between returned and rejected, and raise a rejected
 > The copy keeps every detail, and the invoice he attached.
 
 *Ring the first history line (re-raised … as …).*
-> Its history starts fresh, and says which request it came from. The old one stays rejected, with its reason. If a detail has changed, such as the invoice date, Edit request lets him correct it until she decides.
-
-*My requests → Closed → the old request; ring View re-raised request.*
-> A rejected request can be raised again only once. After that, it links to its copy.
+> Its history starts fresh, and says which request it came from. The old one stays rejected, with its reason. A rejected request can be raised again only once.
 
 ## Closing card (narrated)
 
