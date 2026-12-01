@@ -56,9 +56,11 @@ func TestHTTPErrorStatusContract(t *testing.T) {
 	requireStatus(t, resp, http.StatusNotFound)
 	_ = responseBody(t, resp)
 
-	// The maximum accepted request body is deliberately exercised through the
-	// real multipart endpoint. A rejected upload must return 413 and leave no
-	// partial file behind.
+	// An upload over the attachment limit is deliberately exercised through
+	// the real multipart endpoint. Since V-adm-11 a file up to the body cap is
+	// cut off while the form is read and refused (400) with the limit named;
+	// it must leave no partial file behind. Past the body cap it is still 413
+	// (TestUploadBodyOverTheCapNamesTheLimit).
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	if err := mw.WriteField("csrf", s.csrf()); err != nil {
@@ -71,7 +73,7 @@ func TestHTTPErrorStatusContract(t *testing.T) {
 	if _, err := io.Copy(part, io.LimitReader(strings.NewReader(strings.Repeat("x", 1)), 1)); err != nil {
 		t.Fatal(err)
 	}
-	// A 21 MiB file exceeds the request cap once multipart framing is included.
+	// A 21 MiB file is over the largest attachment limit (20 MiB).
 	if _, err := part.Write(bytes.Repeat([]byte("x"), 21<<20)); err != nil {
 		t.Fatal(err)
 	}
@@ -79,8 +81,10 @@ func TestHTTPErrorStatusContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp = s.request(http.MethodPost, "/payments/"+strconvFormat(paymentID)+"/attachments", &body, mw.FormDataContentType())
-	requireStatus(t, resp, http.StatusRequestEntityTooLarge)
-	_ = responseBody(t, resp)
+	requireStatus(t, resp, http.StatusBadRequest)
+	if page := responseBody(t, resp); !strings.Contains(strings.ToLower(page), "files must be 10 mib or smaller") {
+		t.Fatalf("oversized upload refusal does not name the limit: %s", page)
+	}
 	atts, err := s.st.Attachments(s.ctx, paymentID)
 	if err != nil {
 		t.Fatal(err)

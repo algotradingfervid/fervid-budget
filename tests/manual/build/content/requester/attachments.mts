@@ -106,12 +106,16 @@ export default page({
       'Uploads are permanent',
     ),
     prose(
-      `The size figure the uploader quotes is the real limit. A larger file is refused with a message
-       quoting that same figure — for example \`files must be 10 MiB or smaller. Choose the attachment
-       again after correcting it\`. Your administrator can raise the limit, but never above 20 MiB.
-       A file that is not a genuine PDF, JPG or PNG — whatever its name says — is refused with
-       \`attach a PDF, JPG or PNG file whose contents match its extension. Choose the attachment again
-       after correcting it\`.`,
+      `The size figure the uploader quotes is the real limit. A larger file is refused as soon as you
+       choose it, beside the field, before anything is uploaded; without JavaScript the form comes
+       back with what you typed and the message \`Files must be 10 MiB or smaller. Choose the
+       attachment again after correcting it\`. Your administrator can raise the limit, but never
+       above 20 MiB. A file that is not a genuine PDF, JPG or PNG — whatever its name says — is
+       refused with \`Attach a PDF, JPG or PNG file whose contents match its extension. Choose the
+       attachment again after correcting it\`. A PDF that needs a password to open (many bank
+       statements) is refused with \`This PDF needs a password to open\`: print it to a new PDF
+       without the password and attach that. An empty file gets \`The file is empty. Choose the file
+       again.\``,
     ),
 
     faq([
@@ -124,7 +128,11 @@ export default page({
       {
         q: 'My file will not upload.',
         a: `Check the size against the figure the uploader quotes, and that the file really is a PDF,
-            JPG or PNG. A scan at full resolution is often the culprit; re-export it smaller.`,
+            JPG or PNG. A scan at full resolution is often the culprit; re-export it smaller. Invoices
+            saved from a portal, printed through a printer driver or sent with padding by a scanner
+            are accepted as long as they are real PDFs. Refusals like these never lock you out: only
+            files that take too long to check count towards an hourly allowance, and the message says
+            how many are left from the 15th.`,
       },
       {
         q: 'Can my approver attach something?',

@@ -9,6 +9,7 @@ package app
 // files exist.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -212,26 +213,40 @@ func (a *App) stageUploadedAttachment(r *http.Request) (*store.AttachmentInput, 
 	}
 	limit := limitMB << 20
 	tooLarge := fmt.Errorf("%w: files must be %d MiB or smaller. Choose the attachment again after correcting it", store.ErrValidation, limitMB)
-	// Every upload is counted as refused until its file passes the checks,
-	// so parallel uploads cannot all start before any of them is counted,
-	// and one cut short (the client gone) still counts.
-	release, ok := a.refusedUploads.reserve(auth.CurrentUser(r).ID, time.Now())
+	// Every upload is counted as refused until its file is checked, so
+	// parallel uploads cannot all start before any of them is counted, and
+	// one cut short (the client gone) still counts. A file that passes, or
+	// is refused cheaply, is then taken off the count (costlyUploadRefusal).
+	userID := auth.CurrentUser(r).ID
+	release, ok := a.refusedUploads.reserve(userID, time.Now())
 	if !ok {
-		return nil, "", fmt.Errorf("%w: %d of your attachments were refused in the last hour, so no more can be checked for now. Try again later, or ask an administrator", store.ErrValidation, refusedUploadLimit)
+		return nil, "", fmt.Errorf("%w: %d of your attachments were refused in the last hour after taking too long to check, so no more can be checked for now. Try again in an hour, or attach a smaller copy of the file (for example Print → Save as PDF)", store.ErrValidation, refusedUploadLimit)
 	}
 	if header.Size > limit {
+		release()
 		return nil, "", tooLarge
 	}
+	started := time.Now()
 	mimeType, content, size, err := checkAndEncodeAttachment(r, file, header.Filename)
 	if err != nil {
+		if !costlyUploadRefusal(err, time.Since(started)) {
+			release()
+			return nil, "", err
+		}
+		switch left := refusedUploadLimit - a.refusedUploads.count(userID, time.Now()); {
+		case left <= 0:
+			return nil, "", fmt.Errorf("%w. No more files like this can be checked in this hour, so uploads wait until the hour is up", err)
+		case left <= refusedUploadLimit-refusedUploadWarnAt:
+			return nil, "", fmt.Errorf("%w. You can send %d more files like this in this hour; after that, uploads wait until the hour is up", err, left)
+		}
 		return nil, "", err
 	}
+	release()
 	// A re-encoded image can differ in size from the upload, so the limit is
 	// checked on the size that would be stored.
 	if size > limit {
 		return nil, "", tooLarge
 	}
-	release()
 	a.uploadMu.Lock()
 	defer a.uploadMu.Unlock()
 	uploaded, err := a.st.RecentUploadBytes(r.Context(), auth.CurrentUser(r).ID)
@@ -337,11 +352,34 @@ func checkAndEncodeAttachment(r *http.Request, file io.ReadSeeker, filename stri
 	return mimeType, content, size, nil
 }
 
-// refusedUploadLimit is how many of one person's uploads may be refused in
-// any hour (R3-11). After that their uploads are refused before any checking,
-// so repeating a file that is costly to check and then refused cannot tie up
-// the server.
-const refusedUploadLimit = 20
+// refusedUploadLimit is how many of one person's uploads may be refused as
+// costly (costlyUploadRefusal) in any hour (R3-11). After that their uploads
+// are refused before any checking, so repeating a file that is costly to
+// check and then refused cannot tie up the server. From refusedUploadWarnAt
+// such refusals on, each refusal says how many are left.
+const (
+	refusedUploadLimit  = 20
+	refusedUploadWarnAt = 15
+)
+
+// costlyUploadCheck is how long checking a refused file may take before the
+// refusal counts towards refusedUploadLimit.
+const costlyUploadCheck = time.Second
+
+// costlyUploadRefusal reports whether a refused upload, whose check took
+// took, counts towards refusedUploadLimit (V-adm-10): one cut short (err is
+// the request's context error), one that ran into a checkPDF bound
+// (costlyRefusal), or one whose check took costlyUploadCheck or more. An
+// ordinary refusal (a wrong, damaged, empty or password-protected file) is
+// checked in milliseconds and does not count, so a person retrying a file
+// they cannot fix never locks themselves out. Counting is not reset by a
+// file that passes: that would let one small valid file between costly ones
+// clear the count.
+func costlyUploadRefusal(err error, took time.Duration) bool {
+	var bound costlyRefusal
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.As(err, &bound) || took >= costlyUploadCheck
+}
 
 // refusedUploadLog holds, per user, the times of their refused uploads in
 // the last hour. It is kept in memory: a restart forgets it, which only gives
@@ -366,6 +404,14 @@ func (l *refusedUploadLog) recent(userID int64, now time.Time) []time.Time {
 	}
 	l.times[userID] = kept
 	return kept
+}
+
+// count is how many of userID's uploads are counted as refused in the hour
+// before now, including those still being checked.
+func (l *refusedUploadLog) count(userID int64, now time.Time) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.recent(userID, now))
 }
 
 // reserve checks and records together, under one lock, an upload by userID

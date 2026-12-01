@@ -184,7 +184,7 @@
           <div class="up-ico" aria-hidden="true">⇪</div>
           <label for="attachment"><b>Add the challan or working</b></label>
           <small>PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB</small>
-          <input type="file" id="attachment" name="attachment" accept=".pdf,.jpg,.jpeg,.png">
+          <input type="file" id="attachment" name="attachment" accept=".pdf,.jpg,.jpeg,.png" data-max-mb="{{.AttachmentMaxMB}}">
         </div>
         {{template "attachment_not_kept" .}}
       </div>

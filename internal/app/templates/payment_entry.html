@@ -122,7 +122,7 @@
         <span class="flabel">Payment advice or proof</span>
         <label class="uploader">
         <div class="up-ico" aria-hidden="true">⇪</div>
-        <b>Add the bank advice</b><small>PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB</small><input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png" hidden></label>
+        <b>Add the bank advice</b><small>PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB</small><input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png" data-max-mb="{{.AttachmentMaxMB}}" hidden></label>
       </div>
       <div class="field span-12">
         <label for="remarks">Processing note <span class="opt" aria-hidden="true">optional</span></label>
@@ -287,7 +287,7 @@
     <span class="flabel">Payment advice or proof <span class="opt" aria-hidden="true">optional</span></span>
     <label class="uploader">
     <div class="up-ico" aria-hidden="true">⇪</div>
-    <b>Attach the bank advice</b><small>PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB. Uploaded once, when you confirm.</small><input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png" hidden></label>
+    <b>Attach the bank advice</b><small>PDF, JPG or PNG up to {{.AttachmentMaxMB}} MiB. Uploaded once, when you confirm.</small><input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png" data-max-mb="{{.AttachmentMaxMB}}" hidden></label>
   </div>
   {{end}}
   {{template "settlement_sheet" .}}

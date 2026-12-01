@@ -255,9 +255,10 @@ func TestR4UploadPortraitPhotoIsStoredUpright(t *testing.T) {
 	}
 }
 
-// R4-5 (INP-10): a PDF is accepted when %%EOF falls in its last 1 KiB, as
-// scanners and mail gateways leave it (NUL padding, a stray 0x1A); trailing
-// whitespace is still allowed as before. %%EOF further back is refused.
+// R4-5 (INP-10): a PDF is accepted with bytes after %%EOF, as scanners and
+// mail gateways leave it (NUL padding, a stray 0x1A). Since V-adm-07 there is
+// no window: pdfcpu finds the last startxref itself, so a longer tail, or no
+// %%EOF at all, is accepted too. A PDF cut off in its objects is refused.
 func TestR4UploadPDFWithBytesAfterEOFIsAccepted(t *testing.T) {
 	pdf := []byte(validTestPDF)
 	for _, tc := range []struct {
@@ -270,8 +271,9 @@ func TestR4UploadPDFWithBytesAfterEOFIsAccepted(t *testing.T) {
 		{"one 0x1A byte", append(append([]byte{}, pdf...), 0x1A), true},
 		{"1 KiB tail", append(append([]byte{}, pdf...), bytes.Repeat([]byte{'x'}, 1024-len("%%EOF\n"))...), true},
 		{"trailing whitespace past 1 KiB", append(append([]byte{}, pdf...), bytes.Repeat([]byte(" \n"), 4096)...), true},
-		{"tail past 1 KiB", append(append([]byte{}, pdf...), bytes.Repeat([]byte{'x'}, 1024)...), false},
-		{"no %%EOF", bytes.TrimSuffix(bytes.TrimSpace(pdf), []byte("%%EOF")), false},
+		{"tail past 1 KiB", append(append([]byte{}, pdf...), bytes.Repeat([]byte{'x'}, 1024)...), true},
+		{"no %%EOF", bytes.TrimSuffix(bytes.TrimSpace(pdf), []byte("%%EOF")), true},
+		{"cut off in its first object", pdf[:40], false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mime, _, err := validatedAttachmentType(context.Background(), bytes.NewReader(tc.data), "scan.pdf")

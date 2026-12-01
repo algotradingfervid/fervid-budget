@@ -6,6 +6,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"strings"
@@ -41,6 +42,18 @@ func (a *App) withBodyCap(fn func(http.ResponseWriter, *http.Request)) func(http
 	}
 }
 
+// uploadTooLargeMessage is the 413 sentence for an upload whose body passed
+// maxRequestBodyBytes, naming the attachment limit. The form could not be
+// read, so it cannot be drawn again; the error page offers Go back.
+func (a *App) uploadTooLargeMessage(r *http.Request) string {
+	limitMB, err := a.attachmentLimitMB(r)
+	if err != nil {
+		a.log.WarnContext(r.Context(), "attachment limit unreadable for the too-large page", "request_id", requestID(r), "error", err)
+		limitMB = normalizedAttachmentLimit("")
+	}
+	return fmt.Sprintf("The file you attached is too large to send. Files must be %d MiB or smaller. Go back, choose a smaller file and send the form again.", limitMB)
+}
+
 // withCSRF wraps every form POST except sign-in itself. In order, it:
 //
 //  1. caps the body at requestBodyLimit, less an ordinary form's query string;
@@ -70,7 +83,9 @@ func (a *App) withCSRF(fn func(http.ResponseWriter, *http.Request)) func(http.Re
 		}
 		if err != nil {
 			var maxErr *http.MaxBytesError
-			if errors.As(err, &maxErr) || errors.Is(err, errFormTextTooLarge) || errors.Is(err, multipart.ErrMessageTooLarge) {
+			if errors.As(err, &maxErr) && limit == maxRequestBodyBytes {
+				a.respondError(w, r, http.StatusRequestEntityTooLarge, a.uploadTooLargeMessage(r), err)
+			} else if errors.As(err, &maxErr) || errors.Is(err, errFormTextTooLarge) || errors.Is(err, multipart.ErrMessageTooLarge) {
 				a.respondError(w, r, http.StatusRequestEntityTooLarge, "The submitted form is too large.", err)
 			} else {
 				a.respondError(w, r, http.StatusBadRequest, "The submitted form could not be read.", err)

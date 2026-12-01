@@ -308,9 +308,10 @@ func TestPDFR3OrdinaryPDFsAccepted(t *testing.T) {
 	}
 }
 
-// After refusedUploadLimit refused uploads in an hour, the next upload is
-// refused before it is checked, even a valid one. Another user, and the same
-// user an hour later, may still upload.
+// After refusedUploadLimit costly refused uploads in an hour (here a PDF
+// past the decode bound), the next upload is refused before it is checked,
+// even a valid one. Another user, and the same user an hour later, may still
+// upload. (Since V-adm-10 an ordinary refusal does not count.)
 func TestPDFR3RefusedUploadLimit(t *testing.T) {
 	s := newAppTestServer(t)
 	a := s.probeApp()
@@ -329,8 +330,9 @@ func TestPDFR3RefusedUploadLimit(t *testing.T) {
 	if err := png.Encode(&valid, image.NewRGBA(image.Rect(0, 0, 20, 20))); err != nil {
 		t.Fatal(err)
 	}
+	bomb := pdfR3Pages([][]byte{pdfR3Zeros(t, 40)})
 	for i := range refusedUploadLimit {
-		if err := stage("bad.pdf", []byte("not a pdf")); !errors.Is(err, store.ErrValidation) || strings.Contains(err.Error(), "refused in the last hour") {
+		if err := stage("bad.pdf", bomb); !errors.Is(err, store.ErrValidation) || strings.Contains(err.Error(), "refused in the last hour") {
 			t.Fatalf("refusal %d: %v", i+1, err)
 		}
 	}
