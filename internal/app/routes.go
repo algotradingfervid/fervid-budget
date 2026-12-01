@@ -241,7 +241,8 @@ func (a *App) routes(mux *http.ServeMux) {
 	write("POST /requests/{id}/cancel", "approval", "cancel", a.requestCancelOutright)
 	read("GET /requests/{id}/cancellation", "approval", "cancel", a.requestCancellationForm)
 	write("POST /requests/{id}/cancellation", "approval", "cancel", a.requestCancellationDecide)
-	read("GET /approvals", "approval", "approve", a.approvals)
+	// The approvals queue also needs request:view, as its links do (mayUse).
+	read("GET /approvals", "approval", "approve", a.auth.RequirePermission("request", "view", http.HandlerFunc(a.approvals)).ServeHTTP)
 
 	// Administration.
 	read("GET /users", "user", "view", a.users)

@@ -22,13 +22,20 @@ type StrandedUser struct {
 	// (RequestsAwaitingApprover), and ApproverFor the first ConfirmListLimit
 	// active users who have them as default approver, of ApproverForTotal,
 	// when the change leaves them unable to approve.
-	Waiting          OpenRequestList
+	Waiting OpenRequestList
+	// WaitingReturned counts the requests in Waiting that are returned: they
+	// wait on their requester now, and on this approver once resubmitted.
+	WaitingReturned  int
 	ApproverFor      []User
 	ApproverForTotal int
 	// Held are the requests they hold to pay (reservationsHeldQ) that the
 	// change leaves them unable to pay. Whether they can is the Go rule
 	// CanPayRequest, so every held request is read to decide it.
 	Held []Request
+	// Raised are the requests they raised that wait on them as requester
+	// (RequestsAwaitingRequester: returned for correction, or on hold for
+	// their answer), when the change deactivates them (V-adm-12).
+	Raised OpenRequestList
 }
 
 // Stranded is everything one change would leave stranded.
@@ -116,6 +123,10 @@ func (s *Store) changeStrands(ctx context.Context, who string, arg int64, subjec
 	if err := tx.QueryRowContext(ctx, `SELECT `+accountsManagerExistsSQL).Scan(&staffedAfter); err != nil {
 		return Stranded{}, err
 	}
+	deactivated, err := idSetTx(ctx, tx, `SELECT u.id FROM users u WHERE u.active=0 AND `+who, arg)
+	if err != nil {
+		return Stranded{}, err
+	}
 	if err := tx.Rollback(); err != nil {
 		return Stranded{}, err
 	}
@@ -144,6 +155,21 @@ func (s *Store) changeStrands(ctx context.Context, who string, arg int64, subjec
 		if waiting.Total+dependantTotal > 0 {
 			u := user(id)
 			u.Waiting, u.ApproverFor, u.ApproverForTotal = waiting, dependants, dependantTotal
+			if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests WHERE manager_id=? AND status='returned'`, id).Scan(&u.WaitingReturned); err != nil {
+				return Stranded{}, err
+			}
+		}
+	}
+	for _, id := range order {
+		if !deactivated[id] {
+			continue
+		}
+		raised, err := s.RequestsAwaitingRequester(ctx, id)
+		if err != nil {
+			return Stranded{}, err
+		}
+		if raised.Total > 0 {
+			user(id).Raised = raised
 		}
 	}
 	for i, req := range held {

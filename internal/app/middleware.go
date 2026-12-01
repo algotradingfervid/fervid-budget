@@ -107,7 +107,7 @@ func (a *App) httpObservability(next http.Handler) http.Handler {
 				"status", status,
 				"bytes", observed.bytes,
 				"duration_ms", time.Since(started).Milliseconds(),
-				"remote_ip", remoteIP(r.RemoteAddr),
+				"remote_ip", a.clientIP(r),
 			)
 		}()
 

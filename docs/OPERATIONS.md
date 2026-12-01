@@ -13,13 +13,18 @@ The app stores business data in SQLite and payment files on disk. The paths belo
 
 ## Server Settings
 
-The full list of security-related settings is in `docs/SECURITY-DEPLOYMENT.md`. These three decide how sign-in is rate limited:
+The full list of security-related settings is in `docs/SECURITY-DEPLOYMENT.md`.
 
-- `FERVID_TRUSTED_PROXIES`: comma-separated proxy IPs or narrow CIDRs whose `X-Forwarded-For` header is believed. Production runs behind Caddy on the same host, so it **must** be set to `127.0.0.1`. Without it every visitor appears to come from Caddy's address and shares one login and password-reset allowance, so a few busy minutes get everyone refused with "Too many attempts".
-- `FERVID_LOGIN_LIMIT_PER_IP`: POSTs to `/login` and its sub-pages (sign-in, reset request, reset) allowed per minute from one client address, default `30`.
-- `FERVID_LOGIN_LIMIT_GLOBAL`: the same POSTs allowed per minute from all clients together, default `300`.
+- `TZ=Asia/Kolkata` **must** be set in each site's environment file. Dates the app shows, numbers and checks ("today", the month, the financial year) follow the server's local zone. At start-up the server logs `local time zone is not India Standard Time` if it is not set.
 
-These limits are the only sign-in throttle: a wrong password never locks the account itself, and every failure gets the same "Invalid email or password". Both limits must be whole numbers above zero; anything else (zero, negative, text) falls back to the default, so a typo cannot switch the limit off. Leave them at the defaults in production. The Playwright suites (`playwright.config.ts`, `playwright.audit.config.ts`, which `scripts/run-audit.sh` uses) set both to `100000` because every test signs in from `127.0.0.1`. A local server that the manual capture run (`tests/manual/playwright.manual.config.ts`) points at needs the same two settings if the run hits "Too many attempts".
+These decide how sign-in is limited (decision 22):
+
+- `FERVID_TRUSTED_PROXIES`: comma-separated proxy IPs or narrow CIDRs whose `X-Forwarded-For` header is believed. Production runs behind Caddy on the same host, so it **must** be set to `127.0.0.1`. Without it every visitor appears to come from Caddy's address: they share one sign-in allowance and the audit log shows Caddy's address. The server logs a warning the first time a proxied request arrives while it is unset.
+- `FERVID_LOGIN_LIMIT_PER_IP`: wrong passwords allowed from one client address in 15 minutes before browsers there that have never signed in are stopped, default `30`. Ten times this is the cap on all posts to `/login` and its sub-pages per address per minute.
+- `FERVID_LOGIN_LIMIT_PER_ACCOUNT`: wrong passwords allowed for one account in 15 minutes before new devices are stopped for it, default `10`. A device that has signed in to the account before is never stopped by it; it is stopped only after this many wrong passwords of its own.
+- `FERVID_LOGIN_LIMIT_GLOBAL`: wrong passwords per minute across the company that raise the sign-in alarm (a log warning and a "Sign-in alarm" audit line), default `300`. It never refuses anyone. It also caps password-reset posts from all clients per minute.
+
+Successful sign-ins never count. A wrong password never locks the account itself, and every failure gets the same "Invalid email or password". A refusal is the sign-in page with a sentence saying why and how long to wait, and is audited as "Sign-in refused" (at most one line per address and reason a minute) with the client address. All limits must be whole numbers above zero; anything else (zero, negative, text) falls back to the default, so a typo cannot switch a limit off. Leave them at the defaults in production. The Playwright suites (`playwright.config.ts`, `playwright.audit.config.ts`, which `scripts/run-audit.sh` uses) set all three to `100000` because every test signs in from `127.0.0.1`. A local server that the manual capture run (`tests/manual/playwright.manual.config.ts`) points at needs the same settings if the run hits "Too many".
 
 ## Help videos
 

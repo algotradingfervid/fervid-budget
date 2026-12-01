@@ -266,13 +266,14 @@ func TestSecurityBoundaryOriginsLimitsAndHeaders(t *testing.T) {
 			}
 		}
 	}
-	for i := 0; i < 31; i++ {
+	flood := defaultLoginLimitPerIP * loginFloodFactor
+	for i := 0; i <= flood; i++ {
 		r := httptest.NewRequest("POST", "http://example.test/login", nil)
 		r.RemoteAddr = "192.0.2.20:4567"
 		r.Header.Set("X-Forwarded-For", "1.2.3.4")
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
-		if i == 30 && w.Code != 429 {
+		if (i == flood) != (w.Code == 429) {
 			t.Fatalf("login source limit: %d", w.Code)
 		}
 	}

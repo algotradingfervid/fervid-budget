@@ -48,30 +48,36 @@ func loginLockoutFill(a *App) {
 	}
 }
 
-// R4-2 review (MAJOR 1): a burst of concurrent wrong passwords cannot overrun
-// the failure allowance; at most the allowance has its password checked.
+// R4-2 review (MAJOR 1), decision 22: a burst of concurrent wrong passwords
+// cannot overrun a limit. For one account from many addresses, at most the
+// per-account limit has its password checked; from one address at many
+// accounts, at most the per-address limit.
 func TestLoginFailureAllowanceHoldsUnderBurst(t *testing.T) {
-	_, h := loginLockoutHandler(t, 1000, 5)
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	checked := 0
-	for i := 0; i < 60; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			if loginLockoutPost(h, fmt.Sprintf("203.0.113.%d", i+1), "nobody@example.test", "WrongPass1234").Code == http.StatusOK {
-				mu.Lock()
-				checked++
-				mu.Unlock()
-			}
-		}(i)
+	burst := func(h http.Handler, ip func(int) string, email func(int) string) int {
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		checked := 0
+		for i := 0; i < 60; i++ {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				if loginLockoutPost(h, ip(i), email(i), "WrongPass1234").Code == http.StatusOK {
+					mu.Lock()
+					checked++
+					mu.Unlock()
+				}
+			}(i)
+		}
+		wg.Wait()
+		return checked
 	}
-	wg.Wait()
-	if checked > 5 {
-		t.Fatalf("%d concurrent wrong passwords were checked, want at most the allowance of 5", checked)
+	s, h := loginLockoutHandler(t, 1000, 5, 1000)
+	if checked := burst(h, func(i int) string { return fmt.Sprintf("203.0.113.%d", i+1) }, func(int) string { return s.cfg.AdminEmail }); checked > 5 || checked == 0 {
+		t.Fatalf("%d concurrent wrong passwords for one account were checked, want 1 to 5", checked)
 	}
-	if checked == 0 {
-		t.Fatal("no attempt was checked at all")
+	_, h = loginLockoutHandler(t, 5, 1000, 1000)
+	if checked := burst(h, func(int) string { return "203.0.113.200" }, func(i int) string { return fmt.Sprintf("nobody%d@example.test", i) }); checked > 5 || checked == 0 {
+		t.Fatalf("%d concurrent wrong passwords from one address were checked, want 1 to 5", checked)
 	}
 }
 
@@ -115,7 +121,7 @@ func TestLoginFullLimiterCapsKnownDevice(t *testing.T) {
 // the email being reset is exempt from the shared reset allowance; others are
 // refused once it is used up.
 func TestLoginResetKnownDeviceSkipsSharedAllowance(t *testing.T) {
-	s, h := loginLockoutHandler(t, 1000, 3)
+	s, h := loginLockoutHandler(t, 1000, 1000, 3)
 	admin := s.cfg.AdminEmail
 	device := loginLockoutDevice(loginLockoutPost(h, "198.51.100.7", admin, testAdminPassword))
 	if device == nil {
@@ -176,18 +182,22 @@ func TestLoginFullLimiterLetsKnownDeviceReset(t *testing.T) {
 
 // R4-2 review (MINOR 4): the device cookie is tied to the email in the form
 // UserByEmail matches, so an invisible character typed at sign-in still
-// gives a cookie that matches the plain address.
+// gives a cookie that matches the plain address: it is a known device for
+// it, which the account limit never stops (decision 22).
 func TestLoginDeviceCookieUsesCleanedEmail(t *testing.T) {
-	s, h := loginLockoutHandler(t, 1000, 1)
+	s, h := loginLockoutHandler(t, 1000, 1, 1000)
 	first := loginLockoutPost(h, "198.51.100.7", s.cfg.AdminEmail+"​", testAdminPassword)
 	device := loginLockoutDevice(first)
 	if first.Code != http.StatusSeeOther || device == nil {
 		t.Fatalf("sign-in with an invisible character = %d (cookie %v), want 303 with a cookie", first.Code, device != nil)
 	}
-	if code := loginLockoutPost(h, "203.0.113.1", "nobody@example.test", "x").Code; code != http.StatusOK {
-		t.Fatalf("failure within the allowance = %d, want 200", code)
+	if code := loginLockoutPost(h, "203.0.113.1", s.cfg.AdminEmail, "x").Code; code != http.StatusOK {
+		t.Fatalf("failure within the account limit = %d, want 200", code)
+	}
+	if code := loginLockoutPost(h, "198.51.100.9", s.cfg.AdminEmail, testAdminPassword).Code; code != http.StatusTooManyRequests {
+		t.Fatalf("new device after the account limit = %d, want 429", code)
 	}
 	if code := loginLockoutPost(h, "198.51.100.8", s.cfg.AdminEmail, testAdminPassword, device).Code; code != http.StatusSeeOther {
-		t.Fatalf("known device with the plain email after the allowance = %d, want 303", code)
+		t.Fatalf("known device with the plain email after the account limit = %d, want 303", code)
 	}
 }

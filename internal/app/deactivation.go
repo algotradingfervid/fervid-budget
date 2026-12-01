@@ -253,10 +253,22 @@ func strandedConfirm(st store.Stranded, deactivating bool) DeactivationConfirm {
 		why = "Once deactivated they cannot sign in, so"
 	}
 	var lead []string
-	waiting, held, approverFor, inReview := 0, 0, 0, false
+	waiting, held, raised, approverFor, inReview := 0, 0, 0, 0, false
 	for _, u := range st.Users {
 		if u.Waiting.Total > 0 {
-			lead = append(lead, fmt.Sprintf("%s waiting on %s to decide.", countRequests(u.Waiting.Total, "is", "are"), u.Name))
+			// A returned request waits on its requester now and on this
+			// approver only once it is sent back (V-adm-35).
+			deciding := u.Waiting.Total - u.WaitingReturned
+			switch {
+			case u.WaitingReturned == 0:
+				lead = append(lead, fmt.Sprintf("%s waiting on %s to decide.", countRequests(u.Waiting.Total, "is", "are"), u.Name))
+			case deciding == 0:
+				lead = append(lead, fmt.Sprintf("%s returned for correction and will come back to %s to decide once %s.",
+					countRequests(u.WaitingReturned, "was", "were"), u.Name, plural(u.WaitingReturned, "it is resubmitted", "they are resubmitted")))
+			default:
+				lead = append(lead, fmt.Sprintf("%s waiting on %s to decide, and %d returned for correction will come back to %s once resubmitted.",
+					countRequests(deciding, "is", "are"), u.Name, u.WaitingReturned, u.Name))
+			}
 			c.Requests = append(c.Requests, u.Waiting.Rows...)
 			waiting += u.Waiting.Total
 			for _, o := range u.Waiting.Rows {
@@ -269,6 +281,12 @@ func strandedConfirm(st store.Stranded, deactivating bool) DeactivationConfirm {
 			c.Requests = append(c.Requests, rows...)
 			held += len(rows)
 		}
+		if u.Raised.Total > 0 {
+			lead = append(lead, fmt.Sprintf("%d unfinished %s raised by %s %s waiting on them: returned for correction, or on hold for their answer.",
+				u.Raised.Total, plural(u.Raised.Total, "request", "requests"), u.Name, plural(u.Raised.Total, "is", "are")))
+			c.Requests = append(c.Requests, u.Raised.Rows...)
+			raised += u.Raised.Total
+		}
 		if u.ApproverForTotal > 0 {
 			lead = append(lead, fmt.Sprintf("%s is the default approver for %d %s.", u.Name, u.ApproverForTotal, plural(u.ApproverForTotal, "user", "users")))
 			c.ApproverFor = append(c.ApproverFor, u.ApproverFor...)
@@ -276,7 +294,7 @@ func strandedConfirm(st store.Stranded, deactivating bool) DeactivationConfirm {
 		}
 	}
 	// Several people's lists are drawn as one, so each is capped again.
-	c.RequestsTotal, c.ApproverForTotal = waiting+held, approverFor
+	c.RequestsTotal, c.ApproverForTotal = waiting+held+raised, approverFor
 	c.Requests = c.Requests[:min(len(c.Requests), store.ConfirmListLimit)]
 	c.ApproverFor = c.ApproverFor[:min(len(c.ApproverFor), store.ConfirmListLimit)]
 	n := waiting + held
@@ -291,6 +309,11 @@ func strandedConfirm(st store.Stranded, deactivating bool) DeactivationConfirm {
 	case held > 0:
 		c.Consequence = why + " nobody will pay " + plural(n, "it", "these") + " until someone reassigns " + plural(n, "it", "them") + ". " + openThem + " and use Reassign."
 		c.ConfirmText = "I will have " + these + " reassigned to another accountant"
+	}
+	if raised > 0 {
+		c.Consequence = strings.TrimSpace(c.Consequence + " Once deactivated they cannot sign in to answer " + plural(raised, "the request they raised", "the requests they raised") +
+			". The approver or an administrator can reject a returned request with a reason, such as \"The requester has left.\" Accounts or the approver can release or cancel one on hold.")
+		c.ConfirmText = joinConfirm(c.ConfirmText, "have "+plural(raised, "their request", "their requests")+" rejected, released or cancelled")
 	}
 	if inReview {
 		c.Consequence += " A request in Accounts review can still be approved for payment. If it is sent back, the Accounts Manager chooses a new approver."

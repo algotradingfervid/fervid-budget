@@ -31,9 +31,11 @@ func TestLoginLimiterUsesConfiguredLimits(t *testing.T) {
 	}
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 
+	// The boundary caps raw posts per client at loginFloodFactor times the
+	// wrong-password limit (decision 22): 30 a minute here.
 	perClient := &App{cfg: config.Config{LoginLimitPerIP: 3, LoginLimitGlobal: 1000}}
 	h := perClient.securityBoundary(ok)
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 3*loginFloodFactor; i++ {
 		if code := post(h, "192.0.2.1"); code != 204 {
 			t.Fatalf("attempt %d from one client = %d, want 204", i+1, code)
 		}
@@ -84,6 +86,9 @@ func TestLoginLimiterUsesConfiguredLimits(t *testing.T) {
 	// A Config built without the limits keeps the production defaults.
 	if perIP, global := (&App{}).loginLimits(); perIP != 30 || global != 300 {
 		t.Fatalf("default limits = %d/%d, want 30/300", perIP, global)
+	}
+	if perAccount := (&App{}).loginAccountLimit(); perAccount != 10 {
+		t.Fatalf("default per-account limit = %d, want 10", perAccount)
 	}
 }
 

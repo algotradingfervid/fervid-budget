@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"fervidbudget/internal/auth"
@@ -45,6 +46,9 @@ type App struct {
 	// authLimits counts posts to /login and its sub-pages, per client and
 	// overall, for the rate limit in securityBoundary.
 	authLimits authLimiter
+	// proxyWarned makes the "forwarded header but no trusted proxy" warning
+	// (warnUntrustedProxy) log once per process.
+	proxyWarned atomic.Bool
 	// refusedUploads counts each user's refused uploads (refusedUploadLimit).
 	refusedUploads refusedUploadLog
 }

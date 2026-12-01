@@ -82,13 +82,22 @@ type Config struct {
 	// AttachmentQuotaBytes caps the total size of stored attachments
 	// (FERVID_ATTACHMENT_QUOTA_MB, in megabytes, default 1024).
 	AttachmentQuotaBytes int64
-	// LoginLimitPerIP and LoginLimitGlobal cap POST requests to /login and its
-	// sub-pages (sign-in, reset request, reset) per minute: per client address
-	// and across all clients (FERVID_LOGIN_LIMIT_PER_IP and
-	// FERVID_LOGIN_LIMIT_GLOBAL). Production keeps the defaults (30 and 300);
-	// test suites that sign in many times from one address raise them.
-	LoginLimitPerIP  int
-	LoginLimitGlobal int
+	// The sign-in limits (decision 22). LoginLimitPerIP is how many wrong
+	// passwords one client address may send in 15 minutes before it is
+	// stopped (a known device is never stopped by it); ten times it is the
+	// cap on all posts to /login and its sub-pages per address per minute
+	// (FERVID_LOGIN_LIMIT_PER_IP, default 30). LoginLimitPerAccount is how
+	// many wrong passwords one account may take in 15 minutes before new
+	// devices are stopped for it; it is also each known device's own cap
+	// (FERVID_LOGIN_LIMIT_PER_ACCOUNT, default 10). LoginLimitGlobal is the
+	// company-wide count of wrong passwords per minute that raises the
+	// sign-in alarm (log and audit); it never refuses anyone
+	// (FERVID_LOGIN_LIMIT_GLOBAL, default 300). It also caps password-reset
+	// posts across all clients per minute. Test suites that sign in many
+	// times raise them.
+	LoginLimitPerIP      int
+	LoginLimitPerAccount int
+	LoginLimitGlobal     int
 	// RequestCreateLimit is how many requests one person may raise in any ten
 	// minutes (FERVID_REQUEST_LIMIT_PER_USER, default 30). Test suites that
 	// raise many requests as one person raise it.
@@ -123,6 +132,7 @@ func Load() Config {
 		BaseURL:              strings.TrimSpace(os.Getenv("FERVID_BASE_URL")),
 		AttachmentQuotaBytes: int64(envInt("FERVID_ATTACHMENT_QUOTA_MB", 1024)) * 1024 * 1024,
 		LoginLimitPerIP:      envPositiveInt("FERVID_LOGIN_LIMIT_PER_IP", 30),
+		LoginLimitPerAccount: envPositiveInt("FERVID_LOGIN_LIMIT_PER_ACCOUNT", 10),
 		LoginLimitGlobal:     envPositiveInt("FERVID_LOGIN_LIMIT_GLOBAL", 300),
 		RequestCreateLimit:   envPositiveInt("FERVID_REQUEST_LIMIT_PER_USER", 30),
 		DevPages:             envBool("FERVID_DEV_PAGES", false),

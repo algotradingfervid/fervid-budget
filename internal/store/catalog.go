@@ -506,6 +506,15 @@ func (s *Store) RequestsAwaitingApprover(ctx context.Context, userID int64) (Ope
 		OR (paid_on_verbal=1 AND approval_recorded_at IS NULL AND status<>'cancelled'))`, userID)
 }
 
+// RequestsAwaitingRequester lists the requests userID raised whose next step
+// is theirs: returned to them for correction, or on hold for their answer
+// (an Accounts hold, heldSQL's statuses). Deactivating them leaves these
+// waiting on someone who can no longer sign in (V-adm-12).
+func (s *Store) RequestsAwaitingRequester(ctx context.Context, userID int64) (OpenRequestList, error) {
+	return s.openRequests(ctx, `requester_id=? AND (status='returned'
+		OR (on_hold=1 AND status IN ('approved','accounts_review','processing')))`, userID)
+}
+
 // UsersWithDefaultApprover lists the first ConfirmListLimit active users
 // whose default approver is userID, by name, and counts them all.
 // Deactivating userID leaves them without a usable default.

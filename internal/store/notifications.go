@@ -241,8 +241,60 @@ func scanNotificationSetting(sc rowScanner) (NotificationSetting, error) {
 		return n, ErrNotFound
 	}
 	n.EmailEnabled, n.IncludeRequester, n.IncludeManager, n.IncludeAccounts = email == 1, req == 1, mgr == 1, acct == 1
+	n = n.WithRequiredAudience()
 	n.Revision = notificationRuleRevision(n)
 	return n, err
+}
+
+// Who must act next on an event, for RequiredAudience.
+const (
+	AudienceRequester = "requester"
+	AudienceManager   = "manager"
+	AudienceAccounts  = "accounts"
+)
+
+// requiredAudience names, for each event that hands a request to one named
+// person who must act next, that person's audience switch. It cannot be
+// switched off (decision 24): an administrator may add recipients, but the
+// approver is always told of a request to decide, the requester of one sent
+// back to correct or held for their answer, and the accountant of one
+// assigned to them or disputed with them. Notices to a whole group (the
+// Accounts group, the Accounts Managers) and reminders, which follow a notice
+// already sent, stay the administrator's choice. Every switch here is on in
+// the seeded rules.
+var requiredAudience = map[string]string{
+	"request_submitted":              AudienceManager,
+	"request_edited":                 AudienceManager,
+	"request_reraised":               AudienceManager,
+	"approval_reassigned":            AudienceManager,
+	"request_cancellation_requested": AudienceManager,
+	"payment_partial_review":         AudienceManager,
+	"approval_to_record":             AudienceManager,
+	"request_sent_back":              AudienceManager,
+	"request_returned":               AudienceRequester,
+	"request_on_hold":                AudienceRequester,
+	"request_assigned":               AudienceAccounts,
+	"payment_partial_concern":        AudienceAccounts,
+}
+
+// RequiredAudience is the audience switch that cannot be turned off for
+// event (AudienceRequester, AudienceManager or AudienceAccounts), or "" when
+// every switch may be.
+func RequiredAudience(event string) string { return requiredAudience[event] }
+
+// WithRequiredAudience is n with its event's required audience switch on.
+// Every rule read from the store and every rule saved goes through it, so the
+// person who must act is told whatever was stored or posted.
+func (n NotificationSetting) WithRequiredAudience() NotificationSetting {
+	switch RequiredAudience(n.Event) {
+	case AudienceRequester:
+		n.IncludeRequester = true
+	case AudienceManager:
+		n.IncludeManager = true
+	case AudienceAccounts:
+		n.IncludeAccounts = true
+	}
+	return n
 }
 
 // NotificationSetting reads the rule for one event, or ErrNotFound.
@@ -285,6 +337,7 @@ func (s *Store) SetNotificationSetting(ctx context.Context, actor User, in Notif
 // R4-3). A blank revision is a caller that drew no sheet and is not checked;
 // in.Revision is ignored.
 func (s *Store) SetNotificationSettingAtRevision(ctx context.Context, actor User, in NotificationSetting, revision string) error {
+	in = in.WithRequiredAudience()
 	if err := validateRecipientList("Always also send To", in.ToRecipients); err != nil {
 		return err
 	}

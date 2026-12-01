@@ -10,10 +10,10 @@ export default page({
        behind it saying who is told and what the message says, and this screen is where those rules
        live.
 
-       The sub-line states the split the whole screen is built on: in-app notifications always
-       fire; email is opt-in per event. There is no switch that turns the in-app notification off,
-       and nobody gets an email until you switch that event on. Who is told — in the app and by
-       email alike — is the audience you tick on each rule.`),
+       The sub-line states how the screen works: the person who must act next is always told in the
+       app; you choose who else is told, and whether an email goes out too. There is no switch that
+       turns the in-app notification off, and nobody gets an email until you switch that event on.
+       Who is told — in the app and by email alike — is the audience you tick on each rule.`),
 
     note(`This is not the same screen as the bell in your own sidebar. **Notification rules** is the
        editor; [Notifications](page:getting-started/notifications) is your own centre, showing what
@@ -78,7 +78,7 @@ export default page({
         [`Event`, `The event in words, with its internal name underneath — \`request_submitted\` and so on.`],
         [`In-app`, `Always \`On\`. It is a fixed pill, not a control, because in-app delivery always fires and a switch that did nothing would be a lie.`],
         [`Email`, `\`On\` or \`Off\` for this event.`],
-        [`Goes to`, `Who is told, in words, built from the rule's three audience tick boxes: \`Approver\`, \`Requester + approver\`, \`Approver + assigned accountant\`, and so on. It changes as soon as you save a different audience. It reads \`Nobody\` with every box clear, or \`Only the fixed addresses\` when its email is on and it still has To or Cc addresses.`],
+        [`Goes to`, `Who is told, in words, built from the rule's three audience tick boxes: \`Approver\`, \`Requester + approver\`, \`Approver + the accountant holding it (all of Accounts if nobody holds it)\`, and so on. It changes as soon as you save a different audience. It reads \`Nobody\` with every box clear, or \`Only the fixed addresses\` when its email is on and it still has To or Cc addresses.`],
         [`Fixed To / CC`, `Any addresses this event always emails on top of the audience, To and Cc separated by a slash, or an em dash.`],
         [`Edit`, `Opens the rule editor for that event. Without permission to edit notification rules, this cell shows an em dash.`],
       ],
@@ -96,7 +96,7 @@ export default page({
         [`Approved`, `\`request_approved\``, `Requester + Accounts group`],
         [`Urgent request raised`, `\`request_urgent\``, `Approver while pending + Accounts group once approved`],
         [`Put on hold`, `\`request_on_hold\``, `Requester`],
-        [`Cancellation requested`, `\`request_cancellation_requested\``, `Approver + assigned accountant`],
+        [`Cancellation requested`, `\`request_cancellation_requested\``, `Approver + the accountant holding it (all of Accounts if nobody holds it)`],
         [`Payment recorded and settled`, `\`payment_settled\``, `Requester + approver`],
         [`Partial payment sent for review`, `\`payment_partial_review\``, `Approver`],
         [`Pending reminder`, `\`reminder_pending\``, `Approver`],
@@ -105,11 +105,11 @@ export default page({
         [`Raised again after a rejection`, `\`request_reraised\``, `Approver`],
         [`Hold lifted`, `\`request_unheld\``, `Requester`],
         [`Reservation released`, `\`reservation_released\``, `Requester + approver`],
-        [`Reservation handed to someone else`, `\`reservation_reassigned\``, `Requester + approver + assigned accountant`],
-        [`Partial payment accepted`, `\`payment_partial_accepted\``, `Requester + assigned accountant`],
-        [`Concern raised about a partial payment`, `\`payment_partial_concern\``, `Assigned accountant`],
-        [`Cancellation accepted`, `\`request_cancellation_accepted\``, `Requester + assigned accountant`],
-        [`Cancellation declined`, `\`request_cancellation_declined\``, `Requester + assigned accountant`],
+        [`Reservation handed to someone else`, `\`reservation_reassigned\``, `Requester + approver + the accountant holding it (all of Accounts if nobody holds it)`],
+        [`Partial payment accepted`, `\`payment_partial_accepted\``, `Requester + the accountant holding it (all of Accounts if nobody holds it)`],
+        [`Concern raised about a partial payment`, `\`payment_partial_concern\``, `The accountant holding it (all of Accounts if nobody holds it)`],
+        [`Cancellation accepted`, `\`request_cancellation_accepted\``, `Requester + the accountant holding it (all of Accounts if nobody holds it)`],
+        [`Cancellation declined`, `\`request_cancellation_declined\``, `Requester + the accountant holding it (all of Accounts if nobody holds it)`],
         [`Sent to a different approver`, `\`approval_reassigned\``, `Approver`],
         [`Cancelled by the approver`, `\`request_cancelled\``, `Requester`],
         [`Verbal approval recorded`, `\`request_verbal_approval\``, `Approver + those who may pay on a verbal approval`],
@@ -135,7 +135,7 @@ export default page({
     steps([
       { text: `Select **Edit** on the event’s row.` },
       { text: `Tick **Also send an email for this event** if you want mail as well as the in-app notification.`, note: `Leaving it clear does not silence the event. The in-app notification still fires.` },
-      { text: `Choose the audience under **Who it goes to**.`, note: `Three tick boxes: **The requester**, **The approver** and **The Accounts group**. They are resolved per request, so "the approver" means whoever is actually approving that one. They decide who gets the in-app notification as well as the email, so clearing all three leaves nobody told.` },
+      { text: `Choose the audience under **Who it goes to**.`, note: `Three tick boxes: **The requester**, **The approver** and **The Accounts group**. They are resolved per request, so "the approver" means whoever is actually approving that one. They decide who gets the in-app notification as well as the email. The person who must act next is always ticked and cannot be cleared: the approver on Request submitted, edited, raised again, sent to a different approver, cancellation requested, partial payment sent for review, approval to record and sent back from Accounts review; the requester on Returned for correction and Put on hold; the accountant on Assigned for payment and Concern raised. You can add other recipients to those.` },
       { text: `Add fixed addresses in **Always also send To** and **Always copy (Cc)** if the event has a standing audience.`, note: `Email addresses separated by commas, with no display names. These are added to the email audience above rather than replacing it; they get no in-app notification. A malformed address is refused, for example "Always copy (Cc) contains an invalid email address; enter addresses such as name@example.com separated by commas". Only the built-in Admin can change these two fields; for anyone else they are read-only, and a change is refused with "Only the Admin can change who an event always emails (To and Cc)".` },
       { text: `Edit the **Subject** and the **Message**.` },
       { text: `Select **Save rule**.`, note: `The panel closes and the row updates. **Cancel** abandons the change.` },

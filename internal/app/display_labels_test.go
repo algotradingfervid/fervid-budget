@@ -56,7 +56,7 @@ func TestAuditFilterOptionsOrder(t *testing.T) {
 		"process", "reserve_verbal", "release", "reassign", "hold", "unhold",
 		"settle", "mark_partial", "accept_partial", "concern", "remind",
 		"recovery", "void", "reverse", "lock", "unlock", "settings", "export",
-		"login", "logout", "login_failed",
+		"login", "logout", "login_failed", "login_refused", "login_alarm",
 	}
 	if !reflect.DeepEqual(actions, wantActions) {
 		t.Errorf("auditActions order = %v, want %v", actions, wantActions)

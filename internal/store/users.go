@@ -69,7 +69,7 @@ func (s *Store) createUserWithRoles(ctx context.Context, actor User, email, name
 			return 0, err
 		}
 	}
-	if err := requireEmailUnusedTx(ctx, tx, email); err != nil {
+	if err := requireEmailUnusedTx(ctx, tx, email, 0); err != nil {
 		return 0, err
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO users(email,name,password_hash,role,active) VALUES(?,?,?,?,?)`,
@@ -138,20 +138,24 @@ func (s *Store) UserRoleSets(ctx context.Context) (map[int64]map[int64]bool, err
 }
 
 // requireEmailUnusedTx refuses (ErrDuplicate) a new email that equals a stored
-// one once that is cleaned too. Emails stored before CleanToken may still hold
-// an invisible character, which the unique index cannot see past. Emails are
-// never edited, so creating a user is the only writer that needs it; any
-// future path that edits a user's email must run it too.
-func requireEmailUnusedTx(ctx context.Context, tx *sql.Tx, cleaned string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT email FROM users`)
+// one, other than user exceptID's own, once that is cleaned too. Emails
+// stored before CleanToken may still hold an invisible character, which the
+// unique index cannot see past. Creating a user and correcting a user's email
+// (saveUserTx) are the writers that run it.
+func requireEmailUnusedTx(ctx context.Context, tx *sql.Tx, cleaned string, exceptID int64) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id,email FROM users`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
+		var id int64
 		var stored string
-		if err := rows.Scan(&stored); err != nil {
+		if err := rows.Scan(&id, &stored); err != nil {
 			return err
+		}
+		if id == exceptID {
+			continue
 		}
 		if strings.ToLower(CleanToken(stored)) == cleaned {
 			return fmt.Errorf("%w: a user with this email already exists", ErrDuplicate)
@@ -290,6 +294,11 @@ type UserSaveInput struct {
 	RoleIDs []int64
 	// DefaultApproverID is 0 to clear the field.
 	DefaultApproverID int64
+	// Email is the sign-in email the sheet posted. Blank, or equal to the
+	// stored one once both are cleaned, keeps it. A different one corrects it
+	// (decision 25): only an administrator may, it is cleaned and checked as
+	// on create, and it ends the user's sessions and reset links.
+	Email string
 	// Revision is the UserRevision the sheet was drawn at; a save from an
 	// older sheet is refused (ruling R4-3). Blank is not checked.
 	Revision string
@@ -360,6 +369,27 @@ func saveUserTx(ctx context.Context, tx *sql.Tx, actor User, in UserSaveInput) e
 		return err
 	}
 	slices.Sort(currentRoleIDs)
+	// The email is corrected only when the posted one differs from the stored
+	// one once both are cleaned, so a stored email that still holds an
+	// invisible character is kept as it is by an ordinary save.
+	newEmail := email
+	if posted := strings.ToLower(CleanToken(in.Email)); posted != "" && posted != strings.ToLower(CleanToken(email)) {
+		isAdmin, err := adminMember(ctx, tx, actor.ID)
+		if err != nil {
+			return err
+		}
+		if !isAdmin {
+			return fmt.Errorf("%w: only an administrator can change a user's sign-in email", ErrForbidden)
+		}
+		if err := validateUserFields(posted, name, in.Role); err != nil {
+			return err
+		}
+		if err := requireEmailUnusedTx(ctx, tx, posted, in.ID); err != nil {
+			return err
+		}
+		newEmail = posted
+	}
+	emailChanged := newEmail != email
 	// A rename may not take another user's name (R5-11); each of a stored pair
 	// of twins can still be saved under the name it has.
 	if NameKey(name) != NameKey(currentName) {
@@ -383,19 +413,20 @@ func saveUserTx(ctx context.Context, tx *sql.Tx, actor User, in UserSaveInput) e
 		approver = in.DefaultApproverID
 	}
 	// A save that changes nothing writes nothing, audit row included (R5-11).
-	if name == currentName && in.Role == currentRole && in.Active == (currentActive == 1) && in.PasswordHash == "" &&
+	if !emailChanged && name == currentName && in.Role == currentRole && in.Active == (currentActive == 1) && in.PasswordHash == "" &&
 		in.DefaultApproverID == currentApprover && slices.Equal(slices.Sorted(slices.Values(roleIDs)), currentRoleIDs) {
 		return nil
 	}
 
 	// An empty PasswordHash keeps the current password.
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET name=?, role=?, active=?, password_hash=COALESCE(NULLIF(?,''),password_hash), default_approver_id=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-		name, in.Role, boolInt(in.Active), in.PasswordHash, approver, in.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET email=?, name=?, role=?, active=?, password_hash=COALESCE(NULLIF(?,''),password_hash), default_approver_id=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+		newEmail, name, in.Role, boolInt(in.Active), in.PasswordHash, approver, in.ID); err != nil {
 		return classify(err)
 	}
-	// Administrator password changes and deactivation supersede email reset
-	// links already issued. Re-activation must not resurrect an old credential.
-	if in.PasswordHash != "" || !in.Active {
+	// Administrator password changes, email corrections and deactivation end
+	// every session and supersede email reset links already issued.
+	// Re-activation must not resurrect an old credential.
+	if in.PasswordHash != "" || !in.Active || emailChanged {
 		if _, err = tx.ExecContext(ctx, `UPDATE users SET session_version=session_version+1 WHERE id=?`, in.ID); err != nil {
 			return err
 		}
@@ -411,12 +442,22 @@ func saveUserTx(ctx context.Context, tx *sql.Tx, actor User, in UserSaveInput) e
 			return classify(err)
 		}
 	}
-	// This is the edit's only audit row, so it carries the whole change.
-	if err := recordAuditTx(ctx, tx, auditBy(actor, "update", "user", &in.ID, "Updated user "+name).withChange(
-		map[string]any{"email": email, "name": currentName, "role": currentRole, "active": currentActive == 1,
-			"role_ids": currentRoleIDs, "default_approver_id": currentApprover},
-		map[string]any{"email": email, "name": name, "role": in.Role, "active": in.Active,
-			"role_ids": roleIDs, "default_approver_id": in.DefaultApproverID, "password_changed": in.PasswordHash != ""})); err != nil {
+	// This is the edit's only audit row, so it carries the whole change. Role
+	// ids are sorted on both sides, so an unchanged set never reads as a change,
+	// no default approver is null (shown as "None"), and "password_changed" is
+	// written only when a new password was set (V-adm-20).
+	before := map[string]any{"email": email, "name": currentName, "role": currentRole, "active": currentActive == 1,
+		"role_ids": currentRoleIDs, "default_approver_id": nullableID(currentApprover)}
+	after := map[string]any{"email": newEmail, "name": name, "role": in.Role, "active": in.Active,
+		"role_ids": slices.Sorted(slices.Values(roleIDs)), "default_approver_id": nullableID(in.DefaultApproverID)}
+	if in.PasswordHash != "" {
+		after["password_changed"] = true
+	}
+	summary := "Updated user " + name
+	if emailChanged {
+		summary += ": sign-in email changed from " + email + " to " + newEmail + ", and they were signed out everywhere"
+	}
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "update", "user", &in.ID, summary).withChange(before, after)); err != nil {
 		return err
 	}
 	return nil

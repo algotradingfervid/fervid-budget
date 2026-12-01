@@ -160,7 +160,14 @@ func TestPasswordChangeThrottlesWrongCurrent(t *testing.T) {
 	}
 	resp := passwordChangePost(s, passwordChangeOld, "NewPassword5678", "NewPassword5678")
 	requireStatus(t, resp, http.StatusTooManyRequests)
-	resp.Body.Close()
+	// V-adm-02: the refusal is the Change password page with a sentence that
+	// names the wait, never a bare line of text.
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") || resp.Header.Get("Retry-After") == "" {
+		t.Fatalf("throttled change: Content-Type %q, Retry-After %q; want an HTML page with Retry-After", ct, resp.Header.Get("Retry-After"))
+	}
+	if body := responseBody(t, resp); !strings.Contains(body, "Too many wrong current passwords. Wait 15 minutes and try again.") || !strings.Contains(body, "Change password") {
+		t.Fatalf("throttled change page lacks the sentence or the form: %.400s", body)
+	}
 	if !auth.CheckPassword(passwordChangeHash(t, s, id), passwordChangeOld) {
 		t.Fatal("a throttled change wrote the password")
 	}

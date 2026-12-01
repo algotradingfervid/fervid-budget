@@ -8,8 +8,9 @@ The security remediation targets Go **1.27.1**. The Go tests and dependency scan
 - `FERVID_ADDR` defaults to `127.0.0.1:8080`.
 - `FERVID_SECURE_COOKIES` defaults to `true`. Serve production behind HTTPS. Set it to `false` only for an explicitly local HTTP development instance.
 - Set a persistent, randomly generated `FERVID_SESSION_KEY` in the protected service environment.
-- `FERVID_TRUSTED_PROXIES` is an optional comma-separated list of **exact proxy IPs or narrow CIDRs**. Without this, forwarded client IPs are ignored and login/reset throttles use the connection peer. With a reverse proxy, configure its actual address and ensure it overwrites untrusted forwarding headers. Never trust all networks. Production behind Caddy on the same host must set it to `127.0.0.1`.
-- `FERVID_LOGIN_LIMIT_PER_IP` (default `30`) and `FERVID_LOGIN_LIMIT_GLOBAL` (default `300`) are the per-minute caps on POSTs to `/login` and its sub-pages, per client address and overall. Only whole numbers above zero are accepted; anything else keeps the default. Keep the defaults in production; the Playwright test servers raise them.
+- `TZ=Asia/Kolkata` must be set in the service environment (`/etc/fervid-budget.env` or the systemd unit). Every "today", "this month", request number year and financial year follows the server's local time zone, so a host left on UTC refuses today's invoice dates and puts payments in the wrong month between 00:00 and 05:30 IST. The server carries its own copy of the zone database, so the setting works on a host without one. It logs a warning at start-up when the local zone is not India Standard Time.
+- `FERVID_TRUSTED_PROXIES` is an optional comma-separated list of **exact proxy IPs or narrow CIDRs**. Without this, forwarded client IPs are ignored and sign-in limits and the audit log use the connection peer. With a reverse proxy, configure its actual address and ensure it overwrites untrusted forwarding headers. Never trust all networks. Production behind Caddy on the same host must set it to `127.0.0.1`. The server logs a warning the first time a request arrives from a loopback or private address with `X-Forwarded-For` while this is unset.
+- The sign-in limits count wrong passwords, never successful sign-ins. `FERVID_LOGIN_LIMIT_PER_IP` (default `30`) is how many wrong passwords one client address may send in 15 minutes before browsers there that are not known devices are stopped; ten times it is the cap on all POSTs to `/login` and its sub-pages per address per minute. `FERVID_LOGIN_LIMIT_PER_ACCOUNT` (default `10`) is how many wrong passwords one account may take in 15 minutes before new devices are stopped for it; a device that has signed in to that account before is never stopped by it, only by more than that many wrong passwords of its own. `FERVID_LOGIN_LIMIT_GLOBAL` (default `300`) is the company-wide count of wrong passwords per minute that raises the sign-in alarm (a log warning and a "Sign-in alarm" audit line); it refuses nobody. It also caps password-reset posts from all clients per minute. Only whole numbers above zero are accepted; anything else keeps the default. Keep the defaults in production; the Playwright test servers raise them.
 - `FERVID_SMTP_ALLOWED_HOSTS` is a comma-separated operator allowlist of exact relay hostnames. An empty list disables SMTP delivery. Configure it before using email or password reset. SMTP requires a publicly routable relay, verified TLS, and port 587 (STARTTLS) or 465 (implicit TLS). The SMTP password remains environment-only. SMTP operations have a 10-second deadline and honor cancellation. Private/internal relays need a separately reviewed transport policy; they are deliberately refused by this default.
 - `FERVID_BASE_URL` is the site address password-reset links are built from, such as `https://budget.example.com` (no path or trailing slash). Production should set it. When it is set, the **Base URL for links** saved on the notification rules screen no longer affects reset links, so nobody who can edit settings in the app can point an administrator's reset link at another host. When it is unset, reset links use the saved base URL. It must be `https://`, or `http://` to `localhost`, `127.0.0.1` or `[::1]`; any other value switches emailed reset links off. Only the built-in Admin can change the email delivery settings and each event's fixed To/Cc recipients in the app.
 - `FERVID_ATTACHMENT_QUOTA_MB` defaults to **1024 MiB** across the attachment directory, including files staged by concurrent requests. The app logs a warning above 80% usage and refuses writes above the quota. Monitor disk use for backups and logs as well; this is not a whole-filesystem quota.
@@ -46,13 +47,11 @@ The detailed local issue-by-issue report is generated under `output/security-rem
 
 ## Known issues
 
-- **The shared sign-in limit can still be used up by several sources at once.**
-  One client alone can no longer block everyone: the per-client limit is checked
-  first, so a client's refused attempts never count against the shared limit.
-  But about ten addresses, each staying under its own 30 a minute, can still use
-  up the shared 300 a minute and refuse every sign-in for that minute. An IPv6
-  attacker has many addresses to hand. Grouping IPv6 addresses by /64 would make
-  this harder; until then, watch for bursts of 429 responses on `/login`.
+- **Guessing from many addresses at one account stops that account's new devices.**
+  Ten wrong passwords for one account in 15 minutes, from anywhere, stop sign-in
+  for it on devices that have never signed in to it, until the 15 minutes pass.
+  Devices that have are not affected. Watch the audit log for "Sign-in refused"
+  and "Sign-in alarm" lines; each shows the client address.
 - **Reminder emails stop at the first failed send.** When reminder emails are on
   and the mail server is down, the hourly pass stops at the first failure, before
   that request is marked as reminded. That request gets another in-app reminder

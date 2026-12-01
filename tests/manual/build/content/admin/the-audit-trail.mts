@@ -78,7 +78,13 @@ export default page({
        \`Released\`, \`Reservation reassigned\`, \`Put on hold\`, \`Taken off hold\`, then
        \`Settled\`, \`Marked partial\`, \`Partial accepted\`, \`Concern raised\`, \`Reminder sent\`,
        \`Recovery recorded\`, then \`Voided\`, \`Locked\`, \`Unlocked\`, \`Settings saved\`,
-       \`Exported\`, and finally \`Logged in\`, \`Logged out\`, \`Login failed\`.`),
+       \`Exported\`, and finally \`Logged in\`, \`Logged out\`, \`Login failed\`, \`Sign-in refused\`, \`Sign-in alarm\`.
+
+       Sign-in rows end with the address the attempt came from, as "· From 203.0.113.7". A failed or
+       refused sign-in is listed under an unknown actor, "Unknown (sign-in as the typed email)", not
+       under the account owner, so filtering by a person shows only what they did. A refused
+       sign-in is listed once per address and reason a minute. A sign-in alarm means more than 300
+       wrong passwords arrived across the company in one minute; nobody was refused because of it.`),
 
     tip(`Two filters are usually enough. "Everything Fervid Admin did to a Month Lock" is Entity plus
        Actor, and it answers most of the questions people actually bring to this screen. Add a

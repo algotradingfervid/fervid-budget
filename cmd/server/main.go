@@ -26,6 +26,9 @@ import (
 	"slices"
 	"syscall"
 	"time"
+	// The zone database is built in, so TZ=Asia/Kolkata works on a host
+	// without /usr/share/zoneinfo (V-req-05).
+	_ "time/tzdata"
 
 	"fervidbudget/internal/app"
 	"fervidbudget/internal/config"
@@ -39,12 +42,45 @@ var version = "development"
 // each background job, before giving up on it.
 const shutdownTimeout = 15 * time.Second
 
+// istOffset is India Standard Time's offset from UTC, in seconds (+05:30).
+const istOffset = 5*3600 + 30*60
+
+// isIndiaTime reports whether loc keeps India Standard Time all through
+// now's year: +05:30 on 1 January and 1 July, so a zone with summer time is
+// not taken for it.
+func isIndiaTime(now time.Time, loc *time.Location) bool {
+	for _, month := range []time.Month{time.January, time.July} {
+		if _, offset := time.Date(now.Year(), month, 1, 12, 0, 0, 0, loc).Zone(); offset != istOffset {
+			return false
+		}
+	}
+	return true
+}
+
+// warnTimeZone logs the local time zone at start-up, and a warning when it
+// is not India Standard Time (V-req-05). Every "today", month, request number
+// year and financial year follows the local zone, so a host left on UTC gets
+// them wrong between 00:00 and 05:30 IST. The zone is not set in code: the
+// operator sets TZ=Asia/Kolkata in the service environment (Go reads TZ
+// itself), and the built-in zone database (time/tzdata) makes that work
+// anywhere.
+func warnTimeZone(logger *slog.Logger, now time.Time) {
+	zone, offset := now.Zone()
+	attrs := []any{"tz", os.Getenv("TZ"), "zone", zone, "utc_offset_minutes", offset / 60}
+	if isIndiaTime(now, time.Local) {
+		logger.Info("local time zone", attrs...)
+		return
+	}
+	logger.Warn("local time zone is not India Standard Time; set TZ=Asia/Kolkata in the service environment, or dates near midnight and month ends will be wrong", attrs...)
+}
+
 // main sets up JSON logging, runs the server and exits with status 1 after
 // logging the reason if anything failed.
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
 	logger.Info("starting Fervid Budget", "version", version)
+	warnTimeZone(logger, time.Now())
 
 	if err := run(logger); err != nil {
 		var f *failure

@@ -46,6 +46,8 @@ func templateFuncs() template.FuncMap {
 		"entityText":       entityText,
 		"jsonPretty":       jsonPretty,
 		"hasText":          hasText,
+		"requiredAudience": store.RequiredAudience,
+		"mayUse":           mayUse,
 		"fileSize":         fileSize,
 		"barClass":         barClass,
 		"varClass":         varClass,

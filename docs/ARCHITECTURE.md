@@ -359,7 +359,7 @@ restores one (stop the app first). Retention keeps every backup younger than
 The two browser suites **must not share a database**: the audit suite builds a
 large world (custom roles, dozens of users, hundreds of requests) that breaks the
 shipped suite's assumptions. Test servers raise the sign-in rate limits
-(`FERVID_LOGIN_LIMIT_PER_IP`, `FERVID_LOGIN_LIMIT_GLOBAL`) because every test
+(`FERVID_LOGIN_LIMIT_PER_IP`, `FERVID_LOGIN_LIMIT_PER_ACCOUNT`, `FERVID_LOGIN_LIMIT_GLOBAL`) because every test
 signs in from the same address.
 
 A bug fix comes with a test that fails before the fix and passes after it.

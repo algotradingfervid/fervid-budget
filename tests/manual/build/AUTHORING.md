@@ -109,7 +109,7 @@ run the capture with `FERVID_MANUAL_PORT=<port>`.
 
 The capture signs in once per shot, about a hundred times from one address, which trips the
 sign-in throttle part-way through. Start the capture server with `FERVID_LOGIN_LIMIT_PER_IP` and
-`FERVID_LOGIN_LIMIT_GLOBAL` raised (for example to `100000`) or most shots fail at sign-in.
+`FERVID_LOGIN_LIMIT_GLOBAL` (and `FERVID_LOGIN_LIMIT_PER_ACCOUNT`) raised (for example to `100000`) or most shots fail at sign-in.
 
 The shots depend on the specific records named in `tests/manual/actors.ts`, so they cannot be
 taken from a freshly seeded (`--seed`) database, which has no requests. Take them from a copy of

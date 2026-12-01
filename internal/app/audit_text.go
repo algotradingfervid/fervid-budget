@@ -638,9 +638,35 @@ func auditEmpty(leaf auditLeaf) bool {
 // and SQLite's CURRENT_TIMESTAMP (UTC).
 var auditTimeLayouts = []string{time.RFC3339Nano, time.DateTime}
 
+// auditSameIDs reports whether two leaves of a named kind (roles, users…)
+// hold the same ids, in any order.
+func auditSameIDs(a, b auditLeaf) bool {
+	if !auditNameKinds[a.field.Kind] {
+		return false
+	}
+	x, xok := a.value.([]any)
+	y, yok := b.value.([]any)
+	if !xok || !yok || len(x) != len(y) {
+		return false
+	}
+	ids := func(list []any) []string {
+		out := make([]string, len(list))
+		for i, v := range list {
+			out[i] = auditRaw(v)
+		}
+		slices.Sort(out)
+		return out
+	}
+	return slices.Equal(ids(x), ids(y))
+}
+
 // auditValue shows one snapshot value as its field's kind says.
 func auditValue(leaf auditLeaf, names auditNames) string {
 	v := leaf.value
+	// No default approver is stored as null, or as 0 on older rows.
+	if leaf.field.Key == "default_approver_id" && auditEmpty(leaf) {
+		return "None"
+	}
 	if v == nil || v == "" {
 		return "Not set"
 	}
@@ -787,12 +813,18 @@ func auditChanges(e store.AuditEntry, names auditNames) []string {
 		delete(old, now.path)
 		switch {
 		case !had && auditEmpty(now):
+		case !had && now.field.Kind == "bool" && auditValue(now, names) == "No":
+			// A flag recorded only on the after side and off ("Password
+			// changed: No" on older user rows) changed nothing (V-adm-20).
 		case !had && now.nested:
 			out = append(out, now.label+": Not set → "+auditValue(now, names))
 		case !had:
 			out = append(out, now.label+": "+auditValue(now, names))
 		case auditEmpty(was) && auditEmpty(now):
 			// Both not set (null beside ""): no change to show.
+		case auditSameIDs(was, now):
+			// The same ids in another order (older user rows listed the roles
+			// in form order after, sorted before; V-adm-20).
 		case auditRaw(was.value) != auditRaw(now.value):
 			out = append(out, now.label+": "+auditValue(was, names)+" → "+auditValue(now, names))
 		}
