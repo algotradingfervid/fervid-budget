@@ -109,6 +109,35 @@ func (s *Service) NotifyExcept(ctx context.Context, event string, req store.Requ
 	return err
 }
 
+// NotifyAction sends the notices of one action on req: events in order, the
+// most specific first. A person told by an earlier event is not told by a
+// later one, in the app or by email, so one action reaches each person at most
+// once (fix round 2): the accountant holding a request on hold hears its
+// requester's answer as "hold answered", not as a comment as well. except is
+// left out of every event, as in NotifyExcept. A failed event does not stop
+// the later ones; the errors are returned together.
+func (s *Service) NotifyAction(ctx context.Context, req store.Request, except int64, events ...string) error {
+	once := &toldOnce{users: map[int64]bool{}, addrs: map[string]bool{}}
+	var errs []error
+	for _, event := range events {
+		_, msg, err := s.deliverOnce(ctx, event, req, except, once)
+		if err == nil && msg != nil {
+			err = s.enqueue(ctx, event, req, msg.Message)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", event, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// toldOnce is who one action has told so far (NotifyAction): user ids for
+// the in-app notices and lower-cased addresses for the emails.
+type toldOnce struct {
+	users map[int64]bool
+	addrs map[string]bool
+}
+
 // notify is Notify that also returns the names of the people who got an
 // in-app notification, and whether an email was queued. The reminder job
 // records both on the request's history; taking them from the delivery
@@ -147,6 +176,12 @@ type preparedMail struct {
 // and the email to queue (nil when there is none). notifyExcept queues it at
 // once; the reminder job gathers a pass's emails into digests first.
 func (s *Service) deliver(ctx context.Context, event string, req store.Request, except int64) (told []string, msg *preparedMail, err error) {
+	return s.deliverOnce(ctx, event, req, except, nil)
+}
+
+// deliverOnce is deliver leaving out everyone once has already told, and
+// adding those it tells; a nil once leaves out nobody.
+func (s *Service) deliverOnce(ctx context.Context, event string, req store.Request, except int64, once *toldOnce) (told []string, msg *preparedMail, err error) {
 	cfg, err := s.st.NotificationSetting(ctx, event)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil, nil // unknown event: nothing configured, nothing to deliver
@@ -192,7 +227,7 @@ func (s *Service) deliver(ctx context.Context, event string, req store.Request, 
 		view.HolderEmail = ""
 	}
 	// 1. In-app, always.
-	told, err = s.writeInApp(ctx, event, cfg, req, view, accountUsers, copies, except)
+	told, err = s.writeInApp(ctx, event, cfg, req, view, accountUsers, copies, except, once)
 	if err != nil {
 		return told, nil, err
 	}
@@ -204,6 +239,13 @@ func (s *Service) deliver(ctx context.Context, event string, req store.Request, 
 	to, cc := resolveRecipients(event, cfg, app, view, emails(accountUsers))
 	if len(copies) > 0 {
 		to = append(to, dedupe(slices.Concat(to, cc), emails(copies))...)
+	}
+	if once != nil {
+		told := func(e string) bool { return once.addrs[e] }
+		to, cc = slices.DeleteFunc(to, told), slices.DeleteFunc(cc, told)
+		for _, e := range slices.Concat(to, cc) {
+			once.addrs[e] = true
+		}
 	}
 	if len(to) == 0 && len(cc) == 0 {
 		return told, nil, nil
@@ -342,7 +384,7 @@ func (s *Service) visibleTo(ctx context.Context, users []store.User, req store.R
 //
 // Kind is left empty: store.AddNotification derives it from the event, which is
 // the one definition the notification centre's filter queries.
-func (s *Service) writeInApp(ctx context.Context, event string, cfg store.NotificationSetting, req store.Request, v RequestView, accountUsers, copies []store.User, except int64) ([]string, error) {
+func (s *Service) writeInApp(ctx context.Context, event string, cfg store.NotificationSetting, req store.Request, v RequestView, accountUsers, copies []store.User, except int64, once *toldOnce) ([]string, error) {
 	var accountIDs []int64
 	names := map[int64]string{}
 	for _, u := range accountUsers {
@@ -381,7 +423,7 @@ func (s *Service) writeInApp(ctx context.Context, event string, cfg store.Notifi
 	}
 	var told []string
 	for _, uid := range recipients {
-		if uid == except || !s.st.UserCanViewRequest(ctx, uid, req) {
+		if uid == except || (once != nil && once.users[uid]) || !s.st.UserCanViewRequest(ctx, uid, req) {
 			continue
 		}
 		t := title
@@ -393,6 +435,9 @@ func (s *Service) writeInApp(ctx context.Context, event string, cfg store.Notifi
 			Title: t, Body: body, Href: requestHref(req),
 		}); err != nil {
 			return told, err
+		}
+		if once != nil {
+			once.users[uid] = true
 		}
 		name, ok := names[uid]
 		if !ok {

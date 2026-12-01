@@ -1200,7 +1200,8 @@ test.describe('the cancellation flow', () => {
     const req = await approvedRequest();
     const empty = await askCancel(requester, req.id, '');
     expect(empty.status, 'the approver reads this reason, so it cannot be blank').toBe(400);
-    expect(empty.body).toContain('say why it should be cancelled');
+    // Refusals are sentences (CLAUDE.md), so the text is matched without case.
+    expect(empty.body.toLowerCase()).toContain('say why it should be cancelled');
     const blank = await askCancel(requester, req.id, '    ');
     expect(blank.status, 'spaces are not a reason').toBe(400);
     expect(await statusPill(mgrA, req.id), 'and nothing froze').toBe('Approved — awaiting payment');
@@ -1650,17 +1651,33 @@ test.describe('legal transitions', () => {
    * here only as the way to reach a state whose *legality* is this file's
    * question.
    */
-  test('TC-C-119A — every action in the grid is refused against a processing request', async () => {
+  test('TC-C-119A — every action in the grid but the cancellation ask is refused against a processing request', async () => {
     const req = await approvedRequest();
+    const number = await requestNumber(requester, req.id);
     // One POST reserves it: requestRecordPayment → ReserveRequest → 'processing'.
     succeeded(await probePost(accounts.page, `/requests/${req.id}/record-payment`, {}), 'reserving the fixture');
     // toContain: the pill names the holder — "With Accounts — taken by …".
     expect(await statusPill(mgrA, req.id), 'a reserved request is with Accounts').toContain('With Accounts');
 
-    for (const action of transitionActions) {
+    // Decision 12: the requester may ask to stop a payment Accounts has
+    // started, so cancel-request is legal here; it is fired last, below,
+    // because it moves the request on.
+    for (const action of transitionActions.filter(a => a.key !== 'cancel-request')) {
       refused(await action.run(req.id, req.title), `${action.key} against a processing request`);
     }
     expect(await statusPill(mgrA, req.id), 'and it is still with Accounts').toContain('With Accounts');
+
+    const notices = async () => {
+      await accounts.page.goto('/notifications?scope=all');
+      return accounts.page.locator('.notif-list .notif', { hasText: number }).count();
+    };
+    const before = await notices();
+    const ask = transitionActions.find(a => a.key === 'cancel-request')!;
+    succeeded(await ask.run(req.id, req.title), 'asking to stop a payment Accounts started (decision 12)');
+    expect(await statusPill(mgrA, req.id), 'the ask freezes the payment').toBe('Cancellation requested');
+    await requester.page.goto(`/requests/${req.id}`);
+    await expect(requester.page.locator('main.page'), 'the request shows the ask').toContainText('Please stop it.');
+    expect(await notices(), 'the accountant holding it is told at once').toBeGreaterThan(before);
   });
 
   test('TC-C-119B — every action in the grid is refused against a partial_review request', async () => {

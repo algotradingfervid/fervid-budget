@@ -32,6 +32,24 @@ func (a *App) requireAnyOf(resource string, actions []string, next http.Handler)
 	}))
 }
 
+// requireRaise is RequirePermission("request", "create") for the New request
+// screens and their save. The refusal says who may raise requests, since
+// someone reaching them from a bookmark or a shared link sees no New request
+// button and would not otherwise know why (reqj-F29).
+func (a *App) requireRaise(next http.Handler) http.Handler {
+	return a.auth.RequireLogin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !a.auth.Can(auth.CurrentUser(r), "request", "create") {
+			a.respondError(w, r, http.StatusForbidden, msgRaiseNeedsRequester, nil)
+			return
+		}
+		next.ServeHTTP(w, r)
+	}))
+}
+
+// msgRaiseNeedsRequester is requireRaise's refusal: the permission gate's
+// own sentence, which the access audit matches, then who may raise requests.
+const msgRaiseNeedsRequester = "You do not have permission to perform this action. Raising requests needs the Requester role. Ask an administrator to add it to your account."
+
 // withBodyCap caps the request body at requestBodyLimit, like withCSRF, but
 // checks no token. It is for POST /login, which has no session and so no
 // token, but must not read an unlimited body.

@@ -405,7 +405,10 @@
              switch is ticked and cannot be changed, and the store keeps it on
              whatever is posted (store.RequiredAudience). */}}
         {{$must := requiredAudience .Event}}
-        <label class="checkline"><input type="checkbox" name="include_requester" {{if eq $must "requester"}}checked disabled{{else}}{{check $d.IncludeRequester}}{{end}}> The requester{{if eq $must "requester"}} <span class="muted small">(always: they must act on it)</span>{{end}}</label>
+        {{/* A rule worded for one person only is never sent to someone else
+             (store.ExcludedAudience): that switch is off and cannot be changed. */}}
+        {{$never := excludedAudience .Event}}
+        <label class="checkline"><input type="checkbox" name="include_requester" {{if eq $must "requester"}}checked disabled{{else if eq $never "requester"}}disabled{{else}}{{check $d.IncludeRequester}}{{end}}> The requester{{if eq $must "requester"}} <span class="muted small">(always: they must act on it)</span>{{else if eq $never "requester"}} <span class="muted small">(never: this notice asks the approver to act)</span>{{end}}</label>
         <label class="checkline"><input type="checkbox" name="include_manager" {{if eq $must "manager"}}checked disabled{{else}}{{check $d.IncludeManager}}{{end}}> The approver{{if eq $must "manager"}} <span class="muted small">(always: they must act on it)</span>{{end}}</label>
         <label class="checkline"><input type="checkbox" name="include_accounts" {{if eq $must "accounts"}}checked disabled{{else}}{{check $d.IncludeAccounts}}{{end}}> The Accounts group{{if eq $must "accounts"}} <span class="muted small">(always: they must act on it)</span>{{end}}</label>
         {{if $must}}<span class="hint">The person who must act next is always told in the app. You can add other recipients.</span>{{end}}

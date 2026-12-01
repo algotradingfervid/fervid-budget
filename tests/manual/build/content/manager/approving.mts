@@ -44,7 +44,7 @@ export default page({
 
     warning(`You cannot approve more than was requested. The refusal appears in the panel and names the
        figure you may approve up to — *you cannot approve more than the ₹80,700.00 that was requested
-       — approve up to that amount, or cancel this request and ask for a new one*. If more money is
+       — approve up to that amount, or return or reject it so a new request is raised for more*. If more money is
        genuinely needed, return or reject this request and have a new one raised for the right
        amount.`, `The amount is a ceiling`),
 

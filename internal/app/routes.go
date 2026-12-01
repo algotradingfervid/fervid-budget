@@ -164,12 +164,14 @@ func (a *App) routes(mux *http.ServeMux) {
 	// drafts.
 	read("GET /requests", "request", "view", a.requests)
 	read("GET /requests/export.csv", "request", "view", a.requestsExport)
-	read("GET /requests/new", "request", "create", a.requestNew)
+	// The New request screens and their save say who may raise requests
+	// when refused (requireRaise).
+	mux.Handle("GET /requests/new", a.requireRaise(http.HandlerFunc(a.requestNew)))
 	read("GET /requests/new/fields", "request", "create", a.requestFormFields)
 	// CR-03/05 W1-C1: the statutory form's category-dependent middle.
 	read("GET /requests/new/statutory-fields", "request", "create_statutory", a.statutoryFields)
 	write("POST /requests/duplicate-check", "request", "create", a.requestDuplicateCheck)
-	write("POST /requests", "request", "create", a.requestCreate)
+	mux.Handle("POST /requests", a.requireRaise(http.HandlerFunc(a.withCSRF(a.requestCreate))))
 	read("GET /requests/{id}/submitted", "request", "view", a.requestSubmitted)
 
 	// Paying a request: reserving it, the settlement preview (a POST only

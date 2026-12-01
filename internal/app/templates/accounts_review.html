@@ -50,6 +50,7 @@
     {{if $r.PaidAmount}}<span class="rc-meta">unpaid of {{money (approvedOf $r)}} approved</span>{{end}}
     <span class="rc-meta">{{template "requester_who" (dict "Req" $r "ViewerID" $.User.ID)}}{{if $r.Urgent}}<span class="pill urgent">Urgent</span> {{end}}{{with .Statutory}}<span class="pill statutory no-dot">{{.}}</span> {{end}}{{$r.Vendor}} · {{if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else if eq $r.Type "statutory"}}Outside the budget{{else}}—{{end}}</span>
     {{with .OtherReviewers}}<span class="rc-meta">You raised it · {{.}} reviews it</span>{{end}}
+    {{if .OwnReview}}<span class="rc-meta">You raised or approved it · another Accounts Manager or an admin reviews it</span>{{end}}
     <span class="rc-foot">{{if .Verbal}}<span class="pill verbal no-dot">Verbal approval · {{$r.ManagerName}} {{verbalHow $r.VerbalHow}}</span><span class="waiting you">You · {{.Waited}}</span>{{else}}<span class="pill review no-dot">Accounts review</span><span class="waiting you">Approved by {{$r.ApprovedByName}} · {{if .LongWait}}<b class="wait-long">{{.Waited}}</b>{{else}}{{.Waited}}{{end}}</span>{{end}}</span>
   </a>
   {{else}}
@@ -67,7 +68,7 @@
         <td data-label="Payee">{{$r.Vendor}}<span class="t-sub">{{if $r.Project}}{{$r.Project}}{{if $r.Head}} / {{$r.Head}}{{end}}{{else if eq $r.Type "statutory"}}Outside the budget{{else}}—{{end}}</span></td>
         <td class="num" data-label="Amount">{{money .Unpaid}}{{if $r.PaidAmount}}<span class="t-sub">unpaid of {{money (approvedOf $r)}} approved</span>{{end}}</td>
         <td data-label="Approver">{{$r.ManagerName}}<span class="t-sub">{{if .Verbal}}{{verbalHow $r.VerbalHow}}, {{dateLong $r.VerbalOn}}{{else if $r.ApprovedAt}}{{dayLong $r.ApprovedAt}}{{end}} · waited {{if .LongWait}}<b class="wait-long">{{.Waited}}</b>{{else}}{{.Waited}}{{end}}</span></td>
-        <td class="c" data-label="">{{if .OtherReviewers}}<a class="btn small outline" href="/requests/{{$r.ID}}">View</a><span class="t-sub">You raised it · {{.OtherReviewers}} reviews it</span>{{else}}<a class="btn small{{if .Verbal}} primary{{end}}" href="/requests/{{$r.ID}}/accounts-review">Review</a>{{end}}</td>
+        <td class="c" data-label="">{{if .OtherReviewers}}<a class="btn small outline" href="/requests/{{$r.ID}}">View</a><span class="t-sub">You raised it · {{.OtherReviewers}} reviews it</span>{{else if .OwnReview}}<a class="btn small outline" href="/requests/{{$r.ID}}">View</a><span class="t-sub">You raised or approved it · another Accounts Manager or an admin reviews it</span>{{else}}<a class="btn small{{if .Verbal}} primary{{end}}" href="/requests/{{$r.ID}}/accounts-review">Review</a>{{end}}</td>
       </tr>
       {{else}}
       <tr><td colspan="5" class="empty">Nothing is waiting for Accounts review.</td></tr>
@@ -101,7 +102,7 @@
   <div class="rh-status">
     {{if $r.Urgent}}<span class="pill urgent">Urgent</span>{{end}}
     {{if $v.Verbal}}<span class="pill verbal no-dot">Verbal approval</span>{{else}}<span class="pill review no-dot">Accounts review</span>{{end}}
-    <span class="waiting you">Waiting on you · {{if $v.Verbal}}approved by {{$r.ManagerName}} {{verbalHow $r.VerbalHow}}{{else}}approved by {{$r.ApprovedByName}} {{$v.Waited}} ago{{end}}</span>
+    {{if $v.OwnReview}}<span class="waiting">Waiting on another Accounts Manager or an admin · {{else if $v.OtherReviewers}}<span class="waiting">Waiting on {{$v.OtherReviewers}} · {{else}}<span class="waiting you">Waiting on you · {{end}}{{if $v.Verbal}}approved by {{$r.ManagerName}} {{verbalHow $r.VerbalHow}}{{else}}approved by {{$r.ApprovedByName}} {{$v.Waited}} ago{{end}}</span>
   </div>
 </div>
 
@@ -188,7 +189,7 @@
       </div>
       <div class="field"><label for="assign-note"><span data-note-label>Note to {{if $v.FirstName}}{{$v.FirstName}}{{else}}the assignee{{end}}</span> <span class="opt">optional</span></label><textarea id="assign-note" name="note" maxlength="2000" style="min-height:58px">{{$v.Note}}</textarea></div>
       {{if $v.Verbal}}<label class="checkline" style="padding:10px 11px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-sm)"><input type="checkbox" name="checked" required {{if $v.Checked}}checked{{end}}><span><b>I've checked this verbal approval</b> <span class="req" aria-hidden="true">*</span><br><small class="muted">{{$r.ManagerName}} will be asked to record the approval from their own login.</small></span></label>{{end}}
-      {{if $v.OtherReviewers}}<div class="banner info" role="status"><span class="b-ico" aria-hidden="true">i</span><div><b>You raised this statutory request, so {{$v.OtherReviewers}} reviews it.</b><p>Separation of duties: whoever raises a tax payment does not also check it while another Accounts Manager can.</p></div></div>{{else}}
+      {{if $v.OwnReview}}<div class="banner info" role="status"><span class="b-ico" aria-hidden="true">i</span><div><b>You raised or approved this request, so another Accounts Manager or an admin must review it.</b><p>Separation of duties: whoever raises or approves a payment does not also check it.</p></div></div>{{else if $v.OtherReviewers}}<div class="banner info" role="status"><span class="b-ico" aria-hidden="true">i</span><div><b>You raised this statutory request, so {{$v.OtherReviewers}} reviews it.</b><p>Separation of duties: whoever raises a tax payment does not also check it while another Accounts Manager can.</p></div></div>{{else}}
       {{if $v.SelfReview}}<p class="hint">You raised this statutory request. No other Accounts Manager can review it, so you may; its history will say it was raised and reviewed by the same person.</p>{{end}}
       <div class="action-bar review-actions">
         <button class="btn approve" type="submit" data-approve-btn>Approve &amp; assign{{if $v.FirstName}} to {{$v.FirstName}}{{end}}</button>

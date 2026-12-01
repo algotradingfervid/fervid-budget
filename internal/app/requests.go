@@ -1102,12 +1102,13 @@ func (a *App) requestEdit(w http.ResponseWriter, r *http.Request) {
 	// The approver is told the request "was edited and re-sent for approval".
 	// That is true for a resubmit and for an edit of a pending request, but not
 	// for "Save corrections" on a returned request, which stays returned.
-	// When the edit sent it to a different approver, that approver was never
-	// asked before: they are told it was sent to them, and the approver it
-	// left that it needs nothing more from them (V-req-17).
+	// When the edit sent it to a different approver, that approver hears the
+	// same "edited and re-sent" (the more specific news, so not "reassigned
+	// to you" as well), and the approver it left that it needs nothing more
+	// from them (V-req-17).
 	if resubmitting || req.Status == "pending" {
 		if after, aerr := a.st.Request(r.Context(), req.ID); aerr == nil && after.ManagerID != req.ManagerID {
-			a.fireApproverChanged(r, req.ID, req.ManagerID, u.ID)
+			a.fireApproverChanged(r, req.ID, req.ManagerID, u.ID, notify.EventRequestEdited)
 		} else {
 			a.fire(r, notify.EventRequestEdited, req.ID)
 		}
@@ -1783,12 +1784,15 @@ func (a *App) requestComment(w http.ResponseWriter, r *http.Request) {
 		// The people on the request hear of it in-app: the requester, the
 		// approver and the accountant holding it, never the author
 		// (decision 13).
-		a.fireExcept(r, notify.EventRequestComment, req.ID, u.ID)
 		// The requester's first comment on a request on hold is their answer
-		// to Accounts, who are waiting for it; later ones are not news.
+		// to Accounts, who are waiting for it; later ones are not news. It is
+		// the more specific notice, so whoever it reaches is not also told
+		// of the comment (one action, one notice per person).
+		events := []string{notify.EventRequestComment}
 		if activeHold(req) && req.RequesterID == u.ID && !req.HoldAnswered {
-			a.fire(r, notify.EventHoldAnswered, req.ID)
+			events = []string{notify.EventHoldAnswered, notify.EventRequestComment}
 		}
+		a.fireAction(r, req.ID, u.ID, events...)
 	}
 	dest := fmt.Sprintf("/requests/%d", req.ID)
 	// A comment made from the partial-review screen returns there. return_to

@@ -26,8 +26,8 @@ func (a *App) payVerbalForm(w http.ResponseWriter, r *http.Request) {
 
 // payVerbal takes the request to pay on the verbal approval (POST
 // /requests/{id}/pay-verbal) and opens the payment entry for it, as taking an
-// approved request from the queue does. The approver and the requester are
-// told the approval still has to be recorded in the app.
+// approved request from the queue does. The approver is told the approval
+// still has to be recorded in the app.
 func (a *App) payVerbal(w http.ResponseWriter, r *http.Request) {
 	req, ok := a.loadViewableRequest(w, r)
 	if !ok || a.verbalIsReviewed(w, r, req) {

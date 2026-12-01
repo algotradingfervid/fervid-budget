@@ -149,10 +149,7 @@ func requireReviewerTx(ctx context.Context, tx *sql.Tx, actor User, id int64, ac
 	if req.Status != "accounts_review" {
 		return req, nil, alreadyDecided(req)
 	}
-	// Whoever approved it at any point, an approval moved on since included
-	// (PastApprovers, ruling R5-1).
-	approver := req.ManagerID == actor.ID || (req.ApprovedBy != nil && *req.ApprovedBy == actor.ID) || slices.Contains(req.PastApprovers, actor.ID)
-	if approver || (req.RequesterID == actor.ID && req.Type != "statutory") {
+	if OwnReview(actor.ID, req) {
 		return req, nil, ErrOwnReview
 	}
 	others, err := otherStatutoryReviewersQ(ctx, tx, actor.ID, req)
@@ -163,6 +160,17 @@ func requireReviewerTx(ctx context.Context, tx *sql.Tx, actor User, id int64, ac
 		return req, nil, OwnStatutoryReviewError{Others: others}
 	}
 	return req, ps, nil
+}
+
+// OwnReview reports whether uid may never review req because they approved
+// it at any point, an approval moved on since included (PastApprovers, ruling
+// R5-1), or raised it; a statutory request they raised is decided by
+// OtherStatutoryReviewers instead (decision 14). ErrOwnReview is its refusal.
+// PastApprovers is only known on a single-request read; on a list row the
+// columns alone are asked.
+func OwnReview(uid int64, req Request) bool {
+	approver := req.ManagerID == uid || (req.ApprovedBy != nil && *req.ApprovedBy == uid) || slices.Contains(req.PastApprovers, uid)
+	return approver || (req.RequesterID == uid && req.Type != "statutory")
 }
 
 // OwnStatutoryReviewError refuses an Accounts Manager's review of a statutory

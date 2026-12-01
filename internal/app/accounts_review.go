@@ -89,6 +89,10 @@ type AccountsReviewView struct {
 	// request because nobody else can.
 	OtherReviewers string
 	SelfReview     bool
+	// OwnReview: the reader raised or approved the request, so another
+	// Accounts Manager or an admin reviews it (store.OwnReview, reqj-F10).
+	// The page offers no decision.
+	OwnReview bool
 
 	// The "Assigned to me" queue tab (screen C).
 	Assigned      []AssignedRow
@@ -108,6 +112,9 @@ type AccountsReviewRow struct {
 	// OtherReviewers names who reviews a statutory request the reader raised
 	// (decision 14); "" when the reader may review it.
 	OtherReviewers string
+	// OwnReview: the reader raised or approved it (store.OwnReview), so
+	// someone else reviews it.
+	OwnReview bool
 }
 
 // ReviewDeductionLine is one deduction row of the review form, as typed.
@@ -224,6 +231,7 @@ func (a *App) accountsReviewList(w http.ResponseWriter, r *http.Request) {
 			row.Statutory = strings.TrimSuffix("Statutory · "+strings.ToUpper(req.StatutoryCategory), " · ")
 		}
 		row.Waited, row.LongWait = waitedText(waitedSince(req))
+		row.OwnReview = store.OwnReview(u.ID, req)
 		if req.Type == "statutory" && req.RequesterID == u.ID {
 			// Only the reader's own statutory rows, a few, are read again
 			// with who approved them (PastApprovers).
@@ -321,6 +329,7 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 		return
 	}
 	view.Candidates = a.assigneeOptions(r, u, req, cands, thresholds)
+	view.OwnReview = store.OwnReview(u.ID, req)
 	if req.Type == "statutory" && req.RequesterID == u.ID {
 		if view.OtherReviewers, err = a.otherReviewers(r, u, req.ID); err != nil {
 			a.respondStoreError(w, r, err)

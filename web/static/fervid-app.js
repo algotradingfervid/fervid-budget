@@ -1134,6 +1134,29 @@ function moneyValue(value) {
   });
 
   /* ---------------------------------------------------------------- */
+  /* Tab strips — the open tab in view                                 */
+  /* ---------------------------------------------------------------- */
+
+  /* A tab strip wider than the screen scrolls inside its own box
+     (.segmented), so on a phone the open tab can start off screen, and
+     nothing says which list is shown (reqj-F37). Scroll the strip, never the
+     page, until the open tab is in view. */
+  function revealActiveTabs(root) {
+    for (const strip of root.querySelectorAll(".segmented, .tabs")) {
+      if (strip.scrollWidth <= strip.clientWidth) continue;
+      const active = strip.querySelector(".is-active, [aria-current='page'], [aria-selected='true']");
+      if (!(active instanceof HTMLElement)) continue;
+      const box = strip.getBoundingClientRect();
+      const tab = active.getBoundingClientRect();
+      const left = tab.left - box.left + strip.scrollLeft;
+      const right = left + tab.width;
+      if (left < strip.scrollLeft || right > strip.scrollLeft + strip.clientWidth) {
+        strip.scrollLeft = Math.max(0, right - strip.clientWidth + 8);
+      }
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
   /* Start-up, and again after every htmx swap                         */
   /* ---------------------------------------------------------------- */
 
@@ -1195,6 +1218,7 @@ function moneyValue(value) {
     initFollowSelects(document);
     initNoDocumentReasons(document);
     initPrintButtons(document);
+    revealActiveTabs(document);
     adoptPopoverSheets(document);
     openServedDialogs(document);
     focusErrorSummary(document);

@@ -303,13 +303,16 @@ func (s *Store) ApproveRequest(ctx context.Context, actor User, id, approvedAmou
 	if before.Status != "pending" {
 		return fmt.Errorf("%w: %s cannot be approved", ErrValidation, statusPhrase(before.Status))
 	}
+	// A screen older than the request is refused first: an amount the
+	// requester lowered since would otherwise read as the approver asking
+	// too much, not as the request having changed (reqj-F20).
+	if err := checkDecisionRevision(ctx, tx, before, revisions); err != nil {
+		return err
+	}
 	// The approved amount can be lowered but never raised: approving more than
 	// was asked for would need a new request.
 	if approvedAmount > before.Amount {
-		return fmt.Errorf("%w: you cannot approve more than the %s that was requested — approve up to that amount, or cancel this request and ask for a new one", ErrValidation, money.FormatPaise(before.Amount))
-	}
-	if err := checkDecisionRevision(ctx, tx, before, revisions); err != nil {
-		return err
+		return fmt.Errorf("%w: you cannot approve more than the %s that was requested — approve up to that amount, or return or reject it so a new request is raised for more", ErrValidation, money.FormatPaise(before.Amount))
 	}
 	// While Accounts review is switched on (CR-03/05), every approval goes to
 	// the Accounts Manager first instead of straight to Accounts.

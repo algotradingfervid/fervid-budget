@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/notify"
@@ -26,7 +27,14 @@ func (a *App) fire(r *http.Request, event string, reqID int64) {
 // fireExcept is fire that does not tell the user except, whose own action
 // the event reports (0 leaves out nobody).
 func (a *App) fireExcept(r *http.Request, event string, reqID, except int64) {
-	if a.notify == nil || reqID == 0 {
+	a.fireAction(r, reqID, except, event)
+}
+
+// fireAction sends the notices of one action on the request reqID: events in
+// order, the most specific first, each person told at most once
+// (notify.NotifyAction). except, whose own action it is, is told nothing.
+func (a *App) fireAction(r *http.Request, reqID, except int64, events ...string) {
+	if a.notify == nil || reqID == 0 || len(events) == 0 {
 		return
 	}
 	// The workflow transaction has already committed; the email is queued in
@@ -37,28 +45,30 @@ func (a *App) fireExcept(r *http.Request, event string, reqID, except int64) {
 	req, err := a.st.Request(ctx, reqID)
 	if err != nil {
 		a.log.WarnContext(ctx, "notification skipped: request unreadable",
-			"request_id", requestID(r), "event", event, "payment_request_id", reqID, "error", err)
+			"request_id", requestID(r), "event", events[0], "payment_request_id", reqID, "error", err)
 		return
 	}
-	if err := a.notify.NotifyExcept(ctx, event, req, except); err != nil {
+	// A withdrawn request that had a verbal approval was in the pay-on-verbal
+	// tab, so those who may pay on it are told not to (V-req-09). That notice
+	// is the more specific one: whoever it reaches is not also told of the
+	// plain withdrawal.
+	if slices.Contains(events, notify.EventRequestWithdrawn) && req.VerbalOn != "" {
+		events = append([]string{notify.EventVerbalWithdrawn}, events...)
+	}
+	if err := a.notify.NotifyAction(ctx, req, except, events...); err != nil {
 		a.log.WarnContext(ctx, "notification not delivered",
-			"request_id", requestID(r), "event", event, "payment_request", req.Number, "error", err)
+			"request_id", requestID(r), "events", events, "payment_request", req.Number, "error", err)
 	}
 	// An urgent request raises its own event on top of the ordinary one, at
 	// each send point (a re-raise is a new submission); notify resolves the
 	// recipients from the request's status. With Accounts review on, the
 	// approval tells the Accounts Managers; the assignee's own assignment
-	// notice says it is urgent (ruling R3-16).
-	// A withdrawn request that had a verbal approval was in the pay-on-verbal
-	// tab, so those who may pay on it are told not to (V-req-09).
-	if event == notify.EventRequestWithdrawn && req.VerbalOn != "" {
-		if err := a.notify.NotifyExcept(ctx, notify.EventVerbalWithdrawn, req, except); err != nil {
-			a.log.WarnContext(ctx, "withdrawn-verbal notification not delivered",
-				"request_id", requestID(r), "payment_request", req.Number, "error", err)
-		}
+	// notice says it is urgent (ruling R3-16). It is a flag on the request,
+	// not another wording of the same news, so it is sent on its own.
+	urgentSendPoint := func(e string) bool {
+		return e == notify.EventRequestSubmitted || e == notify.EventRequestReraised || e == notify.EventRequestApproved
 	}
-	if req.Urgent && (event == notify.EventRequestSubmitted || event == notify.EventRequestReraised ||
-		event == notify.EventRequestApproved) {
+	if req.Urgent && slices.ContainsFunc(events, urgentSendPoint) {
 		if err := a.notify.Notify(ctx, notify.EventRequestUrgent, req); err != nil {
 			a.log.WarnContext(ctx, "urgent notification not delivered",
 				"request_id", requestID(r), "payment_request", req.Number, "error", err)
@@ -91,12 +101,15 @@ func (a *App) fireVendorBankChanged(r *http.Request, id int64) {
 // approval_moved_away (V-req-17), addressed by handing notify the request with
 // them as its approver; the requester gets their own wording of the change
 // (V-adm-21). except, the person who made the change, is told nothing.
-func (a *App) fireApproverChanged(r *http.Request, reqID, previousID, except int64) {
+// first are the action's more specific notices, sent ahead of those: an edit
+// that moved the approver passes request_edited, so the new approver hears
+// "edited and re-sent", and only that (one action, one notice per person).
+func (a *App) fireApproverChanged(r *http.Request, reqID, previousID, except int64, first ...string) {
 	if a.notify == nil || reqID == 0 {
 		return
 	}
-	a.fireExcept(r, notify.EventApproverReassigned, reqID, except)
-	a.fireExcept(r, notify.EventApprovalReassignedRequester, reqID, except)
+	a.fireAction(r, reqID, except, slices.Concat(first,
+		[]string{notify.EventApproverReassigned, notify.EventApprovalReassignedRequester})...)
 	if previousID == 0 || previousID == except {
 		return
 	}

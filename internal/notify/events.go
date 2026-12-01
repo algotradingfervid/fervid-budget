@@ -62,8 +62,8 @@ const (
 	// is told while the request is still pending.
 	EventRequestVerbalApproval = "request_verbal_approval"
 	// EventApprovalToRecord: Accounts is paying a request on a verbal approval.
-	// Told to the approver, who must record the approval in the app, and the
-	// requester.
+	// Told to the approver, who must record the approval in the app, and
+	// never the requester (V-req-27, store.ExcludedAudience).
 	EventApprovalToRecord = "approval_to_record"
 	// EventVerbalDisputed: the person a verbal pay-out names as its giver
 	// says they did not give it (store.DisputeVerbalApproval, decision 9).

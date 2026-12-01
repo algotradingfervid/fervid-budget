@@ -191,11 +191,13 @@ func TestReqflowEditToAnotherApproverTellsBoth(t *testing.T) {
 		"manager_id": {strconvFormat(p.rakesh)}, "revision": {decidedRevision(t, p.s, id)},
 	})
 	requireStatus(t, resp, http.StatusSeeOther)
-	if n := reqflowNotices(t, p.s, p.rakesh, notify.EventApproverReassigned, id); n != 1 {
-		t.Fatalf("the new approver got %d sent-to-you notices, want 1", n)
+	// One action, one notice per person (fix round 2, TC-B-069): the new
+	// approver hears "edited and re-sent", not "reassigned to you" as well.
+	if n := reqflowNotices(t, p.s, p.rakesh, notify.EventRequestEdited, id); n != 1 {
+		t.Fatalf("the new approver got %d edited-and-re-sent notices, want 1", n)
 	}
-	if n := reqflowNotices(t, p.s, p.rakesh, notify.EventRequestEdited, id); n != 0 {
-		t.Fatalf("the new approver was told it was re-sent (%d)", n)
+	if n := reqflowNotices(t, p.s, p.rakesh, notify.EventApproverReassigned, id); n != 0 {
+		t.Fatalf("the new approver was also told it was reassigned (%d)", n)
 	}
 	if n := reqflowNotices(t, p.s, p.kavita, notify.EventApprovalMovedAway, id); n != 1 {
 		t.Fatalf("the old approver got %d moved-away notices, want 1", n)

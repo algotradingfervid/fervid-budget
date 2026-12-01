@@ -671,7 +671,10 @@
   <input type="hidden" name="recoverable_category" value="{{.Request2.RecoverableCategory}}">
   <input type="hidden" name="expected_return_date" value="{{.Request2.ExpectedReturnDate}}">
   <input type="hidden" name="repayment_notes" value="{{.Request2.RepaymentNotes}}">
-  <input type="hidden" name="counterparty" value="{{.Request2.Counterparty}}">
+  {{/* A legacy advance under a deposit category is refiled as an Employee
+       advance, which pays the requester: its deposit counterparty is not
+       carried over, as the full edit form drops it too (reqj-F36). */}}
+  {{if not .LegacyCategory}}<input type="hidden" name="counterparty" value="{{.Request2.Counterparty}}">{{end}}
   {{end}}
   {{if or (eq .FormType "vendor_invoice") (eq .FormType "vendor_advance")}}
   <input type="hidden" name="vendor_id" value="{{deref .Request2.VendorID}}">

@@ -36,9 +36,10 @@ func TestVerbalApprovalOnAPendingRequestReachesTheApproverAndAccounts(t *testing
 	}
 }
 
-// approval_to_record tells the approver and the requester once Accounts has
-// acted on the verbal approval (the request is then processing).
-func TestApprovalToRecordReachesTheApproverAndRequester(t *testing.T) {
+// approval_to_record tells the approver, never the requester (V-req-27),
+// once Accounts has acted on the verbal approval (the request is then
+// processing).
+func TestApprovalToRecordReachesTheApproverOnly(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 	cfg, err := st.NotificationSetting(ctx, EventApprovalToRecord)
@@ -46,8 +47,8 @@ func TestApprovalToRecordReachesTheApproverAndRequester(t *testing.T) {
 		t.Fatalf("seeded %s rule: %v", EventApprovalToRecord, err)
 	}
 	req := store.Request{RequesterID: 1, ManagerID: 2, Status: "processing"}
-	if got, want := resolveInAppUsers(EventApprovalToRecord, cfg, req, []int64{5, 6}), []int64{1, 2}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("in-app recipients = %v, want requester and approver %v", got, want)
+	if got, want := resolveInAppUsers(EventApprovalToRecord, cfg, req, []int64{5, 6}), []int64{2}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("in-app recipients = %v, want the approver alone %v", got, want)
 	}
 }
 

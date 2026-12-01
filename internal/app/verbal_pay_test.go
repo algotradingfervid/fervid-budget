@@ -109,10 +109,12 @@ func TestAccountsPaysOnVerbalApproval(t *testing.T) {
 	if got := requestStatusApp(t, s, f.id); got != "processing" {
 		t.Fatalf("status = %q, want processing", got)
 	}
-	for _, uid := range []int64{f.approverID, f.requester.ID} {
-		if !hasEvent(notificationTitles(t, s, uid), notify.EventApprovalToRecord) {
-			t.Errorf("user %d was not told %s", uid, notify.EventApprovalToRecord)
-		}
+	// The approver is asked to record it; the requester never is (V-req-27).
+	if !hasEvent(notificationTitles(t, s, f.approverID), notify.EventApprovalToRecord) {
+		t.Errorf("the approver was not told %s", notify.EventApprovalToRecord)
+	}
+	if hasEvent(notificationTitles(t, s, f.requester.ID), notify.EventApprovalToRecord) {
+		t.Errorf("the requester was told %s", notify.EventApprovalToRecord)
 	}
 
 	entry := s.get(fmt.Sprintf("/payments/new?request=%d", f.id))

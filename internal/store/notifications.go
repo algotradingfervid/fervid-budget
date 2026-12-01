@@ -282,9 +282,23 @@ var requiredAudience = map[string]string{
 // every switch may be.
 func RequiredAudience(event string) string { return requiredAudience[event] }
 
-// WithRequiredAudience is n with its event's required audience switch on.
-// Every rule read from the store and every rule saved goes through it, so the
-// person who must act is told whatever was stored or posted.
+// excludedAudience names, for each event whose wording addresses one person
+// only, the audience switch that must stay off. approval_to_record says "is
+// being paid on your verbal approval — record your approval": it is for the
+// approver who gave it, never the requester (V-req-27), though v21 seeded
+// its requester switch on.
+var excludedAudience = map[string]string{
+	"approval_to_record": AudienceRequester,
+}
+
+// ExcludedAudience is the audience switch that cannot be turned on for
+// event, or "" when every switch may be.
+func ExcludedAudience(event string) string { return excludedAudience[event] }
+
+// WithRequiredAudience is n with its event's required audience switch on,
+// and its excluded one (ExcludedAudience) off. Every rule read from the store
+// and every rule saved goes through it, so the person who must act is told,
+// and nobody a rule's words are not for, whatever was stored or posted.
 func (n NotificationSetting) WithRequiredAudience() NotificationSetting {
 	switch RequiredAudience(n.Event) {
 	case AudienceRequester:
@@ -293,6 +307,14 @@ func (n NotificationSetting) WithRequiredAudience() NotificationSetting {
 		n.IncludeManager = true
 	case AudienceAccounts:
 		n.IncludeAccounts = true
+	}
+	switch ExcludedAudience(n.Event) {
+	case AudienceRequester:
+		n.IncludeRequester = false
+	case AudienceManager:
+		n.IncludeManager = false
+	case AudienceAccounts:
+		n.IncludeAccounts = false
 	}
 	return n
 }

@@ -253,7 +253,7 @@ export default page({
       [`What the product says`, `When`],
       [
         [`"Enter the amount you are approving."`, `The approve sheet was submitted with an unreadable amount.`],
-        [`"you cannot approve more than the …" and the amount requested`, `The approved amount was raised above what was asked for. Approve up to it, or cancel and ask for a new request.`],
+        [`"you cannot approve more than the …" and the amount requested`, `The approved amount was raised above what was asked for. Approve up to it, or return or reject it so a new request is raised for more.`],
         [`"a comment is required to return a request"`, `Returning without a reason.`],
         [`"a reason is required to reject a request"`, `Rejecting without a reason.`],
         [`"a reason is required to cancel a request"`, `Cancelling outright without a reason.`],

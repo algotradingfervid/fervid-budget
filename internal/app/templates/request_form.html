@@ -585,6 +585,12 @@
         <input type="hidden" name="urgent_shown" value="1">
         <label class="checkline"><input type="checkbox" name="urgent" {{check .Request2.Urgent}}> Marked urgent</label>{{template "you_typed" (dict "Page" $ "Field" "urgent")}}
       </div>
+      {{else if .Request2.Urgent}}
+      {{/* No box is drawn, so the save keeps the stored urgency; say so
+           rather than hide it (reqj-F24). */}}
+      <div class="field span-12">
+        <p class="hint" role="note"><b>Marked urgent{{with .Request2.UrgencyReason}}: {{.}}{{end}}</b>. Urgent requests are switched off, so this cannot be changed here; it stays urgent.</p>
+      </div>
       {{end}}
       {{/* The reason is drawn under the "reason" policy, and whenever an urgent
            request keeps one the store would refuse, so it can be seen and
