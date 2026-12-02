@@ -84,15 +84,10 @@ func waitingOnStatus(req store.Request, viewerID int64) Waiting {
 	}
 	switch req.Status {
 	case "pending", "cancellation_requested":
-		if req.ManagerID == viewerID {
+		if req.ManagerID == viewerID && !req.ApproverCannotAct {
 			return you
 		}
-		// A deactivated approver will never act; say so, and who can move it
-		// (V-req-22).
-		if req.ManagerInactive {
-			return Waiting{Text: "Waiting on " + req.ManagerName + " (inactive). Ask an administrator to reassign it"}
-		}
-		return Waiting{Text: "Waiting on " + req.ManagerName}
+		return approverWaiting(req)
 	case "returned":
 		if req.RequesterID == viewerID {
 			return you
@@ -112,7 +107,12 @@ func waitingOnStatus(req store.Request, viewerID int64) Waiting {
 		if req.ProcessingBy != nil && *req.ProcessingBy == viewerID {
 			return you
 		}
-		// Name the accountant who reserved it, when the name was loaded.
+		// Name the accountant who reserved it, when the name was loaded. A
+		// deactivated holder will never pay it; say so, and who can move it
+		// (d-L05).
+		if req.ProcessingByName != "" && req.HolderInactive {
+			return Waiting{Text: "Waiting on " + req.ProcessingByName + " (Accounts, inactive). " + askAdminToReassign}
+		}
 		if req.ProcessingByName != "" {
 			return Waiting{Text: "Waiting on " + req.ProcessingByName + " (Accounts)"}
 		}
@@ -130,15 +130,33 @@ func waitingOnStatus(req store.Request, viewerID int64) Waiting {
 				return Waiting{Text: "Waiting on " + req.ManagerName + " and Accounts"}
 			}
 		}
-		if req.ManagerID == viewerID {
+		if req.ManagerID == viewerID && !req.ApproverCannotAct {
 			return you
 		}
-		return Waiting{Text: "Waiting on " + req.ManagerName}
+		return approverWaiting(req)
 	case "completed", "completed_partial":
 		return Waiting{Text: "Nothing pending", Class: "done"}
 	default:
 		return Waiting{}
 	}
+}
+
+// askAdminToReassign closes a waiting line naming someone who can no longer
+// act on the request.
+const askAdminToReassign = "Ask an administrator to reassign it"
+
+// approverWaiting is the waiting line of a request waiting on its approver,
+// read by someone else. An approver who will never act, deactivated
+// (V-req-22) or no longer allowed to approve (d-L05), is marked so, with who
+// can move it.
+func approverWaiting(req store.Request) Waiting {
+	switch {
+	case req.ManagerInactive:
+		return Waiting{Text: "Waiting on " + req.ManagerName + " (inactive). " + askAdminToReassign}
+	case req.ApproverCannotAct:
+		return Waiting{Text: "Waiting on " + req.ManagerName + " (can't act). " + askAdminToReassign}
+	}
+	return Waiting{Text: "Waiting on " + req.ManagerName}
 }
 
 // sentence shows a message on its own as a sentence: a capital first letter

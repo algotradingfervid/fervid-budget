@@ -80,7 +80,7 @@
       <div class="field">
         <label for="ap-note">Note <span class="opt" aria-hidden="true">optional</span></label><textarea id="ap-note" name="note" placeholder="Recorded in the history and visible to everyone." maxlength="2000">{{.ApprovalNote}}</textarea>
       </div>
-      {{with .Bud.HeadCommitment}}<p class="hint" style="margin:0" data-head-commitment><b>{{$.Request2.Project}} / {{$.Request2.Head}}:</b> {{.}}. For information; it does not stop the approval.</p>{{end}}
+      {{with .Bud.HeadCommitment}}<p class="hint" style="margin:0" data-head-commitment><b>{{$.Request2.Project}} / {{$.Request2.Head}}:</b> {{.}}.{{if $.Bud.HeadFrozen}} <span class="pill cancelreq" data-head-frozen>Cancellation requested</span> on {{money $.Bud.HeadFrozen}} of it.{{end}} For information; it does not stop the approval.</p>{{end}}
       {{with .Bud.RetiredCharges}}<p class="hint" style="margin:0" role="status"><b>{{sentence .}}</b> You can still approve it, but Accounts cannot pay it until an administrator reactivates it.</p>{{end}}
       <p class="hint" style="margin:0">{{if .AccountsReview.Enabled}}It goes to the Accounts Manager for review before Accounts can pay it.{{else}}Accounts will be able to reserve this immediately.{{end}} {{.Request2.RequesterName}} can no longer edit it.</p>
     </div>
@@ -471,6 +471,9 @@
   {{if and .CanReassignApprover .Approvers}}
     <button class="btn outline" type="button" data-open="reassign-approver-sheet" popovertarget="reassign-approver-sheet">Reassign approval</button>
   {{end}}
+  {{/* The reservation page's Reassign, for a reservation someone else holds
+       (d-L05): the same page and rule as the Accounts queue's button. */}}
+  {{if .CanReassignReservation}}<a class="btn outline" href="/requests/{{.Request2.ID}}/reservation" data-reassign-reservation>Reassign</a>{{end}}
   {{template "verbal_record_button" .}}
   {{template "accounts_review_action" .}}
 </div>

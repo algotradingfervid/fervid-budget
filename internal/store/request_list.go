@@ -105,6 +105,10 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 		for _, st := range opts.Statuses {
 			args = append(args, st)
 		}
+	case opts.Bucket == "stranded":
+		// Work waiting on someone who can no longer act on it (d-L05): the
+		// administrator's Home area counts this same list.
+		where = append(where, strandedSQL)
 	case opts.Bucket == "needs-me":
 		needsMe, needsMeArgs := needsMeSQL(opts.ViewerID)
 		where = append(where, needsMe)

@@ -163,10 +163,13 @@ func statutoryCategoryAudit(c StatutoryCategory) map[string]any {
 // that people selects (a query of user ids with one ? for arg), oldest
 // first: those an Accounts Manager assigned them (AssignedBy set) and those
 // they reserved for themselves. A user change or role change that leaves the
-// holder unable to pay lists them so they can be reassigned.
+// holder unable to pay lists them so they can be reassigned. A reservation
+// frozen by a cancellation request is listed too: it keeps processing_by, and
+// a declined cancellation hands it straight back to the holder (a-L04).
 func reservationsHeldQ(ctx context.Context, q querier, people string, arg int64) ([]Request, error) {
 	rows, err := q.QueryContext(ctx, requestSelect+`
-		WHERE r.status='processing' AND r.processing_by IN (`+people+`)
+		WHERE (r.status='processing' OR (r.status='cancellation_requested' AND r.pre_cancel_status='processing'))
+		AND r.processing_by IN (`+people+`)
 		ORDER BY r.processing_at, r.id`, arg)
 	if err != nil {
 		return nil, err

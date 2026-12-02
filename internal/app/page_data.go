@@ -170,6 +170,10 @@ type PageData struct {
 	// CanReassignApprover is mayReassignApprover's answer for this request,
 	// worked out once so the button and the sheet agree with the route.
 	CanReassignApprover bool
+	// CanReassignReservation offers the request page's Reassign for a
+	// reservation someone else holds, to a reader mayHandOn allows: the
+	// Accounts queue's rule, so the page and the route agree (d-L05).
+	CanReassignReservation bool
 	// ReraiseApprovers, when set, puts an approver choice on the re-raise
 	// form: the request's approver can no longer decide a copy of it.
 	ReraiseApprovers []store.User

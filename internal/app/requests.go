@@ -816,6 +816,10 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 		}
 		data.Approvers = approvers
 	}
+	// A reservation someone else holds can be handed on from here too, by
+	// whoever the queue's Reassign allows (d-L05).
+	u := auth.CurrentUser(r)
+	data.CanReassignReservation = req.Status == "processing" && req.ProcessingBy != nil && *req.ProcessingBy != u.ID && a.mayHandOn(u, req)
 	if data.MarkUrgent, err = a.markUrgentSheetFor(r, req); err != nil {
 		return PageData{}, err
 	}

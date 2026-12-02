@@ -278,12 +278,14 @@ func strandedConfirm(st store.Stranded, deactivating bool) DeactivationConfirm {
 		if len(u.Held) > 0 {
 			rows, selfReserved := heldForConfirm(u.Held)
 			lead = append(lead, heldLead(len(rows), selfReserved, u.Name))
+			lead = appendFrozenLead(lead, rows, u.Name)
 			c.Requests = append(c.Requests, rows...)
 			held += len(rows)
 		}
 		if u.Raised.Total > 0 {
 			lead = append(lead, fmt.Sprintf("%d unfinished %s raised by %s %s waiting on them: returned for correction, or on hold for their answer.",
 				u.Raised.Total, plural(u.Raised.Total, "request", "requests"), u.Name, plural(u.Raised.Total, "is", "are")))
+			lead = appendFrozenLead(lead, u.Raised.Rows, u.Name)
 			c.Requests = append(c.Requests, u.Raised.Rows...)
 			raised += u.Raised.Total
 		}
@@ -329,6 +331,23 @@ func strandedConfirm(st store.Stranded, deactivating bool) DeactivationConfirm {
 	}
 	c.Lead = strings.Join(lead, " ")
 	return c
+}
+
+// appendFrozenLead adds, after a lead line for rows, a sentence about those
+// of them frozen by a cancellation request (a-L04, a-L05): they wait on the
+// approver's decision now, and come back to name if it is declined.
+func appendFrozenLead(lead []string, rows []store.OpenRequest, name string) []string {
+	n := 0
+	for _, o := range rows {
+		if o.Status == "cancellation_requested" {
+			n++
+		}
+	}
+	if n == 0 {
+		return lead
+	}
+	return append(lead, fmt.Sprintf("%d of them %s on a cancellation decision and %s back to %s if the cancellation is declined.",
+		n, plural(n, "waits", "wait"), plural(n, "comes", "come"), name))
 }
 
 // joinConfirm adds ", and <more>" to the confirmation tick's text, or starts

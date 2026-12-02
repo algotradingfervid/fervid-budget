@@ -158,8 +158,10 @@ func badgeFingerprint(specs []badgeSpec) string {
 // counts it. The status test comes first and on its own, so
 // idx_requests_status narrows it to the two open statuses; as an OR of the two
 // terms SQLite read every urgent request ever raised off
-// idx_requests_list_order (PERF-03, ruling R5-8).
-const accountsReviewWaitingSQL = `(r.status IN ('accounts_review','pending') AND (r.status='accounts_review' OR (r.urgent=1 AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>'')))`
+// idx_requests_list_order (PERF-03, ruling R5-8). A request on hold is
+// paused: it waits under the Accounts queue's On hold tab, not here, so the
+// list, its counts and the badge leave it out alike (b-L06).
+const accountsReviewWaitingSQL = `(r.status IN ('accounts_review','pending') AND r.on_hold=0 AND (r.status='accounts_review' OR (r.urgent=1 AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>'')))`
 
 // accountsReviewWaitingFor is what waits for the Accounts Manager under the
 // Accounts review setting (V-req-11). With review on, that is
@@ -171,7 +173,7 @@ func accountsReviewWaitingFor(review bool) string {
 	if review {
 		return accountsReviewWaitingSQL
 	}
-	return `r.status='accounts_review'`
+	return `r.status='accounts_review' AND r.on_hold=0`
 }
 
 // AccountsReviewBadge counts the Accounts review list for viewerID: the rows
@@ -213,4 +215,4 @@ func (s *Store) AccountsQueueBadge(ctx context.Context, viewerID int64, scope st
 // accountsQueueWorkSQL is the Accounts queue badge's filter: the Approved tab
 // (approved, unclaimed, not on hold) plus the viewer's "Assigned to me" tab.
 // Its one parameter is the viewer's user id.
-const accountsQueueWorkSQL = `((r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0) OR (r.status='processing' AND r.processing_by=?))`
+const accountsQueueWorkSQL = `((r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0) OR (` + mineToPaySQL + `))`

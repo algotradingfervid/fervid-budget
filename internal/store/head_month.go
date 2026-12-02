@@ -1,6 +1,9 @@
 package store
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // HeadMonthFigures is one head's budget and actual spend in month
 // ("YYYY-MM"), counted exactly as Grid counts them (spendRowsSQL): voided and
@@ -17,8 +20,20 @@ func (s *Store) HeadMonthFigures(ctx context.Context, headID int64, month string
 }
 
 // awaitingPaymentStatuses are the request statuses that come after approval
-// and before the money is fully paid: the approved-but-unpaid commitment.
-const awaitingPaymentStatuses = `('approved','accounts_review','processing','partial_review')`
+// and before the money is fully paid: the approved-but-unpaid commitment. A
+// request whose cancellation is still undecided (cancellation_requested) is
+// frozen, not gone: it can only be asked from approved, accounts_review or
+// processing with nothing paid, and a decline puts it straight back, so it
+// still counts (a-L01).
+const awaitingPaymentStatuses = `('approved','accounts_review','processing','partial_review','cancellation_requested')`
+
+// ApprovedUnpaid is what is approved against a head and not yet paid, split
+// by when it was approved: ThisMonth since the start of the current local
+// month, Earlier before it. Frozen is the part of the two whose cancellation
+// is still undecided. All amounts are paise.
+type ApprovedUnpaid struct {
+	ThisMonth, Earlier, Frozen int64
+}
 
 // HeadApprovedUnpaid is what is approved against headID and not yet paid:
 // for each request waiting for payment, the approved amount less what has
@@ -26,27 +41,38 @@ const awaitingPaymentStatuses = `('approved','accounts_review','processing','par
 // less that line's share of its payments). Recoverable requests are deposits,
 // not budget spend, so they count nothing, as in spendRowsSQL. It is
 // information for approvers (decision 20, V-bud-11), never a limit.
-func (s *Store) HeadApprovedUnpaid(ctx context.Context, headID int64) (int64, error) {
-	var total int64
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(MAX(x,0)),0) FROM (
-		SELECT COALESCE(r.approved_amount,r.amount) - (SELECT COALESCE(SUM(py.amount),0) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL) AS x
+//
+// An approval has no budget month (unpaid work lands in whichever month it
+// is paid), so the figure is split at monthStart, the start of the current
+// local month: approved_at is stored in UTC and compared as an instant.
+func (s *Store) HeadApprovedUnpaid(ctx context.Context, headID int64, monthStart time.Time) (ApprovedUnpaid, error) {
+	var out ApprovedUnpaid
+	since := monthStart.UTC().Format("2006-01-02 15:04:05")
+	err := s.db.QueryRowContext(ctx, `SELECT
+		COALESCE(SUM(CASE WHEN datetime(at) >= ? THEN MAX(x,0) ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN datetime(at) >= ? THEN 0 ELSE MAX(x,0) END),0),
+		COALESCE(SUM(CASE WHEN st='cancellation_requested' THEN MAX(x,0) ELSE 0 END),0) FROM (
+		SELECT COALESCE(r.approved_amount,r.amount) - (SELECT COALESCE(SUM(py.amount),0) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL) AS x,
+			COALESCE(r.approved_at, r.submitted_at, r.created_at) AS at, r.status AS st
 		FROM payment_requests r
 		WHERE r.head_id=? AND r.status IN `+awaitingPaymentStatuses+` AND COALESCE(r.treatment,'')<>'recoverable'
 			AND NOT EXISTS(SELECT 1 FROM request_splits rs WHERE rs.request_id=r.id)
 		UNION ALL
 		SELECT rs.amount - (SELECT COALESCE(SUM(ps.amount),0) FROM payment_splits ps JOIN payments py ON py.id=ps.payment_id
-			WHERE py.request_id=rs.request_id AND py.voided_at IS NULL AND ps.head_id=rs.head_id)
+			WHERE py.request_id=rs.request_id AND py.voided_at IS NULL AND ps.head_id=rs.head_id),
+			COALESCE(r.approved_at, r.submitted_at, r.created_at), r.status
 		FROM request_splits rs JOIN payment_requests r ON r.id=rs.request_id
-		WHERE rs.head_id=? AND r.status IN `+awaitingPaymentStatuses+` AND COALESCE(r.treatment,'')<>'recoverable')`, headID, headID).Scan(&total)
-	return total, err
+		WHERE rs.head_id=? AND r.status IN `+awaitingPaymentStatuses+` AND COALESCE(r.treatment,'')<>'recoverable')`,
+		since, since, headID, headID).Scan(&out.ThisMonth, &out.Earlier, &out.Frozen)
+	return out, err
 }
 
 // AwaitingPaymentCount is how many requests are approved and still waiting
 // for payment, company-wide: the count the lock warning for a running month
-// gives (decision 19, V-bud-10). Recoverable requests count too; they are
-// payments Accounts must still make.
-func (s *Store) AwaitingPaymentCount(ctx context.Context) (int, error) {
-	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests WHERE status IN `+awaitingPaymentStatuses).Scan(&n)
-	return n, err
+// gives (decision 19, V-bud-10), and how many of them wait on a cancellation
+// decision (frozen). Recoverable requests count too; they are payments
+// Accounts must still make.
+func (s *Store) AwaitingPaymentCount(ctx context.Context) (n, frozen int, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(status='cancellation_requested'),0) FROM payment_requests WHERE status IN `+awaitingPaymentStatuses).Scan(&n, &frozen)
+	return n, frozen, err
 }

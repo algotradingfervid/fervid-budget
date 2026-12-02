@@ -63,7 +63,7 @@ func (a *App) grid(w http.ResponseWriter, r *http.Request) {
 		Error: a.lockErrorMessage(r, r.URL.Query().Get("lock_error"), month)}
 	if !grid.Locked && month >= currentMonth() && a.auth.Can(u, "month", "lock") {
 		data.Bud.LockRunning = true
-		if data.Bud.LockWaiting, err = a.st.AwaitingPaymentCount(r.Context()); err != nil {
+		if data.Bud.LockWaiting, data.Bud.LockFrozen, err = a.st.AwaitingPaymentCount(r.Context()); err != nil {
 			a.respondStoreError(w, r, err)
 			return
 		}

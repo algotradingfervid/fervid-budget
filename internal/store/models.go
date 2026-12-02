@@ -563,12 +563,19 @@ type Request struct {
 	// ManagerInactive is true once the approver's account is deactivated, so
 	// the requester's pages say who it waits on is inactive (V-req-22).
 	ManagerInactive bool
-	ApprovedAmount  *int64
-	ApprovedBy      *int64
-	ApprovedByName  string
-	ApprovedAt      *time.Time
-	PastApprovers   []int64 `json:"-"` // everyone who approved it at any point, from its history (RaisedOrApprovedBy)
-	WrittenOffBy    string  `json:"-"` // who wrote off a completed_partial balance, from its history; only Request fills it, so revisions and audit snapshots leave it out
+	// ApproverCannotAct is true while the request waits on its approver's
+	// decision and they may no longer approve: deactivated, or no longer
+	// passing approverSQL after a role change (strandedApproverSQL, d-L05).
+	ApproverCannotAct bool `json:"-"`
+	// HolderInactive is true while the request is reserved to pay by an
+	// accountant whose account is deactivated (strandedHolderSQL, d-L05).
+	HolderInactive bool `json:"-"`
+	ApprovedAmount *int64
+	ApprovedBy     *int64
+	ApprovedByName string
+	ApprovedAt     *time.Time
+	PastApprovers  []int64 `json:"-"` // everyone who approved it at any point, from its history (RaisedOrApprovedBy)
+	WrittenOffBy   string  `json:"-"` // who wrote off a completed_partial balance, from its history; only Request fills it, so revisions and audit snapshots leave it out
 	// WrittenOffHow is how that balance was written off: "accept_partial"
 	// (the approver accepted a shortfall) or "close_balance" (closed with the
 	// balance unpaid). Filled with WrittenOffBy.
