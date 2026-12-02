@@ -1,7 +1,7 @@
 # Video 5 — Budgets and monthly plans
 
 Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/05-budgets-and-monthly-plans.spec.ts`
-Output: `output/tutorials/videos/05-budgets-and-monthly-plans.*` · Port 21201 (re-record round 5, 2026-12-02, app 19577fa) · Target length: 4–6 minutes
+Output: `output/tutorials/videos/05-budgets-and-monthly-plans.*` · Port 21201 (re-record round 5, 2026-12-02, app 19577fa); take 4 passed check-video at 344.9 s · Target length: 4–6 minutes
 
 **Starting state** (`companyAfter(page, 4)`): rules, people, the three projects and ten heads. No budgets, no
 monthly plans.
