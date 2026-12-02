@@ -15,10 +15,12 @@ Output: `output/tutorials/videos/28-notifications-search-and-history.*` · Targe
    (Kulkarni, ₹21,000). Rajesh approves the wire and Meera pays it; Rajesh returns the lodging bill for correction.
 
 Anita then has 7 notices, 4 unread (1 under Mentions, 0 under Reminders); badges Notifications 4, Needs my action 2, Approvals 1.
+The approval notice for the cement bill (SIP-…-00001) is greyed with *No longer needs you* (re-checked 2026-12-02 on 19577fa).
+Search on 19577fa matches word by word across project and head names (and split lines): *Pune equipment* finds only the JCB bill.
 
 **Recording:** the Help videos page lists the videos in the folder `FERVID_TUTORIALS_DIR` names; the recording
 server has none unless it is set. Record with
-`TUT_CURTAIN_HOLD=1.8 FERVID_TUTORIALS_DIR=<main checkout>/.work/phone-preview/tutorials tests/tutorials/record.sh 28-notifications-search-and-history 21104`,
+`TUT_CURTAIN_HOLD=1.8 FERVID_TUTORIALS_DIR=<main checkout>/.work/videos-20261202 tests/tutorials/record.sh 28-notifications-search-and-history 21206`,
 that folder holding the finished videos (finished videos with .json, .mp4, .jpg, .vtt).
 Without it, the page shows no videos.
 
@@ -55,11 +57,10 @@ Facts re-checked 2026-12-02 in the running app (port 21104, vid2/base2), as Anit
 
 ## Title card
 > Welcome back to Using DOSA day to day.
-> This one is for everyone: how to stay on top of your work, and find things fast.
 > We follow Anita Desai, project manager on Pune Metro, after a few busy days.
 
 ## Step 1: Signing in, and the badges
-*Sign-in page.* > Anita opens DOSA in her browser, and signs in with her email and password.
+*Sign-in page.* > Anita signs in with her email and password.
 *Type, Login → Home. Ring the Needs my action tile.*
 > Her home screen starts with what is waiting on her. Needs my action: two.
 *Ring the Notifications badge.*
@@ -69,45 +70,46 @@ Facts re-checked 2026-12-02 in the running app (port 21104, vid2/base2), as Anit
 
 ## Step 2: The Notifications page
 *Click Notifications. Ring the unread rows.*
-> Notifications is your in-box inside DOSA. When something happens to a request you raised, or approve, a notice lands here.
+> Notifications is your in-box inside DOSA.
 > New notices are shaded until you open them.
 *Ring the first two rows.*
 > Her binding wire bill has been paid. And Rajesh returned another request for correction.
 *Ring the tabs.*
 > The tabs filter the list.
 *Click Mentions.*
-> Mentions holds notices that need an answer from you, like a request returned for correction.
+> Mentions holds notices that need an answer from you.
 *Ring Reminders.*
-> Reminders holds DOSA’s nudges. At Sunrise Infra, a request waiting on you for three days brings one, and another every two days.
+> Reminders holds DOSA’s nudges about requests waiting on you.
 *Click All; ring Mark all read.*
 > Mark all read clears the shading in one go.
 > For now, DOSA sends no emails, so look here every day.
-*Ring the JCB notice.* > The JCB hire bill needs her approval. Every notice ends with Open request, and she selects it.
+*Scroll to the greyed SIP-…-00001 approval notice; ring it.*
+> A notice that no longer needs you turns grey. Anita already approved this bill, so it is left out of the badge and the Unread count.
+*Scroll back; ring the JCB notice.* > The JCB hire bill needs her approval. Every notice ends with Open request, and she selects it.
 *Click Open request → the request.* > Opening a notice marks it read, and takes you straight to the request.
 
 ## Step 3: A request's history and comments
 *Scroll to History and conversation; ring it.*
 > At the bottom of every request is its history and conversation.
 > It lists every step, who took it, and when.
-> If someone changes a detail, like the vendor or the head, it shows the old value and the new one.
 *Ring Vikram's comment.* > Vikram has left a comment: diesel is extra. Anita replies with a comment of her own.
 *Type “Thanks, Vikram. Please send the diesel bill as a separate request.”, Post comment; ring it.*
-> Her comment joins the history, with her name and the time.
-> Vikram gets a notice about it, and so would the approver and the accountant handling it.
+> Her comment joins the history, with her name and the time, and Vikram gets a notice about it.
 
 ## Step 4: Finding a request
 *All requests.* > To find any request, open All requests.
-*Ring Search.* > The search box takes a request number, a vendor, a person, or any word from the purpose.
+*Ring Search.* > The search box takes a request number, a vendor, a person, a project or head, or any word from the purpose.
 > For an invoice number, type it as it is on the bill, or just its last few digits.
 *Type Deccan, Apply. Ring the tabs.* > Anita types Deccan. Nothing is open for that vendor, but Closed counts two.
 *Click All.* > All shows every request, open or closed: here, the two paid Deccan bills.
+*Type Pune equipment, Apply; ring the one card (Pune Metro Package 4 / Equipment hire).*
+> Search matches word by word, across project and head names, even on split requests. Pune equipment finds the JCB bill.
 
 ## Step 5: DOSA on your phone
 *Panel: three real phone screenshots (Home, the More menu, Notifications).*
 > DOSA works on your phone too, in its browser.
 *Light the Home phone.*
 > Along the bottom are tabs: Home and Requests on the left. The big round button in the middle is your main job: Approve, for a manager like Anita.
-> The envelope at the top shows your unread notices.
 *Light the More phone.* > More, at the bottom right, opens the full menu, with the same badges.
 
 ## Step 6: Help videos and your password
@@ -116,11 +118,7 @@ Facts re-checked 2026-12-02 in the running app (port 21104, vid2/base2), as Anit
 *Ring the tabs (Day to day 16 · Setup 8).*
 > Day to day is for everyday work. Setup is for a new company.
 *Ring "Who is it for" (All · Requesters · Approvers · Accounts · Finance & admins).*
-> Who is it for narrows the list to your job. Anita selects Approvers.
-*Click Approvers; ring the list.*
-> Now the list shows only videos for approvers. She selects one.
-*Click "Approving requests" → player view (`?v=22`); ring the player.*
-> The video plays on this page, with Previous and Next below it.
+> Who is it for narrows the list to your job.
 > Last, your password, which is yours alone.
 *Scroll the menu; ring Change password.* > To change it, select Change password, at the bottom of the menu.
 *Click it; ring the form.*
@@ -136,7 +134,7 @@ Facts re-checked 2026-12-02 in the running app (port 21104, vid2/base2), as Anit
 - Searched all requests, open and closed
 - Saw DOSA on a phone, the Help videos, and how to change your password
 
-> You saw where your work waits for you, how to follow a request's story, and how to find any request in seconds.
+> You saw where your work waits, how to follow a request’s story, and how to find any request.
 > Next, fixing a request that was sent back to you. See you there.
 
 Next: Video 9 — Fixing a sent-back request (file 29).
