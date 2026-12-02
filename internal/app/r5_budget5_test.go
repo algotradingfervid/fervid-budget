@@ -34,16 +34,15 @@ func TestBudget5UntouchedBudgetsSaveOpensNoPlan(t *testing.T) {
 	_, other := s.seedHead("Other")
 	s.loginAdmin()
 	month := budget5Month(4)
-	if err := s.st.CreateMonthPlan(s.ctx, admin, month, ""); err != nil {
-		t.Fatal(err)
-	}
+	_ = admin
+	draftPlanHeads(t, s, month, headID, other)
 	mustContain(t, "budgets screen", s.get("/budgets?month="+month), fmt.Sprintf(`name="budget_%d"`, headID))
 
 	audits := budget5Count(t, s, `SELECT COUNT(*) FROM audit_log`)
 	form := url.Values{"month": {month}, fmt.Sprintf("budget_%d", headID): {"₹0.00"}, fmt.Sprintf("budget_%d", other): {"₹0.00"}}
 	requireStatus(t, s.postForm("/budgets", form), http.StatusSeeOther)
-	if n := budget5Count(t, s, `SELECT COUNT(*) FROM budgets WHERE month=?`, month); n != 0 {
-		t.Errorf("untouched save wrote %d budgets, want 0", n)
+	if n := budget5Count(t, s, `SELECT COALESCE(SUM(amount),0) FROM budgets WHERE month=?`, month); n != 0 {
+		t.Errorf("untouched save wrote %d paise of budget, want 0", n)
 	}
 	if n := budget5Count(t, s, `SELECT COUNT(*) FROM audit_log`); n != audits {
 		t.Errorf("untouched save wrote %d audit rows, want 0", n-audits)

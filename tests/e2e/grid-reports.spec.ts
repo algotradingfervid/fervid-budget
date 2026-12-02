@@ -12,7 +12,7 @@ import {
   login,
   openNewUserSheet,
   payerPage,
-  createMonthIfMissing,
+  planHeads,
   publishMonthIfDraft,
   settlePayment,
   thisMonth,
@@ -224,8 +224,9 @@ test('grid-pill-1 + audit-2 — On track is green like its legend, and budget sa
     await adminPage.goto('/audit?entity=budget');
     return (await adminPage.locator('body').innerText()).match(new RegExp(`${month}:`, 'g'))?.length ?? 0;
   };
-  // Saving never makes a month: create it first, as Create budget does.
-  await createMonthIfMissing(adminPage, month);
+  // Saving never makes a month, and a month's sheet lists only its plan: the
+  // two heads typed into below are planned (at ₹0) first, as the planner does.
+  await planHeads(adminPage, month, [{ project: 'Operations', head: 'Office Rent' }, { project: 'Operations', head: 'Utilities' }]);
   const beforeFirst = await auditRows();
   await adminPage.goto(`/budgets?month=${month}`);
   await adminPage.getByLabel('Budget for Operations / Office Rent').fill('2,50,000.00');
@@ -235,7 +236,8 @@ test('grid-pill-1 + audit-2 — On track is green like its legend, and budget sa
   // Every other head on the form went in at ₹0 with no budget behind it, which
   // is no change at all: the first save records the one head that was set.
   expect(afterFirst - beforeFirst, 'the first save audits only the head that was set').toBe(1);
-  await expect(adminPage.getByText(`Operations / Office Rent ${month}: set to ₹2,50,000.00`).first()).toBeVisible();
+  // Planned at ₹0 first, so the change reads ₹0.00 → ₹2,50,000.00.
+  await expect(adminPage.getByText(new RegExp(`Operations / Office Rent ${month}: (set to|₹[\\d,.]+ →) ₹2,50,000\\.00`)).first()).toBeVisible();
   // The first save made the month a Draft; the grid counts it once published.
   await publishMonthIfDraft(adminPage, month);
 
@@ -252,12 +254,9 @@ test('grid-pill-1 + audit-2 — On track is green like its legend, and budget sa
   await adminPage.getByRole('button', { name: 'Save Budgets' }).click();
   await expect(adminPage).toHaveURL(new RegExp(`/budgets\\?month=${month}`));
   expect(await auditRows(), 'one head changed, one audit row').toBe(afterFirst + 1);
-  // Utilities had no budget this month until now (an untouched head is not
-  // written), so its first figure is a "set to"; a later one names both sides.
+  // Utilities is in the plan (at ₹0 or more), so the change names both sides.
   const nextRe = next.replace(/[.]/g, '\\.');
-  const summary = paise(before) === 0
-    ? new RegExp(`Operations / Utilities ${month}: set to ₹${nextRe}`)
-    : new RegExp(`Operations / Utilities ${month}: ₹[\\d,.]+ → ₹${nextRe}`);
+  const summary = new RegExp(`Operations / Utilities ${month}: ₹[\\d,.]+ → ₹${nextRe}`);
   await expect(adminPage.getByText(summary).first()).toBeVisible();
   await shoot(adminPage, 'audit2-1440', false);
 

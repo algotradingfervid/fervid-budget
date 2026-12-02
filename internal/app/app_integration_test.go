@@ -229,6 +229,7 @@ func TestBudgetSaveAppliesReadableFieldsAndNamesTheRest(t *testing.T) {
 	if err := draftSetBudget(s.st, s.ctx, admin, headA, "2026-04", 10000); err != nil {
 		t.Fatal(err)
 	}
+	draftPlanHeads(t, s, "2026-04", headB)
 	s.loginAdmin()
 	form := url.Values{
 		"month":                          {"2026-04"},
@@ -251,8 +252,9 @@ func TestBudgetSaveAppliesReadableFieldsAndNamesTheRest(t *testing.T) {
 	if budget.Amount != 25000 {
 		t.Fatalf("the readable field was not applied: got %d, want 25000", budget.Amount)
 	}
-	if _, err := s.st.Budget(s.ctx, headB, "2026-04"); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("Budget(headB) = %v, want ErrNotFound — an unreadable field must write nothing", err)
+	// headB is in the plan at ₹0; the unreadable field leaves it there.
+	if b, err := s.st.Budget(s.ctx, headB, "2026-04"); err != nil || b.Amount != 0 {
+		t.Fatalf("Budget(headB) = %d, %v; want the planned ₹0 untouched — an unreadable field must write nothing", b.Amount, err)
 	}
 }
 
@@ -263,10 +265,10 @@ func TestUnbudgetedMonthCanBeSavedAndABudgetCanBeZeroed(t *testing.T) {
 	admin, headA := s.seedHead("ZeroA")
 	_, headB := s.seedHead("ZeroB")
 	s.loginAdmin()
-	// Saving never makes a month: 2028-06 is created first, as Create budget does.
-	if err := s.st.CreateMonthPlan(s.ctx, admin, "2028-06", ""); err != nil {
-		t.Fatal(err)
-	}
+	// Saving never makes a month, and the sheet lists only the month's plan:
+	// 2028-06 is planned with both heads at ₹0 first, as the planner does.
+	_ = admin
+	draftPlanHeads(t, s, "2028-06", headA, headB)
 
 	// 1. Exactly what the form sends for a month nobody has budgeted: ₹0.00 in
 	// every field, the way `value="{{money .Budget}}"` renders it.
@@ -708,11 +710,9 @@ func TestNoTemplateUsesLegacyBadgeClass(t *testing.T) {
 // the visible text rather than supply the missing one.
 func TestInlineRowEditorsNameTheirFieldAndRow(t *testing.T) {
 	s := newAppTestServer(t)
-	admin, _ := s.seedHead("Alpha")
-	// Budgets draws its sheet only for a month that has been created.
-	if err := s.st.CreateMonthPlan(s.ctx, admin, currentMonthForTest(), ""); err != nil {
-		t.Fatal(err)
-	}
+	_, alpha := s.seedHead("Alpha")
+	// Budgets draws a month's plan alone: Rent Alpha is planned first.
+	draftPlanHeads(t, s, currentMonthForTest(), alpha)
 	s.loginAdmin()
 
 	for _, tc := range []struct {

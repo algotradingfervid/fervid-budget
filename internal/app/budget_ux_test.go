@@ -18,6 +18,7 @@ func TestUXBudgetPartialSaveLinksRejectedCellsAndKeepsSavedValue(t *testing.T) {
 	if err := draftSetBudget(s.st, s.ctx, actor, b, "2026-04", 50000); err != nil {
 		t.Fatal(err)
 	}
+	draftPlanHeads(t, s, "2026-04", a, c)
 	s.loginAdmin()
 	resp := s.postForm("/budgets", url.Values{"month": {"2026-04"}, fmt.Sprintf("budget_%d", a): {"100.50"}, fmt.Sprintf("budget_%d", b): {"abc"}, fmt.Sprintf("budget_%d", c): {"-10"}})
 	requireStatus(t, resp, http.StatusBadRequest)

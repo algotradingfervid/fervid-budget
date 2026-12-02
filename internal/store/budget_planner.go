@@ -363,7 +363,9 @@ func (w *planWriter) resolveProject(ctx context.Context, project PlanProject) (i
 	if err := w.tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sort_order),0)+1 FROM projects`).Scan(&order); err != nil {
 		return 0, false, err
 	}
-	res, err := w.tx.ExecContext(ctx, `INSERT INTO projects(name,sort_order) VALUES(?,?)`, project.Name, order)
+	// created_for_month ties the project to the plan it was made in, so
+	// deleting that month's Draft removes it again when nothing else uses it.
+	res, err := w.tx.ExecContext(ctx, `INSERT INTO projects(name,sort_order,created_for_month) VALUES(?,?,?)`, project.Name, order, w.month)
 	if err != nil {
 		return 0, false, classify(err)
 	}
@@ -466,7 +468,7 @@ func (w *planWriter) resolveHead(ctx context.Context, pid int64, projectActive b
 	if err := w.tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sort_order),0)+1 FROM heads WHERE project_id=?`, pid).Scan(&order); err != nil {
 		return 0, false, err
 	}
-	res, err := w.tx.ExecContext(ctx, `INSERT INTO heads(project_id,name,sort_order) VALUES(?,?,?)`, pid, head.Name, order)
+	res, err := w.tx.ExecContext(ctx, `INSERT INTO heads(project_id,name,sort_order,created_for_month) VALUES(?,?,?,?)`, pid, head.Name, order, w.month)
 	if err != nil {
 		return 0, false, classify(err)
 	}

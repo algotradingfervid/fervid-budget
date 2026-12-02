@@ -311,3 +311,70 @@ func TestDraftHomeRemindsBudgetEditorsOfUpcomingDrafts(t *testing.T) {
 		t.Error("a budget editor who cannot close months is not reminded of drafts")
 	}
 }
+
+// The user's report: a project and head created in the wizard for a Draft
+// showed on every other month's Budgets sheet, and stayed after Delete draft.
+// A month's sheet now lists its own plan alone, with Add projects or heads;
+// a save naming a head outside the plan is refused; and Delete draft removes
+// the masters it created.
+func TestDraftSheetIsThePlanAndDeleteRemovesItsNewMasters(t *testing.T) {
+	s := newAppTestServer(t)
+	s.loginAdmin()
+	head := draftHead(t, s)
+	if err := draftSetBudget(s.st, s.ctx, s.admin(), head, "2026-12", 10000); err != nil {
+		t.Fatal(err)
+	}
+	p := store.BudgetPlan{Month: "2027-03", Projects: []store.PlanProject{{Name: "SRM Chennai", Heads: []store.PlanHead{{Name: "Procurement", Lines: []store.PlanLine{{Description: "Steel", Amount: 500000}}}}}}}
+	requireStatus(t, s.postForm("/budgets/plan", plannerForm(t, p, "create")), http.StatusSeeOther)
+
+	dec := s.get("/budgets?month=2026-12")
+	if strings.Contains(dec, "Procurement") || !strings.Contains(dec, "Draft Head") {
+		t.Error("December's Budgets sheet is not December's plan alone")
+	}
+	if !strings.Contains(dec, `<a class="btn outline" href="/budgets/plan?month=2026-12">Add projects or heads</a>`) {
+		t.Error("the Budgets sheet offers no way to add projects or heads")
+	}
+	var procurement int64
+	if err := s.st.DB().QueryRow(`SELECT id FROM heads WHERE name='Procurement'`).Scan(&procurement); err != nil {
+		t.Fatal(err)
+	}
+	resp := s.postForm("/budgets", url.Values{"month": {"2026-12"}, "budget_" + strconv.FormatInt(procurement, 10): {"1,000"}})
+	requireStatus(t, resp, http.StatusBadRequest)
+	if body := responseBody(t, resp); !strings.Contains(body, "not in this month&#39;s plan") {
+		t.Error("a save naming a head outside the plan is not refused with a sentence")
+	}
+	if has, _ := s.st.Budget(s.ctx, procurement, "2026-12"); has.ID != 0 {
+		t.Fatal("a head outside the plan was saved into December")
+	}
+
+	march := s.get("/budgets?month=2027-03")
+	if !strings.Contains(march, "Projects and heads created only for this draft are removed too.") {
+		t.Error("the Delete draft sheet does not say it removes what the draft created")
+	}
+	requireStatus(t, s.postForm("/months/2027-03/delete-draft", url.Values{"confirm": {"1"}}), http.StatusSeeOther)
+	if heads := s.get("/heads"); strings.Contains(heads, "Procurement") || strings.Contains(heads, "SRM Chennai") {
+		t.Error("Delete draft left the project and head it created")
+	}
+	if dec := s.get("/budgets?month=2026-12"); strings.Contains(dec, "Procurement") {
+		t.Error("December's sheet lists the removed head")
+	}
+}
+
+// draftPlanHeads puts heads into month's plan at ₹0, as the planner's
+// "Monthly allocation" line does, creating the month first when it has none:
+// the Budgets sheet lists only the heads in the month's plan.
+func draftPlanHeads(t *testing.T, s *appTestServer, month string, heads ...int64) {
+	t.Helper()
+	if has, err := s.st.MonthHasBudget(s.ctx, month); err != nil {
+		t.Fatal(err)
+	} else if !has {
+		if err := s.st.CreateMonthPlan(s.ctx, s.admin(), month, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, h := range heads {
+		if _, err := s.st.DB().Exec(`INSERT INTO budgets(head_id,month,amount) VALUES(?,?,0) ON CONFLICT(head_id,month) DO NOTHING`, h, month); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -11,7 +11,8 @@ import {
   today,
   thisMonth,
   aYearAhead,
-  backdateExpectedReturn
+  backdateExpectedReturn,
+  planHeads
 } from './fixtures';
 import { asRole, probeGet, probePost, probeAnonymous, expectOutcome } from './audit-support';
 
@@ -211,9 +212,9 @@ async function gridActualForHead(page: Page, month: string, headName: string): P
  * before/after tests depend on — it only acts when the budget is genuinely 0.
  */
 async function ensureHeadHasBudget(page: Page, month: string, headName: string) {
-  // Saving never makes a month: create it first (a no-op when it exists).
-  const created = await probePost(page, '/months', { target_month: month, source_mode: 'blank' });
-  if (created.status !== 303) throw new Error(`failed to create ${month}: ${created.outcome}\n${created.body.slice(0, 300)}`);
+  // Saving never makes a month, and a month's sheet lists only its plan: the
+  // head is planned into the month first (a no-op when it is there).
+  await planHeads(page, month, [{ head: headName }]);
   await page.goto(`/budgets?month=${month}`);
   const row = page.locator('tr').filter({ has: page.locator('td.t-lead', { hasText: headName }) });
   const input = row.locator('input[name^="budget_"]');

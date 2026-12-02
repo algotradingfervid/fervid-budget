@@ -557,7 +557,7 @@ var monthPlansSQL = plannedMonthsSQL + `,
 			SELECT substr(paid_on,1,7), head_id, SUM(amount) FROM (` + spendRowsSQL + `) WHERE paid_on>=? AND paid_on<? GROUP BY 1,2),
 		months(month) AS (SELECT month FROM (SELECT month FROM planned UNION SELECT month FROM month_locks) WHERE month>=? AND month<=?),
 		figures(month,budget,actual,heads,budgeted) AS (
-			SELECT m.month, SUM(COALESCE(b.amount,0)), SUM(COALESCE(hs.actual,0)), COUNT(*), SUM(COALESCE(b.amount,0)>0)
+			SELECT m.month, SUM(COALESCE(b.amount,0)), SUM(COALESCE(hs.actual,0)), COUNT(*), SUM(b.id IS NOT NULL)
 			FROM months m CROSS JOIN heads h JOIN projects p ON p.id=h.project_id
 			LEFT JOIN budgets b ON b.head_id=h.id AND b.month=m.month
 			LEFT JOIN head_month hs ON hs.head_id=h.id AND hs.month=m.month

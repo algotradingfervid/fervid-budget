@@ -141,7 +141,9 @@ func (s *Store) PublishMonth(ctx context.Context, actor User, month string) erro
 }
 
 // DeleteDraftMonth deletes a Draft month's plan with its budgets and budget
-// lines, that month's only. Payments and requests are never touched. A
+// lines, that month's only, and the projects and heads the planner created
+// for it that nothing else uses (removeDraftMastersTx). Payments and requests
+// are never touched. A
 // published month is refused (ErrMonthPublished); the status is re-read
 // inside the write transaction, so a Publish that lands first wins.
 func (s *Store) DeleteDraftMonth(ctx context.Context, actor User, month string) error {
@@ -169,12 +171,85 @@ func (s *Store) DeleteDraftMonth(ctx context.Context, actor User, month string) 
 			return err
 		}
 	}
+	if err := removeDraftMastersTx(ctx, tx, actor, month); err != nil {
+		return err
+	}
 	summary := fmt.Sprintf("Deleted the draft %s budget: %s across %d %s", MonthName(month), money.FormatPaise(total), count, pluralWord(count, "head", "heads"))
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "delete", "budget_month", nil, summary).
 		withChange(map[string]any{"month": month, "status": "draft", "budget": total, "budgets": count}, nil)); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// removeDraftMastersTx deletes, inside a Draft's delete, the heads and then
+// the projects the budget planner created for month (created_for_month) that
+// nothing uses once the Draft's budgets are gone (headInUse, projectInUse):
+// a head budgeted in another month, or with a request or payment, stays, and
+// so does its project. Each removal is audited.
+func removeDraftMastersTx(ctx context.Context, tx *sql.Tx, actor User, month string) error {
+	type master struct {
+		id            int64
+		name, project string
+		projectID     int64
+	}
+	readMasters := func(q string) ([]master, error) {
+		rows, err := tx.QueryContext(ctx, q, month)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var out []master
+		for rows.Next() {
+			var m master
+			if err := rows.Scan(&m.id, &m.name, &m.project, &m.projectID); err != nil {
+				return nil, err
+			}
+			out = append(out, m)
+		}
+		return out, rows.Err()
+	}
+	heads, err := readMasters(`SELECT h.id, h.name, p.name, p.id FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.created_for_month=? ORDER BY h.id`)
+	if err != nil {
+		return err
+	}
+	for _, h := range heads {
+		if used, err := headInUse(ctx, tx, h.id); err != nil || used {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM heads WHERE id=?`, h.id); err != nil {
+			return err
+		}
+		summary := fmt.Sprintf("Removed head %s (%s), created for the deleted draft %s", h.name, h.project, MonthName(month))
+		if err := recordAuditTx(ctx, tx, auditBy(actor, "delete", "head", &h.id, summary).
+			withChange(map[string]any{"project_id": h.projectID, "name": h.name, "created_for_month": month}, nil)); err != nil {
+			return err
+		}
+	}
+	projects, err := readMasters(`SELECT id, name, name, id FROM projects WHERE created_for_month=? ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	for _, p := range projects {
+		if used, err := projectInUse(ctx, tx, p.id); err != nil || used {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id=?`, p.id); err != nil {
+			return err
+		}
+		summary := fmt.Sprintf("Removed project %s, created for the deleted draft %s", p.name, MonthName(month))
+		if err := recordAuditTx(ctx, tx, auditBy(actor, "delete", "project", &p.id, summary).
+			withChange(map[string]any{"name": p.name, "created_for_month": month}, nil)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // pluralWord picks one or many by n.
@@ -186,18 +261,27 @@ func pluralWord(n int64, one, many string) string {
 }
 
 // upMonthDraft is migration v64: a plan row records who published it and
-// when. Existing plans keep their status ('open' or 'locked'), so every month
-// live before drafts existed stays published.
+// when, and a project or head records the month whose plan created it
+// (created_for_month, set by the budget planner), so deleting that month's
+// Draft can remove it again. Existing plans keep their status ('open' or
+// 'locked'), so every month live before drafts existed stays published, and
+// existing projects and heads have no created_for_month, so no delete ever
+// removes them.
 func upMonthDraft(tx *sql.Tx) error {
-	for _, col := range [][2]string{{"published_at", "DATETIME"}, {"published_by", "INTEGER REFERENCES users(id)"}} {
+	for _, col := range [][3]string{
+		{"budget_months", "published_at", "DATETIME"},
+		{"budget_months", "published_by", "INTEGER REFERENCES users(id)"},
+		{"projects", "created_for_month", "TEXT"},
+		{"heads", "created_for_month", "TEXT"},
+	} {
 		var n int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('budget_months') WHERE name=?`, col[0]).Scan(&n); err != nil {
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`, col[0], col[1]).Scan(&n); err != nil {
 			return err
 		}
 		if n > 0 {
 			continue
 		}
-		if _, err := tx.Exec(`ALTER TABLE budget_months ADD COLUMN ` + col[0] + ` ` + col[1]); err != nil {
+		if _, err := tx.Exec(`ALTER TABLE ` + col[0] + ` ADD COLUMN ` + col[1] + ` ` + col[2]); err != nil {
 			return err
 		}
 	}

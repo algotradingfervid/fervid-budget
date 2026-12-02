@@ -299,7 +299,7 @@ func (s *Store) UpsertHeadAtRevision(ctx context.Context, id int64, revision str
 	}
 	if id != 0 && oldParent != projectID {
 		var used bool
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM budgets WHERE head_id=? UNION ALL SELECT 1 FROM payments WHERE head_id=? UNION ALL SELECT 1 FROM payment_requests WHERE head_id=? UNION ALL SELECT 1 FROM request_splits WHERE head_id=? UNION ALL SELECT 1 FROM payment_splits WHERE head_id=?)`, id, id, id, id, id).Scan(&used)
+		used, err = headInUse(ctx, tx, id)
 		if err != nil {
 			return 0, err
 		}
@@ -608,4 +608,24 @@ func auditVerb(action string) string {
 		return "Created"
 	}
 	return "Updated"
+}
+
+// headInUseSQL is the one "is this head used" rule: a budget in any month, a
+// payment, a request, or a statutory split line (of a request or a payment)
+// names it. Its five arguments are the head id.
+const headInUseSQL = `SELECT EXISTS(SELECT 1 FROM budgets WHERE head_id=? UNION ALL SELECT 1 FROM payments WHERE head_id=? UNION ALL SELECT 1 FROM payment_requests WHERE head_id=? UNION ALL SELECT 1 FROM request_splits WHERE head_id=? UNION ALL SELECT 1 FROM payment_splits WHERE head_id=?)`
+
+// headInUse reports whether anything uses head id (headInUseSQL).
+func headInUse(ctx context.Context, q rowQuerier, id int64) (bool, error) {
+	var used bool
+	err := q.QueryRowContext(ctx, headInUseSQL, id, id, id, id, id).Scan(&used)
+	return used, err
+}
+
+// projectInUse reports whether anything uses project id: one of its heads, or
+// a request or statutory split line filed under it.
+func projectInUse(ctx context.Context, q rowQuerier, id int64) (bool, error) {
+	var used bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM heads WHERE project_id=? UNION ALL SELECT 1 FROM payment_requests WHERE project_id=? UNION ALL SELECT 1 FROM request_splits WHERE project_id=?)`, id, id, id).Scan(&used)
+	return used, err
 }

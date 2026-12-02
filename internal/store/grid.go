@@ -52,21 +52,24 @@ func (s *Store) Grid(ctx context.Context, month, status, q string) (GridData, er
 	return s.grid(ctx, month, status, q, false)
 }
 
-// BudgetsGrid is Grid for the budget editors' screens: a Draft month's
-// budgets are shown as they stand, so they can be edited before publishing.
+// BudgetsGrid is Grid for the Budgets sheet: the month's plan alone, every
+// head with a budget row in month (a Draft's too, so it can be edited before
+// publishing), and no head outside the plan. The variance grid (Grid) keeps
+// every head, since spend can land anywhere.
 func (s *Store) BudgetsGrid(ctx context.Context, month string) (GridData, error) {
 	return s.grid(ctx, month, "", "", true)
 }
 
-// grid is Grid, with withDraft choosing whether a Draft month's budgets count.
-func (s *Store) grid(ctx context.Context, month, status, q string, withDraft bool) (GridData, error) {
+// grid is Grid, or with plan set BudgetsGrid: a Draft month's budgets count
+// and only the heads in the month's plan are listed.
+func (s *Store) grid(ctx context.Context, month, status, q string, plan bool) (GridData, error) {
 	if !validMonth(month) {
 		month = time.Now().Format("2006-01")
 	}
 	from, to := monthBounds(month)
-	budgetRule := liveBudgetRule("b")
-	if withDraft {
-		budgetRule = "1"
+	budgetRule, rowRule := liveBudgetRule("b"), gridRowRule
+	if plan {
+		budgetRule, rowRule = "1", "b.id IS NOT NULL"
 	}
 	rows, err := s.db.QueryContext(ctx, `WITH spend AS (`+spendRowsSQL+`),
 		head_spend AS (SELECT head_id, SUM(amount) AS actual FROM spend WHERE paid_on>=? AND paid_on<? GROUP BY head_id)
@@ -74,7 +77,7 @@ func (s *Store) grid(ctx context.Context, month, status, q string, withDraft boo
 		FROM heads h JOIN projects p ON p.id=h.project_id
 		LEFT JOIN budgets b ON b.head_id=h.id AND b.month=? AND `+budgetRule+`
 		LEFT JOIN head_spend hs ON hs.head_id=h.id
-		WHERE `+gridRowRule+`
+		WHERE `+rowRule+`
 		ORDER BY p.sort_order,p.name,h.sort_order,h.name`, from, to, month)
 	if err != nil {
 		return GridData{}, err

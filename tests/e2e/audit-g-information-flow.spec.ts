@@ -41,7 +41,8 @@ import {
   today,
   ensureVendor,
   payerPage,
-  aYearAhead
+  aYearAhead,
+  planHeads
 } from './fixtures';
 import {
   asRole,
@@ -2625,9 +2626,9 @@ test.describe('G · the same fact in several places', () => {
     const errors = capturePageErrors(adminPage);
     const FRESH = '2028-06'; // the seed budgets 2026-06 only, and no test uses this one
 
-    // Saving never makes a month: a month nobody created shows no sheet, so it
-    // is created first, as Create budget does.
-    expect((await probePost(adminPage, '/months', { target_month: FRESH, source_mode: 'blank' })).status).toBe(303);
+    // Saving never makes a month, and a month's sheet lists only its plan: the
+    // month is planned with two heads at ₹0 first, as the planner does.
+    await planHeads(adminPage, FRESH, [{ project: 'Operations', head: 'Office Rent' }, { project: 'Operations', head: 'Utilities' }]);
     await adminPage.goto(`/budgets?month=${FRESH}`);
     const inputs = adminPage.locator('input[name^="budget_"]');
     const count = await inputs.count();

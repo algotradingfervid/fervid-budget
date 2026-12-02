@@ -74,7 +74,9 @@ export default page({
     prose(
       'A published month can still be edited, as before, but it can no longer be deleted. While it is ' +
       'a draft, **Delete draft** in the same banner removes that month’s plan, budgets and budget lines ' +
-      '(and nothing else: payments and requests are never touched), after a confirmation. A published ' +
+      '(and nothing else: payments and requests are never touched), after a confirmation. Projects and ' +
+      'heads created in the planner only for that draft are removed too, each with an audit line; one ' +
+      'used anywhere else (another month’s budget, a request or a payment) is kept. A published ' +
       'month refuses deletion: "This month\'s budget is published. It can be edited, but not deleted." ' +
       'After a delete you land on this screen with "The draft January 2027 budget was deleted.", and the ' +
       'month is gone from the list; its Budgets screen says "There is no budget for January 2027." ' +

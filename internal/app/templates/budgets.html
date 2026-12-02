@@ -157,13 +157,15 @@
         </tr>
       {{else}}
         <tr>
-          <td colspan="6" class="empty" data-label="">No active heads for this month.{{if .Perms.Can "head" "create"}} <a href="/heads">Add a head</a> first.{{end}}</td>
+          <td colspan="6" class="empty" data-label="">This month's plan has no heads yet.{{if .Perms.Can "budget" "edit"}} <a href="/budgets/plan?month={{.Month}}">Add projects or heads</a> to it.{{end}}</td>
         </tr>
       {{end}}
     </tbody>
   </table>
   {{if .Perms.Can "budget" "edit"}}
     <div class="form-actions">
+      {{/* The sheet is the month's plan alone; heads join it in the planner. */}}
+      {{if not .Grid.Locked}}<a class="btn outline" href="/budgets/plan?month={{.Month}}">Add projects or heads</a>{{end}}
       <button class="primary" {{if or .Grid.Locked (not .Bud.AnyEditable)}}disabled{{end}}>Save Budgets</button>
       {{if and (not .Grid.Locked) (not .Bud.AnyEditable) .Grid.Rows}}<span class="hint">Every budget this month is set by its lines or retired. Use Edit budget lines to change it.</span>{{end}}
     </div>
@@ -210,7 +212,7 @@
           {{template "sheet_close" (dict "ID" "delete-draft-sheet")}}
         </div>
         <div class="sh-body stack-12">
-          <p>Its budget amounts and lines are removed. Payments and requests are not affected.</p>
+          <p>Its budget amounts and lines are removed. Projects and heads created only for this draft are removed too. Payments and requests are not affected.</p>
           <label class="checkline"><input type="checkbox" name="confirm" value="1" required> Yes, delete the draft {{monthLong .Month}} budget</label>
         </div>
         {{template "sheet_foot" (dict "ID" "delete-draft-sheet" "Back" "Keep it" "Tone" "danger" "Submit" "Delete draft")}}

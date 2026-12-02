@@ -323,3 +323,72 @@ func TestDraftBudgetEventsListUpcomingDrafts(t *testing.T) {
 		t.Fatalf("DraftMonths = %v, want %v (this month first; no past, published or later drafts)", e.DraftMonths, want)
 	}
 }
+
+// draftNewMastersPlan is a plan for month that creates the project SRM
+// Chennai with the head Procurement, as the planner's "Create a new project"
+// and "Create a new head" do.
+func draftNewMastersPlan(month string) BudgetPlan {
+	return BudgetPlan{Month: month, Projects: []PlanProject{{Name: "SRM Chennai", Heads: []PlanHead{{Name: "Procurement", Lines: []PlanLine{{Description: "Steel", Amount: 500000}}}}}}}
+}
+
+// The user's path: the wizard creates a new project and head inside a Draft;
+// Delete draft removes them again, with an audit line each, and no other
+// month's Budgets sheet ever lists them. Masters made before the Draft stay.
+func TestDraftDeleteRemovesTheMastersItCreated(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	actor, rent := seedActorAndHead(t, s)
+	if err := draftSetBudget(s, ctx, actor, rent, "2026-12", 10000); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveBudgetPlan(ctx, actor, draftNewMastersPlan("2027-03"), false); err != nil {
+		t.Fatal(err)
+	}
+	if n := draftCountRows(t, s, `SELECT COUNT(*) FROM heads WHERE name='Procurement' AND created_for_month='2027-03'`); n != 1 {
+		t.Fatal("the planner did not record which month's plan created the head")
+	}
+	dec, err := s.BudgetsGrid(ctx, "2026-12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dec.Rows) != 1 || dec.Rows[0].HeadID != rent {
+		t.Fatalf("December's Budgets sheet lists %d rows; want only its own plan's head", len(dec.Rows))
+	}
+	if err := s.DeleteDraftMonth(ctx, actor, "2027-03"); err != nil {
+		t.Fatal(err)
+	}
+	if n := draftCountRows(t, s, `SELECT (SELECT COUNT(*) FROM heads WHERE name='Procurement')+(SELECT COUNT(*) FROM projects WHERE name='SRM Chennai')`); n != 0 {
+		t.Fatal("Delete draft left the project or head it created")
+	}
+	for _, want := range []string{"Removed head Procurement (SRM Chennai), created for the deleted draft March 2027", "Removed project SRM Chennai, created for the deleted draft March 2027"} {
+		if n := draftCountRows(t, s, `SELECT COUNT(*) FROM audit_log WHERE summary=?`, want); n != 1 {
+			t.Errorf("no audit line %q", want)
+		}
+	}
+	if n := draftCountRows(t, s, `SELECT COUNT(*) FROM heads WHERE id=?`, rent); n != 1 {
+		t.Fatal("a head made before the Draft was removed")
+	}
+}
+
+// A project and head created for a Draft but then used elsewhere (copied into
+// another month, or charged by a request) are kept when the Draft is deleted.
+func TestDraftDeleteKeepsCreatedMastersUsedElsewhere(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	actor, _ := seedActorAndHead(t, s)
+	if err := s.SaveBudgetPlan(ctx, actor, draftNewMastersPlan("2027-01"), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateMonthPlan(ctx, actor, "2027-02", "2027-01"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteDraftMonth(ctx, actor, "2027-01"); err != nil {
+		t.Fatal(err)
+	}
+	if n := draftCountRows(t, s, `SELECT (SELECT COUNT(*) FROM heads WHERE name='Procurement')+(SELECT COUNT(*) FROM projects WHERE name='SRM Chennai')`); n != 2 {
+		t.Fatal("a project and head copied into February were removed with January's Draft")
+	}
+	if n := draftCountRows(t, s, `SELECT COUNT(*) FROM audit_log WHERE summary LIKE 'Removed %'`); n != 0 {
+		t.Fatal("a kept master was audited as removed")
+	}
+}

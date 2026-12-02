@@ -63,9 +63,37 @@ export async function postForm(page: Page, url: string, fields: [string, string]
   return location;
 }
 
-/** Creates month as a blank Draft, as Create budget does; saving budgets never makes a month. */
-export async function createMonth(page: Page, month: string) {
-  await postForm(page, '/months', [['target_month', month], ['source_mode', 'blank']]);
+/**
+ * Plans every story head into month at ₹0, through the budget planner (a
+ * Draft is created when the month has none): saving budgets never makes a
+ * month, and a month's Budgets sheet lists only the heads in its plan.
+ */
+export async function planStoryHeads(page: Page, month: string) {
+  await page.goto(`/budgets/new?month=${month}`);
+  const config = JSON.parse((await page.locator('#budget-planner-data').textContent()) ?? '{}');
+  const catalog: { id: number; name: string; heads: { id: number; name: string }[] }[] = config.catalog;
+  const existing = await page.request.get(`/budgets/plan-data?month=${month}`);
+  const plan = existing.status() === 200
+    ? await existing.json()
+    : { month, sourceMonth: '', revision: '', exists: false, locked: false, projects: [] };
+  const projects: { id: number; name: string; heads: { id: number; name: string; lines: { description: string; amount: number }[] }[] }[] = plan.projects ?? [];
+  for (const sp of story.projects) {
+    const project = catalog.find((p) => p.name === sp.name);
+    if (!project) throw new Error(`no active project ${sp.name}`);
+    let planned = projects.find((p) => p.id === project.id);
+    if (!planned) {
+      planned = { id: project.id, name: project.name, heads: [] };
+      projects.push(planned);
+    }
+    for (const sh of sp.heads) {
+      const head = project.heads.find((h) => h.name === sh.name);
+      if (!head) throw new Error(`no active head ${sp.name} / ${sh.name}`);
+      if (!planned.heads.some((h) => h.id === head.id)) {
+        planned.heads.push({ id: head.id, name: head.name, lines: [{ description: 'Monthly allocation', amount: 0 }] });
+      }
+    }
+  }
+  await postForm(page, '/budgets/plan', [['mode', plan.exists ? 'edit' : 'create'], ['draft', JSON.stringify({ ...plan, month, projects })]]);
 }
 
 /** Publishes a Draft month's budget, so the grid, reports and Home count it. */
@@ -210,14 +238,13 @@ export async function afterVideo4(page: Page) {
 // ---------------------------------------------------------------- video 5
 
 /**
- * This month created, typed in on Budgets and published; each of the next story.budgetMonthsAhead
+ * This month planned with every story head, typed in on Budgets and published; each of the next story.budgetMonthsAhead
  * months made with Create budget, copying this month, each published; last month (before
  * go-live) locked with story.lockReason. No month a payment is dated in is locked.
  */
 export async function afterVideo5(page: Page) {
   const month = monthKey(0);
-  await page.goto('/months');
-  await createMonth(page, month);
+  await planStoryHeads(page, month);
   await page.goto(`/budgets?month=${month}`);
   const fields: [string, string][] = [['month', month]];
   for (const project of story.projects) {

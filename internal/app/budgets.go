@@ -235,6 +235,10 @@ func (a *App) monthDraftAction(change func(ctx context.Context, u store.User, mo
 	}
 }
 
+// errHeadOutsidePlan refuses a Budgets save naming a head that is not in the
+// month's plan.
+var errHeadOutsidePlan = errors.New("A budget was sent for a head that is not in this month's plan. Add it with Add projects or heads first.")
+
 // errDraftConfirm refuses a Publish or Delete draft posted with the confirm
 // box left unticked.
 var errDraftConfirm = errors.New("Tick the box to confirm, then press the button again. Nothing was changed.")
@@ -281,9 +285,29 @@ func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	// The sheet lists the month's plan alone, so stored also says which heads
+	// are in it.
 	stored := make(map[int64]int64, len(before.Rows))
 	for _, row := range before.Rows {
 		stored[row.HeadID] = row.Budget
+	}
+	// A head outside the plan is added with the planner, not by posting its
+	// box: the sheet never draws one. A locked month is left to the store,
+	// which refuses it as locked (409).
+	if !locked {
+		for k := range r.Form {
+			headID, idErr := strconv.ParseInt(strings.TrimPrefix(k, "budget_"), 10, 64)
+			if _, inPlan := stored[headID]; strings.HasPrefix(k, "budget_") && idErr == nil && !inPlan {
+				data, err := a.budgetsPageData(r.Context(), month)
+				if err != nil {
+					a.respondStoreError(w, r, err)
+					return
+				}
+				data.Error = errHeadOutsidePlan.Error()
+				a.renderStatus(w, r, http.StatusBadRequest, "budgets", data)
+				return
+			}
+		}
 	}
 	inputs := make(map[int64]string)
 	fieldErrors := make(map[int64]string)

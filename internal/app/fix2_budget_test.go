@@ -115,6 +115,7 @@ func TestFix2BudSummaryCountsOnlyChangedBoxes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	draftPlanHeads(t, s, "2026-04", c)
 	s.loginAdmin()
 	resp := s.postForm("/budgets", url.Values{"month": {"2026-04"},
 		fmt.Sprintf("budget_%d", a): {"500.00"}, fmt.Sprintf("budget_%d", b): {"600.00"}, fmt.Sprintf("budget_%d", c): {"1e"}})

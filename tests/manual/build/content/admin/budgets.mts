@@ -93,6 +93,12 @@ export default page({
     section('Budget overview'),
     shot('admin/budgets', 'The budget overview for July 2026: **Create budget** and **Edit budget lines** at the top, then one row per project and expense head with its budget, actual and percentage used.'),
     prose(
+      'The overview lists only the month’s own plan: the heads budgeted in that month, grouped by ' +
+      'project. A head in no plan for the month is not shown (the variance grid still lists every head, ' +
+      'since spending can land anywhere). To bring in more, select **Add projects or heads**, which opens ' +
+      'the planner for the month. A save naming a head outside the plan is refused.',
+    ),
+    prose(
       'The overview remains useful for comparing each head’s total budget with actual spending. ' +
       '**Create budget** and **Edit budget lines** appear only to somebody who may edit budgets. **Open** loads the selected month; **Month history** opens monthly plans, and **View grid** ' +
       'opens its variance grid (each link is shown only to somebody who may open that screen). Heads with saved budget lines show a read-only total and an **Edit ' +
