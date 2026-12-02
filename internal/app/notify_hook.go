@@ -56,6 +56,15 @@ func (a *App) fireAction(r *http.Request, reqID, except int64, events ...string)
 	// Every action passes here, so a verbal approval it ended is followed
 	// up here, whatever the action was (a-L06).
 	if lapse := a.verbalLapse(r, req); lapse != "" {
+		// The "do not pay" follow-up makes the lapse permanent first (user
+		// decision 2): the verbal approval is forgotten, the reason goes into
+		// the request's history, and undoing the cause never brings it back.
+		if lapse == notify.EventVerbalLapsed {
+			if _, err := a.st.LapseVerbalApproval(ctx, auth.CurrentUser(r), reqID); err != nil {
+				a.log.WarnContext(ctx, "verbal lapse not recorded",
+					"request_id", requestID(r), "payment_request_id", reqID, "error", err)
+			}
+		}
 		if slices.Contains(events, notify.EventVerbalDisputed) {
 			// The dispute notice is the more specific news for those it reaches.
 			events = append(events, lapse)

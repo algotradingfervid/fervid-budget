@@ -375,6 +375,7 @@ var auditEntityFields = map[string][]auditField{
 		{"VerbalDisputedAt", "Verbal approval disputed at", "time", ""}, {"VerbalDisputeNote", "Dispute note", "", ""},
 		{"VerbalBarAt", "Never to be paid on a verbal approval since", "time", ""}, {"VerbalBarByName", "Verbal approval disputed by", "", ""},
 		{"VerbalBarNote", "Disputed verbal approval note", "", ""},
+		{"VerbalLapsedAt", "Verbal approval lapsed at", "time", ""}, {"VerbalLapseReason", "Why the verbal approval lapsed", "", ""},
 		{"PaidOnVerbal", "Paid on verbal approval", "bool", ""}, {"ApprovalRecordedAt", "Approval recorded at", "time", ""},
 		{"AccountsReviewedBy", "Approved for payment by", "user", "AccountsReviewedByName"},
 		{"AccountsReviewedAt", "Approved for payment at", "time", ""},
@@ -412,7 +413,7 @@ var auditEntityFields = map[string][]auditField{
 		{"PartialReason", "Partial payment reason", "", ""}, {"DeductionsTotal", "Deductions", "money", ""},
 		{"name", "Document", "", ""},
 		{"Treatment", "", "skip", ""}, {"PaidOnVerbal", "", "skip", ""}, {"ApprovalRecordedAt", "", "skip", ""},
-		{"RequestFirstPaidOn", "", "skip", ""}, {"SplitTotal", "", "skip", ""}, {"SplitHeads", "", "skip", ""},
+		{"VerbalDisputedAt", "", "skip", ""}, {"RequestFirstPaidOn", "", "skip", ""}, {"SplitTotal", "", "skip", ""}, {"SplitHeads", "", "skip", ""},
 		// The payee's current name, joined when read: a rename is not a change
 		// to the payment.
 		{"Payee", "", "skip", ""},

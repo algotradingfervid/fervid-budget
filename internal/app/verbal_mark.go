@@ -55,8 +55,9 @@ func (a *App) markUrgentSheetFor(r *http.Request, req store.Request) (*markUrgen
 	if mode == "disabled" {
 		return nil, nil
 	}
-	// After a dispute only the urgency itself is left to set (a-L02).
-	if req.VerbalBarAt != nil && req.Urgent {
+	// After a dispute or a lapse only the urgency itself is left to set
+	// (a-L02, user decision 2).
+	if req.VerbalClosed() && req.Urgent {
 		return nil, nil
 	}
 	sheet := &markUrgentSheet{
@@ -68,7 +69,7 @@ func (a *App) markUrgentSheetFor(r *http.Request, req store.Request) (*markUrgen
 		Note:           req.VerbalNote,
 		Today:          time.Now().Format("2006-01-02"),
 	}
-	if req.VerbalBarAt != nil || req.ApproverCannotAct {
+	if req.VerbalClosed() || req.ApproverCannotAct {
 		sheet.Barred = req.VerbalPayBlock()
 	}
 	if req.SubmittedAt != nil {
@@ -164,7 +165,13 @@ func (a *App) renderMarkUrgent(w http.ResponseWriter, r *http.Request, req store
 		return
 	}
 	if data.MarkUrgent == nil {
-		a.respondError(w, r, http.StatusBadRequest, "Urgent requests are switched off.", nil)
+		msg := "Urgent requests are switched off."
+		// Already urgent after a dispute or a lapse: there is no window,
+		// and the sentence says why no verbal approval can be recorded.
+		if block := req.VerbalPayBlock(); req.VerbalClosed() && req.Urgent && block != "" && !req.UrgencyOff {
+			msg = block
+		}
+		a.respondError(w, r, http.StatusBadRequest, msg, nil)
 		return
 	}
 	data.MarkUrgent.Open = true

@@ -57,10 +57,11 @@ func (s *Store) MarkUrgent(ctx context.Context, actor User, id int64, reason str
 	if err := validateUrgency(RequestInput{Urgent: true, UrgencyReason: reason}, mode); err != nil {
 		return false, err
 	}
-	// Once a verbal approval on it was disputed, no verbal approval is
-	// recorded on it again (a-L02), and none is taken from an approver who
-	// may no longer approve it (F7); it may still be marked urgent.
-	if v != nil && (before.VerbalBarAt != nil || before.ApproverCannotAct) {
+	// Once a verbal approval on it was disputed or lapsed, no verbal
+	// approval is recorded on it again (a-L02, user decisions 1 and 2), and
+	// none is taken from an approver who may no longer approve it (F7); it
+	// may still be marked urgent.
+	if v != nil && (before.VerbalClosed() || before.ApproverCannotAct) {
 		return false, fmt.Errorf("%w: %s", ErrValidation, before.VerbalPayBlock())
 	}
 	if v == nil && before.Urgent && reason == before.UrgencyReason {

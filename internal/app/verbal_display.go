@@ -70,24 +70,44 @@ func approvalRecordedText(recorded *time.Time, firstPaidOn string) string {
 	return recorded.Local().Format("2 January 2006") + " · " + approvalGapText(recorded, firstPaidOn)
 }
 
+// disputedVerbalPill is the pill of anything paid on a verbal approval its
+// giver disputed. verbalState gives it first, so a dispute wins over "to be
+// recorded" on the request and the ledger alike (r2e-L02).
+var disputedVerbalPill = Pill{Class: "bad", Text: "Verbal approval disputed"}
+
+// verbalState is the one reading of a verbal pay-out's state for its pill:
+// disputed by its giver (disputedVerbalPill), and otherwise "" so the caller
+// says what else it knows. Both verbalPill and verbalLedgerPill start here.
+func verbalState(paidOnVerbal bool, disputedAt *time.Time) (Pill, bool) {
+	if paidOnVerbal && disputedAt != nil {
+		return disputedVerbalPill, true
+	}
+	return Pill{}, false
+}
+
 // verbalPill is the pill of a request paid on a verbal approval, or a zero
 // Pill: disputed by its giver, every payment on it reversed (V-pay-18), or
 // paid on it.
 func verbalPill(req store.Request) Pill {
-	switch {
-	case !req.PaidOnVerbal:
+	if !req.PaidOnVerbal {
 		return Pill{}
-	case req.VerbalDisputedAt != nil:
-		return Pill{Class: "bad", Text: "Verbal approval disputed"}
-	case req.VerbalPaymentReversed:
+	}
+	if p, ok := verbalState(req.PaidOnVerbal, req.VerbalDisputedAt); ok {
+		return p
+	}
+	if req.VerbalPaymentReversed {
 		return Pill{Class: "verbal", Text: "Verbal approval given · payment reversed"}
 	}
 	return Pill{Class: "verbal", Text: "Paid on verbal approval"}
 }
 
 // verbalLedgerPill is the pill on a ledger row paid on a verbal approval:
-// still to be recorded, or recorded and how long after payment.
+// disputed (verbalState), still to be recorded, or recorded and how long
+// after payment.
 func verbalLedgerPill(p store.Payment) Pill {
+	if d, ok := verbalState(p.PaidOnVerbal, p.VerbalDisputedAt); ok {
+		return d
+	}
 	if p.ApprovalRecordedAt == nil {
 		return Pill{Class: "paidwait", Text: "Paid on verbal approval · to be recorded"}
 	}

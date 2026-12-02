@@ -515,8 +515,10 @@ func TestAdvRacePayOnVerbalAgainstWithdraw(t *testing.T) {
 
 // MarkUrgent against WithdrawRequest. These are not mutually exclusive: if
 // the mark lands first the withdraw still succeeds from pending. So the
-// withdraw always wins; the mark either landed before it (urgent, with its
-// audit row) or was refused (nothing written).
+// withdraw always wins; the mark either landed before it (its audit row, and
+// the withdraw forgot the verbal approval it recorded through the one forget
+// helper, a-L08, as its own audit snapshot shows) or was refused (nothing
+// written). Either way the withdrawn row holds no verbal approval.
 func TestAdvRaceMarkUrgentAgainstWithdraw(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
@@ -538,9 +540,17 @@ func TestAdvRaceMarkUrgentAgainstWithdraw(t *testing.T) {
 			t.Fatalf("round %d: status = %s, want withdrawn", i, v.Status)
 		}
 		actions := advActions(t, s, id)
+		if v.VerbalHow != "" || v.VerbalOn != "" || v.VerbalRecordedBy.Valid || v.PaidOnVerbal != 0 {
+			t.Fatalf("round %d: withdrawn row keeps a verbal approval: %+v", i, v)
+		}
 		if errs[0] == nil {
-			if v.VerbalHow != "phone" || fmt.Sprint(actions) != "[mark_urgent withdraw]" {
-				t.Fatalf("round %d: mark landed first but row = %+v, audit = %v", i, v, actions)
+			var before, after string
+			if err := s.DB().QueryRow(`SELECT COALESCE(before_json,''), COALESCE(after_json,'') FROM audit_log
+				WHERE entity_type='payment_request' AND entity_id=? AND action='withdraw'`, id).Scan(&before, &after); err != nil {
+				t.Fatal(err)
+			}
+			if fmt.Sprint(actions) != "[mark_urgent withdraw]" || !strings.Contains(before, `"VerbalHow":"phone"`) || !strings.Contains(after, `"VerbalHow":""`) {
+				t.Fatalf("round %d: mark landed first but audit = %v, withdraw before %s after %s", i, actions, before, after)
 			}
 		} else {
 			if !advRefusal(errs[0]) || v.VerbalHow != "" || fmt.Sprint(actions) != "[withdraw]" {

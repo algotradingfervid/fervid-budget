@@ -177,7 +177,13 @@ func badgeFingerprint(specs []badgeSpec) string {
 // The verbal half is verbalPayableSQL (store/verbal_pay.go): a request barred
 // by a dispute, or any urgent request while urgency is switched off, is an
 // ordinary pending request for its approver (a-L02, d-L06).
-const accountsReviewWaitingSQL = `(r.status IN ('accounts_review','pending') AND r.on_hold=0 AND (r.status='accounts_review' OR (` + verbalPayableSQL + ` AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>'')))`
+//
+// A request in review with money paid on a verbal approval its giver
+// disputed (disputedNeedsReversalSQL) does not wait for the Accounts
+// Manager: neither approving nor sending it back is allowed, and it waits
+// for an administrator to reverse its payments (r2b-L02).
+// AccountsReviewList lists those apart (DisputedRequests).
+const accountsReviewWaitingSQL = `(r.status IN ('accounts_review','pending') AND r.on_hold=0 AND (r.status='accounts_review' OR (` + verbalPayableSQL + ` AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>'')) AND NOT ` + disputedNeedsReversalSQL + `)`
 
 // accountsReviewWaitingFor is what waits for the Accounts Manager under the
 // Accounts review setting (V-req-11). With review on, that is
@@ -189,8 +195,13 @@ func accountsReviewWaitingFor(review bool) string {
 	if review {
 		return accountsReviewWaitingSQL
 	}
-	return `r.status='accounts_review' AND r.on_hold=0`
+	return `r.status='accounts_review' AND r.on_hold=0 AND NOT ` + disputedNeedsReversalSQL
 }
+
+// accountsReviewDisputedSQL is a request in Accounts review that waits for an
+// administrator instead (r2b-L02): money is paid on a verbal approval its
+// giver disputed, and only reversing those payments moves it on.
+const accountsReviewDisputedSQL = `(r.status='accounts_review' AND ` + disputedNeedsReversalSQL + `)`
 
 // AccountsReviewBadge counts the Accounts review list for viewerID: the rows
 // of AccountsReviewList (its Total) for the viewer's request scope. Like the

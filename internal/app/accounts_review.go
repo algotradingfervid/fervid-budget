@@ -179,9 +179,13 @@ func verbalReviewable(req store.Request) bool {
 	return req.VerbalPayable() && !req.PaidOnVerbal && req.VerbalOn != ""
 }
 
-// reviewable reports whether the review page applies to req.
+// reviewable reports whether the review page applies to req. A request in
+// review with money paid on a disputed verbal approval does not: it can be
+// neither approved nor sent back, and waits for an administrator to reverse
+// its payments (store.Request.DisputedNeedsReversal, r2b-L02), so its own
+// page, which shows the dispute, is where the reader goes.
 func reviewable(req store.Request) bool {
-	return req.Status == "accounts_review" || verbalReviewable(req)
+	return (req.Status == "accounts_review" && !req.DisputedNeedsReversal()) || verbalReviewable(req)
 }
 
 // waitedText is how long a request has waited: "25 min", "18 h", "2 d".

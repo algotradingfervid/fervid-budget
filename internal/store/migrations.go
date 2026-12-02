@@ -542,6 +542,8 @@ ON CONFLICT(key) DO NOTHING;
 	// v73 (final walk F5): the "reservation released" notice says where the
 	// release sent the request ({{after_release}}).
 	{Version: 73, Name: "release_wording", Up: upReleaseWording},
+	// v74 (round 2 fix, verbal): a lapsed verbal approval stays lapsed.
+	{Version: 74, Name: "verbal_lapse", Up: upVerbalLapse},
 }
 
 // upPayeeVendorLink is migration v71 (leak fix d-L04), safe to re-run. A

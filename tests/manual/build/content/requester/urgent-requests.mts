@@ -84,7 +84,17 @@ export default page({
         ['Change the amount, the vendor or payee, the approver, the project, the head, the type or the statutory project lines', 'It no longer stands: it was given for the request as it was. The history says so, under the edit, and Accounts can no longer pay on it. Ask your approver again.'],
         ['Change only the purpose, the dates or the documents', 'It is kept.'],
         ['Withdraw the request', 'The people who may pay on a verbal approval are told it was withdrawn and must not be paid.'],
+        ['(Not you) Your approver is deactivated or loses the right to approve', 'It no longer counts: a verbal approval counts only from someone who may approve the request now. Accounts cannot pay on it, you cannot record another one, and the people told they may pay are told it no longer stands. The request waits for an administrator to reassign it, and then for an approval in the app: it is not paid on a verbal approval again, even if your approver is reactivated.'],
       ],
+    ),
+    prose(
+      `A verbal approval also stops counting when something outside the request changes: an
+       administrator switches urgency off, or your approver is deactivated or can no longer approve
+       it. Accounts are told not to pay on it, the request's history says why, and it then waits for
+       an approval in the app. This is for good: switching urgency back on or bringing the approver
+       back does not make it payable on a verbal approval again, and no new verbal approval can be
+       recorded on it. If your approver says they never gave the verbal approval, the request is never
+       paid on a verbal approval again, and neither is a copy made with **Raise it again**.`,
     ),
 
     section('When urgency is switched off'),

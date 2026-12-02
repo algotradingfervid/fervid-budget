@@ -599,12 +599,14 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 		if urgent != 1 {
 			return 0, fmt.Errorf("%w: only an urgent request can be paid on a verbal approval", ErrForbidden)
 		}
-		// A request whose verbal approval was disputed is never paid on one
-		// again (a-L02), not even as paid earlier.
-		if barred, err := requestInTx(ctx, tx, requestID); err != nil {
+		// The verbal rule's own block (VerbalPayBlock): a request whose
+		// verbal approval was disputed or lapsed is never paid on one again
+		// (a-L02), not even as paid earlier, and none is paid on while
+		// urgency is switched off (br1-B02).
+		if r, err := requestInTx(ctx, tx, requestID); err != nil {
 			return 0, err
-		} else if barred.VerbalBarAt != nil {
-			return 0, fmt.Errorf("%w: %s", ErrValidation, barred.VerbalPayBlock())
+		} else if block := r.VerbalPayBlock(); block != "" {
+			return 0, fmt.Errorf("%w: %s", ErrValidation, block)
 		}
 		v, err := verbalApprovalForPayment(*in.Verbal, submittedAt, approvedAt, in.Now)
 		if err != nil {

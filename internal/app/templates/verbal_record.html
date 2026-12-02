@@ -16,6 +16,7 @@
     <b>{{$d.By}} says they did not give the verbal approval this request was paid on</b>
     <p>Disputed on {{dayLong $d.At}}: “{{$d.Note}}”</p>
     <p>Accounts, the Accounts Managers and the administrators were told. What was paid stays recorded{{if not .Request2.ApprovalRecordedAt}}, and nothing more is paid on this approval{{end}}.</p>
+    {{if .Request2.DisputedNeedsReversal}}<p id="verbal-needs-reversal">It waits for an administrator to reverse its payments. It then goes back to {{.Request2.ManagerName}} for an approval in the app.</p>{{end}}
   </div>
 </div>
 {{else if $d.At}}

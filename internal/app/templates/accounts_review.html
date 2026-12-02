@@ -76,6 +76,21 @@
     </tbody>
   </table>
 </div>
+{{/* r2b-L02: requests in review with money paid on a disputed verbal
+     approval wait for an administrator, not for the Accounts Manager, so
+     they are listed apart and left out of the figures and the badge. */}}
+{{with $v.Page.Disputed}}
+<section class="card" id="review-disputed" style="margin-top:14px">
+  <div class="card-head"><h2>Waiting on an administrator to reverse a payment</h2><span class="muted small">{{$v.Page.DisputedTotal}} · not counted above</span></div>
+  <div class="card-body">
+  <p class="hint">The approver says they did not give the verbal approval these were paid on. They cannot be approved for payment or sent back. An administrator reverses the payments, and each then goes back to its approver for an approval in the app.</p>
+  <ul>
+    {{range .}}<li><a href="/requests/{{.ID}}">{{.Number}}</a> · {{.ShortTitle}} · {{money .PaidAmount}} paid · disputed by {{.VerbalGiverName}}{{with .VerbalDisputedAt}} on {{dayLong .}}{{end}}</li>{{end}}
+  </ul>
+  {{if gt $v.Page.DisputedTotal (len .)}}<p class="muted small">Showing the first {{len .}} of {{$v.Page.DisputedTotal}}.</p>{{end}}
+  </div>
+</section>
+{{end}}
 {{/* A longer list pages; the figures above are the whole list's. */}}
 {{with $v.Page}}{{if or .Truncated .Offset}}
 <div class="cluster" style="margin-top:14px">
@@ -246,7 +261,7 @@
 </div>{{end}}{{end}}
 
 {{/* The request page's way into the review, for the Accounts Manager. */}}
-{{define "accounts_review_action"}}{{if and (.Perms.Can "accounts_review" "approve") (or (eq .Request2.Status "accounts_review") (and .Request2.VerbalPayable .Request2.VerbalOn (not .Request2.PaidOnVerbal)))}}<a class="btn primary" href="/requests/{{.Request2.ID}}/accounts-review">Review and assign</a>{{end}}{{end}}
+{{define "accounts_review_action"}}{{if and (.Perms.Can "accounts_review" "approve") (or (and (eq .Request2.Status "accounts_review") (not .Request2.DisputedNeedsReversal)) (and .Request2.VerbalPayable .Request2.VerbalOn (not .Request2.PaidOnVerbal)))}}<a class="btn primary" href="/requests/{{.Request2.ID}}/accounts-review">Review and assign</a>{{end}}{{end}}
 
 {{/* C · The payment queue's "Assigned to me" tab link, banner line and rows. */}}
 {{define "accounts_assigned_tab"}}{{if or .AccountsReview.Enabled .Linkable.Counts.ReservedByMe}}<a class="{{if eq .Tab "mine"}}is-active{{end}}" {{if eq .Tab "mine"}}aria-current="page"{{end}} href="/accounts-queue?tab=mine">Assigned to me <span class="n">{{.Linkable.Counts.ReservedByMe}}</span></a>{{end}}{{end}}
