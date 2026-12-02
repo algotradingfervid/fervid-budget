@@ -211,12 +211,21 @@ func (s *Store) AccountsReviewBadge(ctx context.Context, viewerID int64, scope s
 // Approved tab (approved, unclaimed, not on hold: what may be taken) plus its
 // "Assigned to me" tab (what they hold and must pay), with the filters
 // LinkablePaymentRequests uses for those two tabs, within the viewer's request
-// scope. For a reader who may pay on a verbal approval now (verbal,
-// store.MayPayVerbal: with Accounts review off) it adds the "Urgent · verbal
-// approval" tab, the work the Accounts Manager's list leaves to them then
-// (V-req-11). It is one count that idx_requests_status narrows to the
+// scope. For a reader who may pay on a verbal approval (verbal,
+// store.MayPayVerbal) it adds the "Urgent · verbal approval" tab only while
+// Accounts review is off: with it on, verbal work is the Accounts review
+// group's and AccountsReviewBadge counts it, so it is counted once, for one
+// group (V-req-11, r2e-L01). The setting is read here, so no caller can count
+// it twice. It is one count that idx_requests_status narrows to the
 // statuses, cheap enough to run on every page, so it is never cached.
 func (s *Store) AccountsQueueBadge(ctx context.Context, viewerID int64, scope string, verbal bool) (int, error) {
+	if verbal {
+		review, err := s.AccountsReviewEnabled(ctx)
+		if err != nil {
+			return 0, err
+		}
+		verbal = !review
+	}
 	scopeSQL, scopeArgs := requestScopeSQL("r", scope, viewerID)
 	work := accountsQueueWorkSQL
 	if verbal {

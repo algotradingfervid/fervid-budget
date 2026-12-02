@@ -107,7 +107,7 @@
       <tr>
         <td class="t-lead" data-label="Request"><a href="/requests/{{.ID}}">{{.Number}}</a> <span class="t-sub">{{.RequesterName}} · approved {{datep .ApprovedAt}}</span></td>
         <td data-label="Payee">{{.Vendor}}</td>
-        <td data-label="Project / head">{{if eq .Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span>{{else if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}{{if .ChargesRetired}} <span class="pill warn no-dot">Retired head</span>{{end}}</td>
+        <td data-label="Project / head">{{if eq .Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span>{{else if gt .SplitHeads 1}}Split across {{.SplitHeads}} heads{{else if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}{{if .ChargesRetired}} <span class="pill warn no-dot">Retired head</span>{{end}}</td>
         <td class="num" data-label="Amount">{{if or (eq .Status "approved") (eq .Status "processing")}}{{money (sub (approvedOf .) .PaidAmount)}}<span class="t-sub">remaining approved</span>{{else}}{{money (approvedOf .)}}{{end}}</td>
         <td data-label="Needed by">{{if .NeededBy}}{{dateLong .NeededBy}}{{else}}—{{end}}</td>
         <td data-label="Status">{{if .Urgent}}<span class="pill urgent">Urgent</span> {{end}}<span class="pill approved">Approved</span></td>
@@ -125,7 +125,7 @@
       <tr>
         <td class="t-lead" data-label="Request"><a href="/requests/{{.ID}}">{{.Number}}</a> <span class="t-sub">{{.RequesterName}} · approved {{datep .ApprovedAt}}</span></td>
         <td data-label="Payee">{{.Vendor}}</td>
-        <td data-label="Project / head">{{if eq .Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span>{{else if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}{{if .ChargesRetired}} <span class="pill warn no-dot">Retired head</span>{{end}}</td>
+        <td data-label="Project / head">{{if eq .Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span>{{else if gt .SplitHeads 1}}Split across {{.SplitHeads}} heads{{else if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}{{if .ChargesRetired}} <span class="pill warn no-dot">Retired head</span>{{end}}</td>
         <td class="num" data-label="Amount">{{if or (eq .Status "approved") (eq .Status "processing")}}{{money (sub (approvedOf .) .PaidAmount)}}<span class="t-sub">remaining approved</span>{{else}}{{money (approvedOf .)}}{{end}}</td>
         <td data-label="Needed by">{{if .NeededBy}}{{dateLong .NeededBy}}{{else}}—{{end}}</td>
         <td data-label="Status">

@@ -526,12 +526,18 @@ func recoverableReportFrom(opts RecoverableReportOptions, today string) (string,
 	case "recovered":
 		q += ` AND py.id IS NOT NULL AND (` + recoverableAmount + `)=0`
 	}
-	if search := escapeLike(opts.Query); search != "" {
+	if n := newLikeNeedle(opts.Query); n.text != "" {
 		// LIKE ignores ASCII case, as lowering the columns did, with
-		// no string function called on every row (R2-25).
-		q += ` AND (pr.number LIKE ? ESCAPE '\' OR COALESCE(pr.counterparty,'') LIKE ? ESCAPE '\' OR COALESCE(p.name,'') LIKE ? ESCAPE '\' OR COALESCE(u.name,'') LIKE ? ESCAPE '\' OR COALESCE(pr.vendor_payee,'') LIKE ? ESCAPE '\')`
-		needle := "%" + search + "%"
-		args = append(args, needle, needle, needle, needle, needle)
+		// no string function called on every row (R2-25). The payee is
+		// matched by the one payee rule (requestPayeeMatchSQL): an employee
+		// advance by the employee's current name, never the payee text
+		// stored before a rename (r2b-L05). Joiners are ignored when matching
+		// (decision 7).
+		q += ` AND (` + n.like("pr.number") + ` OR ` + n.like("COALESCE(pr.counterparty,'')") + ` OR ` + n.like("COALESCE(p.name,'')") + ` OR ` + n.like("COALESCE(u.name,'')") + `
+ OR ` + requestPayeeMatchSQL("pr", n) + `)`
+		for range 7 {
+			args = append(args, n.pattern)
+		}
 	}
 	return q, args
 }

@@ -1068,13 +1068,13 @@ func accountsQueueCountsSQL(scope string, viewerID int64, staleCutoff string) (s
 	q := `SELECT
 		COALESCE(SUM(CASE WHEN r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0 THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0 THEN MAX(0,COALESCE(r.approved_amount, r.amount)-(SELECT COALESCE(SUM(ip.amount),0) FROM payments ip WHERE ip.request_id=r.id AND ip.voided_at IS NULL)) ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.status='processing' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN r.status='processing' AND r.on_hold=0 THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN ` + heldSQL + ` THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN ` + heldSQL + ` AND ` + holdAnsweredSQL + ` THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='partial_review' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN ` + mineToPaySQL + ` THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by IS NOT NULL AND r.processing_by<>? THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? AND r.processing_at IS NOT NULL AND r.processing_at<=? THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? AND r.on_hold=0 AND r.processing_at IS NOT NULL AND r.processing_at<=? THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN ` + verbalPayableSQL + ` THEN 1 ELSE 0 END),0),
 		(SELECT COUNT(*) FROM payment_requests r WHERE r.status IN ('completed','completed_partial') AND ` + scopeSQL + `)
 		FROM payment_requests r WHERE r.status IN ('approved','accounts_review','processing','partial_review','pending') AND ` + scopeSQL
@@ -1144,7 +1144,9 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		// Approved count. The payment picker uses the broader default above.
 		q += `r.status='approved' AND r.processing_by IS NULL AND r.on_hold=0`
 	case "processing":
-		q += `r.status='processing'`
+		// A held request is paused: it is listed and counted under On hold
+		// only (r2e-L04), as its holder's "Assigned to me" leaves it out.
+		q += `r.status='processing' AND r.on_hold=0`
 	case "mine":
 		// "Assigned to me" (CR-03/05): what the reader holds and must pay.
 		q += mineToPaySQL
@@ -1178,9 +1180,13 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 	}
 	q += scopeSQL
 	args = append(args, scopeArgs...)
-	if search := strings.TrimSpace(opts.Query); search != "" {
-		// The payee is searched as it is displayed: typing a vendor's name must
-		// find the row that shows that name.
+	if n := newLikeNeedle(opts.Query); n.text != "" {
+		// The payee is searched as it is displayed (requestPayeeMatchSQL):
+		// typing a vendor's or person's current name finds the row that
+		// shows it, and a name from before a rename finds nothing (r2b-L05).
+		// The project and head are every one the request charges, a split's
+		// lines included, as the request list matches them (r2e-L03).
+		// Joiners are ignored when matching (decision 7).
 		//
 		// LIKE alone ignores ASCII case, as lowering the column did. No SQL
 		// string function is called on the columns: lower and substr allocate
@@ -1197,17 +1203,18 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 			THEN COALESCE(r.approved_amount,r.amount) - (SELECT COALESCE(SUM(py.amount),0) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL)
 			ELSE COALESCE(r.approved_amount,r.amount) END)`
 		amountClause := ` OR CAST(` + shown + ` AS TEXT) LIKE ? ESCAPE '\'`
-		needle := "%" + escapeLike(search) + "%"
-		extra := []any{needle, needle, needle, needle, needle, needle}
-		if paise, err := money.ParsePaise(search); err == nil {
+		extra := make([]any, 0, 10)
+		for range 10 {
+			extra = append(extra, n.pattern)
+		}
+		if paise, err := money.ParsePaise(n.text); err == nil {
 			amountClause += ` OR ` + shown + ` = ?`
 			extra = append(extra, paise)
 		}
-		from += ` LEFT JOIN projects p ON p.id=r.project_id
-			LEFT JOIN heads h ON h.id=r.head_id
-			LEFT JOIN vendors v ON v.id=r.vendor_id
-			JOIN users ru ON ru.id=r.requester_id`
-		q += ` AND (r.number LIKE ? ESCAPE '\' OR ru.name LIKE ? ESCAPE '\' OR COALESCE(NULLIF(v.name,''),r.vendor_payee,'') LIKE ? ESCAPE '\' OR COALESCE(p.name,'') LIKE ? ESCAPE '\' OR COALESCE(h.name,'') LIKE ? ESCAPE '\'` + amountClause + `)`
+		q += ` AND (` + n.like("r.number") + `
+ OR r.requester_id IN (SELECT id FROM users WHERE ` + n.like("name") + `)
+ OR ` + requestPayeeMatchSQL("r", n) + `
+ OR ` + requestChargeMatchSQL("r", n) + amountClause + `)`
 		args = append(args, extra...)
 	}
 	q = from + q
@@ -1297,6 +1304,12 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		return out, err
 	}
 	if err := withPastApproversQ(ctx, s.db, out.Unavailable); err != nil {
+		return out, err
+	}
+	if err := withSplitHeadsQ(ctx, s.db, out.Available); err != nil {
+		return out, err
+	}
+	if err := withSplitHeadsQ(ctx, s.db, out.Unavailable); err != nil {
 		return out, err
 	}
 	out.Truncated = out.Offset+len(out.Available)+len(out.Unavailable) < out.Total

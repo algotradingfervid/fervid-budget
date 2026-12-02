@@ -542,6 +542,9 @@ ON CONFLICT(key) DO NOTHING;
 	// v73 (final walk F5): the "reservation released" notice says where the
 	// release sent the request ({{after_release}}).
 	{Version: 73, Name: "release_wording", Up: upReleaseWording},
+	// v77 (round 2 fix, decision 7): request_search holds joiner-free text,
+	// so search ignores ZWJ and ZWNJ when matching.
+	{Version: 77, Name: "search_joiners", Up: upSearchJoiners},
 }
 
 // upPayeeVendorLink is migration v71 (leak fix d-L04), safe to re-run. A
@@ -739,7 +742,8 @@ func upCleanRequestPayees(tx *sql.Tx) error {
 
 // A migration that rebuilds payment_requests, vendors or users must re-create these triggers.
 //
-// upRequestSearch is migration v38 (R3-14), safe to re-run. request_search is
+// upRequestSearch is migration v38 (R3-14), safe to re-run. v77
+// (upSearchJoiners) replaces its text and triggers with joiner-free ones. request_search is
 // an FTS5 trigram index over the six things the request list searches: the
 // number, short title, purpose, invoice number, payee as displayed (the
 // vendor's name, else the typed payee) and the requester's name, one row per

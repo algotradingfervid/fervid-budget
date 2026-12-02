@@ -390,15 +390,22 @@ func paymentWhere(opts PaymentListOptions) (string, []any) {
 	// Every word must match some field (searchWords, F6), so the text a row
 	// prints, "Growth / Travel", finds it. One word is the search as before.
 	for _, search := range searchWords(opts.Query) {
+		// Joiners are ignored when matching (decision 7, search_match.go);
+		// a word of nothing but joiners searches nothing.
+		n := newLikeNeedle(search)
+		if n.text == "" {
+			continue
+		}
 		// The payee is matched as screens name it (paymentPayeeMatchSQL), and a
 		// split payment by every head and project its lines charge, not only
 		// the first line's that the row carries (leak fix e-L01..03).
-		where = append(where, `(lower(p.name) LIKE ? ESCAPE '\' OR lower(h.name) LIKE ? ESCAPE '\' OR `+paymentPayeeMatchSQL("py", "pr")+`
- OR lower(COALESCE(py.invoice_no,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.reference_no,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.remarks,'')) LIKE ? ESCAPE '\'
+		where = append(where, `(`+n.like("lower(p.name)")+` OR `+n.like("lower(h.name)")+` OR `+paymentPayeeMatchSQL("py", "pr", n)+`
+ OR `+n.like("lower(COALESCE(py.invoice_no,''))")+` OR `+n.like("lower(COALESCE(py.reference_no,''))")+` OR `+n.like("lower(COALESCE(py.remarks,''))")+`
  OR py.id IN (SELECT ps.payment_id FROM payment_splits ps WHERE ps.head_id IN (SELECT sh.id FROM heads sh JOIN projects sp ON sp.id=sh.project_id
-	WHERE lower(sh.name) LIKE ? ESCAPE '\' OR lower(sp.name) LIKE ? ESCAPE '\')))`)
-		needle := "%" + escapeLike(search) + "%"
-		args = append(args, needle, needle, needle, needle, needle, needle, needle, needle, needle, needle)
+	WHERE `+n.like("lower(sh.name)")+` OR `+n.like("lower(sp.name)")+`)))`)
+		for range 10 {
+			args = append(args, n.pattern)
+		}
 	}
 	return ` WHERE ` + strings.Join(where, ` AND `), args
 }

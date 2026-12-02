@@ -935,11 +935,14 @@ func (s *Store) DecideCancellation(ctx context.Context, actor User, id int64, ac
 		to, action = "approved", "cancel_decline"
 	}
 	// Accepting clears any suspended Accounts hold, since a cancelled request
-	// cannot be on hold. Declining restores the hold that RequestCancellation
-	// suspended, if there was one: only Accounts lifts a hold.
-	holdSQL := `, on_hold=0, hold_reason=''`
+	// cannot be on hold, and the reservation, which ends with it (br1-U6;
+	// the handler still tells the accountant who held it). Declining restores
+	// the hold that RequestCancellation suspended, if there was one: only
+	// Accounts lifts a hold. Either way pre_cancel_status has done its job
+	// once the decision is made, so it is cleared (r2b-U4).
+	holdSQL := `, on_hold=0, hold_reason='', processing_by=NULL, processing_at=NULL, pre_cancel_status=''`
 	if !accept {
-		holdSQL = `, on_hold=CASE WHEN COALESCE(hold_reason,'') <> '' THEN 1 ELSE 0 END`
+		holdSQL = `, on_hold=CASE WHEN COALESCE(hold_reason,'') <> '' THEN 1 ELSE 0 END, pre_cancel_status=''`
 	}
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {

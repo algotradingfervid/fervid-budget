@@ -422,11 +422,11 @@ func vendorListFilter(opt VendorListOptions, perms PermissionSet, inCategory []i
 		where = append(where, `v.id IN (SELECT value FROM json_each(?))`)
 		args = append(args, `[`+strings.Join(ids, `,`)+`]`)
 	}
-	if q := escapeLike(opt.Query); q != "" {
-		where = append(where, `(lower(name) LIKE ? ESCAPE '\' OR lower(display_name) LIKE ? ESCAPE '\'
-			OR lower(gstin) LIKE ? ESCAPE '\' OR lower(pan) LIKE ? ESCAPE '\' OR lower(city) LIKE ? ESCAPE '\')`)
-		needle := "%" + q + "%"
-		args = append(args, needle, needle, needle, needle, needle)
+	// Joiners are ignored when matching (decision 7, search_match.go).
+	if n := newLikeNeedle(opt.Query); n.text != "" {
+		where = append(where, `(`+n.like("lower(name)")+` OR `+n.like("lower(display_name)")+`
+			OR `+n.like("lower(gstin)")+` OR `+n.like("lower(pan)")+` OR `+n.like("lower(city)")+`)`)
+		args = append(args, n.pattern, n.pattern, n.pattern, n.pattern, n.pattern)
 	}
 	if opt.MissingGSTIN {
 		where = append(where, `trim(gstin)=''`)
@@ -551,8 +551,9 @@ func SplitCategories(raw string) []string {
 // "sund" is looking for a vendor whose name starts that way, not one that
 // merely contains it.
 func (s *Store) SearchVendors(ctx context.Context, q string, limit int) ([]Vendor, error) {
-	needle := escapeLike(q)
-	if needle == "" {
+	// Joiners are ignored when matching (decision 7, search_match.go).
+	n := newLikeNeedle(q)
+	if n.text == "" {
 		return nil, nil
 	}
 	switch {
@@ -561,14 +562,14 @@ func (s *Store) SearchVendors(ctx context.Context, q string, limit int) ([]Vendo
 	case limit > 25:
 		limit = 25
 	}
-	prefix := needle + "%"
-	contains := "%" + needle + "%"
+	prefix := escapeLike(n.text) + "%"
+	contains := n.pattern
 
 	rows, err := s.db.QueryContext(ctx, `SELECT `+vendorColumns+` FROM vendors
 		WHERE status='active' AND (
-			lower(name) LIKE ? ESCAPE '\' OR lower(display_name) LIKE ? ESCAPE '\'
-			OR lower(gstin) LIKE ? ESCAPE '\' OR lower(city) LIKE ? ESCAPE '\')
-		ORDER BY (CASE WHEN lower(name) LIKE ? ESCAPE '\' OR lower(display_name) LIKE ? ESCAPE '\'
+			`+n.like("lower(name)")+` OR `+n.like("lower(display_name)")+`
+			OR `+n.like("lower(gstin)")+` OR `+n.like("lower(city)")+`)
+		ORDER BY (CASE WHEN `+n.like("lower(name)")+` OR `+n.like("lower(display_name)")+`
 			THEN 0 ELSE 1 END), name COLLATE NOCASE
 		LIMIT ?`,
 		contains, contains, contains, contains, prefix, prefix, limit)
@@ -594,10 +595,12 @@ func (s *Store) SearchVendors(ctx context.Context, q string, limit int) ([]Vendo
 // only: a requester learns nothing else about the vendor master. SQLite's LIKE
 // already ignores ASCII case, so no column is lower-cased per row.
 func (s *Store) SearchVendorNames(ctx context.Context, q string, limit int) ([]Vendor, error) {
-	needle := escapeLike(q)
+	// Joiners are ignored when matching (decision 7, search_match.go).
+	n := newLikeNeedle(q)
+	needle := escapeLike(n.text)
 	rows, err := s.db.QueryContext(ctx, `SELECT id,name,display_name,status FROM vendors
-		WHERE status='active' AND (name LIKE ? ESCAPE '\' OR display_name LIKE ? ESCAPE '\')
-		ORDER BY (CASE WHEN name LIKE ? ESCAPE '\' OR display_name LIKE ? ESCAPE '\' THEN 0 ELSE 1 END), name COLLATE NOCASE
+		WHERE status='active' AND (`+n.like("name")+` OR `+n.like("display_name")+`)
+		ORDER BY (CASE WHEN `+n.like("name")+` OR `+n.like("display_name")+` THEN 0 ELSE 1 END), name COLLATE NOCASE
 		LIMIT ?`,
 		"%"+needle+"%", "%"+needle+"%", needle+"%", needle+"%", limit)
 	if err != nil {

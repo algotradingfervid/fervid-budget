@@ -24,6 +24,18 @@ const employeePayeeTypesSQL = `('reimbursement','employee_advance')`
 const requestPayeeSQL = `COALESCE(NULLIF(v.name,''),CASE WHEN r.type IN ` + employeePayeeTypesSQL +
 	` THEN NULLIF(ru.name,'') END,r.vendor_payee,'')`
 
+// requestPayeeMatchSQL is a search on requestPayeeSQL for the request aliased
+// r: its vendor by current name, a reimbursement's or employee advance's
+// requester by current name, and only otherwise the stored payee text, so a
+// renamed vendor or person is found by the name the row shows and never by
+// the text stored before the rename (r2b-L05). Each name is matched once in
+// its own small table. It takes the needle's pattern three times.
+func requestPayeeMatchSQL(r string, n likeNeedle) string {
+	return `(` + r + `.vendor_id IN (SELECT id FROM vendors WHERE ` + n.like("name") + `)
+ OR (` + r + `.type IN ` + employeePayeeTypesSQL + ` AND ` + r + `.requester_id IN (SELECT id FROM users WHERE ` + n.like("name") + `))
+ OR (` + r + `.vendor_id IS NULL AND ` + r + `.type NOT IN ` + employeePayeeTypesSQL + ` AND ` + n.like(r+".vendor_payee") + `))`
+}
+
 // paymentPayeeSQL is the display payee of the payment aliased py, with r its
 // request LEFT JOINed on py.request_id. A payment's vendor_id is its own (a
 // payment settling a vendor request carries the request's).
@@ -36,12 +48,13 @@ func paymentPayeeSQL(py, r string) string {
 // paymentPayeeMatchSQL is a ledger search on paymentPayeeSQL: the payment's
 // vendor by its current name, an employee payment's requester by their
 // current name, and only otherwise the stored payee text. Each name is matched
-// once in its own small table. It takes three LIKE arguments, each
-// lower-cased by the caller's rule (see paymentWhere).
-func paymentPayeeMatchSQL(py, r string) string {
-	return `(` + py + `.vendor_id IN (SELECT id FROM vendors WHERE lower(name) LIKE ? ESCAPE '\')
- OR (` + r + `.type IN ` + employeePayeeTypesSQL + ` AND ` + r + `.requester_id IN (SELECT id FROM users WHERE lower(name) LIKE ? ESCAPE '\'))
- OR (` + py + `.vendor_id IS NULL AND COALESCE(` + r + `.type,'') NOT IN ` + employeePayeeTypesSQL + ` AND lower(COALESCE(` + py + `.vendor_payee,'')) LIKE ? ESCAPE '\'))`
+// once in its own small table, joiners ignored by n's rule (decision 7). It
+// takes n's pattern three times, lower-cased by the caller's rule (see
+// paymentWhere).
+func paymentPayeeMatchSQL(py, r string, n likeNeedle) string {
+	return `(` + py + `.vendor_id IN (SELECT id FROM vendors WHERE ` + n.like("lower(name)") + `)
+ OR (` + r + `.type IN ` + employeePayeeTypesSQL + ` AND ` + r + `.requester_id IN (SELECT id FROM users WHERE ` + n.like("lower(name)") + `))
+ OR (` + py + `.vendor_id IS NULL AND COALESCE(` + r + `.type,'') NOT IN ` + employeePayeeTypesSQL + ` AND ` + n.like("lower(COALESCE("+py+".vendor_payee,''))") + `))`
 }
 
 // payeeVendorSQL is the vendor a typed ledger payee names, for linking a

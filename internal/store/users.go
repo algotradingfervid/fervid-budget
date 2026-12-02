@@ -602,9 +602,10 @@ type UserListOptions struct {
 // end (R5-7).
 func (s *Store) ListUsersPage(ctx context.Context, opt UserListOptions) (users []User, total, offset int, err error) {
 	where, args := ``, []any{}
-	if q := escapeLike(opt.Query); q != "" {
-		where = ` WHERE name LIKE ? ESCAPE '\' OR email LIKE ? ESCAPE '\'`
-		args = append(args, "%"+q+"%", "%"+q+"%")
+	// Joiners are ignored when matching (decision 7, search_match.go).
+	if n := newLikeNeedle(opt.Query); n.text != "" {
+		where = ` WHERE ` + n.like("name") + ` OR ` + n.like("email")
+		args = append(args, n.pattern, n.pattern)
 	}
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`+where, args...).Scan(&total); err != nil {
 		return nil, 0, 0, err

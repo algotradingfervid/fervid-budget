@@ -586,16 +586,22 @@ func (s *Store) AccountsReviewList(ctx context.Context, opts AccountsReviewOptio
 	scopeSQL, args := requestScopeSQL("r", opts.Scope, opts.ViewerID)
 	from := ` FROM payment_requests r`
 	where := ` WHERE ` + accountsReviewWaitingFor(review) + ` AND ` + scopeSQL
-	if search := strings.TrimSpace(opts.Query); search != "" {
+	if n := newLikeNeedle(opts.Query); n.text != "" {
 		// Plain LIKE ignores ASCII case without calling lower() on every row
-		// (R2-25).
-		needle := "%" + escapeLike(search) + "%"
-		from += ` JOIN users ru ON ru.id=r.requester_id JOIN users mu ON mu.id=r.manager_id
- LEFT JOIN vendors v ON v.id=r.vendor_id LEFT JOIN projects p ON p.id=r.project_id LEFT JOIN heads h ON h.id=r.head_id`
-		where += ` AND (r.number LIKE ? ESCAPE '\' OR ru.name LIKE ? ESCAPE '\' OR mu.name LIKE ? ESCAPE '\'
- OR COALESCE(NULLIF(v.name,''),r.vendor_payee,'') LIKE ? ESCAPE '\' OR COALESCE(p.name,'') LIKE ? ESCAPE '\'
- OR COALESCE(h.name,'') LIKE ? ESCAPE '\' OR r.short_title LIKE ? ESCAPE '\')`
-		args = append(args, needle, needle, needle, needle, needle, needle, needle)
+		// (R2-25). The payee and the project and head are matched as the
+		// Accounts queue matches them: the payee's current name
+		// (requestPayeeMatchSQL, r2b-L05) and every split line's project and
+		// head (requestChargeMatchSQL, r2e-L03). Joiners are ignored when
+		// matching (decision 7).
+		where += ` AND (` + n.like("r.number") + `
+ OR r.requester_id IN (SELECT id FROM users WHERE ` + n.like("name") + `)
+ OR r.manager_id IN (SELECT id FROM users WHERE ` + n.like("name") + `)
+ OR ` + requestPayeeMatchSQL("r", n) + `
+ OR ` + requestChargeMatchSQL("r", n) + `
+ OR ` + n.like("r.short_title") + `)`
+		for range 11 {
+			args = append(args, n.pattern)
+		}
 	}
 	var partPaid int
 	// The paid amount is read once per waiting request, the few rows the
@@ -632,6 +638,9 @@ func (s *Store) AccountsReviewList(ctx context.Context, opts AccountsReviewOptio
 		return out, err
 	}
 	if out.Requests, err = collectRequests(rows); err != nil {
+		return out, err
+	}
+	if err := withSplitHeadsQ(ctx, s.db, out.Requests); err != nil {
 		return out, err
 	}
 	out.Truncated = out.Offset+len(out.Requests) < out.Total

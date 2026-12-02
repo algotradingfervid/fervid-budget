@@ -37,10 +37,14 @@ type ApprovedUnpaid struct {
 
 // HeadApprovedUnpaid is what is approved against headID and not yet paid:
 // for each request waiting for payment, the approved amount less what has
-// been paid on it (a split statutory request counts its line for this head,
-// less that line's share of its payments). Recoverable requests are deposits,
-// not budget spend, so they count nothing, as in spendRowsSQL. It is
-// information for approvers (decision 20, V-bud-11), never a limit.
+// been paid on it. A split statutory request counts, for this head's line,
+// that line's share of the approved amount, allocated across the lines
+// exactly as a payment of the approved amount would be (allocateSplit, the
+// payment rule), less what its payments charged that line (br1-B01): an
+// approval lower than the request is not counted at the lines' full amounts.
+// Recoverable requests are deposits, not budget spend, so they count nothing,
+// as in spendRowsSQL. It is information for approvers (decision 20,
+// V-bud-11), never a limit.
 //
 // An approval has no budget month (unpaid work lands in whichever month it
 // is paid), so the figure is split at monthStart, the start of the current
@@ -56,15 +60,78 @@ func (s *Store) HeadApprovedUnpaid(ctx context.Context, headID int64, monthStart
 			COALESCE(r.approved_at, r.submitted_at, r.created_at) AS at, r.status AS st
 		FROM payment_requests r
 		WHERE r.head_id=? AND r.status IN `+awaitingPaymentStatuses+` AND COALESCE(r.treatment,'')<>'recoverable'
-			AND NOT EXISTS(SELECT 1 FROM request_splits rs WHERE rs.request_id=r.id)
-		UNION ALL
-		SELECT rs.amount - (SELECT COALESCE(SUM(ps.amount),0) FROM payment_splits ps JOIN payments py ON py.id=ps.payment_id
-			WHERE py.request_id=rs.request_id AND py.voided_at IS NULL AND ps.head_id=rs.head_id),
-			COALESCE(r.approved_at, r.submitted_at, r.created_at), r.status
-		FROM request_splits rs JOIN payment_requests r ON r.id=rs.request_id
-		WHERE rs.head_id=? AND r.status IN `+awaitingPaymentStatuses+` AND COALESCE(r.treatment,'')<>'recoverable')`,
-		since, since, headID, headID).Scan(&out.ThisMonth, &out.Earlier, &out.Frozen)
-	return out, err
+			AND NOT EXISTS(SELECT 1 FROM request_splits rs WHERE rs.request_id=r.id))`,
+		since, since, headID).Scan(&out.ThisMonth, &out.Earlier, &out.Frozen)
+	if err != nil {
+		return out, err
+	}
+
+	// The split requests with a line on this head: every line of each (the
+	// share of one depends on all of them), the approved amount, and what
+	// was paid on this head's line.
+	rows, err := s.db.QueryContext(ctx, `SELECT r.id, COALESCE(r.approved_amount,r.amount), datetime(COALESCE(r.approved_at, r.submitted_at, r.created_at)) >= ?,
+			r.status='cancellation_requested', l.head_id, l.amount,
+			(SELECT COALESCE(SUM(ps.amount),0) FROM payment_splits ps JOIN payments py ON py.id=ps.payment_id
+				WHERE py.request_id=r.id AND py.voided_at IS NULL AND ps.head_id=l.head_id)
+		FROM payment_requests r JOIN request_splits l ON l.request_id=r.id
+		WHERE r.id IN (SELECT rs.request_id FROM request_splits rs WHERE rs.head_id=?)
+			AND r.status IN `+awaitingPaymentStatuses+` AND COALESCE(r.treatment,'')<>'recoverable'
+		ORDER BY r.id, l.sort_order, l.id`, since, headID)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	type splitReq struct {
+		approved          int64
+		thisMonth, frozen bool
+		lines             []splitLine
+		paid              []int64
+	}
+	var reqs []*splitReq
+	byID := map[int64]*splitReq{}
+	for rows.Next() {
+		var id, approved, head, amount, paid int64
+		var thisMonth, frozen bool
+		if err := rows.Scan(&id, &approved, &thisMonth, &frozen, &head, &amount, &paid); err != nil {
+			return out, err
+		}
+		r := byID[id]
+		if r == nil {
+			r = &splitReq{approved: approved, thisMonth: thisMonth, frozen: frozen}
+			byID[id] = r
+			reqs = append(reqs, r)
+		}
+		r.lines = append(r.lines, splitLine{head: head, amount: amount})
+		r.paid = append(r.paid, paid)
+	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	for _, r := range reqs {
+		var total int64
+		for _, l := range r.lines {
+			total += l.amount
+		}
+		approved := min(max(r.approved, 0), total)
+		if !allocateSplit(r.lines, approved) {
+			continue // cannot happen: the approval is held within the lines
+		}
+		for i, l := range r.lines {
+			if l.head != headID {
+				continue
+			}
+			x := max(l.share-r.paid[i], 0)
+			if r.thisMonth {
+				out.ThisMonth += x
+			} else {
+				out.Earlier += x
+			}
+			if r.frozen {
+				out.Frozen += x
+			}
+		}
+	}
+	return out, nil
 }
 
 // AwaitingPaymentCount is how many requests are approved and still waiting

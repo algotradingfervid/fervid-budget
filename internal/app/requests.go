@@ -1974,7 +1974,8 @@ func (a *App) requestCancellationForm(w http.ResponseWriter, r *http.Request) {
 // cancellation (decision=accept, or decline) and tells the requester which it
 // was: accepted means nothing will be paid, declined means payment resumes.
 func (a *App) requestCancellationDecide(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.loadViewableRequest(w, r); !ok {
+	before, ok := a.loadViewableRequest(w, r)
+	if !ok {
 		return
 	}
 	id := pathID(r)
@@ -1990,7 +1991,9 @@ func (a *App) requestCancellationDecide(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if accept {
-		a.fire(r, notify.EventCancellationAccepted, id)
+		// Accepting ended the reservation; the accountant who held it is
+		// still the one told (br1-U6).
+		a.fireActionHeldBy(r, id, 0, before.ProcessingBy, notify.EventCancellationAccepted)
 	} else {
 		a.fire(r, notify.EventCancellationDeclined, id)
 	}

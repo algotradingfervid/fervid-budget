@@ -128,7 +128,7 @@
 <p>Each tab is a different kind of work, and each carries its own count. The action at the end of a row changes with the tab, because what you can do to a request depends on where it has got to.</p>
 <div class="table-wrap"><table><thead><tr><th scope="col">Tab</th><th scope="col">What is in it</th><th scope="col">The action on a row</th></tr></thead><tbody>
 <tr><td><strong>Approved, unclaimed</strong></td><td>Approved requests nobody has claimed and nobody has put on hold — the same set its count and the tile count</td><td><strong>Take for processing</strong></td></tr>
-<tr><td><strong>Processing</strong></td><td>Requests somebody has claimed, and who is holding each one</td><td><strong>Resume</strong> on your own; <strong>View</strong> on everybody else’s</td></tr>
+<tr><td><strong>Processing</strong></td><td>Requests somebody has claimed and not put on hold, and who is holding each one. A claimed request put on hold moves to <strong>On hold</strong> and is counted only there</td><td><strong>Resume</strong> on your own; <strong>View</strong> on everybody else’s</td></tr>
 <tr><td><strong>On hold</strong></td><td>Approved requests parked with a reason, waiting on the requester</td><td><strong>Read reply</strong></td></tr>
 <tr><td><strong>Partial review</strong></td><td>Requests paid short, now waiting on the approver</td><td><strong>View</strong></td></tr>
 <tr><td><strong>Paid</strong></td><td>Finished work, kept for reference</td><td><strong>View</strong></td></tr>
@@ -168,7 +168,7 @@
 </figure>
 <p>Every row here offers <strong>View</strong>, which opens the request. Its payment is linked from there under <strong>View the payment</strong>.</p>
 <h2 id="finding-one-request">Finding one request</h2>
-<p>The search box above the table matches the request number, the requester, the payee, the project, the head and the amount. It searches within the tab you are on, and it leaves the tiles alone.</p>
+<p>The search box above the table matches the request number, the requester, the payee by the name the row shows (a renamed vendor or person is found by their new name), the project and the head (every head of a split statutory request, whose row reads <em>Split across 2 heads</em>), and the amount. Words in Indian scripts are found whether or not they were typed with a zero-width joiner. It searches within the tab you are on, and it leaves the tiles alone.</p>
 <aside class="callout callout-tip"><p>Amounts can be typed the way the screen writes them. Searching for <code>13,800.00</code> finds the row showing ₹13,800.00.</p></aside>
 <aside class="callout callout-note"><p>A request whose money is expected back shows a <code>Recoverable</code> pill where the other rows show their project and head. Those requests carry no budget head at all — see <a href="../accounts/the-recoverables-register.html">the recoverables register</a>.</p></aside>
 <h2 id="when-a-claim-of-yours-has-gone-stale">When a claim of yours has gone stale</h2>

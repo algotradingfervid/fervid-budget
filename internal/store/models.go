@@ -604,12 +604,16 @@ type Request struct {
 	// WrittenOffHow is how that balance was written off: "accept_partial"
 	// (the approver accepted a shortfall) or "close_balance" (closed with the
 	// balance unpaid). Filled with WrittenOffBy.
-	WrittenOffHow    string `json:"-"`
-	DecisionReason   string
-	CancelReason     string
-	PreCancelStatus  string // where a declined cancellation returns it: 'accounts_review', or 'approved' ('' on older rows)
-	OnHold           bool
-	HoldReason       string
+	WrittenOffHow   string `json:"-"`
+	DecisionReason  string
+	CancelReason    string
+	PreCancelStatus string // where a declined cancellation returns it: 'accounts_review', or 'approved' ('' on older rows)
+	OnHold          bool
+	HoldReason      string
+	// SplitHeads is how many heads a split statutory request charges, read
+	// only for the Accounts queue and review rows (withSplitHeadsQ), which
+	// then say "Split across N heads" rather than the first line's head.
+	SplitHeads       int  `json:"-"`
 	ChargesRetired   bool `json:"-"` // charges a head or project retired since (retiredChargeSQL): approvable with a warning, not payable until reactivated
 	HoldAnswered     bool // on hold, and the requester has commented or added a document since; it now waits on Accounts
 	ProcessingBy     *int64

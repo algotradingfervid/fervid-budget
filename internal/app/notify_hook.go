@@ -36,6 +36,15 @@ func (a *App) fireExcept(r *http.Request, event string, reqID, except int64) {
 // order, the most specific first, each person told at most once
 // (notify.NotifyAction). except, whose own action it is, is told nothing.
 func (a *App) fireAction(r *http.Request, reqID, except int64, events ...string) {
+	a.fireActionHeldBy(r, reqID, except, nil, events...)
+}
+
+// fireActionHeldBy is fireAction for an action that ended the request's
+// reservation (an accepted cancellation, br1-U6): holder, who held it until
+// then, is addressed as its holder, so the events that go to the holder
+// (notify's routesToHolder) still reach them rather than the whole Accounts
+// group. A nil holder is fireAction.
+func (a *App) fireActionHeldBy(r *http.Request, reqID, except int64, holder *int64, events ...string) {
 	// Every action that tells anyone about a request first retires the
 	// notices it left without a purpose, so the new ones are the live ones.
 	a.retireNotices(r, reqID, false)
@@ -52,6 +61,9 @@ func (a *App) fireAction(r *http.Request, reqID, except int64, events ...string)
 		a.log.WarnContext(ctx, "notification skipped: request unreadable",
 			"request_id", requestID(r), "events", events, "payment_request_id", reqID, "error", err)
 		return
+	}
+	if holder != nil && req.ProcessingBy == nil {
+		req.ProcessingBy = holder
 	}
 	// Every action passes here, so a verbal approval it ended is followed
 	// up here, whatever the action was (a-L06).

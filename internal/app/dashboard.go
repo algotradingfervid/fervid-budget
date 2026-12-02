@@ -197,7 +197,9 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		// With Accounts review off, urgent requests to pay on a verbal
 		// approval are Accounts' work too: the verbal tab's own count and
 		// rows, as the nav badge counts them (V-req-11).
-		if a.mayPayVerbal(r) && set.Counts.Verbal > 0 {
+		// With review on they wait in "Waiting for Accounts review" above,
+		// so they are shown once, as the badges count them (r2e-L01).
+		if !a.reviewEnabled(r) && a.mayPayVerbal(r) && set.Counts.Verbal > 0 {
 			counts["verbal"] = set.Counts.Verbal
 			verbal, err := a.st.LinkablePaymentRequests(r.Context(), store.LinkableOptions{
 				Scope: scope, ViewerID: u.ID, Status: "verbal", Limit: dashboardRows, NoCounts: true,
