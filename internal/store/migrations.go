@@ -542,6 +542,8 @@ ON CONFLICT(key) DO NOTHING;
 	// v73 (final walk F5): the "reservation released" notice says where the
 	// release sent the request ({{after_release}}).
 	{Version: 73, Name: "release_wording", Up: upReleaseWording},
+	// v74 (round 2 fix, verbal): a lapsed verbal approval stays lapsed.
+	{Version: 74, Name: "verbal_lapse", Up: upVerbalLapse},
 	// v76 (round 2 fixes, months): ids never reused on budgets, budget_lines,
 	// roles and recoverable_categories; heads.live_at; month audit keys.
 	{Version: 76, Name: "months_fix", Up: upMonthsFix},

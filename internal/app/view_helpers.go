@@ -488,7 +488,7 @@ func threadDot(e store.ThreadEntry) string {
 		return "brand"
 	case "approve", "record_approval", "accounts_approve", "settle":
 		return "ok"
-	case "return", "accounts_return", "cancel_request", "cancel_decline", "hold", "mark_urgent":
+	case "return", "accounts_return", "cancel_request", "cancel_decline", "hold", "mark_urgent", "verbal_lapsed":
 		return "warn"
 	case "reject", "cancel", "withdraw", "reverse", "dispute_verbal":
 		return "bad"
@@ -513,7 +513,7 @@ func threadGlyph(e store.ThreadEntry) string {
 		return "✓"
 	case "settle": // "recorded ₹98,000.00 paid to the bank" (mock-up E)
 		return "₹"
-	case "mark_urgent", "dispute_verbal":
+	case "mark_urgent", "dispute_verbal", "verbal_lapsed":
 		return "!"
 	case "return", "accounts_return", "reverse":
 		return "↩"

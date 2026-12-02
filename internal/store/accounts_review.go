@@ -352,8 +352,8 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 	}
 	// Its only approval is a verbal one its giver disputed (b-L02): nothing
 	// more is paid on it, so it is not handed to a payer.
-	if before.PaidOnVerbal && before.ApprovalRecordedAt == nil && before.VerbalDisputedAt != nil {
-		return fmt.Errorf("%w: %s says they did not give the verbal approval this request was paid on, so it cannot be approved for payment. Reverse its payments and it goes back to %s for an approval in the app.", ErrValidation, before.VerbalGiverName(), before.ManagerName)
+	if before.DisputedNeedsReversal() {
+		return fmt.Errorf("%w: %s", ErrValidation, MsgDisputedNeedsReversal(before, "approved for payment"))
 	}
 	// Approving for payment hands it to a payer, which is taking it for
 	// processing: a retired head or project refuses that (decision 15).
@@ -442,6 +442,11 @@ func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comm
 	// Manager raised, say.
 	if before.OnHold && before.RaisedOrApprovedBy(actor.ID) {
 		return ErrSendBackHeldOwn
+	}
+	// Disputed with money out (r2b-L02): the refusal names the one way out,
+	// ahead of the stale-page check, since the dispute is what changed.
+	if before.DisputedNeedsReversal() {
+		return fmt.Errorf("%w: %s", ErrValidation, MsgDisputedNeedsReversal(before, "sent back"))
 	}
 	if err := requireRevision(ctx, tx, before, revision, "this request changed while you were reviewing it. Nothing was saved. Look at it again before sending it back"); err != nil {
 		return err
@@ -568,7 +573,17 @@ type AccountsReviewPage struct {
 	OldestAt      *time.Time
 	Offset, Limit int
 	Truncated     bool
+	// Disputed are requests in review that wait for an administrator to
+	// reverse a payment made on a disputed verbal approval
+	// (accountsReviewDisputedSQL, r2b-L02), within the reader's scope, at
+	// most DisputedMax of them; DisputedTotal counts them all. They are not
+	// in Total.
+	Disputed      []Request
+	DisputedTotal int
 }
+
+// DisputedMax caps the Accounts review page's list of disputed requests.
+const DisputedMax = 20
 
 // accountsReviewOrder is the Accounts review list's order: verbal ones first,
 // then urgent ones, then the longest wait.
@@ -644,6 +659,20 @@ func (s *Store) AccountsReviewList(ctx context.Context, opts AccountsReviewOptio
 		return out, err
 	}
 	out.Truncated = out.Offset+len(out.Requests) < out.Total
+	dscope, dargs := requestScopeSQL("r", opts.Scope, opts.ViewerID)
+	dwhere := ` WHERE ` + accountsReviewDisputedSQL + ` AND ` + dscope
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests r`+dwhere, dargs...).Scan(&out.DisputedTotal); err != nil {
+		return out, err
+	}
+	if out.DisputedTotal > 0 {
+		drows, err := s.db.QueryContext(ctx, requestSelect+dwhere+` ORDER BY r.verbal_disputed_at, r.id LIMIT ?`, append(dargs, DisputedMax)...)
+		if err != nil {
+			return out, err
+		}
+		if out.Disputed, err = collectRequests(drows); err != nil {
+			return out, err
+		}
+	}
 	return out, nil
 }
 

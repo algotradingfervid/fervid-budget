@@ -160,7 +160,7 @@ const requestSelect = `SELECT r.id,r.number,r.status,r.treatment,r.type,r.recove
  r.verbal_how,COALESCE(r.verbal_on,''),r.verbal_note,r.verbal_recorded_by,COALESCE(vru.name,''),
  r.verbal_checked_by,COALESCE(vcu.name,''),r.paid_on_verbal,r.approval_recorded_at,
  r.verbal_approver_id,COALESCE(vau.name,''),COALESCE(vau.active=0,mu.active=0),r.verbal_disputed_at,r.verbal_dispute_note,
- r.verbal_bar_at,COALESCE(vbu.name,''),r.verbal_bar_note,EXISTS(SELECT 1 FROM app_settings us WHERE us.key='urgency_mode' AND us.value='disabled'),
+ r.verbal_bar_at,COALESCE(vbu.name,''),r.verbal_bar_note,r.verbal_lapsed_at,r.verbal_lapse_reason,EXISTS(SELECT 1 FROM app_settings us WHERE us.key='urgency_mode' AND us.value='disabled'),
  CASE WHEN r.paid_on_verbal=1 THEN EXISTS(SELECT 1 FROM payments pv WHERE pv.request_id=r.id AND pv.voided_at IS NOT NULL)
   AND NOT EXISTS(SELECT 1 FROM payments pl WHERE pl.request_id=r.id AND pl.voided_at IS NULL) ELSE 0 END,
  r.accounts_reviewed_by,COALESCE(aru.name,''),COALESCE(r.accounts_reviewed_at,''),r.assigned_by,COALESCE(asu.name,''),r.assign_note,
@@ -194,7 +194,7 @@ LEFT JOIN users asu ON asu.id=r.assigned_by`
 func scanRequest(sc rowScanner) (Request, error) {
 	var r Request
 	var catID, projID, headID, vendorID, approvedAmt, approvedBy, processingBy, verbalRecordedBy, verbalCheckedBy, verbalApprover, reviewedBy, assignedBy sql.NullInt64
-	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt, verbalDisputedAt, verbalBarAt sql.NullTime
+	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt, verbalDisputedAt, verbalBarAt, verbalLapsedAt sql.NullTime
 	var urgent, onHold, holdAnswered, chargesRetired, concernOpen, paidOnVerbal, requesterInactive, managerInactive, vendorInactive, verbalApproverInactive, verbalReversed, urgencyOff, approverCannotAct, holderInactive, holderAccountInactive, requesterCannotAct, verbalGiverCannotAct int
 	err := sc.Scan(&r.ID, &r.Number, &r.Status, &r.Treatment, &r.Type, &r.RecoverableCategory, &catID,
 		&projID, &r.Project, &headID, &r.Head,
@@ -209,7 +209,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 		&r.VerbalHow, &r.VerbalOn, &r.VerbalNote, &verbalRecordedBy, &r.VerbalRecordedByName,
 		&verbalCheckedBy, &r.VerbalCheckedByName, &paidOnVerbal, &approvalRecordedAt,
 		&verbalApprover, &r.VerbalApproverName, &verbalApproverInactive, &verbalDisputedAt, &r.VerbalDisputeNote,
-		&verbalBarAt, &r.VerbalBarByName, &r.VerbalBarNote, &urgencyOff, &verbalReversed,
+		&verbalBarAt, &r.VerbalBarByName, &r.VerbalBarNote, &verbalLapsedAt, &r.VerbalLapseReason, &urgencyOff, &verbalReversed,
 		&reviewedBy, &r.AccountsReviewedByName, &r.AccountsReviewedAt, &assignedBy, &r.AssignedByName, &r.AssignNote,
 		&r.StatutoryCategory, &r.StatutoryPeriod, &r.ChallanRef, &r.PenaltyAmount,
 		&reminder, &submitted, &r.CreatedAt, &r.UpdatedAt, &r.PaidAmount, &holdAnswered, &chargesRetired, &approverCannotAct, &holderInactive, &holderAccountInactive, &requesterCannotAct, &verbalGiverCannotAct)
@@ -253,7 +253,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 		dst **time.Time
 	}{{approvedAt, &r.ApprovedAt}, {processingAt, &r.ProcessingAt},
 		{reminder, &r.ReminderLastSent}, {submitted, &r.SubmittedAt}, {approvalRecordedAt, &r.ApprovalRecordedAt},
-		{verbalDisputedAt, &r.VerbalDisputedAt}, {verbalBarAt, &r.VerbalBarAt}} {
+		{verbalDisputedAt, &r.VerbalDisputedAt}, {verbalBarAt, &r.VerbalBarAt}, {verbalLapsedAt, &r.VerbalLapsedAt}} {
 		if p.src.Valid {
 			v := p.src.Time
 			*p.dst = &v

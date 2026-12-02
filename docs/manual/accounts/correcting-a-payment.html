@@ -172,8 +172,8 @@
 </ol>
 <div class="table-wrap"><table><thead><tr><th scope="col">Situation</th><th scope="col">What happens</th></tr></thead><tbody>
 <tr><td>The request's balance had been written off (a shortfall accepted, or the balance closed)</td><td>The request goes back to its approver in partial review, who decides again: keep the balance payable, or accept what stays paid and close (only when something stays paid). The reverse form, the banner after it and every notice say it is back with the approver; the approver gets one notice asking them to decide again.</td></tr>
-<tr><td>The request was paid in installments</td><td>Only the latest payment can be reversed. An earlier installment's page links to the later payment to reverse first instead of offering the form. Earlier installments stay paid, and the balance is payable on the same approval, exactly as after an installment.</td></tr>
 <tr><td>It was paid on a verbal approval its approver has not yet recorded, and nothing else stays paid</td><td>It is not an ordinary approval, so it goes back to <strong>Awaiting approval</strong>, still urgent and with its verbal approval, in the <strong>Urgent · verbal approval</strong> tab: whoever pays it again must tick <strong>I've checked this verbal approval</strong> again. If the approver disputed that verbal approval, it goes back to them for an approval in the app instead, without the verbal approval, and can never be paid on one again. The reverse confirm, the banner after it and every notice say which.</td></tr>
+<tr><td>The request was paid in installments</td><td>Only the latest payment can be reversed. An earlier installment's page links to the later payment to reverse first instead of offering the form. Earlier installments stay paid, and the balance is payable on the same approval, exactly as after an installment.</td></tr>
 <tr><td>The month the payment was made in is locked</td><td>Neither form is offered; the page says the month must be unlocked first.</td></tr>
 <tr><td>You raised or approved the request, or recorded, reserved or checked a payment on it</td><td>Refused, and the forms are not offered. Someone else must reverse or correct it, as someone else must pay it or close its balance.</td></tr>
 <tr><td>The request's project or head (or one on a split line) has been retired since it was paid</td><td>Refused: the request could not be paid again. Reactivate it first, then reverse.</td></tr>
@@ -181,6 +181,8 @@
 <tr><td>An accountant had the payment form open when you reversed</td><td>Their save is refused with a sentence saying a payment was reversed meanwhile; they take the request from the queue again.</td></tr>
 <tr><td>A recoverable advance on which more has been recovered than would stay paid</td><td>Refused, naming the amounts.</td></tr>
 <tr><td>It was paid on a verbal approval</td><td>The verbal approval stays on record; only the payment is undone.</td></tr>
+<tr><td>It was paid on a verbal approval its giver then disputed</td><td>Nothing more is paid on it, and it can be neither approved for payment nor sent back from Accounts review. The review list shows it apart, under <strong>Waiting on an administrator to reverse a payment</strong>, outside the waiting count and the badge, and the ledger marks the payment <strong>Verbal approval disputed</strong>. An administrator reverses its payments; it then goes back to its approver for an approval in the app.</td></tr>
+<tr><td>You reversed a payment on it and then use <strong>Pay on verbal approval</strong></td><td>Refused before the request is taken: someone else must pay it again.</td></tr>
 </tbody></table></div>
 <h2 id="when-a-settled-payment-is-wrong">When a settled payment is wrong</h2>
 <p>Work out which of these it is, and the route follows.</p>

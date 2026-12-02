@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -98,7 +99,7 @@ const urgencyOnSQL = `NOT EXISTS (SELECT 1 FROM app_settings us WHERE us.key='ur
 // and the verbal half of the Accounts Manager's review list. The approver
 // test is the stranded rule's (approverCanActSQL), last so the cheap column
 // tests rule most rows out first.
-const verbalPayableSQL = `(r.status='pending' AND r.urgent=1 AND r.verbal_bar_at IS NULL AND ` + urgencyOnSQL + ` AND ` + approverCanActSQL + `)`
+const verbalPayableSQL = `(r.status='pending' AND r.urgent=1 AND ` + verbalOpenSQL + ` AND ` + urgencyOnSQL + ` AND ` + approverCanActSQL + `)`
 
 // VerbalPayable reports whether r may be paid on a verbal approval at all,
 // whoever pays: it is an urgent request awaiting approval, its verbal
@@ -109,7 +110,39 @@ const verbalPayableSQL = `(r.status='pending' AND r.urgent=1 AND r.verbal_bar_at
 // scope; Request.ApproverCannotAct, the stranded rule). Who may pay it is
 // MayPayVerbalOn. verbalPayableSQL is the same rule in SQL.
 func (r Request) VerbalPayable() bool {
-	return r.Status == "pending" && r.Urgent && r.VerbalBarAt == nil && !r.UrgencyOff && !r.ApproverCannotAct
+	return r.Status == "pending" && r.Urgent && !r.VerbalClosed() && !r.UrgencyOff && !r.ApproverCannotAct
+}
+
+// VerbalClosed reports whether r is never to be paid on a verbal approval
+// again, whoever gave it: a verbal approval on it was disputed (the bar,
+// a-L02, carried to a re-raised copy) or one lapsed for a cause outside the
+// request (the lapse stamp, user decision 2). Nothing clears either.
+// verbalOpenSQL is its negation in SQL.
+func (r Request) VerbalClosed() bool {
+	return r.VerbalBarAt != nil || r.VerbalLapsedAt != nil
+}
+
+// verbalOpenSQL is NOT VerbalClosed in SQL, for the request aliased r.
+const verbalOpenSQL = `r.verbal_bar_at IS NULL AND r.verbal_lapsed_at IS NULL`
+
+// DisputedNeedsReversal reports whether r still has money paid on a verbal
+// approval whose giver disputed it and never recorded (r2b-L02): nothing more
+// is paid on it, it cannot be approved for payment or sent back, and it waits
+// for an administrator to reverse its payments, which sends it back to its
+// approver. disputedNeedsReversalSQL is the same rule in SQL.
+func (r Request) DisputedNeedsReversal() bool {
+	return r.PaidOnVerbal && r.ApprovalRecordedAt == nil && r.VerbalDisputedAt != nil
+}
+
+// disputedNeedsReversalSQL is DisputedNeedsReversal in SQL for the request
+// aliased r.
+const disputedNeedsReversalSQL = `(r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.verbal_disputed_at IS NOT NULL)`
+
+// MsgDisputedNeedsReversal is the sentence for an action a disputed verbal
+// pay-out refuses (DisputedNeedsReversal): it names the way out.
+func MsgDisputedNeedsReversal(r Request, action string) string {
+	return r.VerbalGiverName() + " says they did not give the verbal approval this request was paid on, so it cannot be " + action +
+		". An administrator reverses its payments, and it then goes back to " + r.ManagerName + " for an approval in the app."
 }
 
 // VerbalPayBlock is the sentence saying why r cannot be paid on a verbal
@@ -128,6 +161,10 @@ func (r Request) VerbalPayBlock() string {
 		return MsgVerbalApproverCannotAct(r.ManagerName)
 	case r.UrgencyOff:
 		return "Marking a request urgent is switched off in Configuration, so this request cannot be paid on a verbal approval." + r.waitsForApproval()
+	case r.VerbalLapsedAt != nil:
+		// Last: while the cause that ended it still holds, its own sentence
+		// says more; once undone, this says why it stays unpayable.
+		return MsgVerbalLapsed(r)
 	}
 	return ""
 }
@@ -138,6 +175,16 @@ func (r Request) VerbalPayBlock() string {
 // request waits for an administrator to reassign it (the stranded rule).
 func MsgVerbalApproverCannotAct(approver string) string {
 	return approver + " can no longer approve requests, so a verbal approval from them does not count and this request cannot be paid on one. It waits for an administrator to reassign it to someone who can approve."
+}
+
+// MsgVerbalLapsed is VerbalPayBlock's sentence for a request whose verbal
+// approval lapsed (VerbalLapsedAt): when, why, and that it is for good.
+func MsgVerbalLapsed(r Request) string {
+	msg := "The verbal approval on this request stopped counting on " + r.VerbalLapsedAt.In(time.Local).Format("2 Jan 2006")
+	if r.VerbalLapseReason != "" {
+		msg += " (" + strings.TrimSuffix(r.VerbalLapseReason, ".") + ")"
+	}
+	return msg + ", so it can never be paid on a verbal approval." + r.waitsForApproval()
 }
 
 // VerbalDispute is a dispute standing on a request: when, by whom and the
@@ -183,7 +230,7 @@ func (r Request) waitsForApproval() string {
 // it (clearVerbalApprovalSQL); a rejection or cancellation ends the request;
 // a dispute bars it; switching urgency off makes it an ordinary request.
 func VerbalStands(r Request) bool {
-	if r.VerbalOn == "" || r.VerbalDisputedAt != nil || r.VerbalBarAt != nil {
+	if r.VerbalOn == "" || r.VerbalDisputedAt != nil || r.VerbalClosed() {
 		return false
 	}
 	if r.PaidOnVerbal {
@@ -232,6 +279,12 @@ func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked b
 	if err := refuseOwnPayment(actor.ID, req); err != nil {
 		return err
 	}
+	// Whoever reversed a payment on it may not pay it again (ruling R5-1):
+	// refused here, before the request is taken, as Reserve refuses it
+	// (br1-U1), so no reservation is left that its holder cannot pay.
+	if err := refuseReverserPayQ(ctx, tx, id, actor.ID); err != nil {
+		return err
+	}
 	if req.Status != "pending" {
 		return fmt.Errorf("%w: only a request awaiting approval can be paid on a verbal approval", ErrForbidden)
 	}
@@ -271,7 +324,7 @@ func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked b
 		paid_on_verbal=1, verbal_checked_by=?, approval_recorded_at=NULL,
 		verbal_how=?, verbal_on=?, verbal_note=?, verbal_recorded_by=?, verbal_approver_id=manager_id,
 		updated_at=CURRENT_TIMESTAMP
-		WHERE id=? AND status='pending' AND urgent=1 AND verbal_bar_at IS NULL AND processing_by IS NULL AND manager_id=?`,
+		WHERE id=? AND status='pending' AND urgent=1 AND verbal_bar_at IS NULL AND verbal_lapsed_at IS NULL AND processing_by IS NULL AND manager_id=?`,
 		actor.ID, actor.ID, how, on, note, recordedBy, id, req.ManagerID)
 	if err != nil {
 		return classify(err)
@@ -401,6 +454,25 @@ const keepDisputeBarSQL = `verbal_bar_at=COALESCE(verbal_bar_at, verbal_disputed
 	verbal_bar_by=CASE WHEN verbal_bar_at IS NULL AND verbal_disputed_at IS NOT NULL THEN COALESCE(verbal_approver_id, manager_id) ELSE verbal_bar_by END,
 	verbal_bar_note=CASE WHEN verbal_bar_at IS NULL AND verbal_disputed_at IS NOT NULL THEN verbal_dispute_note ELSE verbal_bar_note END, `
 
+// copyDisputeBarSQL is the SELECT list (verbal_bar_at, verbal_bar_by,
+// verbal_bar_note) that carries a source request's dispute to a copy made
+// from it (ReraiseRequest, r2a-L01, user decision 1): its bar, or a dispute
+// still standing on its verbal approval, as keepDisputeBarSQL would bar it.
+// A copy of a disputed request is never paid on a verbal approval either.
+const copyDisputeBarSQL = `COALESCE(verbal_bar_at, verbal_disputed_at),
+  CASE WHEN verbal_bar_at IS NULL AND verbal_disputed_at IS NOT NULL THEN COALESCE(verbal_approver_id, manager_id) ELSE verbal_bar_by END,
+  CASE WHEN verbal_bar_at IS NULL AND verbal_disputed_at IS NOT NULL THEN verbal_dispute_note ELSE verbal_bar_note END`
+
+// carriedDisputeNote is the re-raise history's note that the copy carries
+// src's dispute (copyDisputeBarSQL), or "" when src has none.
+func carriedDisputeNote(src Request) string {
+	d := src.VerbalDispute()
+	if d.At == nil {
+		return ""
+	}
+	return ". " + d.By + " disputed a verbal approval on " + src.Number + ", so the copy can never be paid on a verbal approval either"
+}
+
 // verbalBackToPendingSQL is the SET fragment that sends a request Accounts
 // took or paid on a verbal approval, with nothing left paid on it, back to
 // awaiting approval with its approver: nobody holds it, the stand-in
@@ -426,4 +498,71 @@ func livePaidTx(ctx context.Context, tx *sql.Tx, id int64) (int64, error) {
 	var paid int64
 	err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM payments WHERE request_id=? AND voided_at IS NULL`, id).Scan(&paid)
 	return paid, err
+}
+
+// verbalLapseReason is why r's verbal approval stopped counting, from what is
+// true of r now, for the lapse stamp and its history row (r2a-L06): urgency
+// switched off, or the approver whose verbal approval it is deactivated or no
+// longer able to approve it.
+func verbalLapseReason(r Request) string {
+	switch {
+	case r.UrgencyOff:
+		return "marking a request urgent was switched off in Configuration"
+	case r.ApproverCannotAct && r.ManagerInactive:
+		return r.ManagerName + "'s account was deactivated"
+	case r.ApproverCannotAct:
+		return r.ManagerName + " can no longer approve this request: their role, permissions or scope changed"
+	}
+	return "it no longer meets the rule for paying on a verbal approval"
+}
+
+// LapseVerbalApproval makes the end of request id's verbal approval
+// permanent, as the "do not pay it" follow-up (verbal_approval_lapsed) tells
+// Accounts it is (user decision 2). The app's one lapse follow-up calls it as
+// that notice goes out. In one transaction it forgets the verbal approval
+// through clearVerbalApprovalSQL, stamps verbal_lapsed_at with the reason,
+// and writes a verbal_lapsed history row naming that reason, with actor, whose
+// change ended it, as its actor. The request then waits for an approval in
+// the app; undoing the cause never makes it payable on a verbal approval
+// again (VerbalClosed).
+//
+// Only a request awaiting approval whose verbal approval is still recorded
+// but no longer stands is stamped: one ended by something outside the
+// request, which could later be undone. A return, send-back, edit or
+// reassignment forgets the approval itself and writes its own history, and a
+// rejection, withdrawal or cancellation ends the request; those change
+// nothing here. It reports whether it stamped the request.
+func (s *Store) LapseVerbalApproval(ctx context.Context, actor User, id int64) (bool, error) {
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	before, err := requestInTx(ctx, tx, id)
+	if err != nil {
+		return false, err
+	}
+	if before.Status != "pending" || before.VerbalOn == "" || before.VerbalLapsedAt != nil || VerbalStands(before) {
+		return false, nil
+	}
+	reason := verbalLapseReason(before)
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET verbal_lapsed_at=CURRENT_TIMESTAMP, verbal_lapse_reason=?, `+clearVerbalApprovalSQL+`updated_at=CURRENT_TIMESTAMP
+		WHERE id=? AND status='pending' AND verbal_lapsed_at IS NULL`, reason, id)
+	if err != nil {
+		return false, classify(err)
+	}
+	if err := affectedOne(res); err != nil {
+		return false, err
+	}
+	after, err := requestInTx(ctx, tx, id)
+	if err != nil {
+		return false, err
+	}
+	giver := before.VerbalGiverName()
+	summary := "The verbal approval from " + giver + " stopped counting: " + reason + ". Accounts were told not to pay on it. " +
+		"It can never be paid on a verbal approval now, even if that changes back, and waits for an approval in the app."
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "verbal_lapsed", "payment_request", &id, summary).withChange(before, after)); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }

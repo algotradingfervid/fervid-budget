@@ -202,6 +202,9 @@ type Payment struct {
 	// payment day that is not voided ("" with no request).
 	PaidOnVerbal       bool
 	ApprovalRecordedAt *time.Time
+	// VerbalDisputedAt is when the verbal approval's giver disputed it, nil
+	// when not disputed: disputed reads first on the ledger (r2e-L02).
+	VerbalDisputedAt   *time.Time
 	RequestFirstPaidOn string
 	// DeductionsTotal is the part of Amount withheld for TDS, TCS, GST or
 	// other deductions (CR-03/05). Amount stays the settled (gross) amount, so
@@ -669,6 +672,14 @@ type Request struct {
 	VerbalBarAt     *time.Time
 	VerbalBarByName string // joined; "" when not barred
 	VerbalBarNote   string
+	// VerbalLapsedAt is set when Accounts were told not to pay on the verbal
+	// approval because something outside the request ended it (migration
+	// v74, user decision 2: urgency switched off, the approver deactivated or
+	// no longer able to approve it), with the reason in VerbalLapseReason.
+	// Like the bar, it never clears: undoing the cause does not make the
+	// request payable on a verbal approval again (VerbalClosed).
+	VerbalLapsedAt    *time.Time
+	VerbalLapseReason string
 	// UrgencyOff is set when the urgency policy is "disabled" (read with the
 	// request): an urgent request is then an ordinary pending request,
 	// not payable on a verbal approval (d-L06).

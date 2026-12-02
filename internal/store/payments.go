@@ -201,7 +201,7 @@ var paymentSelect = `SELECT py.id,COALESCE(py.head_id,0),COALESCE(h.project_id,0
 		COALESCE(py.vendor_payee,''),COALESCE(py.payment_mode,''),COALESCE(py.invoice_no,''),COALESCE(py.reference_no,''),COALESCE(py.remarks,''),
 		py.entered_by,u.name,py.updated_by,py.voided_by,COALESCE(py.void_reason,''),py.voided_at,py.created_at,py.updated_at,
 		py.request_id,COALESCE(py.settlement,''),COALESCE(py.partial_reason,''),COALESCE(pr.treatment,''),
-		COALESCE(pr.paid_on_verbal,0),pr.approval_recorded_at,
+		COALESCE(pr.paid_on_verbal,0),pr.approval_recorded_at,pr.verbal_disputed_at,
 		COALESCE((SELECT MIN(fp.paid_on) FROM payments fp WHERE fp.request_id=py.request_id AND fp.voided_at IS NULL),''),
 		py.deductions_total,(SELECT COUNT(*) FROM payment_splits sc WHERE sc.payment_id=py.id),COALESCE((SELECT vu.name FROM users vu WHERE vu.id=py.voided_by),''),
 		` + paymentPayeeSQL("py", "pr") + ` ` + paymentFrom
@@ -216,7 +216,7 @@ func scanPayment(sc rowScanner) (Payment, error) {
 	var p Payment
 	var paidOnVerbal int
 	err := sc.Scan(&p.ID, &p.HeadID, &p.ProjectID, &p.Project, &p.Head, &p.PaidOn, &p.Amount, &p.VendorPayee, &p.PaymentMode, &p.InvoiceNo, &p.ReferenceNo, &p.Remarks, &p.EnteredBy, &p.EnteredByName, &p.UpdatedBy, &p.VoidedBy, &p.VoidReason, &p.VoidedAt, &p.CreatedAt, &p.UpdatedAt, &p.RequestID, &p.Settlement, &p.PartialReason, &p.Treatment,
-		&paidOnVerbal, &p.ApprovalRecordedAt, &p.RequestFirstPaidOn, &p.DeductionsTotal, &p.SplitHeads, &p.VoidedByName, &p.Payee)
+		&paidOnVerbal, &p.ApprovalRecordedAt, &p.VerbalDisputedAt, &p.RequestFirstPaidOn, &p.DeductionsTotal, &p.SplitHeads, &p.VoidedByName, &p.Payee)
 	p.PaidOnVerbal = paidOnVerbal == 1
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
