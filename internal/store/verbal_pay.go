@@ -182,6 +182,15 @@ func (r Request) DisputedNeedsReversal() bool {
 	return r.PaidOnVerbal && r.ApprovalRecordedAt == nil && r.VerbalDisputedAt != nil
 }
 
+// WaitsForReversal reports whether r waits for an administrator to reverse
+// its payments: DisputedNeedsReversal, in a status a payment can be reversed
+// from (reversibleStatuses), with Accounts review on or off. The waiting line,
+// DisputedReversals (the Accounts review page's list and the Home area) all
+// follow it; waitsForReversalSQL is the same rule in SQL.
+func (r Request) WaitsForReversal() bool {
+	return r.DisputedNeedsReversal() && reversibleStatuses[r.Status]
+}
+
 // disputedNeedsReversalSQL is DisputedNeedsReversal in SQL for the request
 // aliased r.
 const disputedNeedsReversalSQL = `(r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.verbal_disputed_at IS NOT NULL)`

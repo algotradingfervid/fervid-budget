@@ -160,6 +160,7 @@ func templateFuncs() template.FuncMap {
 		"waitingOn":        waitingOn,
 		"cantActMark":      cantActMark,
 		"declineReturnsTo": declineReturnsTo,
+		"declineSubmit":    declineSubmit,
 		"sentence":         sentence,
 		"withStop":         withStop,
 		"notifAudience":    notify.AudienceText,

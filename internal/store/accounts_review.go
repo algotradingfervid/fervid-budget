@@ -575,7 +575,7 @@ type AccountsReviewPage struct {
 	Truncated     bool
 	// Disputed are requests in review that wait for an administrator to
 	// reverse a payment made on a disputed verbal approval
-	// (accountsReviewDisputedSQL, r2b-L02), within the reader's scope, at
+	// (waitsForReversalSQL, r2b-L02), within the reader's scope, at
 	// most DisputedMax of them; DisputedTotal counts them all. They are not
 	// in Total.
 	Disputed      []Request
@@ -663,15 +663,16 @@ func (s *Store) AccountsReviewList(ctx context.Context, opts AccountsReviewOptio
 	return out, err
 }
 
-// DisputedReversals lists the requests in Accounts review that wait for an
-// administrator to reverse a payment made on a disputed verbal approval
-// (accountsReviewDisputedSQL, r2b-L02) within the reader's request scope,
+// DisputedReversals lists the requests that wait for an administrator to
+// reverse a payment made on a disputed verbal approval, whatever their status
+// and whether Accounts review is on or off
+// (waitsForReversalSQL, r2b-L02) within the reader's request scope,
 // longest disputed first, at most limit of them, and counts them all. The
 // Accounts review page and the Home area for whoever may reverse payments
 // both read it, so the two always agree (N1).
 func (s *Store) DisputedReversals(ctx context.Context, viewerID int64, scope string, limit int) ([]Request, int, error) {
 	dscope, dargs := requestScopeSQL("r", scope, viewerID)
-	dwhere := ` WHERE ` + accountsReviewDisputedSQL + ` AND ` + dscope
+	dwhere := ` WHERE ` + waitsForReversalSQL + ` AND ` + dscope
 	var total int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests r`+dwhere, dargs...).Scan(&total); err != nil || total == 0 {
 		return nil, total, err

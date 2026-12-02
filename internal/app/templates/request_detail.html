@@ -937,7 +937,9 @@
         {{template "decision_sheet_error" (dict "Page" . "ID" "decline-sheet")}}
       </div>
     </div>
-    {{template "sheet_foot" (dict "ID" "decline-sheet" "Back" "Back" "Tone" "primary" "Submit" "Decline and unfreeze")}}
+    {{/* The button says what the decline does: a held request stays on hold
+         (declineRestoresHold, as declineReturnsTo says above). */}}
+    {{template "sheet_foot" (dict "ID" "decline-sheet" "Back" "Back" "Tone" "primary" "Submit" (declineSubmit .Request2))}}
   </form>
 </div>
 {{else if .Request2.AwaitingPayment}}

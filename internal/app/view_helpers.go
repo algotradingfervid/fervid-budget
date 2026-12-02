@@ -83,8 +83,8 @@ func waitingOnStatus(req store.Request, viewerID int64, perms store.PermissionSe
 	// Money paid on a verbal approval its giver disputed waits for an
 	// administrator to reverse it, whatever else is true: nothing more is
 	// paid on it, it is neither approved for payment nor sent back, and a
-	// hold's answer would not move it (store.DisputedNeedsReversal, N1).
-	if req.DisputedNeedsReversal() && waitsForReversalStatuses[req.Status] {
+	// hold's answer would not move it (store.WaitsForReversal, N1).
+	if req.WaitsForReversal() {
 		return Waiting{Text: "Waiting on an administrator to reverse its payments"}
 	}
 	// An approved request on hold waits on the requester to answer Accounts'
@@ -175,11 +175,6 @@ func waitingOnStatus(req store.Request, viewerID int64, perms store.PermissionSe
 	}
 }
 
-// waitsForReversalStatuses are the statuses in which a disputed verbal
-// pay-out waits for an administrator's reversal rather than for Accounts or
-// the Accounts Manager: the ones it could otherwise be paid from.
-var waitsForReversalStatuses = map[string]bool{"approved": true, "accounts_review": true, "processing": true}
-
 // cantActMark is how a waiting line marks someone who can no longer act on
 // the step it waits for (the one can-act test, store/stranded_requests.go):
 // "inactive" for a deactivated account, else "can't act" (a lost grant or
@@ -221,12 +216,10 @@ func reassignAdvice(mayReassign bool, useButton string) string {
 // requester.
 func declineReturnsTo(req store.Request, viewerID int64) template.HTML {
 	status := req.Status
-	held := activeHold(req)
 	if status == "cancellation_requested" {
 		status = req.PreCancelStatus
-		held = req.HoldReason != ""
 	}
-	if held {
+	if declineRestoresHold(req) {
 		who := template.HTMLEscapeString(req.RequesterName)
 		if req.RequesterID == viewerID {
 			who = "you"
@@ -247,6 +240,26 @@ func declineReturnsTo(req store.Request, viewerID int64) template.HTML {
 		return template.HTML(holder + ", who can go on paying it")
 	}
 	return "<b>Approved — awaiting payment</b> and Accounts can proceed"
+}
+
+// declineRestoresHold reports whether declining a cancellation of req puts
+// it back on hold: one on hold now (the requester's cancel page), or, while
+// the cancellation is pending, one whose suspended hold kept its question
+// (hold_reason), which DecideCancellation restores on a decline.
+func declineRestoresHold(req store.Request) bool {
+	if req.Status == "cancellation_requested" {
+		return req.HoldReason != ""
+	}
+	return activeHold(req)
+}
+
+// declineSubmit is the decline sheet's button, saying what the decline does:
+// a held request stays on hold, anything else is unfrozen to be paid.
+func declineSubmit(req store.Request) string {
+	if declineRestoresHold(req) {
+		return "Decline (stays on hold)"
+	}
+	return "Decline and unfreeze"
 }
 
 // approverWaiting is the waiting line of a request waiting on its approver,

@@ -128,6 +128,9 @@ func TestW2screensDeclineSheetOfAHeldRequestSaysOnHold(t *testing.T) {
 		"The request returns to <b>On hold</b>, waiting on Sneha Pillai to answer Accounts' question before it can be paid.")
 	mustContain(t, "decision page note", page, "Declining returns it to <b>On hold</b>, waiting on Sneha Pillai")
 	mustNotContain(t, "decision page", page, "Approved — awaiting payment")
+	foot := between(t, page, `id="decline-sheet"`, "</form>")
+	mustContain(t, "decline button", foot, `type="submit">Decline (stays on hold)</button>`)
+	mustNotContain(t, "decline button", foot, "Decline and unfreeze")
 	requireStatus(t, s.postForm(path+"/cancellation", url.Values{"decision": {"decline"}, "note": {"Still needed"},
 		"revision": {requestRevisionFromPage(t, page)}}), http.StatusSeeOther)
 
@@ -143,6 +146,57 @@ func TestW2screensDeclineSheetOfAHeldRequestSaysOnHold(t *testing.T) {
 	mustContain(t, "decline notice", body, "back on hold")
 	s.loginAdmin()
 	mustContain(t, "admin's request page", s.get(path), "Waiting on Sneha Pillai to clarify")
+
+	// A request that was not held is unfrozen, and its button says so.
+	plain := s.insertRequest(t, map[string]any{
+		"number": requestNumber(904), "status": "approved", "treatment": "budget", "type": "vendor_invoice",
+		"project_id": projectOf(t, s, f.headID), "head_id": f.headID, "amount": int64(300000),
+		"purpose": "Conduit", "short_title": "Conduit", "vendor_id": f.vendorID, "vendor_payee": "",
+		"invoice_no": "INV-904", "requester_id": f.requester.ID, "manager_id": f.approverID,
+		"approved_amount": int64(300000), "approved_by": f.approverID, "approved_at": sqlNow, "submitted_at": sqlNow,
+	})
+	if err := s.st.RequestCancellation(s.ctx, f.requester, plain, "Ordered twice"); err != nil {
+		t.Fatal(err)
+	}
+	s.login(walkBApproverEmail, walkBApproverPassword)
+	foot = between(t, s.get(fmt.Sprintf("/requests/%d/cancellation", plain)), `id="decline-sheet"`, "</form>")
+	mustContain(t, "plain decline sheet", foot, "Approved — awaiting payment", `type="submit">Decline and unfreeze</button>`)
+	mustNotContain(t, "plain decline sheet", foot, "stays on hold")
+}
+
+// N1 with Accounts review off: a disputed pay-out with money out sits in
+// approved. Its waiting line names an administrator, the admin's Home and
+// the AM's Accounts review page both list it from the one list, and the
+// reversal empties both.
+func TestW2screensDisputedPayOutListedWithReviewOff(t *testing.T) {
+	f := newReviewAppFixture(t)
+	s := f.s
+	walkASetReview(t, s, false)
+	id := verbalGiverPayOut(t, f, 905, true)
+	if _, err := s.st.DB().Exec(`UPDATE payment_requests SET status='approved', processing_by=NULL, processing_at=NULL WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/requests/%d", id)
+	num := requestNumber(905)
+	s.login(walkBApproverEmail, walkBApproverPassword)
+	requireStatus(t, s.postForm(path+"/dispute-verbal", url.Values{"note": {"Not me."}}), http.StatusSeeOther)
+	const waiting = "Waiting on an administrator to reverse its payments"
+
+	s.loginAdmin()
+	area := between(t, s.get("/"), "Waiting on an administrator to reverse a payment</h2>", "</section>")
+	mustContain(t, "admin's Home, review off", area, `<span class="n">1</span>`, num, waiting)
+	s.login(f.am.Email, amPassword)
+	review := s.get("/accounts-review")
+	card := between(t, review, `id="review-disputed"`, "</section>")
+	mustContain(t, "AM's review page, review off", card, num, "1 · not counted above", "whether Accounts review is on or off", "Approved")
+	mustContain(t, "AM's request page", s.get(path), waiting)
+
+	s.loginAdmin()
+	pay := fmt.Sprintf("/payments/%d", w2screensPaymentID(t, s, id))
+	requireStatus(t, s.postForm(pay+"/reverse", url.Values{"reason": {"Disputed"}}), http.StatusSeeOther)
+	mustNotContain(t, "admin's Home after the reversal", s.get("/"), "Waiting on an administrator to reverse a payment")
+	s.login(f.am.Email, amPassword)
+	mustNotContain(t, "AM's review page after the reversal", s.get("/accounts-review"), `id="review-disputed"`)
 }
 
 // N5: with Accounts review on, the release page's option for work the
