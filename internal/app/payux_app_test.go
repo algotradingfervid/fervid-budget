@@ -65,7 +65,7 @@ func TestPayuxReversalOfAClosedBalanceAsksTheApprover(t *testing.T) {
 	if got := requestStatusApp(t, s, reqID); got != "partial_review" {
 		t.Fatalf("status = %q, want partial_review", got)
 	}
-	if !hasEvent(notificationTitles(t, s, s.accountsR3Approver()), notify.EventPaymentPartialReview) {
+	if !hasEvent(notificationTitles(t, s, s.accountsR3Approver()), notify.EventPaymentReversedReview) {
 		t.Fatal("the approver was not asked to decide again")
 	}
 	review := rev.get(fmt.Sprintf("/requests/%d/partial-review", reqID))

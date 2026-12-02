@@ -528,6 +528,7 @@ ON CONFLICT(key) DO NOTHING;
 	// plan row records who published it and when.
 	{Version: 64, Name: "month_draft", Up: upMonthDraft},
 	{Version: 65, Name: "draft_masters", Up: upDraftMasters},
+	{Version: 68, Name: "reversal_wording", Up: upReversalWording},
 }
 
 // upAccountsReadGrants is migration v53, safe to re-run. It gives the system

@@ -802,6 +802,10 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 // permanent and visible: the ledger renders .pill.completed-partial, and anyone
 // reading the request later can see that a balance was written off rather than
 // paid. note is optional and joins the trail the requester reads.
+// ErrNothingPaidToAccept refuses accepting a shortfall on a request with
+// nothing paid.
+var ErrNothingPaidToAccept = fmt.Errorf("%w: Nothing has been paid on this request yet, so there is no shortfall to accept. Choose Keep balance payable to send it back to Accounts.", ErrValidation)
+
 func (s *Store) AcceptPartial(ctx context.Context, actor User, id int64, note string) error {
 	note = strings.TrimSpace(note)
 	if err := checkLength("note", note, MaxReasonRunes); err != nil {
@@ -827,6 +831,12 @@ func (s *Store) AcceptPartial(ctx context.Context, actor User, id int64, note st
 	// Nor may whoever paid it short write the balance off (ruling R4-1).
 	if err := refuseDecideOwnPaymentTx(ctx, tx, before, actor.ID); err != nil {
 		return err
+	}
+	// A shortfall is a part payment. With nothing left paid (every payment
+	// reversed) there is none to accept, and closing would drop the whole
+	// approved amount from every queue (b-L05).
+	if before.Status == "partial_review" && before.PaidAmount <= 0 {
+		return ErrNothingPaidToAccept
 	}
 	// concern_open goes with it: the discussion ends with the decision.
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='completed_partial', concern_open=0, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='partial_review'`, id)

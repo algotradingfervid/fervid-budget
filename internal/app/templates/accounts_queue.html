@@ -300,7 +300,7 @@
   <span class="b-ico" aria-hidden="true">↩</span>
   <div>
     <b>A payment was reversed after the balance had been written off</b>
-    <p>{{money .Request2.PaidAmount}} of {{money (approvedOf .Request2)}} stays paid. Decide again: keep the balance payable on this approval, or accept what stays paid and close. Why it was reversed is in the history below.</p>
+    <p>{{if .Request2.PaidAmount}}{{money .Request2.PaidAmount}} of {{money (approvedOf .Request2)}} stays paid. Decide again: keep the balance payable on this approval, or accept what stays paid and close.{{else}}Nothing stays paid of the {{money (approvedOf .Request2)}} approved, so there is no shortfall to accept. Decide again: keep the balance payable on this approval.{{end}} Why it was reversed is in the history below.</p>
   </div>
 </div>
 {{else}}
@@ -409,8 +409,15 @@
   {{if not .ReopenedByReversal}}<button class="btn outline" type="button" data-open="concern-sheet" popovertarget="concern-sheet">Raise a concern</button>{{end}}
   {{/* Each button opens its confirmation sheet below; nothing is posted until
        the sheet is submitted. */}}
-  <button class="btn primary" type="button" data-open="close-sheet" popovertarget="close-sheet">Accept and close</button>
+  {{/* With nothing paid there is no shortfall to accept (b-L05). */}}
+  {{if .Request2.PaidAmount}}<button class="btn primary" type="button" data-open="close-sheet" popovertarget="close-sheet">Accept and close</button>{{end}}
 </div>
+{{if and (not .Request2.PaidAmount) (eq .DecisionSheet "close-sheet") .DecisionOpen}}
+<div class="banner bad" role="alert">
+  <span class="b-ico" aria-hidden="true">!</span>
+  <div><b>{{.DecisionError}}</b></div>
+</div>
+{{end}}
 
 {{if and (eq .Request2.ManagerID .User.ID) (.Perms.Can "approval" "accept_partial")}}
   {{/* Not a sheet: a refused note (USR-02) comes back here, kept, with the
@@ -424,6 +431,7 @@
     <button class="btn primary" type="submit">Keep balance payable</button>
   </form>
 {{end}}
+{{if .Request2.PaidAmount}}
 <div class="overlay" id="close-sheet" {{template "decision_sheet_open" (dict "Page" . "ID" "close-sheet")}}>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/accept-partial">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -450,6 +458,7 @@
   </form>
 </div>
 
+{{end}}
 <div class="overlay" id="concern-sheet" {{template "decision_sheet_open" (dict "Page" . "ID" "concern-sheet")}}>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/raise-concern">
     <input type="hidden" name="csrf" value="{{.CSRF}}">

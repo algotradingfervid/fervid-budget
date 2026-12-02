@@ -132,6 +132,7 @@ export default page({
         [`Comment added`, `\`request_comment\``, `Requester + approver + assigned accountant (never the comment's author)`],
         [`Moved to a different approver — previous approver told`, `\`approval_moved_away\``, `The approver it left`],
         [`Sent to a different approver — requester told`, `\`approval_reassigned_requester\``, `Requester`],
+        [`Payment reversed — back to the approver to decide again`, `\`payment_reversed_review\``, `Approver (always told)`],
       ],
       `The event catalogue, in the order the screen lists it. The "Goes to" column is the audience each rule starts with; it changes when you tick a different one. It names the usual audience: some events narrow it by the request's state at the time, such as an urgent request telling the approver only while it is pending.`,
     ),

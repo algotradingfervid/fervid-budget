@@ -112,7 +112,7 @@ export default page({
     table(
       [`Situation`, `What happens`],
       [
-        [`The request's balance had been written off (a shortfall accepted, or the balance closed)`, `The request goes back to its approver in partial review, who decides again: keep the balance payable, or accept what stays paid and close. The reverse form says so before you confirm.`],
+        [`The request's balance had been written off (a shortfall accepted, or the balance closed)`, `The request goes back to its approver in partial review, who decides again: keep the balance payable, or accept what stays paid and close (only when something stays paid). The reverse form, the banner after it and every notice say it is back with the approver; the approver gets one notice asking them to decide again.`],
         [`The request was paid in installments`, `Only the latest payment can be reversed. An earlier installment's page links to the later payment to reverse first instead of offering the form. Earlier installments stay paid, and the balance is payable on the same approval, exactly as after an installment.`],
         [`The month the payment was made in is locked`, `Neither form is offered; the page says the month must be unlocked first.`],
         [`You raised or approved the request, or recorded, reserved or checked a payment on it`, `Refused, and the forms are not offered. Someone else must reverse or correct it, as someone else must pay it or close its balance.`],

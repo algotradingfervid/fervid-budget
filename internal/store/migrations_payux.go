@@ -28,7 +28,7 @@ var payuxNotificationSettings = []NotificationSetting{
 	{Event: "payment_reversed_accounts", Label: "Payment reversed — told to Accounts", Audience: "Payer + accountant who held it",
 		IncludeAccounts: true,
 		SubjectTemplate: "{{number}}: a payment of {{reversed_amount}} was reversed",
-		BodyTemplate:    "A payment of {{reversed_amount}} to {{payee}} recorded against {{number}} was reversed, so the request is back to be paid again and any reservation on it has ended. A payment form you still have open on it will not save. The reason is in the request's history.\n\nOpen it: {{link}}"},
+		BodyTemplate:    "A payment of {{reversed_amount}} to {{payee}} recorded against {{number}} was reversed, so any reservation on it has ended. The request is {{after_reversal}}. A payment form you still have open on it will not save. The reason is in the request's history.\n\nOpen it: {{link}}"},
 }
 
 // upPayuxNotifications is migration v61. It only adds the three rules, after

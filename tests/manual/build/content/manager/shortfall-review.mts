@@ -35,8 +35,11 @@ export default page({
 
        The one exception: if an Admin or Accounts Manager later reverses a payment on a request
        whose balance was written off, the request comes back to you here, because the write-off no
-       longer matches what was paid. The banner says a payment was reversed; decide again whether
-       the balance is payable or what stays paid is accepted.`),
+       longer matches what was paid. The banner says a payment was reversed, and you get one notice
+       saying it is back with you; decide again whether the balance is payable or what stays paid
+       is accepted. If every payment was reversed, nothing stays paid, so there is no shortfall to
+       accept: **Accept and close** is not offered, and the only decision is **Keep balance
+       payable**.`),
 
     shot('manager/partial-close-sheet', 'The Accept and close panel names the amount that will never be paid, and sets Total paid and accepted against Written off from this request.'),
 

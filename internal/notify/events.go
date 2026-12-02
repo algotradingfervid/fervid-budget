@@ -133,6 +133,11 @@ const (
 	// naming each as the holder (routesToHolder); it never falls back to the
 	// whole Accounts group.
 	EventPaymentReversedAccounts = "payment_reversed_accounts"
+	// EventPaymentReversedReview: the same reversal, told to the approver
+	// when the request's balance had been written off, so it is back with
+	// them to decide again (b-L04). It replaces payment_reversed and
+	// payment_partial_review for them: one notice, saying what they must do.
+	EventPaymentReversedReview = "payment_reversed_review"
 	// EventInstallmentPaid: Accounts paid part of a request as an
 	// installment. Told to the requester, whom vendors ask (decision 5).
 	EventInstallmentPaid = "payment_installment_paid"
@@ -188,6 +193,7 @@ var AllEvents = []string{
 	EventVerbalDisputed, EventVerbalWithdrawn,
 	EventInstallmentPaid, EventAccountsReviewBalance, EventPaymentReversedAccounts,
 	EventRequestComment, EventApprovalMovedAway, EventApprovalReassignedRequester,
+	EventPaymentReversedReview,
 }
 
 // reminderLabel names which reminder went out, for the history row

@@ -250,6 +250,24 @@ func (s *Store) ReversePaymentOutcome(ctx context.Context, actor User, paymentID
 	return out, nil
 }
 
+// AfterReversal says where a reversal sent a request, as it reads after
+// "The request is" or "PR-… is": back with its approver (named) to decide
+// again when its balance had been written off (partial_review), back in
+// Accounts review, or approved and back with Accounts. The payment page's
+// banner and the reversal notices ({{after_reversal}}) all say it this way.
+func AfterReversal(status, approver string) string {
+	switch status {
+	case "partial_review":
+		if approver == "" {
+			approver = "the approver"
+		}
+		return "back with " + approver + " to decide again whether the balance is paid"
+	case "accounts_review":
+		return "back in Accounts review to be paid again"
+	}
+	return "approved and back with Accounts to be paid again"
+}
+
 // approverName names r's approver for a history line, or "the approver" when
 // the name cannot be read.
 func approverName(ctx context.Context, q rowQuerier, r Request) string {
