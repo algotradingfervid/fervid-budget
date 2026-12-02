@@ -193,6 +193,9 @@ func (a *App) budgetsPageData(r *http.Request, month string) (PageData, error) {
 		if data.Bud.DraftRemovals, err = a.st.DraftRemovals(ctx, month); err != nil {
 			return PageData{}, err
 		}
+		if data.Bud.DraftGoingLive, err = a.st.DraftGoingLive(ctx, month); err != nil {
+			return PageData{}, err
+		}
 	}
 	// The sheet is the plan alone, so spend on any other head that month is
 	// listed under it, read-only, from the variance grid's own figures.

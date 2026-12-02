@@ -100,7 +100,7 @@ export default page({
     ),
     prose(
       'The overview remains useful for comparing each head’s total budget with actual spending. ' +
-      '**Create budget** and **Edit budget lines** appear only to somebody who may edit budgets. **Open** loads the selected month; **Month history** opens monthly plans, and **View grid** ' +
+      '**Create budget** and **Edit budget lines** appear only to somebody who may edit budgets. **Open** loads the selected month; **Month history** opens that month’s entries in the audit log (somebody without the audit log sees **Monthly plans** instead), and **View grid** ' +
       'opens its variance grid (each link is shown only to somebody who may open that screen). Heads with saved budget lines show a read-only total and an **Edit ' +
       'lines** link to the relevant head in the planner, with the note "This budget is the total of its lines, so it is changed there."; somebody who cannot edit budgets sees "Total of saved budget lines." instead. Budgets without a line breakdown can ' +
       'still be edited as aggregate amounts in this overview with **Save Budgets**. Opening such a ' +

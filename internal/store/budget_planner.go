@@ -228,9 +228,11 @@ func (s *Store) SaveBudgetPlan(ctx context.Context, actor User, in BudgetPlan, e
 			return err
 		}
 	}
-	for hid := range w.oldHeads {
-		if !w.seenHeads[hid] {
-			return fmt.Errorf("%w: an existing expense head is missing; retain its lines or set their amounts to zero", ErrValidation)
+	for _, project := range before.Projects {
+		for _, h := range project.Heads {
+			if !w.seenHeads[h.ID] {
+				return missingHeadError(project.Name, h.Name, w.draft)
+			}
 		}
 	}
 	after, err := readBudgetPlan(ctx, tx, in.Month)
@@ -246,12 +248,24 @@ func (s *Store) SaveBudgetPlan(ctx context.Context, actor User, in BudgetPlan, e
 		action = "update"
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
-		Action: action, EntityType: "budget_month",
+		Action: action, EntityType: "budget_month", EntityID: MonthKey(in.Month),
 		Summary: fmt.Sprintf("Saved budget plan %s with %d projects and %d budget lines", in.Month, len(in.Projects), w.lineCount),
 		Before:  before, After: after}); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// missingHeadError refuses a plan save that leaves out a head already in the
+// budget. A saved head stays in the budget: ₹0 keeps it at ₹0, it does not
+// take it out, and a Draft's new head still goes live at ₹0 when the Draft
+// is published (decision 5, r2c-L02).
+func missingHeadError(project, head string, draft bool) error {
+	msg := fmt.Sprintf("%s / %s is missing. A head saved in this budget stays in it: keep its lines, or set them to ₹0.", project, head)
+	if draft {
+		msg += " A head created for this draft goes live at ₹0 when the draft is published."
+	}
+	return fmt.Errorf("%w: %s", ErrValidation, msg)
 }
 
 // checkPlanPreconditions reads the month's current plan inside tx and checks
@@ -367,12 +381,12 @@ func (w *planWriter) resolveProject(ctx context.Context, project PlanProject) (i
 	if IsBlank(project.Name) || len([]rune(project.Name)) > maxPlanNameRunes {
 		return 0, false, fmt.Errorf("%w: project names must contain 1–120 characters", ErrValidation)
 	}
-	exists, err := nameTakenTx(ctx, w.tx, project.Name, `SELECT name FROM projects`)
+	clash, err := nameClashTx(ctx, w.tx, project.Name, clashSQL("projects", ""))
 	if err != nil {
 		return 0, false, err
 	}
-	if exists {
-		return 0, false, fmt.Errorf("%w: project %q already exists; choose it from existing projects", ErrValidation, project.Name)
+	if clash.found {
+		return 0, false, clash.refusal("project", project.Name, w.month)
 	}
 	key := NameKey(project.Name)
 	if w.names[key] {
@@ -482,12 +496,12 @@ func (w *planWriter) resolveHead(ctx context.Context, pid int64, projectActive b
 	if IsBlank(head.Name) || len([]rune(head.Name)) > maxPlanNameRunes {
 		return 0, false, fmt.Errorf("%w: expense head names must contain 1–120 characters", ErrValidation)
 	}
-	exists, err := nameTakenTx(ctx, w.tx, head.Name, `SELECT name FROM heads WHERE project_id=?`, pid)
+	clash, err := nameClashTx(ctx, w.tx, head.Name, clashSQL("heads", ` WHERE project_id=?`), pid)
 	if err != nil {
 		return 0, false, err
 	}
-	if exists {
-		return 0, false, fmt.Errorf("%w: head %q already exists; choose it from existing heads", ErrValidation, head.Name)
+	if clash.found {
+		return 0, false, clash.refusal("head", head.Name, w.month)
 	}
 	// A new head goes after the project's existing heads (V-bud-20).
 	var order int

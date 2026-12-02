@@ -308,7 +308,10 @@ func (a *App) budgetEventsArea(r *http.Request, closer, editor bool) (*WorkArea,
 	for _, m := range e.UnlockedMonths {
 		links = append(links, NavLink{Label: monthLong(m) + " is still unlocked", Sub: "Review it and lock it when its payments are complete", Href: "/grid?month=" + m})
 	}
-	if e.NoPlan {
+	if e.NoPlan && e.NoPlanLocked {
+		// Create budget is refused in a locked month, so it isn't offered.
+		links = append(links, NavLink{Label: monthLong(e.Month) + " is locked with no budget", Sub: "Unlock it with a reason before creating its budget", Href: "/grid?month=" + e.Month})
+	} else if e.NoPlan {
 		links = append(links, NavLink{Label: monthLong(e.Month) + " has no budget", Sub: "Create this month's budget", Href: "/budgets/new?month=" + e.Month})
 	}
 	if e.OverBudget > 0 {

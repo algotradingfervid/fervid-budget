@@ -37,9 +37,17 @@ const spendRowsSQL = `SELECT py.paid_on AS paid_on, py.head_id AS head_id, CASE 
 
 // gridRowRule is which heads get a row in a month's grid, and so count in its
 // head total: every open head (head and project both active), plus a retired
-// one with a budget or a spend row that month. It needs heads as h, projects
-// as p, the month's budgets row as b and the head's spend that month as hs.
-const gridRowRule = `((h.active=1 AND p.active=1) OR b.id IS NOT NULL OR hs.head_id IS NOT NULL)`
+// one with a budget or a spend row that month. A locked month's books are
+// closed (decision 6, r2c-L05): its open heads are only those that were live
+// when it was locked (heads.live_at, set when publishing made a Draft's new
+// head live, else created_at); a head made later shows there only with a
+// budget or spend in it. It needs heads as h, projects as p, the month's
+// budgets row as b, the head's spend that month as hs and the month's lock
+// (month_locks, LEFT JOINed) as ml. The grid, its CSV, the reports and the
+// Monthly plans figures all read it. datetime() compares the two times in
+// UTC however each was written.
+const gridRowRule = `((h.active=1 AND p.active=1 AND (ml.locked_at IS NULL OR datetime(COALESCE(h.live_at,h.created_at))<=datetime(ml.locked_at)))
+	OR b.id IS NOT NULL OR hs.head_id IS NOT NULL)`
 
 // Grid builds the budget-versus-actual table for one month ("YYYY-MM"; an
 // invalid month means this month): one row per head, grouped by project, with
@@ -77,8 +85,9 @@ func (s *Store) grid(ctx context.Context, month, status, q string, plan bool) (G
 		FROM heads h JOIN projects p ON p.id=h.project_id
 		LEFT JOIN budgets b ON b.head_id=h.id AND b.month=? AND `+budgetRule+`
 		LEFT JOIN head_spend hs ON hs.head_id=h.id
+		LEFT JOIN month_locks ml ON ml.month=?
 		WHERE `+rowRule+`
-		ORDER BY p.sort_order,p.name,h.sort_order,h.name`, from, to, month)
+		ORDER BY p.sort_order,p.name,h.sort_order,h.name`, from, to, month, month)
 	if err != nil {
 		return GridData{}, err
 	}

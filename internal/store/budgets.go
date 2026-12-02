@@ -421,7 +421,7 @@ func (s *Store) CreateMonthPlan(ctx context.Context, actor User, targetMonth, so
 		summary = fmt.Sprintf("%s from %s with %d copied budgets", summary, sourceMonth, copied)
 	}
 	after := map[string]any{"month": targetMonth, "source_month": sourceMonth, "copied_budgets": copied}
-	if err := recordAuditTx(ctx, tx, auditBy(actor, action, "budget_month", nil, summary).withChange(nil, after)); err != nil {
+	if err := recordAuditTx(ctx, tx, auditBy(actor, action, "budget_month", MonthKey(targetMonth), summary).withChange(nil, after)); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -583,6 +583,7 @@ func monthPlansSQLFor(drafts bool) string {
 			FROM months m CROSS JOIN heads h JOIN projects p ON p.id=h.project_id
 			LEFT JOIN ` + visibleBudgets(drafts) + ` b ON b.head_id=h.id AND b.month=m.month
 			LEFT JOIN head_month hs ON hs.head_id=h.id AND hs.month=m.month
+			LEFT JOIN month_locks ml ON ml.month=m.month
 			WHERE ` + gridRowRule + `
 			GROUP BY m.month)
 		SELECT m.month,` + monthStatusSQL + `,COALESCE(bm.source_month,''),COALESCE(u.name,''),bm.created_at,ml.locked_at,COALESCE(ml.reason,''),
@@ -702,7 +703,7 @@ func (s *Store) LockMonth(ctx context.Context, actor User, month, reason string)
 	if _, err := tx.ExecContext(ctx, `UPDATE budget_months SET status='locked', updated_at=CURRENT_TIMESTAMP WHERE month=?`, month); err != nil {
 		return err
 	}
-	if err := recordAuditTx(ctx, tx, auditBy(actor, "lock", "month_lock", nil, "Locked "+month+": "+reason).withChange(nil, map[string]string{"month": month, "reason": reason})); err != nil {
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "lock", "month_lock", MonthKey(month), "Locked "+month+": "+reason).withChange(nil, map[string]string{"month": month, "reason": reason})); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -733,7 +734,7 @@ func (s *Store) UnlockMonth(ctx context.Context, actor User, month, reason strin
 	if _, err := tx.ExecContext(ctx, `UPDATE budget_months SET status='open', updated_at=CURRENT_TIMESTAMP WHERE month=?`, month); err != nil {
 		return err
 	}
-	if err := recordAuditTx(ctx, tx, auditBy(actor, "unlock", "month_lock", nil, "Unlocked "+month+": "+reason).withChange(before, map[string]string{"reason": reason})); err != nil {
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "unlock", "month_lock", MonthKey(month), "Unlocked "+month+": "+reason).withChange(before, map[string]string{"reason": reason})); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -63,6 +63,7 @@ func templateFuncs() template.FuncMap {
 		"vendorType":       vendorTypeText,
 		"vendorStatus":     vendorStatusText,
 		"monthLong":        monthLong,
+		"monthKey":         monthKey,
 		"categories":       categoryChain,
 		"plural":           plural,
 		"lockFrozenNote":   lockFrozenNote,
