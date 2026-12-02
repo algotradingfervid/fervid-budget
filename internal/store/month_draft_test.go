@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // draftCountRows counts rows matching a query with args.
@@ -72,7 +73,7 @@ func TestDraftCreatedMonthIsNotLiveUntilPublished(t *testing.T) {
 		t.Fatalf("report of a Draft = %+v, %v; want one row with no budget", rows, err)
 	}
 	events, err := s.BudgetEvents(ctx)
-	if err != nil || !events.Draft || events.OverBudget != 0 {
+	if err != nil || len(events.DraftMonths) != 1 || events.OverBudget != 0 {
 		t.Fatalf("budget events = %+v, %v; want Draft and no over-budget head", events, err)
 	}
 	if err := s.LockMonth(ctx, actor, month, "close"); !errors.Is(err, ErrLockDraftMonth) {
@@ -99,7 +100,7 @@ func TestDraftCreatedMonthIsNotLiveUntilPublished(t *testing.T) {
 		t.Fatalf("HeadMonthFigures once published = %d", budget)
 	}
 	events, _ = s.BudgetEvents(ctx)
-	if events.Draft || len(events.Locks) != 1 || events.Locks[0].Action != "publish" {
+	if len(events.DraftMonths) != 0 || len(events.Locks) != 1 || events.Locks[0].Action != "publish" {
 		t.Fatalf("budget events once published = %+v; want the publish listed", events)
 	}
 	// Published: still editable, never deletable.
@@ -292,4 +293,33 @@ func draftSetBudget(s *Store, ctx context.Context, actor User, headID int64, mon
 func draftSetBudgets(s *Store, ctx context.Context, actor User, month string, inputs []BudgetInput) error {
 	draftEnsureMonth(s, ctx, actor, month)
 	return s.SetBudgets(ctx, actor, month, inputs)
+}
+
+// Home reminds of forgotten drafts: the Draft months from this month to two
+// months ahead, this month first. Earlier and later drafts, and published
+// months, are not listed.
+func TestDraftBudgetEventsListUpcomingDrafts(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	actor, _ := seedActorAndHead(t, s)
+	at := func(n int) string {
+		now := s.now().In(time.Local)
+		return now.AddDate(0, n, 1-now.Day()).Format("2006-01")
+	}
+	for _, n := range []int{3, 2, -1, 1, 0} {
+		if err := s.CreateMonthPlan(ctx, actor, at(n), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.DB().Exec(`UPDATE budget_months SET status='open' WHERE month=?`, at(1)); err != nil {
+		t.Fatal(err)
+	}
+	e, err := s.BudgetEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{at(0), at(2)}
+	if strings.Join(e.DraftMonths, ",") != strings.Join(want, ",") {
+		t.Fatalf("DraftMonths = %v, want %v (this month first; no past, published or later drafts)", e.DraftMonths, want)
+	}
 }

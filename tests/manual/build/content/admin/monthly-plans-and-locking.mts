@@ -78,7 +78,10 @@ export default page({
       'month refuses deletion: "This month\'s budget is published. It can be edited, but not deleted." ' +
       'After a delete you land on this screen with "The draft January 2027 budget was deleted.", and the ' +
       'month is gone from the list; its Budgets screen says "There is no budget for January 2027." ' +
-      'Publishing and deleting need the same permission as creating a month. There is no unpublish.',
+      'Publishing and deleting need the same permission as creating a month. There is no unpublish. ' +
+      'So a draft is not forgotten, the **Budget events** tile on Home lists each draft from this month ' +
+      'to two months ahead ("February 2027 is a draft — Publish it so it counts"), this month first, ' +
+      'to people who can edit budgets.',
     ),
 
     section('Locking a month'),

@@ -17,8 +17,10 @@ type BudgetEvents struct {
 	UnlockedMonths []string
 	// NoPlan is true when this month has neither a plan nor a budget.
 	NoPlan bool
-	// Draft is true when this month's budget is a Draft, not yet published.
-	Draft bool
+	// DraftMonths are the Draft (unpublished) months from this month to two
+	// months ahead, oldest first, so this month comes first: a draft
+	// forgotten there leaves the month with no live budget.
+	DraftMonths []string
 	// OverBudget is how many heads are over budget this month (the grid's
 	// "Over budget" count).
 	OverBudget int
@@ -31,7 +33,7 @@ type BudgetEvents struct {
 
 // Any reports whether there is anything to show.
 func (e BudgetEvents) Any() bool {
-	return len(e.UnlockedMonths) > 0 || e.NoPlan || e.Draft || e.OverBudget > 0 || len(e.Locks) > 0
+	return len(e.UnlockedMonths) > 0 || e.NoPlan || len(e.DraftMonths) > 0 || e.OverBudget > 0 || len(e.Locks) > 0
 }
 
 // BudgetEvents reads the Home tile's events as of the store's clock.
@@ -63,7 +65,22 @@ func (s *Store) BudgetEvents(ctx context.Context) (BudgetEvents, error) {
 		return e, err
 	}
 	e.NoPlan = !planned
-	if e.Draft, err = monthIsDraft(ctx, s.db, e.Month); err != nil {
+	// At most three months, read through the budget_months primary key.
+	draftRows, err := s.db.QueryContext(ctx, `SELECT month FROM budget_months WHERE status='draft' AND month>=? AND month<=? ORDER BY month`,
+		e.Month, now.AddDate(0, 2, 1-now.Day()).Format("2006-01"))
+	if err != nil {
+		return e, err
+	}
+	for draftRows.Next() {
+		var m string
+		if err := draftRows.Scan(&m); err != nil {
+			draftRows.Close()
+			return e, err
+		}
+		e.DraftMonths = append(e.DraftMonths, m)
+	}
+	draftRows.Close()
+	if err := draftRows.Err(); err != nil {
 		return e, err
 	}
 	grid, err := s.Grid(ctx, e.Month, "", "")

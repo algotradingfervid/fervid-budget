@@ -215,8 +215,9 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	counts["review-unstaffed"] = unstaffed
-	if perms.Can("month", "lock") && perms.Can("grid", "view") {
-		area, err := a.budgetEventsArea(r)
+	closer := perms.Can("month", "lock") && perms.Can("grid", "view")
+	if editor := perms.Can("budget", "edit"); closer || editor {
+		area, err := a.budgetEventsArea(r, closer, editor)
 		if err != nil {
 			a.respondStoreError(w, r, err)
 			return
@@ -260,22 +261,33 @@ func (a *App) adminLinks(u store.User) []NavLink {
 	return links
 }
 
-// budgetEventsArea is the Home tile of budget events for whoever closes
-// months (decision 21, V-bud-26): past months left unlocked, this month
-// without a plan, heads over budget this month, and recent locks and
-// unlocks. Each line links to where it is dealt with. nil when there is
-// nothing to say. It sends no notification.
-func (a *App) budgetEventsArea(r *http.Request) (*WorkArea, error) {
+// budgetEventsArea is the Home tile of budget events (decision 21,
+// V-bud-26). For whoever closes months (closer): past months left unlocked,
+// this month without a plan, heads over budget this month, and recent locks,
+// unlocks and publishes. For whoever edits budgets (editor): Draft months
+// from this month to two ahead, first, this month leading, since a forgotten
+// draft leaves a month with no live budget; nobody else sees drafts. Each
+// line links to where it is dealt with. nil when there is nothing to say. It
+// sends no notification.
+func (a *App) budgetEventsArea(r *http.Request, closer, editor bool) (*WorkArea, error) {
 	e, err := a.st.BudgetEvents(r.Context())
 	if err != nil || !e.Any() {
 		return nil, err
 	}
 	var links []NavLink
+	if editor {
+		for _, m := range e.DraftMonths {
+			links = append(links, NavLink{Label: monthLong(m) + " is a draft", Sub: "Publish it so it counts", Href: "/budgets?month=" + m})
+		}
+	}
+	if !closer {
+		if len(links) == 0 {
+			return nil, nil
+		}
+		return &WorkArea{Key: "budget-events", Icon: "▥", Title: "Budget events", Count: len(links), Links: links}, nil
+	}
 	for _, m := range e.UnlockedMonths {
 		links = append(links, NavLink{Label: monthLong(m) + " is still unlocked", Sub: "Review it and lock it when its payments are complete", Href: "/grid?month=" + m})
-	}
-	if e.Draft {
-		links = append(links, NavLink{Label: "The " + monthLong(e.Month) + " budget is a draft", Sub: "Publish it to make it live", Href: "/budgets?month=" + e.Month})
 	}
 	if e.NoPlan {
 		links = append(links, NavLink{Label: monthLong(e.Month) + " has no budget", Sub: "Create this month's budget", Href: "/budgets/new?month=" + e.Month})

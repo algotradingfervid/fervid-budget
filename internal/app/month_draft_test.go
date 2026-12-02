@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"fervidbudget/internal/store"
 )
@@ -260,5 +261,53 @@ func TestDraftWizardMonthDeletedIsGoneEverywhere(t *testing.T) {
 	}
 	if g, _ := s.st.Grid(s.ctx, "2027-01", "", ""); g.Draft || g.Total.Budget != 0 {
 		t.Errorf("grid of the deleted month: draft=%v budget=%d", g.Draft, g.Total.Budget)
+	}
+}
+
+// Home's Budget events tile reminds budget editors of drafts from this month
+// to two months ahead, this month's first, linking to its Budgets screen. A
+// month closer who cannot edit budgets is not shown drafts; a budget editor
+// who cannot close months sees the drafts alone.
+func TestDraftHomeRemindsBudgetEditorsOfUpcomingDrafts(t *testing.T) {
+	s := newAppTestServer(t)
+	admin := s.admin()
+	now := time.Now()
+	at := func(n int) string { return now.AddDate(0, n, 1-now.Day()).Format("2006-01") }
+	for _, n := range []int{2, 0} {
+		if err := s.st.CreateMonthPlan(s.ctx, admin, at(n), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	this := monthLong(at(0)) + " is a draft"
+	later := monthLong(at(2)) + " is a draft"
+
+	s.loginAdmin()
+	home := s.get("/")
+	i, j := strings.Index(home, this), strings.Index(home, later)
+	if i < 0 || j < 0 || i > j {
+		t.Fatalf("admin Home lacks the draft reminders in order (this month first): %d, %d", i, j)
+	}
+	tile := home[strings.Index(home, "Budget events"):]
+	if !strings.Contains(home, `href="/budgets?month=`+at(0)+`"`) || !strings.Contains(home, "Publish it so it counts") {
+		t.Fatal("the draft reminder lacks its link or wording")
+	}
+	for _, other := range []string{"is still unlocked", "over budget in", "Published the"} {
+		if k := strings.Index(tile, other); k >= 0 && k < strings.Index(tile, this) {
+			t.Errorf("%q comes before this month's draft", other)
+		}
+	}
+
+	s.seedProbeUser("closer@example.test", "Closer", "CloserPass12345", "closer",
+		[]store.Grant{{Resource: "month", Action: "lock"}, {Resource: "grid", Action: "view"}}, nil)
+	s.login("closer@example.test", "CloserPass12345")
+	if home := s.get("/"); strings.Contains(home, " is a draft") {
+		t.Error("someone who cannot edit budgets is shown drafts")
+	}
+
+	s.seedProbeUser("editor@example.test", "Editor", "EditorPass12345", "editor",
+		[]store.Grant{{Resource: "budget", Action: "view"}, {Resource: "budget", Action: "edit"}}, nil)
+	s.login("editor@example.test", "EditorPass12345")
+	if home := s.get("/"); !strings.Contains(home, this) || !strings.Contains(home, later) {
+		t.Error("a budget editor who cannot close months is not reminded of drafts")
 	}
 }
