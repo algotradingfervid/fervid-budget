@@ -1,7 +1,7 @@
 # Video 26 — Monthly plans and reports
 
 Series: *Using DOSA day to day* (shown as video 6 of 8) · Spec: `tests/tutorials/26-monthly-plans-and-reports.spec.ts`
-Output: `output/tutorials/videos/26-monthly-plans-and-reports.*` · Port 21102 · Target length: 4–6 minutes
+Output: `output/tutorials/videos/26-monthly-plans-and-reports.*` · Port 21205 · Target length: 4–6 minutes
 
 **Starting state** (`companyFor26` in `state-26.ts`, on top of `companyAfter(page, 8)`, which is the company as
 video 7 left it): off camera, last month (locked "before go-live" in video 5) is unlocked with a reason and given a
@@ -36,8 +36,13 @@ Narration says "last month", "this month", never a month name. Amounts come from
 - Menu: Budget → **Variance grid**, **Budgets**, **Monthly plans** (with a count badge = open months,
   `open_months`); Reports → **Reports** (`/reports/monthly`).
 - **Monthly Plans** (heading "Monthly Plans"): columns Month, Status, Source, Budget, Actual, Remaining, Used,
-  Created, Actions; row actions **Grid**, **Budget**, **Payments**, **Report**. Status pill *Open* / *Locked*, a locked
-  row shows the lock date under the pill. Badge 3 → 2 after locking.
+  Created, Actions; row actions **Grid**, **Budget**, **Payments**, **Report**. Status pill *Draft* / *Published* /
+  *Locked* (`planStatusText`: the stored "open" status reads **Published**); a locked row shows the lock date under
+  the pill. Re-checked 2026-12-02 at 19577fa: a new month starts as a **Draft**, seen only by admins (readers'
+  lists hide drafts) and counted nowhere until **Publish**. The menu badge counts months not yet locked (Draft or
+  Published, `openMonthsCountSQL`; readers count Published only). Badge 3 → 2 after locking. Source shows the month
+  a plan was copied from, or "(deleted draft)" when that source draft was later deleted; here last month's source is
+  this month (a published month), so that label does not appear and is not narrated.
 - **Variance grid**: metrics Budget/Actual/Remaining/Used; Equipment hire shows *Over budget*, −₹55,000, 109%.
   Month Close (admins only): "Full month: 6 budgeted heads are unpaid, 0 have unbudgeted spend, and 1 is over budget.
   … Review before closing." **Lock reason** + **Lock Month**, browser confirm "Lock <m>? Budgets and payments will
@@ -93,8 +98,12 @@ Card: Check · Lock · Report · Download, lit one by one.
 *Click Monthly plans; ring the three rows.*
 > Each month with a budget has a row, with its budget, what was paid, what remains, and the share used.
 
-*Ring the Status cells and the menu link with its badge.*
-> All three are still Open. The number beside Monthly plans, in the menu, counts the open months.
+*Ring the Status cells (all Published).*
+> All three are Published, so they count everywhere.
+> A new month starts as a Draft. Only administrators see a draft, and it counts nowhere until someone selects Publish.
+
+*Ring the menu link with its badge.*
+> The number beside Monthly plans, in the menu, counts the months not yet locked.
 
 *Ring last month's row.*
 > Last month is over. Select Grid, on its row.
@@ -106,7 +115,7 @@ Card: Check · Lock · Report · Download, lit one by one.
 > This is last month's variance grid. Sunrise spent ₹34,25,000 of its ₹77,30,000 budget.
 
 *Ring the Equipment hire row (Over budget).*
-> Look for anything unusual. Equipment hire, on Pune Metro, went over budget: ₹6,55,000 against ₹6,00,000.
+> Equipment hire, on Pune Metro, went over budget: ₹6,55,000 against ₹6,00,000.
 
 *Scroll to Month Close; ring its summary.*
 > At the foot of the grid, Month Close sums it up: six heads with nothing paid, and one over budget.
@@ -124,7 +133,7 @@ Card: Check · Lock · Report · Download, lit one by one.
 > No payment can be dated in it, and nobody can change its budget or its payments. Reports still include it.
 
 *Click Monthly plans; ring last month's Status and the menu badge.*
-> On Monthly plans, it now shows Locked, with the date, and the count of open months drops to two.
+> On Monthly plans, it now shows Locked, with the date, and the number in the menu drops to two.
 > If a correction is ever needed, an administrator unlocks it on the grid, again with a reason.
 
 ## Step 5 — Reports
@@ -159,15 +168,15 @@ Under the card: Reports, Monthly tab, last month to this month.
 > To take a report into Excel, open it, and select Export CSV.
 
 *Click Export CSV; Playwright catches the download; the card shows its real file name, columns and rows (Budget, Actual, Remaining, Used as in the file).*
-> The file lands in your downloads, named for its range, ready for Excel.
-> It has the same columns as the screen, for the whole range. Each download is noted in the audit log.
+> The file lands in your downloads, named for its range.
+> It has the same columns as the screen. Each download is noted in the audit log.
 
 *Card away.*
 > Last, select the Statutory tab.
 
 *Click Statutory; ring the TDS row.*
 > It lists tax payments, such as TDS and GST, raised by the Accounts Manager.
-> It opens on the financial year so far, from April. Each row shows the period, the due date, when it was paid, and the amount.
+> It opens on the financial year so far. Each row shows the period, the due date, when it was paid, and the amount.
 
 *Ring "Paid on time".*
 > Last month's TDS was paid before its due date (the 7th of this month), so it shows Paid on time.

@@ -131,11 +131,21 @@ defineTutorial({
         ),
         act(async (t) => {
           const status = t.page.locator('main table tbody td[data-label="Status"]');
-          await expect(status.filter({ hasText: 'Open' })).toHaveCount(3);
+          await expect(status.filter({ hasText: 'Published' })).toHaveCount(3);
+          await expect(status.filter({ hasText: 'Draft' })).toHaveCount(0);
           await t.moveTo(status.first());
-          await t.ring(status.or(sideLink(t, '/months')), 3);
+          await t.ring(status, 3);
         }),
-        say('All three are still Open. The number beside Monthly plans, in the menu, counts the open months.'),
+        say(
+          'All three are Published, so they count everywhere.',
+          'A new month starts as a Draft. Only administrators see a draft, and it counts nowhere until someone selects Publish.'
+        ),
+        act(async (t) => {
+          await t.unring();
+          await t.moveTo(sideLink(t, '/months'));
+          await t.ring(sideLink(t, '/months'), 3);
+        }),
+        say('The number beside Monthly plans, in the menu, counts the months not yet locked.'),
         act(async (t) => {
           await t.unring();
           await t.moveTo(planRow(t, lastMonth).getByRole('link', { name: 'Grid' }));
@@ -164,7 +174,7 @@ defineTutorial({
           await t.ring(row);
         }),
         say(
-          `Look for anything unusual. Equipment hire, on Pune Metro, went over budget: ${rupees(overSpend.amount)} against ${rupees(overHead.monthlyBudget)}.`
+          `Equipment hire, on Pune Metro, went over budget: ${rupees(overSpend.amount)} against ${rupees(overHead.monthlyBudget)}.`
         ),
         act(async (t) => {
           await t.unring();
@@ -213,7 +223,7 @@ defineTutorial({
           await t.ring(status.or(sideLink(t, '/months')), 3);
         }),
         say(
-          'On Monthly plans, it now shows Locked, with the date, and the count of open months drops to two.',
+          'On Monthly plans, it now shows Locked, with the date, and the number in the menu drops to two.',
           'If a correction is ever needed, an administrator unlocks it on the grid, again with a reason.'
         ),
         act((t) => t.unring())
@@ -306,8 +316,8 @@ defineTutorial({
           await t.showPanel(fileCard(download.suggestedFilename(), fs.readFileSync(file, 'utf8')));
         }),
         say(
-          'The file lands in your downloads, named for its range, ready for Excel.',
-          'It has the same columns as the screen, for the whole range. Each download is noted in the audit log.'
+          'The file lands in your downloads, named for its range.',
+          'It has the same columns as the screen. Each download is noted in the audit log.'
         ),
         act((t) => t.hidePanel()),
         say('Last, select the Statutory tab.'),
@@ -321,7 +331,7 @@ defineTutorial({
         }),
         say(
           'It lists tax payments, such as TDS and GST, raised by the Accounts Manager.',
-          'It opens on the financial year so far, from April. Each row shows the period, the due date, when it was paid, and the amount.'
+          'It opens on the financial year so far. Each row shows the period, the due date, when it was paid, and the amount.'
         ),
         act(async (t) => {
           await t.unring();
