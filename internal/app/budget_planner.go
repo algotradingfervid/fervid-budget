@@ -123,11 +123,21 @@ func (a *App) plannerRender(w http.ResponseWriter, r *http.Request, status int, 
 	if edit {
 		title = "Edit monthly budget"
 	}
+	monthDraft, err := a.st.MonthIsDraft(r.Context(), draft.Month)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	notice := ""
-	if cfg.Saved {
+	switch {
+	case cfg.Saved && monthDraft:
+		notice = "Budget saved as a draft. Publish it to make it live in the grid and reports."
+	case cfg.Saved:
 		notice = "Budget saved. Your budget lines and totals are now available in the grid and reports."
 	}
-	a.renderStatus(w, r, status, "budget-planner", PageData{Title: title, Month: draft.Month, Error: message, Notice: notice, BudgetPlannerJSON: template.JS(raw)})
+	data := PageData{Title: title, Month: draft.Month, Error: message, Notice: notice, BudgetPlannerJSON: template.JS(raw)}
+	data.Bud.MonthDraft = monthDraft
+	a.renderStatus(w, r, status, "budget-planner", data)
 }
 
 // restoreSavedNames overwrites the project and head names and read-only flags

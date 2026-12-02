@@ -13,6 +13,7 @@
   </div>
   <a href="/budgets">Budget overview</a>
 </header>
+{{if .Bud.MonthDraft}}{{template "month_draft_panel" .}}{{end}}
 <noscript><div class="alert error">This guided planner needs JavaScript. Enable JavaScript, or use the <a href="/budgets">budget overview</a>.</div></noscript>
 <div id="bp-status" class="bp-notice" role="status" hidden></div>
 <ol class="bp-steps" aria-label="Budget planning steps"><li aria-current="step">1. Choose month</li><li>2. Set amounts</li><li id="bp-review-step">3. Review &amp; create</li></ol>

@@ -1,0 +1,261 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// draftCountRows counts rows matching a query with args.
+func draftCountRows(t *testing.T, s *Store, q string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := s.DB().QueryRow(q, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// draftPlanStatus is the month's plan status, or "" with no plan.
+func draftPlanStatus(t *testing.T, s *Store, month string) string {
+	t.Helper()
+	var status string
+	err := s.DB().QueryRow(`SELECT COALESCE((SELECT status FROM budget_months WHERE month=?),'')`, month).Scan(&status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status
+}
+
+// Creating a month makes it a Draft: nothing outside the budget editors'
+// screens counts its budget until it is published.
+func TestDraftCreatedMonthIsNotLiveUntilPublished(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	actor, head := seedActorAndHead(t, s)
+	month := s.thisMonth()
+
+	if err := s.CreateMonthPlan(ctx, actor, month, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := draftPlanStatus(t, s, month); got != "draft" {
+		t.Fatalf("a created month's status = %q, want draft", got)
+	}
+	if err := s.SetBudget(ctx, actor, head, month, 500000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`INSERT INTO payments(head_id,paid_on,amount,vendor_payee,entered_by) VALUES(?,?,?,?,?)`, head, month+"-02", 700000, "Payee", actor.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	live, err := s.Grid(ctx, month, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !live.Draft || live.Total.Budget != 0 || live.Total.Actual != 700000 || live.Over != 0 {
+		t.Fatalf("live grid of a Draft month: draft=%v budget=%d actual=%d over=%d; want a Draft with no budget and the spend", live.Draft, live.Total.Budget, live.Total.Actual, live.Over)
+	}
+	editors, err := s.BudgetsGrid(ctx, month)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if editors.Total.Budget != 500000 {
+		t.Fatalf("the Budgets screen's grid of a Draft = %d, want the draft budget 500000", editors.Total.Budget)
+	}
+	if budget, _, err := s.HeadMonthFigures(ctx, head, month); err != nil || budget != 0 {
+		t.Fatalf("HeadMonthFigures budget of a Draft = %d, %v; want 0", budget, err)
+	}
+	rows, err := s.Report(ctx, month, month, "monthly")
+	if err != nil || len(rows) != 1 || rows[0].Budget != 0 {
+		t.Fatalf("report of a Draft = %+v, %v; want one row with no budget", rows, err)
+	}
+	events, err := s.BudgetEvents(ctx)
+	if err != nil || !events.Draft || events.OverBudget != 0 {
+		t.Fatalf("budget events = %+v, %v; want Draft and no over-budget head", events, err)
+	}
+	if err := s.LockMonth(ctx, actor, month, "close"); !errors.Is(err, ErrLockDraftMonth) {
+		t.Fatalf("locking a Draft = %v, want ErrLockDraftMonth", err)
+	}
+
+	if err := s.PublishMonth(ctx, actor, month); err != nil {
+		t.Fatal(err)
+	}
+	if got := draftPlanStatus(t, s, month); got != "open" {
+		t.Fatalf("published status = %q, want open", got)
+	}
+	if n := draftCountRows(t, s, `SELECT COUNT(*) FROM budget_months WHERE month=? AND published_at IS NOT NULL AND published_by=?`, month, actor.ID); n != 1 {
+		t.Fatal("publishing did not record who and when")
+	}
+	if n := draftCountRows(t, s, `SELECT COUNT(*) FROM audit_log WHERE entity_type='budget_month' AND action='publish'`); n != 1 {
+		t.Fatalf("publish audit rows = %d, want 1", n)
+	}
+	live, _ = s.Grid(ctx, month, "", "")
+	if live.Draft || live.Total.Budget != 500000 || live.Over != 1 {
+		t.Fatalf("live grid once published: draft=%v budget=%d over=%d", live.Draft, live.Total.Budget, live.Over)
+	}
+	if budget, _, _ := s.HeadMonthFigures(ctx, head, month); budget != 500000 {
+		t.Fatalf("HeadMonthFigures once published = %d", budget)
+	}
+	events, _ = s.BudgetEvents(ctx)
+	if events.Draft || len(events.Locks) != 1 || events.Locks[0].Action != "publish" {
+		t.Fatalf("budget events once published = %+v; want the publish listed", events)
+	}
+	// Published: still editable, never deletable.
+	if err := s.SetBudget(ctx, actor, head, month, 600000); err != nil {
+		t.Fatalf("editing a published budget: %v", err)
+	}
+	if err := s.DeleteDraftMonth(ctx, actor, month); !errors.Is(err, ErrMonthPublished) {
+		t.Fatalf("deleting a published month = %v, want ErrMonthPublished", err)
+	} else if !strings.Contains(err.Error(), "It can be edited, but not deleted.") {
+		t.Fatalf("refusal = %q", err)
+	}
+	if err := s.PublishMonth(ctx, actor, month); !errors.Is(err, ErrMonthAlreadyLive) {
+		t.Fatalf("publishing twice = %v, want ErrMonthAlreadyLive", err)
+	}
+	if err := s.LockMonth(ctx, actor, month, "close"); err != nil {
+		t.Fatalf("locking a published month: %v", err)
+	}
+}
+
+// Saving the first budget of a month with no plan makes it a Draft; a month
+// whose budgets were live before plans had a status stays live.
+func TestDraftFirstSaveMakesADraftButOldBudgetsStayLive(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	actor, head := seedActorAndHead(t, s)
+	if err := s.SetBudget(ctx, actor, head, "2026-08", 1000); err != nil {
+		t.Fatal(err)
+	}
+	if got := draftPlanStatus(t, s, "2026-08"); got != "draft" {
+		t.Fatalf("first save made status %q, want draft", got)
+	}
+	// A budget with no plan row predates drafts.
+	if _, err := s.DB().Exec(`INSERT INTO budgets(head_id,month,amount) VALUES(?,?,?)`, head, "2026-07", 2000); err != nil {
+		t.Fatal(err)
+	}
+	g, _ := s.Grid(ctx, "2026-07", "", "")
+	if g.Draft || g.Total.Budget != 2000 {
+		t.Fatalf("a budget with no plan row: draft=%v budget=%d; want live", g.Draft, g.Total.Budget)
+	}
+	if err := s.SetBudget(ctx, actor, head, "2026-07", 3000); err != nil {
+		t.Fatal(err)
+	}
+	if got := draftPlanStatus(t, s, "2026-07"); got != "open" {
+		t.Fatalf("saving a month with live budgets made status %q, want open", got)
+	}
+	// Copying makes a Draft too, and a Draft may be the source.
+	if err := s.CreateMonthPlan(ctx, actor, "2026-09", "2026-08"); err != nil {
+		t.Fatalf("copying from a Draft: %v", err)
+	}
+	if got := draftPlanStatus(t, s, "2026-09"); got != "draft" {
+		t.Fatalf("copied month status %q, want draft", got)
+	}
+}
+
+// Publishing a month with no budget above ₹0 is refused.
+func TestDraftPublishNeedsABudget(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	actor, _ := seedActorAndHead(t, s)
+	if err := s.PublishMonth(ctx, actor, "2026-08"); !errors.Is(err, ErrNoDraftMonth) {
+		t.Fatalf("publishing a month with no plan = %v", err)
+	}
+	if err := s.CreateMonthPlan(ctx, actor, "2026-08", ""); err != nil {
+		t.Fatal(err)
+	}
+	err := s.PublishMonth(ctx, actor, "2026-08")
+	if !errors.Is(err, ErrPublishEmptyBudget) || !strings.Contains(err.Error(), "Enter at least one budget before publishing.") {
+		t.Fatalf("publishing an empty Draft = %v", err)
+	}
+	if got := draftPlanStatus(t, s, "2026-08"); got != "draft" {
+		t.Fatalf("status after a refused publish = %q", got)
+	}
+}
+
+// Deleting a Draft removes that month's plan, budgets and lines only.
+func TestDraftDeleteRemovesOnlyThatMonthsPlan(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	actor, head := seedActorAndHead(t, s)
+	for _, m := range []string{"2026-07", "2026-08"} {
+		if err := s.SetBudget(ctx, actor, head, m, 5000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.PublishMonth(ctx, actor, "2026-07"); err != nil {
+		t.Fatal(err)
+	}
+	var bid int64
+	if err := s.DB().QueryRow(`SELECT id FROM budgets WHERE month='2026-08'`).Scan(&bid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`INSERT INTO budget_lines(budget_id,description,amount,sort_order) VALUES(?,?,?,0)`, bid, "Line", 5000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`INSERT INTO payments(head_id,paid_on,amount,vendor_payee,entered_by) VALUES(?,?,?,?,?)`, head, "2026-08-03", 900, "Payee", actor.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteDraftMonth(ctx, actor, "2026-08"); err != nil {
+		t.Fatal(err)
+	}
+	if n := draftCountRows(t, s, `SELECT (SELECT COUNT(*) FROM budgets WHERE month='2026-08')+(SELECT COUNT(*) FROM budget_months WHERE month='2026-08')+(SELECT COUNT(*) FROM budget_lines)`); n != 0 {
+		t.Fatalf("%d rows of the deleted Draft remain", n)
+	}
+	if n := draftCountRows(t, s, `SELECT COUNT(*) FROM budgets WHERE month='2026-07'`); n != 1 {
+		t.Fatal("deleting one Draft touched another month's budget")
+	}
+	if n := draftCountRows(t, s, `SELECT COUNT(*) FROM payments`); n != 1 {
+		t.Fatal("deleting a Draft touched a payment")
+	}
+	if n := draftCountRows(t, s, `SELECT COUNT(*) FROM audit_log WHERE entity_type='budget_month' AND action='delete'`); n != 1 {
+		t.Fatalf("delete audit rows = %d, want 1", n)
+	}
+	if err := s.DeleteDraftMonth(ctx, actor, "2026-08"); !errors.Is(err, ErrNoDraftMonth) {
+		t.Fatalf("deleting it again = %v", err)
+	}
+}
+
+// A Publish and a Delete draft racing on the same month: exactly one wins,
+// and the month is left consistent with the winner.
+func TestDraftPublishAndDeleteRaceHasOneWinner(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	actor, head := seedActorAndHead(t, s)
+	for i := 0; i < 5; i++ {
+		month := []string{"2026-04", "2026-05", "2026-06", "2026-07", "2026-08"}[i]
+		if err := s.SetBudget(ctx, actor, head, month, 5000); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		var pubErr, delErr error
+		wg.Add(2)
+		go func() { defer wg.Done(); pubErr = s.PublishMonth(ctx, actor, month) }()
+		go func() { defer wg.Done(); delErr = s.DeleteDraftMonth(ctx, actor, month) }()
+		wg.Wait()
+		switch {
+		case pubErr == nil && delErr == nil:
+			t.Fatalf("%s: both publish and delete succeeded", month)
+		case pubErr == nil:
+			if !errors.Is(delErr, ErrMonthPublished) || draftPlanStatus(t, s, month) != "open" {
+				t.Fatalf("%s: publish won but delete = %v, status %q", month, delErr, draftPlanStatus(t, s, month))
+			}
+		case delErr == nil:
+			if !errors.Is(pubErr, ErrNoDraftMonth) || draftPlanStatus(t, s, month) != "" {
+				t.Fatalf("%s: delete won but publish = %v", month, pubErr)
+			}
+		default:
+			t.Fatalf("%s: neither won: %v / %v", month, pubErr, delErr)
+		}
+	}
+}
+
+// draftPublishAll publishes every Draft month, for tests written before
+// drafts that set budgets up and expect them live.
+func draftPublishAll(t *testing.T, s *Store) {
+	t.Helper()
+	if _, err := s.DB().Exec(`UPDATE budget_months SET status='open' WHERE status='draft'`); err != nil {
+		t.Fatal(err)
+	}
+}

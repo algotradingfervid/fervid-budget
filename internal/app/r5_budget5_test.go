@@ -151,6 +151,7 @@ func TestBudget5RetireConfirmationMentionsFutureBudgets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	draftPublishAllApp(t, s)
 	s.loginAdmin()
 	projectID := projectOf(t, s, headID)
 	months := budget5Month(1) + " ₹12,90,000.00; " + budget5Month(2) + " ₹10,000.00."

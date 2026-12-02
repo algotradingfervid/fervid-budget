@@ -43,7 +43,7 @@ export default page({
       },
       {
         text: 'Select **Create budget** to save the reviewed plan.',
-        note: 'The month, new projects and heads, budget lines, and totals are saved together. The saved plan opens with a confirmation. Nothing in the draft creates a project, head, or monthly budget before this final submission.',
+        note: 'The month, new projects and heads, budget lines, and totals are saved together. The saved plan opens with a confirmation. Nothing in the draft creates a project, head, or monthly budget before this final submission. A new month is saved as a **Draft**: select **Publish** in its banner to make it live in the grid and reports, or **Delete draft** to discard it (see [Publishing a month](page:admin/monthly-plans-and-locking#publishing-a-month)).',
       },
     ]),
     note(

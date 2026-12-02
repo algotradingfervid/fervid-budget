@@ -1511,6 +1511,21 @@ tr.total .pctxt {
   border: 1px solid var(--warn-line);
 }
 
+/* A month whose budget is a Draft, not yet published (Budgets, planner, grid). */
+.draft-panel {
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  color: var(--ink);
+  background: var(--warn-soft);
+  border: 1px dashed var(--warn-line);
+  border-radius: 8px;
+}
+.draft-panel h2 { margin: 0 0 6px; font-size: 16px; color: var(--warn); }
+.draft-panel p { margin: 0 0 10px; }
+.draft-panel a { text-decoration: underline; }
+.draft-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.draft-actions form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
+
 .alert.error {
   color: var(--bad);
   background: var(--bad-soft);
@@ -2140,6 +2155,7 @@ td.actions-cell > span { display: flex; flex-wrap: wrap; gap: 6px; align-items: 
 .pill.bad        { color: var(--bad);     background: var(--bad-soft);   border-color: var(--bad-line); }
 .pill.info       { color: var(--info);    background: var(--info-soft);  border-color: var(--info-line); }
 .pill.warn       { color: var(--warn);    background: var(--warn-soft);  border-color: var(--warn-line); }
+.pill.draft      { color: var(--warn);    background: var(--surface);    border-color: var(--warn-line); border-style: dashed; }
 /* Paid on verbal approval (CR-01); paidwait: the approver has yet to record it. */
 .pill.verbal     { color: var(--warn);    background: var(--warn-soft);  border-color: var(--warn-line); }
 .pill.paidwait   { color: var(--info);    background: var(--info-soft);  border-color: var(--info-line); }

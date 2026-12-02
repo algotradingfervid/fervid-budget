@@ -52,6 +52,7 @@ func TestUXGridSeparatesFilteredSubtotalAndFullMonthAndRecoversNoMatch(t *testin
 			t.Fatal(err)
 		}
 	}
+	draftPublishAllApp(t, s)
 	s.loginAdmin()
 	body := s.get("/grid?month=2026-04&q=OfficeRentUX")
 	for _, want := range []string{"Filtered subtotal", "Showing 1 of 2 heads", "Full month company total: budget ₹12,500.00", "Full month: 2 budgeted heads are unpaid", `href="/grid?month=2026-04"`} {

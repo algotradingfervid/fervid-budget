@@ -119,7 +119,7 @@
 </figure>
 <div class="table-wrap"><table><thead><tr><th scope="col">Column</th><th scope="col">What it shows</th></tr></thead><tbody>
 <tr><td>Month</td><td>The month, with the number of heads it covers underneath.</td></tr>
-<tr><td>Status</td><td><code>Open</code> or <code>Locked</code>. A locked month also shows the date and time it was locked.</td></tr>
+<tr><td>Status</td><td><code>Draft</code>, <code>Published</code> or <code>Locked</code>. A draft is a budget that is not live yet (see <a href="#publishing-a-month">Publishing a month</a>). A locked month also shows the date and time it was locked.</td></tr>
 <tr><td>Source</td><td>The month its budgets were copied from, or <code>Manual</code> if it was started blank.</td></tr>
 <tr><td>Budget</td><td>The total budgeted across every head in the month.</td></tr>
 <tr><td>Actual</td><td>The total actually paid in the month.</td></tr>
@@ -134,10 +134,17 @@
 <li>Select <strong>Create budget</strong> to open the guided planner.</li>
 <li>Choose <strong>Budget month</strong>, then <strong>Start with a blank budget</strong> or <strong>Copy an existing budget</strong>.<p class="step-note">Blank starts with no projects, heads, or lines. For a copy, choose a saved source in <strong>Copy from</strong>. The copy includes active projects, heads, lines, and amounts; it excludes retired items and does not copy payments.</p></li>
 <li>Select <strong>Continue to amounts →</strong> and build or adjust the plan.<p class="step-note">Add existing or new projects and expense heads, then add described budget lines. Projects and heads start collapsed. Expand them as needed; the totals update while you type.</p></li>
-<li>Select <strong>Review budget →</strong>, check the month and totals, then <strong>Create budget</strong>.<p class="step-note">Only this final save creates the month, any new projects and heads, and its budget lines. They are saved together; an invalid plan does not partially create the month. The saved month is Open.</p></li>
+<li>Select <strong>Review budget →</strong>, check the month and totals, then <strong>Create budget</strong>.<p class="step-note">Only this final save creates the month, any new projects and heads, and its budget lines. They are saved together; an invalid plan does not partially create the month. The saved month is a <strong>Draft</strong>: nobody outside the budget screens sees its figures until you publish it.</p></li>
 </ol>
 <aside class="callout callout-tip"><p>Use a copy when the next month has similar planned spending. You can change its lines before saving without changing the source. A locked source can still be copied into a different month. See <a href="../admin/budgets.html">Budgets</a> for the complete creation and editing workflow.</p></aside>
 <aside class="callout callout-note"><p>A month that already exists cannot be created again. Open its budget and select <strong>Edit budget lines</strong> instead. If that month is locked, an authorized user must unlock it with a reason before any budget changes can be saved.</p></aside>
+<h2 id="publishing-a-month">Publishing a month</h2>
+<p>A new month starts as a <strong>Draft</strong>, whether it was made with <strong>Create budget</strong>, copied from another month, or begun by saving the first budget on <strong>Budgets</strong>. Until it is published, the variance grid, reports and exports, Home and approvers treat the month as having no budget; payments in it still count as actual spending. Budgets and the planner show the draft with a <strong>Draft — not published</strong> banner, and the variance grid says the budget is not published yet.</p>
+<ol class="steps">
+<li>Open the month on <strong>Budgets</strong> (or in the planner) and enter at least one budget above ₹0.</li>
+<li>Select <strong>Publish</strong> in the <strong>Draft — not published</strong> banner and confirm.<p class="step-note">The browser asks &quot;Publish the 2026-03 budget? Once published, it can be edited, but not deleted.&quot; first. With JavaScript off, tick the confirmation box instead. A month with no budget above ₹0 is refused: &quot;Enter at least one budget before publishing.&quot; Publishing is recorded in the audit trail and on the Home budget events tile.</p></li>
+</ol>
+<p>A published month can still be edited, as before, but it can no longer be deleted. While it is a draft, <strong>Delete draft</strong> in the same banner removes that month’s plan, budgets and budget lines (and nothing else: payments and requests are never touched), after a confirmation. A published month refuses deletion: &quot;This month's budget is published. It can be edited, but not deleted.&quot; Publishing and deleting need the same permission as creating a month. There is no unpublish.</p>
 <h2 id="locking-a-month">Locking a month</h2>
 <p>The lock control is not on the monthly plans screen. It lives in a <strong>Month Close</strong> panel at the foot of the variance grid for that month, and it is drawn only for somebody whose role carries the month lock permission — the <strong>Process</strong> column of the Budgets &amp; variance grid row on <a href="../admin/roles-and-permissions.html">Roles and permissions</a>.</p>
 <figure class="shot">
@@ -147,7 +154,7 @@
   <figcaption>The variance grid for 2026-03 — the screen the lock lives on. The Month Close panel sits below the grid, past the foot of this capture. <span class="shot-note">Long screen — showing the top of the page.</span></figcaption>
 </figure>
 <ol class="steps">
-<li>Open <strong>Variance grid</strong> and pick the month you want to close.</li>
+<li>Open <strong>Variance grid</strong> and pick the month you want to close.<p class="step-note">A draft month cannot be locked: the panel says &quot;Publish this month's budget before locking it.&quot; Publish it first.</p></li>
 <li>Scroll to the <strong>Month Close</strong> panel at the foot of the screen.<p class="step-note">The line above the form counts what you might want to look at first: how many heads are unpaid, how many have unbudgeted spend, and how many are over budget.</p></li>
 <li>Type a <strong>Lock reason</strong>.<p class="step-note">It is required. The reason goes into the audit trail and is shown on the grid while the month stays locked.</p></li>
 <li>Select <strong>Lock Month</strong> and confirm.<p class="step-note">The browser asks &quot;Lock 2026-03? Budgets and payments will become read-only.&quot; first. With JavaScript off, tick the confirmation box under the reason instead. Locking this month or a later one is allowed, with a second warning that counts the approved requests still waiting for payment; while this month is locked, the Accounts queue tells Accounts so, and heads not yet due read <strong>Locked</strong> rather than <strong>Not paid (closed)</strong>. A month before January 2000 or more than five years ahead cannot be locked.</p></li>

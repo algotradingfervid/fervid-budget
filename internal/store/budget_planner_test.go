@@ -245,6 +245,7 @@ func TestBudgetPlannerLockedAndRetired(t *testing.T) {
 	if err := s.SaveBudgetPlan(ctx, u, retired, false); !errors.Is(err, ErrValidation) {
 		t.Fatalf("retired head copied into new month: %v", err)
 	}
+	draftPublishAll(t, s)
 	if err := s.LockMonth(ctx, u, p.Month, "Final accounts"); err != nil {
 		t.Fatal(err)
 	}
@@ -360,6 +361,7 @@ func TestBudgetPlannerThreeMonthPaymentsGridAndReports(t *testing.T) {
 		p.Month = month
 		p.Projects[0].Heads[0].Lines = []PlanLine{{"Rent", int64(10000 + i*1000)}, {"Maintenance", 1234}}
 		plannerSave(t, s, u, p, false)
+		draftPublishAll(t, s)
 		payment := int64(4000 + i*500)
 		if _, err := s.CreatePayment(ctx, u, PaymentInput{HeadID: hid, PaidOn: month + "-05", Amount: payment, VendorPayee: "Budget vendor"}); err != nil {
 			t.Fatal(err)

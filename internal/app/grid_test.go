@@ -117,6 +117,7 @@ func TestGridFiltersSwapOverHTMXAndStillWorkWithoutIt(t *testing.T) {
 	if err := s.st.SetBudget(s.ctx, actor, swapHead, currentMonthForTest(), 10000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	s.loginAdmin()
 
 	page := s.get("/grid")
@@ -170,6 +171,7 @@ func TestGridAndMonthsPluraliseHeadCounts(t *testing.T) {
 	if err := s.st.SetBudget(s.ctx, actor, soloHead, currentMonthForTest(), 10000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	s.loginAdmin()
 	month := currentMonthForTest()
 	grid := s.get("/grid?month=" + month)
@@ -196,6 +198,7 @@ func TestGridPaymentActivityDoesNotDeclareOpenBalancesSettled(t *testing.T) {
 	if err := s.st.SetBudget(s.ctx, actor, head, month, 1000000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	s.loginAdmin()
 	installment, _ := s.settleOneRequest(501, head, 1200000, "7000.00", "installment", month+"-01")
 	kept, _ := s.settleOneRequest(502, head, 60000, "100.00", "partial", month+"-01")

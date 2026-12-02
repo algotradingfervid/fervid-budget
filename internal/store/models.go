@@ -299,6 +299,9 @@ type GridData struct {
 	ScopeLabel string
 	Locked     bool
 	Lock       MonthLock
+	// Draft is true when the month's budget is a Draft, not yet published:
+	// Grid then counts no budget for it (liveBudgetRule).
+	Draft bool
 	// Row counts by status, for the summary chips.
 	Over       int
 	Under      int

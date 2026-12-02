@@ -150,6 +150,14 @@ func (s *Store) createSampleBudgetData(ctx context.Context, actor User, month st
 			result.Budgets++
 		}
 	}
+	// The sample month is a live budget, so it is published at once.
+	if draft, err := s.MonthIsDraft(ctx, month); err != nil {
+		return err
+	} else if draft {
+		if err := s.PublishMonth(ctx, actor, month); err != nil {
+			return err
+		}
+	}
 	result.SampleCreated = true
 	return nil
 }

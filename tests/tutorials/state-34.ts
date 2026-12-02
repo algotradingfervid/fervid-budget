@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import * as story from './story';
 import * as s34 from './story-34';
-import { companyAfter, monthKey, postForm, signIn } from './state';
+import { companyAfter, monthKey, postForm, publishMonth, signIn } from './state';
 import { pdfUpload } from '../e2e/fixtures';
 
 /**
@@ -39,6 +39,7 @@ export async function companyFor34(page: Page) {
     }
   }
   await postForm(page, '/budgets', fields);
+  await publishMonth(page, last);
 
   const raised: { spend: s34.Spend; id: number }[] = [];
   for (const who of [...new Set(s34.spends.map((s) => s.raisedBy))]) {

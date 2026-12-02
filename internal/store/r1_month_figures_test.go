@@ -109,6 +109,7 @@ func figuresFixture(t *testing.T) *Store {
 			t.Fatal(err)
 		}
 	}
+	draftPublishAll(t, s)
 	pay := func(head any, paidOn string, amount int64, voided bool, request any) int64 {
 		t.Helper()
 		res, err := s.DB().Exec(`INSERT INTO payments(head_id,paid_on,amount,vendor_payee,entered_by,request_id,voided_at,voided_by,void_reason)

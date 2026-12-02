@@ -76,6 +76,7 @@ func TestFix2BudApproveSheetShowsCommitment(t *testing.T) {
 	if err := s.st.SetBudget(s.ctx, admin, headID, currentMonthForTest(), 500000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	s.seedApprovedRequest(2, s.accountsR3Raiser(), approver, headID, 120000)
 	pending := s.seedPendingRequest(1, admin.ID, approver, headID, 50000)
 	s.accountsR3LoginApprover()
@@ -158,6 +159,7 @@ func TestFix2BudLockRunningMonth(t *testing.T) {
 	if err := s.st.SetBudget(s.ctx, admin, headID, month, 100000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	if _, err := s.st.DB().ExecContext(s.ctx, `UPDATE heads SET due_day='31' WHERE id=?`, headID); err != nil {
 		t.Fatal(err)
 	}
@@ -291,6 +293,7 @@ func TestFix2BudHomeBudgetEvents(t *testing.T) {
 	if err := s.st.SetBudget(s.ctx, admin, headID, last, 1000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	s.loginAdmin()
 	home := s.get("/")
 	mustContain(t, "home", home, "Budget events", last+" is still unlocked", currentMonthForTest()+" has no budget")

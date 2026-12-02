@@ -82,6 +82,20 @@ export function backdateExpectedReturn(id: number, date: string): void {
   execFileSync('sqlite3', ['-cmd', '.timeout 5000', db, `UPDATE payment_requests SET expected_return_date='${date}' WHERE id=${Number(id)}`]);
 }
 
+/**
+ * Publishes month's budget when it is a Draft. A month's first budget makes
+ * it a Draft, which the grid and reports do not count until it is published;
+ * a month already published (or never planned) is left alone.
+ */
+export async function publishMonthIfDraft(page: Page, month: string) {
+  await page.goto(`/budgets?month=${month}`);
+  const publish = page.getByRole('button', { name: 'Publish', exact: true });
+  if ((await publish.count()) === 0) return;
+  page.once('dialog', dialog => dialog.accept());
+  await publish.click();
+  await expect(page).toHaveURL(/published=1/);
+}
+
 /** The month today's payments land in, as the ledger and grid key it (YYYY-MM). */
 export function thisMonth(): string {
   return today().slice(0, 7);

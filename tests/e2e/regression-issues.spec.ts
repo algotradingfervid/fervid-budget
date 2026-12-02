@@ -11,6 +11,7 @@ import {
   payerPage,
   settlePayment,
   lastMonth,
+  publishMonthIfDraft,
   thisMonth,
   today,
   validProofPdf
@@ -199,6 +200,8 @@ test.describe('documented issue regression guards', () => {
     try {
       const paymentPath = await settlePayment(adminPage, settled.id, { amount: '30.00', paidOn: today() });
 
+      // A Draft month cannot be locked; another spec may have budgeted it.
+      await publishMonthIfDraft(adminPage, month);
       await adminPage.goto(`/grid?month=${month}`);
       await adminPage.getByLabel('Lock reason').fill('Regression close');
       adminPage.once('dialog', dialog => dialog.accept());

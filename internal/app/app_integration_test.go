@@ -325,6 +325,7 @@ func TestLockedMonthRefusalIsAlwaysAConflict(t *testing.T) {
 	if err := s.st.SetBudget(s.ctx, admin, headID, "2026-09", 100000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	if err := s.st.LockMonth(s.ctx, admin, "2026-09", "Closed for audit"); err != nil {
 		t.Fatal(err)
 	}
@@ -1594,6 +1595,7 @@ func TestGridIsGatedOnGridViewAndItsPaymentPanelOnPaymentView(t *testing.T) {
 	if err := s.st.SetBudget(s.ctx, admin, headID, time.Now().Format("2006-01"), 85000000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	s.loginAdmin()
 	paidOn := time.Now().Format("2006-01") + "-01"
 	s.settleOneRequest(1, headID, 6600000, "66000.00", "settled", paidOn)

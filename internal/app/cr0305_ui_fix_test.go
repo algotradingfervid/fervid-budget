@@ -169,6 +169,7 @@ func TestFXCBudgetLeftNeedsGridView(t *testing.T) {
 	if err := f.s.st.SetBudget(f.s.ctx, f.s.admin(), f.headID, currentMonthForTest(), 30000000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, f.s)
 	left := "₹3,00,000.00 left in " + time.Now().Format("January")
 	// The seeded Accounts Manager role may open the grid; take that away.
 	var roleID int64

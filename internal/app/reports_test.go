@@ -95,6 +95,7 @@ func TestReportMultiMonthTotalsCSVLabelAndPaymentScopes(t *testing.T) {
 			}
 		}
 	}
+	draftPublishAllApp(t, s)
 	owned := s.seedProbeUser("own-report@example.test", "Own report", "ReportScopedPass1", "own-report", []store.Grant{{Resource: "report", Action: "view"}, {Resource: "payment", Action: "view"}}, []store.ScopeGrant{{Resource: "payment", Scope: "own"}})
 	for _, fixture := range []struct {
 		actor       store.User

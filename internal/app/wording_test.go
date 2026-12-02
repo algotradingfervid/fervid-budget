@@ -115,6 +115,7 @@ func TestWordingReportCSVReadsAsTheScreen(t *testing.T) {
 	if err := s.st.SetBudget(s.ctx, admin, headID, month, 100000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	reqID := s.seedApprovedRequest(62, admin.ID, seedSecondApprover(t, s), headID, 100000)
 	if _, err := s.st.DB().ExecContext(s.ctx, `INSERT INTO payments(head_id,paid_on,amount,vendor_payee,entered_by,request_id,settlement) VALUES(?,?,?,?,?,?,'installment')`,
 		headID, month+"-01", int64(54000), "Csv Payee", admin.ID, reqID); err != nil {

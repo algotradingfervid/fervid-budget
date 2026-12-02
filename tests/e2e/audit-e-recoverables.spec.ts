@@ -220,6 +220,12 @@ async function ensureHeadHasBudget(page: Page, month: string, headName: string) 
   if (!name) throw new Error(`no budget input found for head "${headName}"`);
   const resp = await probePost(page, '/budgets', { month, [name]: '1,00,000.00' });
   if (resp.status !== 303) throw new Error(`failed to seed a budget for "${headName}": ${resp.outcome}\n${resp.body.slice(0, 300)}`);
+  // A month's first budget makes it a Draft, which the reports do not count
+  // until it is published. A month that is already published refuses (400).
+  const published = await probePost(page, `/months/${month}/publish`, {});
+  if (published.status !== 303 && published.status !== 400) {
+    throw new Error(`failed to publish ${month}: ${published.outcome}\n${published.body.slice(0, 300)}`);
+  }
 }
 
 async function reportHeadsActual(page: Page, month: string, headName: string): Promise<number> {

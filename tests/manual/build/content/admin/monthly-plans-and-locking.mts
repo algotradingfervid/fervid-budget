@@ -18,7 +18,7 @@ export default page({
       ['Column', 'What it shows'],
       [
         ['Month', 'The month, with the number of heads it covers underneath.'],
-        ['Status', '`Open`, `Locked` or `No plan`. A locked month also shows the date and time it was locked. `No plan` marks a month listed only because payments (or imported budgets) fall in it, with no plan created for it. The number beside **Monthly plans** in the menu counts the `Open` months.'],
+        ['Status', '`Draft`, `Published`, `Locked` or `No plan`. A draft is a budget that is not live yet (see [Publishing a month](#publishing-a-month)). A locked month also shows the date and time it was locked. `No plan` marks a month listed only because payments (or imported budgets) fall in it, with no plan created for it. The number beside **Monthly plans** in the menu counts the `Draft` and `Published` months, the ones not yet locked.'],
         ['Source', 'The month its budgets were copied from, or `Manual` if it was started blank.'],
         ['Budget', 'The total budgeted across every head in the month.'],
         ['Actual', 'The total actually paid in the month.'],
@@ -42,7 +42,7 @@ export default page({
       },
       {
         text: 'Select **Review budget →**, check the month and totals, then **Create budget**.',
-        note: 'Only this final save creates the month, any new projects and heads, and its budget lines. They are saved together; an invalid plan does not partially create the month. The saved month is Open.',
+        note: 'Only this final save creates the month, any new projects and heads, and its budget lines. They are saved together; an invalid plan does not partially create the month. The saved month is a **Draft**: nobody outside the budget screens sees its figures until you publish it.',
       },
     ]),
     tip(
@@ -54,6 +54,29 @@ export default page({
       'A month that already exists cannot be created again. Open its budget and select **Edit budget ' +
       'lines** instead. If that month is locked, an authorized user must unlock it with a reason ' +
       'before any budget changes can be saved.',
+    ),
+
+    section('Publishing a month'),
+    prose(
+      'A new month starts as a **Draft**, whether it was made with **Create budget**, copied from ' +
+      'another month, or begun by saving the first budget on **Budgets**. Until it is published, the ' +
+      'variance grid, reports and exports, Home and approvers treat the month as having no budget; ' +
+      'payments in it still count as actual spending. Budgets and the planner show the draft with a ' +
+      '**Draft — not published** banner, and the variance grid says the budget is not published yet.',
+    ),
+    steps([
+      { text: 'Open the month on **Budgets** (or in the planner) and enter at least one budget above ₹0.' },
+      {
+        text: 'Select **Publish** in the **Draft — not published** banner and confirm.',
+        note: 'The browser asks "Publish the 2026-03 budget? Once published, it can be edited, but not deleted." first. With JavaScript off, tick the confirmation box instead. A month with no budget above ₹0 is refused: "Enter at least one budget before publishing." Publishing is recorded in the audit trail and on the Home budget events tile.',
+      },
+    ]),
+    prose(
+      'A published month can still be edited, as before, but it can no longer be deleted. While it is ' +
+      'a draft, **Delete draft** in the same banner removes that month’s plan, budgets and budget lines ' +
+      '(and nothing else: payments and requests are never touched), after a confirmation. A published ' +
+      'month refuses deletion: "This month\'s budget is published. It can be edited, but not deleted." ' +
+      'Publishing and deleting need the same permission as creating a month. There is no unpublish.',
     ),
 
     section('Locking a month'),
@@ -68,7 +91,7 @@ export default page({
       'The variance grid for 2026-03 — the screen the lock lives on. The Month Close panel sits below the grid, past the foot of this capture.',
     ),
     steps([
-      { text: 'Open **Variance grid** and pick the month you want to close.' },
+      { text: 'Open **Variance grid** and pick the month you want to close.', note: 'A draft month cannot be locked: the panel says "Publish this month\'s budget before locking it." Publish it first.' },
       {
         text: 'Scroll to the **Month Close** panel at the foot of the screen.',
         note: 'The line above the form counts what you might want to look at first: how many heads are unpaid, how many have unbudgeted spend, and how many are over budget.',

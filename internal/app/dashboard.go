@@ -274,6 +274,9 @@ func (a *App) budgetEventsArea(r *http.Request) (*WorkArea, error) {
 	for _, m := range e.UnlockedMonths {
 		links = append(links, NavLink{Label: m + " is still unlocked", Sub: "Review it and lock it when its payments are complete", Href: "/grid?month=" + m})
 	}
+	if e.Draft {
+		links = append(links, NavLink{Label: e.Month + " budget is a draft", Sub: "Publish it to make it live", Href: "/budgets?month=" + e.Month})
+	}
 	if e.NoPlan {
 		links = append(links, NavLink{Label: e.Month + " has no budget", Sub: "Create this month's budget", Href: "/budgets?month=" + e.Month})
 	}

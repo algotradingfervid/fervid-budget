@@ -202,6 +202,7 @@ func TestGridNeutralStatusAndFilteredTotalScope(t *testing.T) {
 	if err = s.SetBudget(ctx, actor, head, "2026-04", 10000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAll(t, s)
 	planned, err := s.Grid(ctx, "2026-04", "not-paid", "")
 	if err != nil {
 		t.Fatal(err)

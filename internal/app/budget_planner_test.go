@@ -53,6 +53,7 @@ func TestBudgetPlannerHTTPCreateReadEditAndLegacyProtection(t *testing.T) {
 	if !strings.Contains(body, "Edit lines") || !strings.Contains(body, "Edit budget lines") {
 		t.Fatal("legacy aggregate view lacks detailed editor link")
 	}
+	draftPublishAllApp(t, s)
 	grid, err := s.st.Grid(s.ctx, "2026-07", "", "")
 	if err != nil || grid.Total.Budget != 1300075 {
 		t.Fatalf("grid=%+v err=%v", grid.Total, err)

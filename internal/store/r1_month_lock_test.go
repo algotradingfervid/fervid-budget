@@ -64,6 +64,7 @@ func TestR1MonthLockAndUnlockKeepAnExistingPlanInStep(t *testing.T) {
 	if err := s.CreateMonthPlan(ctx, actor, "2026-03", ""); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAll(t, s)
 	if err := s.LockMonth(ctx, actor, "2026-03", "closed"); err != nil {
 		t.Fatal(err)
 	}

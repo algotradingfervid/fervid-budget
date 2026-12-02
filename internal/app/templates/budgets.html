@@ -81,7 +81,7 @@
     <h1>Budgets</h1>
     <p class="sub muted">Review monthly spending or create a budget with projects, expense heads, and detailed lines.</p>
   </div>
-  {{if .Grid.Locked}}<span class="pill warn">Locked</span>{{end}}
+  {{if .Grid.Locked}}<span class="pill warn">Locked</span>{{else if .Grid.Draft}}<span class="pill draft">Draft</span>{{end}}
 </section>
 {{if .Perms.Can "budget" "edit"}}
   <div class="toolbar">
@@ -96,6 +96,7 @@
 {{if .Grid.Locked}}
   <div class="locked">This month is locked. Unlock it with a reason before changing budgets or payments.</div>
 {{end}}
+{{if .Grid.Draft}}{{template "month_draft_panel" .}}{{end}}
 {{if .BudgetErrors}}
   <div class="budget-error-summary" role="region" aria-labelledby="budget-errors-heading" tabindex="-1">
     <h2 id="budget-errors-heading">Correct the unsaved budgets</h2>
@@ -155,6 +156,31 @@
   {{end}}
 </form>
 {{template "bottom" .}}
+{{end}}
+
+{{/* The Draft banner of a month whose budget is not published yet, with
+     Publish and Delete draft for whoever may create a month. Shown on the
+     Budgets screen and the planner. With JavaScript off there is no confirm
+     dialog, so each form asks for a tick instead, as the month lock does. */}}
+{{define "month_draft_panel"}}
+<section class="draft-panel" aria-labelledby="draft-panel-heading" data-month-draft>
+  <h2 id="draft-panel-heading">Draft — not published</h2>
+  <p>The {{.Month}} budget is a draft. Until it is published, the grid, reports, Home and approvers see no budget for {{.Month}}. You can edit or delete a draft. Once published, the budget can be edited, but not deleted.</p>
+  {{if .Perms.Can "month" "create"}}
+    <div class="draft-actions">
+      <form method="post" action="/months/{{.Month}}/publish" data-confirm="Publish the {{.Month}} budget? Once published, it can be edited, but not deleted.">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <noscript><input type="hidden" name="noscript" value="1"><label class="checkline"><input type="checkbox" name="confirm" value="1"> Yes, publish the {{.Month}} budget: it can then be edited, but not deleted</label></noscript>
+        <button class="primary">Publish</button>
+      </form>
+      <form method="post" action="/months/{{.Month}}/delete-draft" data-confirm="Delete the draft {{.Month}} budget? Its budget amounts and lines are removed. Payments and requests are not affected.">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <noscript><input type="hidden" name="noscript" value="1"><label class="checkline"><input type="checkbox" name="confirm" value="1"> Yes, delete the draft {{.Month}} budget</label></noscript>
+        <button class="danger">Delete draft</button>
+      </form>
+    </div>
+  {{end}}
+</section>
 {{end}}
 
 {{define "projects"}}

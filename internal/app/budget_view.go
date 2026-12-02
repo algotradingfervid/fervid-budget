@@ -30,4 +30,7 @@ type BudgetView struct {
 	// RetiredProjects are the retired projects' ids, for the Heads screen's
 	// "(project retired)" mark (V-bud-19).
 	RetiredProjects map[int64]bool
+	// MonthDraft is true on the planner when the month's budget is a Draft,
+	// not yet published: the page shows the Draft banner.
+	MonthDraft bool
 }

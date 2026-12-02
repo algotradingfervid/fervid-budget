@@ -12,6 +12,7 @@ import {
   login,
   openNewUserSheet,
   payerPage,
+  publishMonthIfDraft,
   settlePayment,
   thisMonth,
   today
@@ -232,6 +233,8 @@ test('grid-pill-1 + audit-2 — On track is green like its legend, and budget sa
   // is no change at all: the first save records the one head that was set.
   expect(afterFirst - beforeFirst, 'the first save audits only the head that was set').toBe(1);
   await expect(adminPage.getByText(`Operations / Office Rent ${month}: set to ₹2,50,000.00`).first()).toBeVisible();
+  // The first save made the month a Draft; the grid counts it once published.
+  await publishMonthIfDraft(adminPage, month);
 
   await adminPage.goto(`/budgets?month=${month}`);
   await adminPage.getByRole('button', { name: 'Save Budgets' }).click();

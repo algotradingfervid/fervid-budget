@@ -146,7 +146,8 @@ func (a *App) budgetsPageData(ctx context.Context, month string) (PageData, erro
 	if err != nil {
 		return PageData{}, err
 	}
-	grid, gridErr := a.st.Grid(ctx, month, "", "")
+	// The editors' grid: a Draft month's budgets show as they stand.
+	grid, gridErr := a.st.BudgetsGrid(ctx, month)
 	heads, headsErr := a.st.ListHeads(ctx, true)
 	if gridErr != nil || headsErr != nil {
 		return PageData{}, errors.Join(gridErr, headsErr)
@@ -173,8 +174,59 @@ func (a *App) budgets(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	switch {
+	case r.URL.Query().Get("published") == "1" && !data.Grid.Draft:
+		data.Notice = "The " + data.Month + " budget is published. It can be edited, but not deleted."
+	case r.URL.Query().Get("deleted") == "1":
+		data.Notice = "The draft " + data.Month + " budget was deleted."
+	}
 	a.render(w, r, "budgets", data)
 }
+
+// monthDraftAction returns the handler that publishes or deletes (by change)
+// the Draft month in the path, from the Budgets screen or the planner. With
+// JavaScript off the confirm dialog never ran, so the form's noscript part
+// asks for a tick instead, as the month lock does. Success goes to the
+// month's Budgets screen with done set; a refusal draws that screen again
+// with the sentence.
+func (a *App) monthDraftAction(change func(ctx context.Context, u store.User, month string) error, done string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		month := r.PathValue("month")
+		if !validMonthInput(month) {
+			a.respondError(w, r, http.StatusBadRequest, "A valid month is required.", nil)
+			return
+		}
+		var err error
+		if r.FormValue("noscript") == "1" && r.FormValue("confirm") != "1" {
+			err = errDraftConfirm
+		} else {
+			err = change(r.Context(), auth.CurrentUser(r), month)
+		}
+		if err == nil {
+			http.Redirect(w, r, "/budgets?month="+month+"&"+done+"=1", http.StatusSeeOther)
+			return
+		}
+		data, dataErr := a.budgetsPageData(r.Context(), month)
+		if dataErr != nil {
+			a.respondStoreError(w, r, dataErr)
+			return
+		}
+		status := http.StatusBadRequest
+		if errors.Is(err, errDraftConfirm) {
+			data.Error = err.Error()
+		} else if status = reRenderStatus(err); status >= 500 {
+			a.respondStoreError(w, r, err)
+			return
+		} else {
+			data.Error = friendly(err)
+		}
+		a.renderStatus(w, r, status, "budgets", data)
+	}
+}
+
+// errDraftConfirm refuses a Publish or Delete draft posted with JavaScript
+// off and the confirm box left unticked.
+var errDraftConfirm = errors.New("Tick the box to confirm, then press the button again. Nothing was changed.")
 
 // budgetSave saves the budgets screen. Each "budget_<headID>" field is read
 // on its own: every amount that parses is saved, and the ones that do not are
@@ -190,7 +242,7 @@ func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 	}
 	// What is stored now, so the summary counts only the amounts that really
 	// change (V-bud-16): the form posts every box, changed or not.
-	before, err := a.st.Grid(r.Context(), month, "", "")
+	before, err := a.st.BudgetsGrid(r.Context(), month)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -358,6 +410,8 @@ func (a *App) setMonthLock(change func(ctx context.Context, u store.User, month,
 			http.Redirect(w, r, "/grid?month="+month+"&lock_error=not-locked", http.StatusSeeOther)
 		case errors.Is(err, store.ErrMonthAlreadyLocked):
 			http.Redirect(w, r, "/grid?month="+month+"&lock_error=already-locked", http.StatusSeeOther)
+		case errors.Is(err, store.ErrLockDraftMonth):
+			http.Redirect(w, r, "/grid?month="+month+"&lock_error=draft", http.StatusSeeOther)
 		case err != nil:
 			a.respondStoreError(w, r, err)
 		default:
@@ -377,6 +431,8 @@ func (a *App) lockErrorMessage(r *http.Request, code, month string) string {
 		return fmt.Sprintf("Keep the reason to lock or unlock %s within %d characters.", month, store.MaxReasonRunes)
 	case "confirm":
 		return "Tick the box to confirm, then press the button again. Nothing was changed."
+	case "draft":
+		return "Publish this month's budget before locking it."
 	case "not-locked":
 		return month + " is not locked, so there is nothing to unlock."
 	case "already-locked":

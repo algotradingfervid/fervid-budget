@@ -12,6 +12,7 @@ func TestLockedPlannerConflictDisplaysStoredPlan(t *testing.T) {
 	s.loginAdmin()
 	p := plannerFixture("2026-04")
 	requireStatus(t, s.postForm("/budgets/plan", plannerForm(t, p, "create")), http.StatusSeeOther)
+	draftPublishAllApp(t, s)
 	stored, err := s.st.BudgetPlan(s.ctx, p.Month)
 	if err != nil {
 		t.Fatal(err)

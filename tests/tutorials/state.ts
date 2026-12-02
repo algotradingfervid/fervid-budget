@@ -63,6 +63,11 @@ export async function postForm(page: Page, url: string, fields: [string, string]
   return location;
 }
 
+/** Publishes a Draft month's budget, so the grid, reports and Home count it. */
+export async function publishMonth(page: Page, month: string) {
+  await postForm(page, `/months/${month}/publish`, []);
+}
+
 /** The value of the <option> labelled `label` in the first select matching `selector` on `url`. */
 async function optionValue(page: Page, url: string, selector: string, label: string) {
   await page.goto(url);
@@ -201,7 +206,7 @@ export async function afterVideo4(page: Page) {
 
 /**
  * This month typed in on Budgets; each of the next story.budgetMonthsAhead
- * months made with Create budget, copying this month; last month (before
+ * months made with Create budget, copying this month, each published; last month (before
  * go-live) locked with story.lockReason. No month a payment is dated in is locked.
  */
 export async function afterVideo5(page: Page) {
@@ -217,6 +222,7 @@ export async function afterVideo5(page: Page) {
     }
   }
   await postForm(page, '/budgets', fields);
+  await publishMonth(page, month);
   for (let ahead = 1; ahead <= story.budgetMonthsAhead; ahead++) {
     await page.goto('/budgets/new');
     await page.getByLabel('Budget month').fill(monthKey(ahead));
@@ -226,6 +232,7 @@ export async function afterVideo5(page: Page) {
     await page.getByRole('button', { name: /Review budget/ }).first().click();
     await page.getByRole('button', { name: 'Create budget' }).click();
     await expect(page, `copy ${month} into ${monthKey(ahead)}`).toHaveURL(new RegExp(`/budgets/plan\\?month=${monthKey(ahead)}&saved=1`));
+    await publishMonth(page, monthKey(ahead));
   }
   const last = monthKey(-1);
   await page.goto(`/grid?month=${last}`);

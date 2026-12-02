@@ -27,6 +27,7 @@ func r2AdmformSeedHeadBudgets(t *testing.T, s *appTestServer, heads int, month s
 			t.Fatal(err)
 		}
 	}
+	draftPublishAllApp(t, s)
 	return projectID
 }
 

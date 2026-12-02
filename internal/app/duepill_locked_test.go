@@ -36,6 +36,7 @@ func TestDuepillLockedGridRowShowsNotPaidClosed(t *testing.T) {
 	if err := s.st.SetBudget(s.ctx, admin, head, month, 100000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	if err := s.st.LockMonth(s.ctx, admin, month, "Closed"); err != nil {
 		t.Fatal(err)
 	}

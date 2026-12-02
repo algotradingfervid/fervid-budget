@@ -383,7 +383,7 @@ func TestCreateMonthPlanCopiesOnlyActiveHeads(t *testing.T) {
 	for _, plan := range plans {
 		if plan.Month == "2026-07" {
 			found = true
-			if plan.SourceMonth != "2026-06" || plan.Budget != 100000 || plan.Status != "open" {
+			if plan.SourceMonth != "2026-06" || plan.Budget != 100000 || plan.Status != "draft" {
 				t.Fatalf("new month plan = %+v", plan)
 			}
 		}
@@ -401,6 +401,7 @@ func TestHistoricalGridAndReportsIncludeRetiredHeads(t *testing.T) {
 	if err := s.SetBudget(ctx, actor, headID, "2026-06", 100000); err != nil {
 		t.Fatalf("SetBudget: %v", err)
 	}
+	draftPublishAll(t, s)
 	if _, err := s.CreatePayment(ctx, actor, PaymentInput{HeadID: headID, PaidOn: "2026-06-12", Amount: 25000, VendorPayee: "Legacy Vendor"}); err != nil {
 		t.Fatalf("CreatePayment: %v", err)
 	}

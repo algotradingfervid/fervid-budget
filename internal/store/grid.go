@@ -45,17 +45,34 @@ const gridRowRule = `((h.active=1 AND p.active=1) OR b.id IS NOT NULL OR hs.head
 // invalid month means this month): one row per head, grouped by project, with
 // totals. Inactive heads appear only when they have a budget or spend that
 // month. status and q (a project/head name search) filter the rows and the
-// totals. Payments that settle recoverable requests never count as spend.
+// totals. Payments that settle recoverable requests never count as spend. A
+// Draft month's budgets are not live, so they read as no budget
+// (liveBudgetRule); Draft says so.
 func (s *Store) Grid(ctx context.Context, month, status, q string) (GridData, error) {
+	return s.grid(ctx, month, status, q, false)
+}
+
+// BudgetsGrid is Grid for the budget editors' screens: a Draft month's
+// budgets are shown as they stand, so they can be edited before publishing.
+func (s *Store) BudgetsGrid(ctx context.Context, month string) (GridData, error) {
+	return s.grid(ctx, month, "", "", true)
+}
+
+// grid is Grid, with withDraft choosing whether a Draft month's budgets count.
+func (s *Store) grid(ctx context.Context, month, status, q string, withDraft bool) (GridData, error) {
 	if !validMonth(month) {
 		month = time.Now().Format("2006-01")
 	}
 	from, to := monthBounds(month)
+	budgetRule := liveBudgetRule("b")
+	if withDraft {
+		budgetRule = "1"
+	}
 	rows, err := s.db.QueryContext(ctx, `WITH spend AS (`+spendRowsSQL+`),
 		head_spend AS (SELECT head_id, SUM(amount) AS actual FROM spend WHERE paid_on>=? AND paid_on<? GROUP BY head_id)
 		SELECT p.id,p.name,h.id,h.name,h.active,p.active,COALESCE(h.due_day,''),COALESCE(b.amount,0),COALESCE(hs.actual,0)
 		FROM heads h JOIN projects p ON p.id=h.project_id
-		LEFT JOIN budgets b ON b.head_id=h.id AND b.month=?
+		LEFT JOIN budgets b ON b.head_id=h.id AND b.month=? AND `+budgetRule+`
 		LEFT JOIN head_spend hs ON hs.head_id=h.id
 		WHERE `+gridRowRule+`
 		ORDER BY p.sort_order,p.name,h.sort_order,h.name`, from, to, month)
@@ -74,6 +91,9 @@ func (s *Store) Grid(ctx context.Context, month, status, q string) (GridData, er
 	case err == nil:
 		g.Locked, g.Lock = true, lock
 	case !errors.Is(err, ErrNotFound):
+		return g, err
+	}
+	if g.Draft, err = monthIsDraft(ctx, s.db, month); err != nil {
 		return g, err
 	}
 	groupAt := map[int64]int{} // project id -> index in g.Groups

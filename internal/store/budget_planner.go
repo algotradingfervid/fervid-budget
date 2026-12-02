@@ -202,7 +202,7 @@ func (s *Store) SaveBudgetPlan(ctx context.Context, actor User, in BudgetPlan, e
 	if edit {
 		source = before.SourceMonth
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO budget_months(month,status,source_month,created_by) VALUES(?,'open',NULLIF(?,''),?) ON CONFLICT(month) DO NOTHING`, in.Month, source, actor.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO budget_months(month,status,source_month,created_by) VALUES(?,`+newPlanStatusSQL+`,NULLIF(?,''),?) ON CONFLICT(month) DO NOTHING`, in.Month, in.Month, source, actor.ID); err != nil {
 		return classify(err)
 	}
 	w := newPlanWriter(tx, actor, perms, in.Month, before, edit)

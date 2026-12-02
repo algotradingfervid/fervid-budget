@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import * as story from './story';
 import * as s25 from './story-25';
-import { companyAfter, monthKey, postForm, signIn } from './state';
+import { companyAfter, monthKey, postForm, publishMonth, signIn } from './state';
 import { pdfUpload } from '../e2e/fixtures';
 
 /**
@@ -38,6 +38,7 @@ export async function companyFor25(page: Page) {
     }
   }
   await postForm(page, '/budgets', fields);
+  await publishMonth(page, last);
 
   for (const h of s25.extraHeads) {
     await page.goto('/heads');

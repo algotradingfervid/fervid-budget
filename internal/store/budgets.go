@@ -134,8 +134,9 @@ func (s *Store) SetBudgetsAtRevision(ctx context.Context, actor User, month, rev
 			return fmt.Errorf("%w: %s has detailed budget lines; use Edit budget lines to change its amount", ErrValidation, label)
 		}
 		if !changed {
-			// The first real change opens the month plan.
-			if _, err := tx.ExecContext(ctx, `INSERT INTO budget_months(month,status,created_by) VALUES(?,'open',?) ON CONFLICT(month) DO UPDATE SET updated_at=CURRENT_TIMESTAMP`, month, actorID); err != nil {
+			// The first real change opens the month plan: a Draft, unless the
+			// month already had live budgets (newPlanStatusSQL).
+			if _, err := tx.ExecContext(ctx, `INSERT INTO budget_months(month,status,created_by) VALUES(?,`+newPlanStatusSQL+`,?) ON CONFLICT(month) DO UPDATE SET updated_at=CURRENT_TIMESTAMP`, month, month, actorID); err != nil {
 				return classify(err)
 			}
 			changed = true
@@ -313,7 +314,8 @@ func (s *Store) Budget(ctx context.Context, headID int64, month string) (Budget,
 	return b, err
 }
 
-// CreateMonthPlan opens targetMonth for planning. With a sourceMonth it also
+// CreateMonthPlan opens targetMonth for planning, as a Draft (see
+// month_draft.go) unless the month already had live budgets. With a sourceMonth it also
 // copies that month's non-zero budgets (and their budget lines) for heads that
 // are still active; heads that already have a budget in targetMonth keep it.
 // The month must not be locked. A month that already has a plan is not
@@ -359,9 +361,9 @@ func (s *Store) CreateMonthPlan(ctx context.Context, actor User, targetMonth, so
 	if sourceMonth != "" {
 		source = sourceMonth
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO budget_months(month,status,source_month,created_by) VALUES(?,'open',?,?)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO budget_months(month,status,source_month,created_by) VALUES(?,`+newPlanStatusSQL+`,?,?)
 		ON CONFLICT(month) DO UPDATE SET updated_at=CURRENT_TIMESTAMP, source_month=COALESCE(budget_months.source_month, excluded.source_month)`,
-		targetMonth, source, actor.ID); err != nil {
+		targetMonth, targetMonth, source, actor.ID); err != nil {
 		return classify(err)
 	}
 
@@ -489,12 +491,14 @@ const plannedMonthsSQL = `WITH RECURSIVE paid_month(month) AS (
 // month listed only for its payments or budgets (R4 ADM-07).
 const monthStatusSQL = `CASE WHEN ml.month IS NOT NULL THEN 'locked' ELSE COALESCE(bm.status,'noplan') END`
 
-// openMonthsCountSQL counts the months ListMonthPlans marks Open, by its own
-// status rule (monthStatusSQL). Only a month with a plan can be Open, and
-// every plan is listed, so it reads the plans alone. The Monthly plans badge
-// is this count, so it equals the Open pills of the list it links to (R4-9).
+// openMonthsCountSQL counts the months ListMonthPlans marks Draft or
+// Published (status 'draft' or 'open'): the unlocked plans, by its own status
+// rule (monthStatusSQL). Only a month with a plan can be either, and every
+// plan is listed, so it reads the plans alone. The Monthly plans badge is this
+// count, so it equals the Draft and Published pills of the list it links to
+// (R4-9).
 const openMonthsCountSQL = `SELECT COUNT(*) FROM budget_months bm LEFT JOIN month_locks ml ON ml.month=bm.month
-		WHERE ` + monthStatusSQL + `='open'`
+		WHERE ` + monthStatusSQL + ` IN ('open','draft')`
 
 // ListMonthPlans lists one page of the months that have a plan, a budget, a
 // payment or a lock, newest first from offset, with their budget-versus-actual
@@ -644,6 +648,12 @@ func (s *Store) LockMonth(ctx context.Context, actor User, month, reason string)
 		return err
 	}
 	defer tx.Rollback()
+	// A Draft month's budget is not live yet: it is published, not locked.
+	if draft, err := monthIsDraft(ctx, tx, month); err != nil {
+		return err
+	} else if draft {
+		return ErrLockDraftMonth
+	}
 	// A month already locked keeps its first lock: who, when and why
 	// (ADM-12). The grid names that lock in its refusal.
 	res, err := tx.ExecContext(ctx, `INSERT INTO month_locks(month,locked_by,reason) VALUES(?,?,?)

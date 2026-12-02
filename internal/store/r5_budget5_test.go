@@ -53,7 +53,7 @@ func TestBudget5UnchangedSaveWritesNothing(t *testing.T) {
 	if err := s.SetBudgets(ctx, actor, month, []BudgetInput{{HeadID: headID, Amount: 50000}, {HeadID: other}}); err != nil {
 		t.Fatalf("changed save: %v", err)
 	}
-	if n := budget5Count(t, s, `SELECT COUNT(*) FROM budget_months WHERE month=? AND status='open'`, month); n != 1 {
+	if n := budget5Count(t, s, `SELECT COUNT(*) FROM budget_months WHERE month=? AND status='draft'`, month); n != 1 {
 		t.Errorf("changed save opened %d month plans, want 1", n)
 	}
 	if n := budget5Count(t, s, `SELECT COUNT(*) FROM audit_log WHERE entity_type='budget'`); n != 1 {
@@ -126,6 +126,7 @@ func TestBudget5RetiredHeadFutureBudgetCanBeZeroed(t *testing.T) {
 	if err := s.SetBudget(ctx, actor, headID, current, 0); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), refused) {
 		t.Errorf("zeroing the current month = %v, want %q", err, refused)
 	}
+	draftPublishAll(t, s)
 	if err := s.LockMonth(ctx, actor, later, "Frozen"); err != nil {
 		t.Fatal(err)
 	}
@@ -238,6 +239,7 @@ func TestBudget5FutureBudgetsOfAHeadAndProject(t *testing.T) {
 
 	// A locked future month is counted apart: its budget cannot be released
 	// until the month is unlocked.
+	draftPublishAll(t, s)
 	if err := s.LockMonth(ctx, actor, budget5Month(2), "Frozen"); err != nil {
 		t.Fatal(err)
 	}
