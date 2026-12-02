@@ -476,7 +476,7 @@ func (s *Store) HasOpenVerbalNotice(ctx context.Context, requestID int64) (bool,
 // place those notices are resolved (RetireNotices may already have marked
 // them superseded, never resolved, so the follow-up still goes); it stamps
 // superseded_at as well, so the centre shows them as "No longer needs you"
-// like every other retired notice.
+// like every other retired notice, and for good (retired_for_reader 0).
 func (s *Store) ResolveVerbalNotices(ctx context.Context, requestID int64) error {
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
@@ -484,7 +484,7 @@ func (s *Store) ResolveVerbalNotices(ctx context.Context, requestID int64) error
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `UPDATE notifications SET resolved_at=CURRENT_TIMESTAMP, read_at=COALESCE(read_at, CURRENT_TIMESTAMP),
-		superseded_at=COALESCE(superseded_at, CURRENT_TIMESTAMP)
+		superseded_at=COALESCE(superseded_at, CURRENT_TIMESTAMP), retired_for_reader=0
 		WHERE request_id=? AND event='request_verbal_approval' AND resolved_at IS NULL`, requestID); err != nil {
 		return classify(err)
 	}

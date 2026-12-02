@@ -553,6 +553,11 @@ ON CONFLICT(key) DO NOTHING;
 	// v78 (round 2 fix, wording): the cancellation-declined and assigned-to-pay
 	// notices say what really happened (r2a-L05, r2d-L05).
 	{Version: 78, Name: "notice_wording", Up: upNoticeWording},
+	// v79 (round 2 fix, w2notices): the rejected notice names who rejected
+	// ({{actor}}, N2); notifications.retired_for_reader marks a notice
+	// retired only because its reader could not act, which comes back when
+	// they can again (N3).
+	{Version: 79, Name: "w2notices", Up: upW2Notices},
 }
 
 // upPayeeVendorLink is migration v71 (leak fix d-L04), safe to re-run. A

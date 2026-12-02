@@ -167,6 +167,7 @@ export default page({
         [`\`{{payee}}\``, `Who is being paid.`],
         [`\`{{requester}}\``, `Who raised it.`],
         [`\`{{approver}}\``, `Who is deciding it.`],
+        [`\`{{actor}}\``, `Who did what the notice reports, such as who rejected it: the approver, or an administrator rejecting a returned request. In a reminder, nobody acted, so it names the approver.`],
         [`\`{{project}}\``, `The project.`],
         [`\`{{head}}\``, `The expense head.`],
         [`\`{{purpose}}\``, `What the request is for.`],

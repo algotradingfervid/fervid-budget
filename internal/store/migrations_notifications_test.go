@@ -50,7 +50,7 @@ var auditEventKeys = []string{
 // below instead of rendering an error into an email nobody can debug.
 var notifyTokenVocabulary = map[string]bool{
 	"number": true, "amount": true, "approved_amount": true, "payee": true,
-	"requester": true, "approver": true, "project": true, "head": true,
+	"requester": true, "approver": true, "actor": true, "project": true, "head": true,
 	"purpose": true, "status": true, "needed_by": true, "submitted_on": true,
 	"processing_on": true, "link": true, "paid_amount": true, "paid_on": true,
 	"reversed_amount": true, "after_release": true, "after_decline": true,

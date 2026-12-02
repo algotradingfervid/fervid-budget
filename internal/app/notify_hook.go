@@ -55,7 +55,7 @@ func (a *App) fireActionHeldBy(r *http.Request, reqID, except int64, holder *int
 	// a separate one below. A crash between the two loses that one email (the
 	// in-app row may be lost too). Ruling R1-2 accepts this rather than
 	// threading the outbox write through every workflow transaction.
-	ctx := context.WithoutCancel(r.Context())
+	ctx := notifyContext(r)
 	req, err := a.st.Request(ctx, reqID)
 	if err != nil {
 		a.log.WarnContext(ctx, "notification skipped: request unreadable",
@@ -109,6 +109,14 @@ func (a *App) fireActionHeldBy(r *http.Request, reqID, except int64, holder *int
 	}
 }
 
+// notifyContext is the context the notices of r's action are sent on: it
+// outlives the request, and names the signed-in user as the one who acted
+// ({{actor}}, notify.WithActor), so an administrator rejecting a returned
+// request is named rather than its approver (N2).
+func notifyContext(r *http.Request) context.Context {
+	return notify.WithActor(context.WithoutCancel(r.Context()), auth.CurrentUser(r).Name)
+}
+
 // retireNotices retires request reqID's notices whose action no longer
 // applies to their reader (store.RetireNotices, the one rule). quoteChanged
 // says an edit changed the amount or payee the approval asks quote. Like
@@ -145,7 +153,7 @@ func (a *App) fireReservationReassigned(r *http.Request, reqID int64, previousID
 	if a.notify == nil || previousID == nil || *previousID == 0 || *previousID == except {
 		return
 	}
-	ctx := context.WithoutCancel(r.Context())
+	ctx := notifyContext(r)
 	req, err := a.st.Request(ctx, reqID)
 	if err != nil || req.ProcessingBy == nil || *req.ProcessingBy == *previousID {
 		return
@@ -195,7 +203,7 @@ func (a *App) fireApproverChanged(r *http.Request, reqID, previousID, except int
 	if previousID == 0 || previousID == except {
 		return
 	}
-	ctx := context.WithoutCancel(r.Context())
+	ctx := notifyContext(r)
 	req, err := a.st.Request(ctx, reqID)
 	if err != nil || req.ManagerID == previousID {
 		return

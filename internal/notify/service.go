@@ -93,6 +93,21 @@ type RequestView struct {
 	// HolderName is who holds the reservation now (Request.ProcessingByName),
 	// the {{holder}} token; empty when nobody does.
 	HolderName string
+	// ActorName is who did what the notice reports (WithActor), the {{actor}}
+	// token: an administrator rejecting a returned request is not its
+	// approver (N2). Without one, for instance in a reminder, it is the
+	// approver.
+	ActorName string
+}
+
+// actorKey carries the name of the person whose action is being notified.
+type actorKey struct{}
+
+// WithActor returns ctx naming actor as the person whose action the notices
+// sent with it report ({{actor}}). The application sets it from the signed-in
+// user for every action it notifies.
+func WithActor(ctx context.Context, actor string) context.Context {
+	return context.WithValue(ctx, actorKey{}, actor)
 }
 
 // Notify writes the in-app rows first — they always fire — and then, only if
@@ -685,7 +700,11 @@ func (s *Service) newRequestView(ctx context.Context, req store.Request, app sto
 		HolderName:    req.ProcessingByName,
 		RequesterName: requester.Name, RequesterEmail: requester.Email,
 		ManagerName: manager.Name, ManagerEmail: manager.Email,
-		Link: cmp.Or(s.linkBase, app.BaseURL) + requestHref(req),
+		ActorName: manager.Name,
+		Link:      cmp.Or(s.linkBase, app.BaseURL) + requestHref(req),
+	}
+	if actor, _ := ctx.Value(actorKey{}).(string); actor != "" {
+		v.ActorName = actor
 	}
 	if req.ApprovedAmount != nil {
 		v.ApprovedAmount = *req.ApprovedAmount
@@ -740,6 +759,7 @@ var templateFields = []struct {
 	{"payee", func(v RequestView) string { return v.Payee }},
 	{"requester", func(v RequestView) string { return v.RequesterName }},
 	{"approver", func(v RequestView) string { return v.ManagerName }},
+	{"actor", func(v RequestView) string { return v.ActorName }},
 	{"project", func(v RequestView) string { return v.Project }},
 	{"head", func(v RequestView) string { return v.Head }},
 	{"purpose", func(v RequestView) string { return v.Purpose }},

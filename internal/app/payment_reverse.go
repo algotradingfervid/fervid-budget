@@ -5,7 +5,6 @@ package app
 // store.CorrectLinkedPayment). Both need payment:reverse.
 
 import (
-	"context"
 	"errors"
 	"net/http"
 
@@ -98,7 +97,7 @@ func (a *App) firePersonally(r *http.Request, event string, reqID, except int64,
 	if a.notify == nil || reqID == 0 {
 		return
 	}
-	ctx := context.WithoutCancel(r.Context())
+	ctx := notifyContext(r)
 	req, err := a.st.Request(ctx, reqID)
 	if err != nil {
 		a.log.WarnContext(ctx, "notification skipped: request unreadable",

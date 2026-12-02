@@ -28,7 +28,7 @@ var defaultNotificationSettings = []NotificationSetting{
 		BodyTemplate:    "{{approver}} returned {{number}} for correction.\n\nOpen it: {{link}}"},
 	{Event: "request_rejected", Label: "Rejected", Audience: "Requester", IncludeRequester: true,
 		SubjectTemplate: "{{number}} was rejected",
-		BodyTemplate:    "{{approver}} rejected {{number}} for {{amount}}. This is final.\n\nOpen it: {{link}}"},
+		BodyTemplate:    "{{actor}} rejected {{number}} for {{amount}}. This is final.\n\nOpen it: {{link}}"},
 	{Event: "request_approved", Label: "Approved", Audience: "Requester + Accounts group", IncludeRequester: true, IncludeAccounts: true,
 		SubjectTemplate: "{{number}} approved — {{approved_amount}} to {{payee}}",
 		BodyTemplate:    "{{approver}} approved {{number}} for {{approved_amount}} to {{payee}}.\n\nProject: {{project}} / {{head}}\nNeeded by: {{needed_by}}\n\nOpen it: {{link}}"},
