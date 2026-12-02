@@ -30,9 +30,9 @@ type markUrgentSheet struct {
 	How, On, Note  string
 	Today, MinDay  string // YYYY-MM-DD bounds for the date field
 	Hows           []markUrgentHow
-	// Barred is the sentence saying a verbal approval on this request was
-	// disputed, so none may be recorded (store.Request.VerbalPayBlock); the
-	// window then only marks it urgent.
+	// Barred is the sentence saying no verbal approval may be recorded on
+	// this request: one was disputed, or its approver may no longer approve
+	// it (store.Request.VerbalPayBlock); the window then only marks it urgent.
 	Barred string
 }
 
@@ -68,7 +68,7 @@ func (a *App) markUrgentSheetFor(r *http.Request, req store.Request) (*markUrgen
 		Note:           req.VerbalNote,
 		Today:          time.Now().Format("2006-01-02"),
 	}
-	if req.VerbalBarAt != nil {
+	if req.VerbalBarAt != nil || req.ApproverCannotAct {
 		sheet.Barred = req.VerbalPayBlock()
 	}
 	if req.SubmittedAt != nil {

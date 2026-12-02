@@ -231,6 +231,9 @@ func (a *App) rolesSave(w http.ResponseWriter, r *http.Request) {
 		a.renderStatus(w, r, status, "roles", data)
 		return
 	}
+	// A grant or scope taken from approvers ends the verbal approvals they
+	// gave on requests still pending (F7): those told they may pay hear it.
+	a.followUpVerbalLapses(r, auth.CurrentUser(r).ID)
 	http.Redirect(w, r, "/roles?role="+strconv.FormatInt(roleID, 10), http.StatusSeeOther)
 }
 

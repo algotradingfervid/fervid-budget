@@ -239,6 +239,11 @@ func TestNoticeR3PayVerbalNotOfferedToTheApprover(t *testing.T) {
 	if _, err := s.st.DB().Exec(`UPDATE payment_requests SET manager_id=? WHERE id=?`, f.accountant.ID, f.id); err != nil {
 		t.Fatal(err)
 	}
+	// The accountant approves too: a verbal approval counts only from an
+	// approver who may approve the request (F7).
+	if _, err := s.st.DB().Exec(`INSERT INTO user_roles(user_id, role_id) SELECT ?, id FROM roles WHERE name='Manager'`, f.accountant.ID); err != nil {
+		t.Fatal(err)
+	}
 	// Positive control: another urgent request the accountant neither raised
 	// nor approves has the button.
 	other := s.insertRequest(t, map[string]any{

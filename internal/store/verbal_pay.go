@@ -95,17 +95,21 @@ const urgencyOnSQL = `NOT EXISTS (SELECT 1 FROM app_settings us WHERE us.key='ur
 
 // verbalPayableSQL is VerbalPayable in SQL for the request aliased r: the one
 // test of the queue's "Urgent · verbal approval" tab, its count and badge,
-// and the verbal half of the Accounts Manager's review list.
-const verbalPayableSQL = `(r.status='pending' AND r.urgent=1 AND r.verbal_bar_at IS NULL AND ` + urgencyOnSQL + `)`
+// and the verbal half of the Accounts Manager's review list. The approver
+// test is the stranded rule's (approverCanActSQL), last so the cheap column
+// tests rule most rows out first.
+const verbalPayableSQL = `(r.status='pending' AND r.urgent=1 AND r.verbal_bar_at IS NULL AND ` + urgencyOnSQL + ` AND ` + approverCanActSQL + `)`
 
 // VerbalPayable reports whether r may be paid on a verbal approval at all,
 // whoever pays: it is an urgent request awaiting approval, its verbal
 // approval was never disputed (a-L02: once disputed, never again, by anyone),
-// and urgency is not switched off (d-L06: then an urgent request is an
-// ordinary pending request). Who may pay it is MayPayVerbalOn. verbalPayableSQL
-// is the same rule in SQL.
+// urgency is not switched off (d-L06: then an urgent request is an ordinary
+// pending request), and its approver, whose verbal approval it is, may
+// approve it now (F7: not deactivated, not stripped of the approval grant or
+// scope; Request.ApproverCannotAct, the stranded rule). Who may pay it is
+// MayPayVerbalOn. verbalPayableSQL is the same rule in SQL.
 func (r Request) VerbalPayable() bool {
-	return r.Status == "pending" && r.Urgent && r.VerbalBarAt == nil && !r.UrgencyOff
+	return r.Status == "pending" && r.Urgent && r.VerbalBarAt == nil && !r.UrgencyOff && !r.ApproverCannotAct
 }
 
 // VerbalPayBlock is the sentence saying why r cannot be paid on a verbal
@@ -120,10 +124,47 @@ func (r Request) VerbalPayBlock() string {
 		}
 		return who + " disputed a verbal approval on this request on " + r.VerbalBarAt.In(time.Local).Format("2 Jan 2006") +
 			", so it can never be paid on a verbal approval." + r.waitsForApproval()
+	case r.Status == "pending" && r.ApproverCannotAct:
+		return MsgVerbalApproverCannotAct(r.ManagerName)
 	case r.UrgencyOff:
 		return "Marking a request urgent is switched off in Configuration, so this request cannot be paid on a verbal approval." + r.waitsForApproval()
 	}
 	return ""
+}
+
+// MsgVerbalApproverCannotAct is VerbalPayBlock's sentence for a request whose
+// approver may no longer approve it (deactivated, or without the approval
+// grant or scope): a verbal approval from them does not count, and the
+// request waits for an administrator to reassign it (the stranded rule).
+func MsgVerbalApproverCannotAct(approver string) string {
+	return approver + " can no longer approve requests, so a verbal approval from them does not count and this request cannot be paid on one. It waits for an administrator to reassign it to someone who can approve."
+}
+
+// VerbalDispute is a dispute standing on a request: when, by whom and the
+// giver's note. At is nil when there is none.
+type VerbalDispute struct {
+	At   *time.Time
+	By   string
+	Note string
+}
+
+// VerbalDispute is the one reader of r's standing dispute (F2), for the
+// request page and the requests export alike: the dispute on the verbal
+// approval still on the request (verbal_disputed_at, while money stays paid
+// on it), else the bar a dispute left once that approval was forgotten
+// (verbal_bar_*: sent back, reversed, then approved and paid in the app).
+func (r Request) VerbalDispute() VerbalDispute {
+	if r.VerbalDisputedAt != nil {
+		return VerbalDispute{At: r.VerbalDisputedAt, By: r.VerbalGiverName(), Note: r.VerbalDisputeNote}
+	}
+	if r.VerbalBarAt != nil {
+		by := r.VerbalBarByName
+		if by == "" {
+			by = "The approver"
+		}
+		return VerbalDispute{At: r.VerbalBarAt, By: by, Note: r.VerbalBarNote}
+	}
+	return VerbalDispute{}
 }
 
 // waitsForApproval is VerbalPayBlock's tail for a request awaiting approval.
@@ -306,6 +347,15 @@ func verbalApprovalForPayment(v VerbalApproval, submittedAt, approvedAt sql.Null
 // "by phone, 18 Nov 2026".
 func payVerbalLabel(v VerbalApproval) string {
 	return VerbalHowPhrase(v.How) + ", " + longDay(v.On)
+}
+
+// ReleaseGoesBackToApproval reports whether releasing r's reservation sends
+// it back to awaiting approval rather than to the open queue: it was taken
+// on a verbal approval not yet recorded, and nothing is paid on it by
+// payments not reversed (releaseVerbalReservationTx's condition). The
+// reservation page says where the release sends it from this.
+func (r Request) ReleaseGoesBackToApproval() bool {
+	return r.Status == "processing" && r.PaidOnVerbal && r.ApprovalRecordedAt == nil && r.PaidAmount == 0
 }
 
 // releaseVerbalReservationTx sends a processing request that was taken on a

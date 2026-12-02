@@ -260,7 +260,10 @@ func TestWORKQRewrittenQueueFiltersKeepTheirRows(t *testing.T) {
 	// Review: accounts_review, and pending urgent with a verbal approval not
 	// yet paid on.
 	plant("accounts_review", other.ID, nil)
-	plant("pending", other.ID, requestRow{"urgent": 1, "verbal_on": "2026-11-20"})
+	// The verbal approval counts only from an approver who may approve
+	// (F7), so this one is routed to a real one.
+	approver := seedUser(t, s, "workq-approver@example.test", "WORKQ Approver", "admin")
+	plant("pending", approver.ID, requestRow{"urgent": 1, "verbal_on": "2026-11-20"})
 	plant("pending", other.ID, requestRow{"urgent": 1})                             // no verbal approval
 	plant("approved", other.ID, requestRow{"urgent": 1, "verbal_on": "2026-11-20"}) // not pending
 	// With review on, as the verbal approval is then the Accounts Manager's

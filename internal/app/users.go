@@ -289,6 +289,12 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 		refuseStoreError(err)
 		return
 	}
+	// A deactivation or role change that stops an approver ends the verbal
+	// approvals they gave on requests still pending (F7): those told they
+	// may pay hear it.
+	if id != 0 {
+		a.followUpVerbalLapses(r, auth.CurrentUser(r).ID)
+	}
 	// A new password or a corrected email ends every session of that user.
 	// When the administrator changed their own, this browser is signed in
 	// again so they stay signed in.

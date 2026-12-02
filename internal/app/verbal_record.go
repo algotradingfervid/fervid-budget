@@ -67,6 +67,14 @@ func (a *App) requestDisputeVerbal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.fireExcept(r, notify.EventVerbalDisputed, req.ID, u.ID)
+	// With nothing paid on it the dispute sent it back to its approver to
+	// decide (F1). Their first ask was retired when Accounts took it, and a
+	// retired notice is never brought back, so they are asked afresh, with
+	// the ordinary "needs your approval" notice. It is their own action, but
+	// the ask is the work it leaves them, so they are not left out.
+	if fresh, err := a.st.Request(r.Context(), req.ID); err == nil && fresh.Status == "pending" {
+		a.fire(r, notify.EventRequestSubmitted, req.ID)
+	}
 	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
 }
 

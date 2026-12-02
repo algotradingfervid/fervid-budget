@@ -537,6 +537,8 @@ ON CONFLICT(key) DO NOTHING;
 	// "reservation handed on" rule for the previous holder (a-L07, b-L07).
 	{Version: 69, Name: "notices", Up: upNotices},
 	{Version: 71, Name: "payee_vendor_link", Up: upPayeeVendorLink},
+	// v72 (walk fix F1): the dispute notice says what the dispute left.
+	{Version: 72, Name: "dispute_wording", Up: upDisputeWording},
 }
 
 // upPayeeVendorLink is migration v71 (leak fix d-L04), safe to re-run. A

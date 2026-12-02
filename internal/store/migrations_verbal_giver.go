@@ -11,8 +11,8 @@ import "database/sql"
 var verbalGiverNotificationSettings = []NotificationSetting{
 	{Event: "verbal_approval_disputed", Label: "Verbal approval disputed", Audience: "Accounts group + Accounts Managers + administrators",
 		IncludeAccounts: true,
-		SubjectTemplate: "{{number}}: {{approver}} says they did not give the verbal approval it was paid on",
-		BodyTemplate:    "{{approver}} disputed the verbal approval Accounts took {{number}} ({{amount}} to {{payee}}) on: they say they did not approve it. Their note is in the request's history. Check what was paid and whether it can be stopped or recovered.\n\nOpen it: {{link}}"},
+		SubjectTemplate: v72DisputeSubject,
+		BodyTemplate:    v72DisputeBody},
 	{Event: "request_withdrawn_verbal", Label: "Withdrawn after a verbal approval — do not pay", Audience: "Those who may pay on a verbal approval",
 		IncludeAccounts: true,
 		SubjectTemplate: "{{number}} was withdrawn — do not pay it on the verbal approval",

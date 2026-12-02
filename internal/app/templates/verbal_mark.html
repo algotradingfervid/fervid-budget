@@ -41,7 +41,7 @@
           </div>
         </div>
       </div>{{end}}
-      <p class="hint" style="margin:0">{{$r.ManagerName}} is told now, and Accounts too when you record a verbal approval. Is another manager free to approve in the app? <a href="/requests/{{$r.ID}}/edit">Change the approver</a> instead.</p>
+      <p class="hint" style="margin:0">{{$r.ManagerName}} is told now{{if not .Barred}}, and Accounts too when you record a verbal approval{{end}}. Is another manager free to approve in the app? <a href="/requests/{{$r.ID}}/edit">Change the approver</a> instead.</p>
     </div>
     {{template "sheet_foot" (dict "ID" "mark-urgent-sheet" "Href" (and .Open (printf "/requests/%d" $r.ID)) "Back" "Go back" "Tone" "primary" "Submit" (or (and .AlreadyUrgent "Save") "Mark as urgent"))}}
   </form>
