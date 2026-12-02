@@ -50,6 +50,8 @@ func TestAllEventsIsTheFullCatalogueInSeededOrder(t *testing.T) {
 		// v62 — journey fixes: comments (decision 13), the approver a request
 		// left (V-req-17) and the requester told of a new approver (V-adm-21).
 		"request_comment", "approval_moved_away", "approval_reassigned_requester",
+		// v69 — leak fix: the previous holder of a reassigned reservation (b-L07).
+		"reservation_moved_away",
 	}
 	if len(AllEvents) != len(want) {
 		t.Fatalf("AllEvents = %d events, want %d", len(AllEvents), len(want))
@@ -88,6 +90,7 @@ func TestAllEventsIsTheFullCatalogueInSeededOrder(t *testing.T) {
 		{EventBalancePayable, "payment_balance_payable"},
 		{EventPaymentReversed, "payment_reversed"},
 		{EventVendorBankChanged, "vendor_bank_changed"},
+		{EventReservationMovedAway, "reservation_moved_away"},
 	} {
 		if pair[0] != pair[1] {
 			t.Fatalf("event constant = %q, want %q", pair[0], pair[1])

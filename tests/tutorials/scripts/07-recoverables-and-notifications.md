@@ -24,7 +24,7 @@ Facts checked against the running app (port 21007, 2026-12-02, app bf70101 + hel
 - The add form: **New category** (placeholder "e.g. Retention deposit"), **Must also capture**, **Add category**.
 - Employee advance is built in (no Delete: "Built in: employee advances need it. Untick Active to retire it.").
   **Delete** is refused by the server for a category requests use (template comment, manual).
-- Notification rules: 43 events (counted on screen; the spec asserts 43 rows). The intro line: "Who is told what, and
+- Notification rules: 44 events (counted on screen; the spec asserts 44 rows). The intro line: "Who is told what, and
   how. The person who must act next is always told in the app; you choose who else is told, and whether an email
   goes out too." Every In-app pill is **On**; every Email pill is **Off** in a new company.
 - Goes to wording now reads e.g. Cancellation requested: "Approver + the accountant holding it (all of Accounts if
@@ -93,7 +93,7 @@ Under the card: scroll to the New category form.
 Under the card: Notification rules, scrolled to the table.
 
 > On Notification rules, under Admin, each row is something that happens to a request: submitted, approved, paid, and so on.
-> There are 43 in all.
+> There are 44 in all.
 *Ring the In-app pills.*
 > In-app is On for every one. People see these under Notifications, in the menu, the moment it happens.
 *Ring the Email pills.*

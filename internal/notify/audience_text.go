@@ -45,6 +45,8 @@ func AudienceText(cfg store.NotificationSetting) string {
 	}
 	if cfg.IncludeAccounts {
 		switch {
+		case cfg.Event == EventReservationMovedAway:
+			parts = append(parts, "accountant who held it before")
 		case cfg.Event == EventPaymentReversedAccounts:
 			parts = append(parts, "accountant who recorded the payment + accountant who held it")
 		case cfg.Event == EventRequestAssigned || cfg.Event == EventReminderStaleReservation || cfg.Event == EventRequestComment:

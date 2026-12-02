@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"time"
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/notify"
@@ -34,6 +35,9 @@ func (a *App) fireExcept(r *http.Request, event string, reqID, except int64) {
 // order, the most specific first, each person told at most once
 // (notify.NotifyAction). except, whose own action it is, is told nothing.
 func (a *App) fireAction(r *http.Request, reqID, except int64, events ...string) {
+	// Every action that tells anyone about a request first retires the
+	// notices it left without a purpose, so the new ones are the live ones.
+	a.retireNotices(r, reqID, false)
 	if a.notify == nil || reqID == 0 || len(events) == 0 {
 		return
 	}
@@ -73,6 +77,45 @@ func (a *App) fireAction(r *http.Request, reqID, except int64, events ...string)
 			a.log.WarnContext(ctx, "urgent notification not delivered",
 				"request_id", requestID(r), "payment_request", req.Number, "error", err)
 		}
+	}
+}
+
+// retireNotices retires request reqID's notices whose action no longer
+// applies to their reader (store.RetireNotices, the one rule). quoteChanged
+// says an edit changed the amount or payee the approval asks quote. Like
+// fire, it runs after the change has committed and a failure is logged, never
+// shown: the action itself succeeded.
+func (a *App) retireNotices(r *http.Request, reqID int64, quoteChanged bool) {
+	ctx := context.WithoutCancel(r.Context())
+	if err := a.st.RetireNotices(ctx, reqID, quoteChanged, time.Now()); err != nil {
+		a.log.WarnContext(ctx, "stale notices not retired",
+			"request_id", requestID(r), "payment_request_id", reqID, "error", err)
+	}
+}
+
+// fireReservationReassigned tells the people a reservation's change of hands
+// concerns (b-L07): the new holder that it is assigned to them to pay
+// (request_assigned), the requester and approver that it changed hands
+// (reservation_reassigned), and the accountant who held it, previousID, that
+// it was reassigned and to whom (reservation_moved_away), addressed by
+// handing notify the request with them as its holder while {{holder}} still
+// names the new one. except, the person who reassigned it, is told none of
+// these about their own action (taking it over themselves included).
+func (a *App) fireReservationReassigned(r *http.Request, reqID int64, previousID *int64, except int64) {
+	a.fireAction(r, reqID, except, notify.EventRequestAssigned, notify.EventReservationReassigned)
+	if a.notify == nil || previousID == nil || *previousID == 0 || *previousID == except {
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	req, err := a.st.Request(ctx, reqID)
+	if err != nil || req.ProcessingBy == nil || *req.ProcessingBy == *previousID {
+		return
+	}
+	prev := *previousID
+	req.ProcessingBy = &prev
+	if err := a.notify.NotifyExcept(ctx, notify.EventReservationMovedAway, req, except); err != nil {
+		a.log.WarnContext(ctx, "notification not delivered",
+			"request_id", requestID(r), "event", notify.EventReservationMovedAway, "payment_request", req.Number, "error", err)
 	}
 }
 

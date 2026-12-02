@@ -87,6 +87,9 @@ type RequestView struct {
 	HolderEmail string
 	// OnHold is the request's on-hold flag, for the {{status}} token.
 	OnHold bool
+	// HolderName is who holds the reservation now (Request.ProcessingByName),
+	// the {{holder}} token; empty when nobody does.
+	HolderName string
 }
 
 // Notify writes the in-app rows first — they always fire — and then, only if
@@ -286,7 +289,7 @@ func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.Not
 	case event == EventAccountsReviewNeeded, event == EventReminderAccountsReview, event == EventAccountsReviewBalance,
 		event == EventRequestUrgent && req.Status == "accounts_review":
 		return s.st.UsersWithPermission(ctx, "accounts_review", "approve")
-	case event == EventRequestAssigned, event == EventPaymentReversedAccounts, event == EventRequestComment,
+	case event == EventRequestAssigned, event == EventPaymentReversedAccounts, event == EventRequestComment, event == EventReservationMovedAway,
 		event == EventRequestUrgent && req.Status == "processing" && req.AssignedBy != nil:
 		return nil, nil
 	case event == EventRequestVerbalApproval, event == EventVerbalWithdrawn:
@@ -617,8 +620,11 @@ func routesToHolder(event string) bool {
 	//
 	// request_comment tells the accountant holding the request, and nobody
 	// else in Accounts (decision 13); accountsUsers leaves its group empty.
+	//
+	// reservation_moved_away is addressed to the previous holder, whom
+	// internal/app names as the holder; accountsUsers leaves its group empty.
 	case EventCancellationRequested, EventReminderStaleReservation,
-		EventReservationReassigned, EventRequestAssigned, EventPaymentPartialAccepted, EventPaymentPartialConcern,
+		EventReservationReassigned, EventReservationMovedAway, EventRequestAssigned, EventPaymentPartialAccepted, EventPaymentPartialConcern,
 		EventCancellationAccepted, EventCancellationDeclined, EventPaymentReversedAccounts,
 		EventRequestComment:
 		return true
@@ -666,6 +672,7 @@ func (s *Service) newRequestView(ctx context.Context, req store.Request, app sto
 		Number: req.Number, Treatment: req.Treatment, Type: req.Type,
 		Project: req.Project, Head: req.Head, Payee: req.Vendor,
 		Purpose: req.Purpose, Status: req.Status, OnHold: req.OnHold, Amount: req.Amount, NeededBy: req.NeededBy,
+		HolderName: req.ProcessingByName,
 		RequesterName: requester.Name, RequesterEmail: requester.Email,
 		ManagerName: manager.Name, ManagerEmail: manager.Email,
 		Link: cmp.Or(s.linkBase, app.BaseURL) + requestHref(req),
@@ -735,6 +742,7 @@ var templateFields = []struct {
 	{"bank_amount", func(v RequestView) string { return money.FormatPaise(v.BankAmount) }},
 	{"deductions", deductionsText},
 	{"reversed_amount", func(v RequestView) string { return money.FormatPaise(v.ReversedAmount) }},
+	{"holder", func(v RequestView) string { return v.HolderName }},
 	{"link", func(v RequestView) string { return v.Link }},
 }
 

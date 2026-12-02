@@ -108,8 +108,9 @@ func TestNoticeR3UrgentCopiesManagementOnceFromApproveToAssign(t *testing.T) {
 	}
 }
 
-// The new holder of a reassigned urgent request sees it is urgent; the
-// requester, told the same event, is not handed it and is not marked.
+// The new holder of a reassigned urgent request sees it is urgent in their
+// "assigned to you to pay"; the requester, told it changed hands, is not
+// handed it and is not marked.
 func TestNoticeR3ReassignedHolderSeesTheUrgentMarker(t *testing.T) {
 	f := newReviewAppFixture(t)
 	s := f.s
@@ -120,7 +121,8 @@ func TestNoticeR3ReassignedHolderSeesTheUrgentMarker(t *testing.T) {
 	}
 	noticeAssign(t, f, id, f.acc.ID, nil)
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/reassign", id), url.Values{"to_user_id": {fmt.Sprint(other.ID)}, "reason": {"Lakshmi is on leave"}, "confirm": {"on"}}), http.StatusSeeOther)
-	if title := noticeTitle(t, s, other.ID, notify.EventReservationReassigned, id); !strings.HasPrefix(title, "URGENT: ") {
+	// The new holder hears "assigned to you to pay" (b-L07), marked urgent.
+	if title := noticeTitle(t, s, other.ID, notify.EventRequestAssigned, id); !strings.HasPrefix(title, "URGENT: ") {
 		t.Errorf("new holder's notice = %q, want it marked URGENT", title)
 	}
 	if title := noticeTitle(t, s, f.requester.ID, notify.EventReservationReassigned, id); strings.HasPrefix(title, "URGENT") {

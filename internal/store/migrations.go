@@ -524,6 +524,10 @@ ON CONFLICT(key) DO NOTHING;
 			WHERE due_day GLOB '0[1-9]' OR due_day GLOB '0[1-3][0-9]'`)
 		return err
 	}},
+	// v69 (leak fix, notices): notifications.superseded_at, set when the
+	// action a notice asked for no longer applies to its reader, and the
+	// "reservation handed on" rule for the previous holder (a-L07, b-L07).
+	{Version: 69, Name: "notices", Up: upNotices},
 }
 
 // upAccountsReadGrants is migration v53, safe to re-run. It gives the system

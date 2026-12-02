@@ -949,12 +949,15 @@ func (a *App) requestRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	if !backToPending {
 		a.fire(r, notify.EventReservationReleased, req.ID)
+	} else {
+		a.retireNotices(r, req.ID, false) // nothing is sent, but the holder's notices end
 	}
 	http.Redirect(w, r, "/accounts-queue", http.StatusSeeOther)
 }
 
 // requestReassign hands the reservation to another person who can work the
-// Accounts queue, and notifies the requester, approver and new holder. It
+// Accounts queue, and notifies the new holder, the previous holder, the
+// requester and the approver (fireReservationReassigned). It
 // requires a target and the "no payment initiated" confirmation (checked here,
 // as the store's ReassignReservation does not take it).
 func (a *App) requestReassign(w http.ResponseWriter, r *http.Request) {
@@ -996,7 +999,7 @@ func (a *App) requestReassign(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	a.fire(r, notify.EventReservationReassigned, req.ID)
+	a.fireReservationReassigned(r, req.ID, req.ProcessingBy, u.ID)
 	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
 }
 
