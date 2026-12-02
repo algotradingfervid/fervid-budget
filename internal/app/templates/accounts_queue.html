@@ -135,8 +135,8 @@
           {{else if eq .Status "completed_partial"}}<span class="pill completed-partial">Completed — partly paid</span>
           {{else if eq .Status "completed"}}<span class="pill completed">Completed</span>
           {{else if and .ProcessingBy (eq (deref .ProcessingBy) $.User.ID)}}<span class="pill processing">Reserved by you · {{reservedLabel .ProcessingAt}}</span>
-          {{/* An inactive holder is marked as the request page's waiting line marks it (HolderInactive, the stranded rule). */}}
-          {{else}}<span class="pill processing">Reserved by {{.ProcessingByName}}{{if .HolderInactive}} (inactive){{end}}</span>{{end}}
+          {{/* A holder who can no longer pay is marked as the request page's waiting line marks it (HolderCannotAct, the stranded rule). */}}
+          {{else}}<span class="pill processing">Reserved by {{.ProcessingByName}}{{if .HolderCannotAct}} ({{cantActMark .HolderAccountInactive}}){{end}}</span>{{end}}
         </td>
         <td class="c" data-label="Action">
           {{if .OnHold}}{{if .HoldAnswered}}<a class="btn small" href="/requests/{{.ID}}">Read reply</a>{{else}}<a class="btn small outline" href="/requests/{{.ID}}">View</a>{{end}}
@@ -517,7 +517,7 @@
 
 <div class="reserve-bar">
   <span class="rb-dot" aria-hidden="true"></span>
-  <b>{{if .ReserveMine}}Reserved by you{{else}}Reserved by {{.Request2.ProcessingByName}}{{if .Request2.HolderInactive}} (inactive){{end}}{{end}}</b>
+  <b>{{if .ReserveMine}}Reserved by you{{else}}Reserved by {{.Request2.ProcessingByName}}{{if .Request2.HolderCannotAct}} ({{cantActMark .Request2.HolderAccountInactive}}){{end}}{{end}}</b>
   <span class="rb-meta">since {{hhmm .Request2.ProcessingAt}} · {{since .Request2.ProcessingAt}}</span>
 </div>
 

@@ -483,8 +483,8 @@ var reassignableStatuses = map[string]bool{
 //
 // Whether the actor may do so is decided by the caller and passed as
 // asAdministrator: false means the actor is the request's own approver handing
-// it on, true means an administrator rescuing a request whose approver cannot
-// act. For the first case the store checks again, on the row inside the
+// it on, true means an administrator, who may move any request waiting on
+// its approver, whether or not that approver can still act (decision 4). For the first case the store checks again, on the row inside the
 // transaction, that the actor is still the approver, because an administrator
 // may have moved the request since the caller looked. Whoever the actor is,
 // nobody may reassign a request to themselves, to its requester, or to anyone

@@ -156,6 +156,7 @@ func templateFuncs() template.FuncMap {
 		"auditEntities":    auditEntities,
 		"auditActions":     auditActions,
 		"waitingOn":        waitingOn,
+		"cantActMark":      cantActMark,
 		"declineReturnsTo": declineReturnsTo,
 		"sentence":         sentence,
 		"withStop":         withStop,

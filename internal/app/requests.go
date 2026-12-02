@@ -868,8 +868,8 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 // mayReassignApprover reports whether u may hand req's approval to another
 // approver. It needs approval:reassign, a status the store allows reassigning
 // from, and either being req's current approver or holding user:edit (an
-// administrator, who can rescue requests left with an approver who cannot
-// act). Other managers may not, or they could take and approve each other's
+// administrator, who may move any of them, also from an approver who can
+// still act: decision 4). Other managers may not, or they could take and approve each other's
 // requests. The detail page and the route both use this.
 func (a *App) mayReassignApprover(u store.User, req store.Request) bool {
 	return mayReassignApproverWith(a.auth.Permissions(u), u.ID, req)

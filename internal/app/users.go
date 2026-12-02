@@ -294,6 +294,9 @@ func (a *App) userSave(w http.ResponseWriter, r *http.Request) {
 	// may pay hear it.
 	if id != 0 {
 		a.followUpVerbalLapses(r, auth.CurrentUser(r).ID)
+		// Asks the user can no longer act on (lost a grant or scope, or
+		// deactivated) stop counting in their bell (r2d-L01).
+		a.retireUserNotices(r, []int64{id})
 	}
 	// A new password or a corrected email ends every session of that user.
 	// When the administrator changed their own, this browser is signed in

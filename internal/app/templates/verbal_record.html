@@ -37,7 +37,7 @@
     {{else}}{{if $paidOn}}Paid {{money .Request2.PaidAmount}} on {{dateLong $paidOn}} on your verbal approval{{else if .Request2.VerbalPaymentReversed}}Verbal approval given; payment reversed{{else}}Accounts is paying this on your verbal approval{{end}}{{end}}</b>
     <p>{{if .Request2.VerbalOn}}{{with .Request2.VerbalRecordedByName}}{{.}}{{else}}Accounts{{end}} recorded that {{if $standIn}}{{.Request2.VerbalGiverName}}{{else}}you{{end}} approved {{verbalHow .Request2.VerbalHow}} on {{dateLong .Request2.VerbalOn}}{{if .Request2.VerbalNote}}: “{{.Request2.VerbalNote}}”{{else}}.{{end}}{{end}}
       {{with .Request2.VerbalCheckedByName}}{{.}} checked it{{if $paidOn}} and paid{{end}}.{{end}}</p>
-    <p>{{if $standIn}}{{.Request2.VerbalGiverName}} has left, so you record the approval in their place.{{else}}Record your approval to complete the request. If you did not give this approval, say so with “I did not approve this”.{{end}}</p>
+    <p>{{if $standIn}}{{.Request2.VerbalGiverName}} gave the verbal approval and can no longer act on it, so you record the approval in their place.{{else}}Record your approval to complete the request. If you did not give this approval, say so with “I did not approve this”.{{end}}</p>
   </div>
 </div>
 {{end}}{{end}}

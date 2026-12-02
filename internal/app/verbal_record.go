@@ -15,8 +15,8 @@ import (
 
 // requestRecordApproval records the approver's own approval of a request paid
 // on their verbal approval. The route needs approval:approve; the store allows
-// only the person who gave the verbal approval (or, once they have left, the
-// approver in their place), never its requester, and refuses when nothing is
+// only the person who gave the verbal approval (or, once they can no longer
+// act, the approver it was reassigned to), never its requester, and refuses when nothing is
 // waiting to be recorded. No notification goes out: the settlement
 // emails already have, and the history shows the recording.
 func (a *App) requestRecordApproval(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +46,9 @@ func (a *App) requestRecordApproval(w http.ResponseWriter, r *http.Request) {
 		a.renderStatus(w, r, status, "request_detail", data)
 		return
 	}
+	// No notice goes out, but "record your approval" no longer asks anything
+	// (r2a-L04).
+	a.retireNotices(r, req.ID, false)
 	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
 }
 

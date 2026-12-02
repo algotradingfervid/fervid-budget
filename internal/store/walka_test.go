@@ -110,8 +110,17 @@ func TestWalkARetiresRecordApprovalAndCancellationAsks(t *testing.T) {
 	if !noticesRetired(t, s, rec) || !noticesRetired(t, s, remind) {
 		t.Fatal("record-your-approval notices still live after recording")
 	}
-	if noticesRetired(t, s, canPay) {
-		t.Fatal("RetireNotices retired request_verbal_approval, ResolveVerbalNotices' own")
+	// "Accounts may pay it now" ends once it is paid (r2a-L10c), but stays
+	// unresolved: the lapse follow-up keys on resolved_at.
+	if !noticesRetired(t, s, canPay) {
+		t.Fatal("request_verbal_approval is still live on a request already paid on it")
+	}
+	var resolved bool
+	if err := s.db.QueryRowContext(ctx, `SELECT resolved_at IS NOT NULL FROM notifications WHERE id=?`, canPay).Scan(&resolved); err != nil {
+		t.Fatal(err)
+	}
+	if resolved {
+		t.Fatal("RetireNotices resolved request_verbal_approval, which only ResolveVerbalNotices may")
 	}
 
 	// Disputed: back to pending.

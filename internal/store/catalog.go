@@ -528,10 +528,14 @@ func (s *Store) RequestsAwaitingApprover(ctx context.Context, userID int64) (Ope
 // by a cancellation request counts too: RequestCancellation keeps its
 // hold_reason and a declined cancellation turns the hold back on (a-L05).
 func (s *Store) RequestsAwaitingRequester(ctx context.Context, userID int64) (OpenRequestList, error) {
-	return s.openRequests(ctx, `requester_id=? AND (status='returned'
-		OR (on_hold=1 AND status IN ('approved','accounts_review','processing'))
-		OR (status='cancellation_requested' AND COALESCE(hold_reason,'')<>''))`, userID)
+	return s.openRequests(ctx, `requester_id=? AND `+awaitingRequesterSQL, userID)
 }
+
+// awaitingRequesterSQL is RequestsAwaitingRequester's condition over
+// payment_requests, without an alias.
+const awaitingRequesterSQL = `(status='returned'
+		OR (on_hold=1 AND status IN ('approved','accounts_review','processing'))
+		OR (status='cancellation_requested' AND COALESCE(hold_reason,'')<>''))`
 
 // UsersWithDefaultApprover lists the first ConfirmListLimit active users
 // whose default approver is userID, by name, and counts them all.

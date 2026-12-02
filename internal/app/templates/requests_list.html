@@ -100,7 +100,7 @@
          page, the last included, so the count always matches what the tabs
          promise. */}}
     <p class="sub">{{if lt (len .Requests) .Page.Total}}{{len .Requests}} of {{searchCount .Query .Page.Total}} shown{{else}}{{len .Requests}} shown{{end}} · urgent first, then oldest</p>
-    {{if eq .Bucket "stranded"}}<p class="sub" data-stranded-list>Waiting on someone who can't act: an approver who can no longer approve, or an accountant who was deactivated. Open each one and use Reassign approval, or Reassign for the ones held to pay.</p>{{end}}
+    {{if eq .Bucket "stranded"}}<p class="sub" data-stranded-list>Waiting on someone who can't act: an approver who can no longer approve or record an approval, an accountant who can no longer pay, or a requester who can no longer correct or answer. Each row says who. Open each one and use Reassign approval, Reassign for the ones held to pay, or reject a returned request with a reason.</p>{{end}}
   </div>
   <div class="pb-actions">
     <a class="btn outline" href="/requests/export.csv?scope={{.Scope}}&amp;bucket={{.Bucket}}&amp;type={{.TypeFilter}}&amp;project_id={{.RequestProjectID}}&amp;vendor_id={{.RequestVendorID}}&amp;treatment={{.Treatment}}&amp;status={{.Status}}&amp;q={{.Query}}">⤓ Export CSV</a>

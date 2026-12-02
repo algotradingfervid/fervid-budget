@@ -473,9 +473,10 @@ func (s *Store) HasOpenVerbalNotice(ctx context.Context, requestID int64) (bool,
 // ResolveVerbalNotices marks every open "can be paid on a verbal approval"
 // notice about requestID resolved, and read: the verbal approval it
 // announced no longer stands, and its follow-up has been sent. It is the one
-// place those notices are retired: RetireNotices leaves request_verbal_approval
-// out of its table, and this stamps superseded_at as well, so the centre
-// shows them as "No longer needs you" like every other retired notice.
+// place those notices are resolved (RetireNotices may already have marked
+// them superseded, never resolved, so the follow-up still goes); it stamps
+// superseded_at as well, so the centre shows them as "No longer needs you"
+// like every other retired notice.
 func (s *Store) ResolveVerbalNotices(ctx context.Context, requestID int64) error {
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {

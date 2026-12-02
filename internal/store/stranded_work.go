@@ -12,6 +12,8 @@ import (
 	"database/sql"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 // StrandedUser is one person a change leaves unable to act on work they hold.
@@ -34,7 +36,9 @@ type StrandedUser struct {
 	Held []Request
 	// Raised are the requests they raised that wait on them as requester
 	// (RequestsAwaitingRequester: returned for correction, or on hold for
-	// their answer), when the change deactivates them (V-adm-12).
+	// their answer) that the change leaves them unable to act on: deactivated
+	// (V-adm-12), or without the grant to correct or answer (br2-B01, the
+	// one can-act test).
 	Raised OpenRequestList
 }
 
@@ -107,6 +111,14 @@ func (s *Store) changeStrands(ctx context.Context, who string, arg int64, subjec
 	if err != nil {
 		return Stranded{}, err
 	}
+	awaiting, err := idSetTx(ctx, tx, `SELECT id FROM payment_requests WHERE requester_id IN (`+people+`) AND `+awaitingRequesterSQL, arg)
+	if err != nil {
+		return Stranded{}, err
+	}
+	answerableBefore, err := idSetTx(ctx, tx, strings.ReplaceAll(requesterCanActQ, "%PEOPLE%", people), arg)
+	if err != nil {
+		return Stranded{}, err
+	}
 
 	if err := apply(tx); err != nil {
 		return Stranded{}, err
@@ -123,9 +135,32 @@ func (s *Store) changeStrands(ctx context.Context, who string, arg int64, subjec
 	if err := tx.QueryRowContext(ctx, `SELECT `+accountsManagerExistsSQL).Scan(&staffedAfter); err != nil {
 		return Stranded{}, err
 	}
-	deactivated, err := idSetTx(ctx, tx, `SELECT u.id FROM users u WHERE u.active=0 AND `+who, arg)
+	answerableAfter, err := idSetTx(ctx, tx, strings.ReplaceAll(requesterCanActQ, "%PEOPLE%", `SELECT u.id FROM users u WHERE `+who), arg)
 	if err != nil {
 		return Stranded{}, err
+	}
+	// The requests each requester raised that the change leaves waiting on
+	// them when they cannot act on them.
+	raisedBy := map[int64][]int64{}
+	if len(awaiting) > 0 {
+		rows, err := tx.QueryContext(ctx, `SELECT id, requester_id FROM payment_requests WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id`, idsJSON(awaiting))
+		if err != nil {
+			return Stranded{}, err
+		}
+		for rows.Next() {
+			var id, requester int64
+			if err := rows.Scan(&id, &requester); err != nil {
+				rows.Close()
+				return Stranded{}, err
+			}
+			if !answerableAfter[id] && (subject || answerableBefore[id]) {
+				raisedBy[requester] = append(raisedBy[requester], id)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return Stranded{}, err
+		}
 	}
 	if err := tx.Rollback(); err != nil {
 		return Stranded{}, err
@@ -161,10 +196,10 @@ func (s *Store) changeStrands(ctx context.Context, who string, arg int64, subjec
 		}
 	}
 	for _, id := range order {
-		if !deactivated[id] {
+		if len(raisedBy[id]) == 0 {
 			continue
 		}
-		raised, err := s.RequestsAwaitingRequester(ctx, id)
+		raised, err := s.openRequests(ctx, `requester_id=? AND id IN (SELECT value FROM json_each(?))`, id, idsJSONList(raisedBy[id]))
 		if err != nil {
 			return Stranded{}, err
 		}
@@ -189,6 +224,29 @@ func (s *Store) changeStrands(ctx context.Context, who string, arg int64, subjec
 		}
 	}
 	return out, nil
+}
+
+// requesterCanActQ selects the requests raised by %PEOPLE% (a query of user
+// ids, one ? for its argument) that wait on their requester
+// (awaitingRequesterSQL) and that the requester can act on: correct a
+// returned one (canCorrectSQL) or answer a hold (canAnswerSQL), the one
+// can-act test.
+const requesterCanActQ = `SELECT r.id FROM payment_requests r JOIN users u ON u.id=r.requester_id
+ WHERE r.requester_id IN (%PEOPLE%) AND ((r.status='returned' AND ` + canCorrectSQL + `)
+  OR (r.status<>'returned' AND ` + canAnswerSQL + `))`
+
+// idsJSON writes a set of ids as a JSON array, for json_each.
+func idsJSON(set map[int64]bool) string {
+	return idsJSONList(slices.Sorted(maps.Keys(set)))
+}
+
+// idsJSONList writes ids as a JSON array, for json_each.
+func idsJSONList(ids []int64) string {
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = strconv.FormatInt(id, 10)
+	}
+	return "[" + strings.Join(parts, ",") + "]"
 }
 
 // idSetTx runs query (one ? for arg), which selects ids, as a set.

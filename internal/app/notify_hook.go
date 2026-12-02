@@ -101,6 +101,16 @@ func (a *App) retireNotices(r *http.Request, reqID int64, quoteChanged bool) {
 	}
 }
 
+// retireUserNotices retires the notices userIDs hold whose action they can
+// no longer take (store.RetireNoticesForUsers, the same rule), after a
+// change to who can act that touches no request. Logged, never shown.
+func (a *App) retireUserNotices(r *http.Request, userIDs []int64) {
+	ctx := context.WithoutCancel(r.Context())
+	if err := a.st.RetireNoticesForUsers(ctx, userIDs, time.Now()); err != nil {
+		a.log.WarnContext(ctx, "stale notices not retired", "request_id", requestID(r), "error", err)
+	}
+}
+
 // fireReservationReassigned tells the people a reservation's change of hands
 // concerns (b-L07): the new holder that it is assigned to them to pay
 // (request_assigned), the requester and approver that it changed hands
