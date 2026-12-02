@@ -27,6 +27,8 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
   - Who may pay on a verbal approval lives in `store/verbal_pay.go` (`MayPayVerbal`, `MayPayVerbalOn`, `VerbalPayers`). Three copies had already drifted apart.
   - "Forget a verbal approval" clears every verbal column (verbal_*, paid_on_verbal, verbal_checked_by, approval_recorded_at) from one helper. A send-back that cleared only some of them let ₹9 lakh count as approved.
   - Whether a rejected request can be re-raised lives in `store.ReraiseBlocker`: the page hides Re-raise with its sentence and `ReraiseRequest` refuses with the same one.
+  - "Waiting on someone who can't act" (approver no longer passes `approverSQL`, or the holder is inactive) lives in `store/stranded_requests.go` (`strandedSQL`, `Request.Stranded`); the waiting line, the admin Home area and `/requests?bucket=stranded` read it.
+  - A pending cancellation is frozen, not gone: anything that counts approved-unpaid work (`awaitingPaymentStatuses`) or work that returns to someone on a decline (deactivation checks) counts `cancellation_requested` too. A request on hold is paused: actionable lists, counts, totals and badges leave it out (`mineToPaySQL`, `accountsReviewWaitingSQL`); it shows under On hold.
   Wrap the existing one instead.
 - **Copy paths drop fields.** A re-raise or copy rebuilt from stored columns loses anything never stored (attachments, the duplicate override reason). List every `RequestInput` field the create path reads and say where the copy gets it.
 - **A stored override or exception reason belongs to the field values it was given for.** Clear it when those fields change.

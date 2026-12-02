@@ -45,7 +45,7 @@ func (a *App) fillRequestPage(r *http.Request, req store.Request, data *PageData
 		data.Bud.RetiredCharges = store.RetiredChargesText(charges)
 	}
 	if req.Status == "pending" && req.HeadID != nil && len(data.SplitLines) == 0 {
-		if data.Bud.HeadCommitment, err = a.headCommitment(r, *req.HeadID); err != nil {
+		if data.Bud.HeadCommitment, data.Bud.HeadFrozen, err = a.headCommitment(r, *req.HeadID); err != nil {
 			return err
 		}
 	}
@@ -93,15 +93,21 @@ func (a *App) headBudgetHint(r *http.Request, headID int64) (string, error) {
 		return "", err
 	}
 	month := time.Now().Format("January")
-	unpaid, err := a.st.HeadApprovedUnpaid(r.Context(), headID)
+	unpaid, err := a.st.HeadApprovedUnpaid(r.Context(), headID, monthStart(time.Now()))
 	if err != nil {
 		return "", err
 	}
 	// Approved work not yet paid is information for the approver (decision
-	// 20): it is not taken off what is left.
+	// 20): it is not taken off what is left. Only the parts there are show.
 	waiting := ""
-	if unpaid > 0 {
-		waiting = " · " + money.FormatPaise(unpaid) + " approved, not yet paid"
+	if unpaid.ThisMonth > 0 {
+		waiting += " · " + money.FormatPaise(unpaid.ThisMonth) + " approved this month, not yet paid"
+	}
+	if unpaid.Earlier > 0 {
+		waiting += " · " + money.FormatPaise(unpaid.Earlier) + " approved in earlier months, still unpaid"
+	}
+	if unpaid.Frozen > 0 {
+		waiting += " (" + money.FormatPaise(unpaid.Frozen) + " with a cancellation requested)"
 	}
 	switch left := budget - actual; {
 	case budget == 0:
@@ -113,28 +119,39 @@ func (a *App) headBudgetHint(r *http.Request, headID int64) (string, error) {
 	}
 }
 
+// monthStart is the start of now's month in the server's local time: the
+// line between "approved this month" and "approved in earlier months".
+func monthStart(now time.Time) time.Time {
+	now = now.Local()
+	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local)
+}
+
 // headCommitment is the approve sheet's line about the request's head this
-// month: its budget, what is paid, and what is approved but not yet paid
-// (decision 20, V-bud-11). Information only; nothing is refused on it. Like
-// headBudgetHint it is shown only to a reader who may open the grid.
-func (a *App) headCommitment(r *http.Request, headID int64) (string, error) {
+// month: its budget, what is paid, and what is approved but not yet paid,
+// this month's approvals apart from earlier months' (decision 20, V-bud-11).
+// frozen is the part of the unpaid figure whose cancellation is undecided,
+// which the sheet marks with a pill (a-L01). Information only; nothing is
+// refused on it. Like headBudgetHint it is shown only to a reader who may
+// open the grid.
+func (a *App) headCommitment(r *http.Request, headID int64) (line string, frozen int64, err error) {
 	if !a.auth.Can(auth.CurrentUser(r), "grid", "view") {
-		return "", nil
+		return "", 0, nil
 	}
 	budget, actual, err := a.st.HeadMonthFigures(r.Context(), headID, currentMonth())
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
-	unpaid, err := a.st.HeadApprovedUnpaid(r.Context(), headID)
+	unpaid, err := a.st.HeadApprovedUnpaid(r.Context(), headID, monthStart(time.Now()))
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	month := time.Now().Format("January")
 	budgetText := "No budget set for " + month
 	if budget > 0 {
 		budgetText = money.FormatPaise(budget) + " budget in " + month
 	}
-	return budgetText + " · " + money.FormatPaise(actual) + " paid · " + money.FormatPaise(unpaid) + " approved, not yet paid", nil
+	return budgetText + " · " + money.FormatPaise(actual) + " paid · " + money.FormatPaise(unpaid.ThisMonth) + " approved this month, not yet paid · " +
+		money.FormatPaise(unpaid.Earlier) + " approved in earlier months, still unpaid", unpaid.Frozen, nil
 }
 
 // retiredChargeMatters reports whether a request in status still has to be

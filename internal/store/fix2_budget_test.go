@@ -84,9 +84,9 @@ func TestFix2BudHeadApprovedUnpaid(t *testing.T) {
 	if _, err := s.DB().ExecContext(ctx, `UPDATE payment_requests SET status='completed' WHERE id=?`, done); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.HeadApprovedUnpaid(ctx, headID)
-	if err != nil || got != 110000 {
-		t.Fatalf("HeadApprovedUnpaid = %d (%v), want 110000", got, err)
+	got, err := s.HeadApprovedUnpaid(ctx, headID, lfholdMonthStart())
+	if err != nil || got.ThisMonth+got.Earlier != 110000 {
+		t.Fatalf("HeadApprovedUnpaid = %+v (%v), want 110000 in all", got, err)
 	}
 }
 

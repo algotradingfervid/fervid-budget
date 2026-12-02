@@ -524,10 +524,13 @@ func (s *Store) RequestsAwaitingApprover(ctx context.Context, userID int64) (Ope
 // RequestsAwaitingRequester lists the requests userID raised whose next step
 // is theirs: returned to them for correction, or on hold for their answer
 // (an Accounts hold, heldSQL's statuses). Deactivating them leaves these
-// waiting on someone who can no longer sign in (V-adm-12).
+// waiting on someone who can no longer sign in (V-adm-12). A hold suspended
+// by a cancellation request counts too: RequestCancellation keeps its
+// hold_reason and a declined cancellation turns the hold back on (a-L05).
 func (s *Store) RequestsAwaitingRequester(ctx context.Context, userID int64) (OpenRequestList, error) {
 	return s.openRequests(ctx, `requester_id=? AND (status='returned'
-		OR (on_hold=1 AND status IN ('approved','accounts_review','processing')))`, userID)
+		OR (on_hold=1 AND status IN ('approved','accounts_review','processing'))
+		OR (status='cancellation_requested' AND COALESCE(hold_reason,'')<>''))`, userID)
 }
 
 // UsersWithDefaultApprover lists the first ConfirmListLimit active users

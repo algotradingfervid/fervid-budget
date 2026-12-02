@@ -63,6 +63,13 @@ var dashboardAreas = []dashboardArea{
 		store.RequestListOptions{RoutedToViewer: true, Statuses: []string{"cancellation_requested"}}},
 	{"approval", "accept_partial", "partials", "₹", "Partial payments to review", "Open the partial reviews →", "/approvals?bucket=partial-review",
 		store.RequestListOptions{RoutedToViewer: true, Statuses: []string{"partial_review"}}},
+	// Work waiting on someone who can no longer act on it (d-L05): an
+	// approver who may not approve any more, or a deactivated accountant
+	// holding it to pay. It is the administrator's to reassign, so it shows
+	// to user:edit, the grant that may reassign any approval; the list it
+	// links to is the same filter.
+	{"user", "edit", "stranded", "⚠", "Waiting on someone who can't act", "Open the list →", "/requests?bucket=stranded",
+		store.RequestListOptions{Bucket: "stranded"}},
 }
 
 // dashboard renders Home: the count strip, the work areas the user may see,

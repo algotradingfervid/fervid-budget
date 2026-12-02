@@ -81,7 +81,7 @@ func TestFix2BudApproveSheetShowsCommitment(t *testing.T) {
 	pending := s.seedPendingRequest(1, admin.ID, approver, headID, 50000)
 	s.accountsR3LoginApprover()
 	page := s.get(fmt.Sprintf("/requests/%d", pending))
-	mustContain(t, "approve sheet", page, "₹5,000.00 budget in", "₹0.00 paid", "₹1,200.00 approved, not yet paid", "it does not stop the approval")
+	mustContain(t, "approve sheet", page, "₹5,000.00 budget in", "₹0.00 paid", "₹1,200.00 approved this month, not yet paid", "₹0.00 approved in earlier months, still unpaid", "it does not stop the approval")
 }
 
 // V-bud-06 / decision 18: on the Budgets screen this month's budget of a

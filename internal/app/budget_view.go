@@ -12,6 +12,9 @@ type BudgetView struct {
 	// request's head this month: budget, paid, and approved but not yet paid
 	// (decision 20, V-bud-11). "" for a reader who may not open the grid.
 	HeadCommitment string
+	// HeadFrozen is the part of HeadCommitment's unpaid figures whose
+	// cancellation is still undecided, marked with a pill (a-L01).
+	HeadFrozen int64
 	// BudgetChanged marks the Budgets boxes whose amount a save really
 	// changed, so only they say "Saved" (V-bud-16).
 	BudgetChanged map[int64]bool
@@ -24,6 +27,8 @@ type BudgetView struct {
 	// (decision 19, V-bud-10).
 	LockRunning bool
 	LockWaiting int
+	// LockFrozen is how many of LockWaiting wait on a cancellation decision.
+	LockFrozen int
 	// LockedNow is the lock on the current month, shown to Accounts on their
 	// queue while it stands (V-bud-10); its Month is "" when there is none.
 	LockedNow store.MonthLock

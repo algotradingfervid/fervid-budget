@@ -65,6 +65,7 @@ func templateFuncs() template.FuncMap {
 		"monthLong":        monthLong,
 		"categories":       categoryChain,
 		"plural":           plural,
+		"lockFrozenNote":   lockFrozenNote,
 		// Payment requests. `deref` exists because several request columns are
 		// nullable (*int64) and html/template cannot compare a pointer to an int.
 		"deref": func(p *int64) int64 {

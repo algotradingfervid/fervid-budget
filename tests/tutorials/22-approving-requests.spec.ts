@@ -135,7 +135,7 @@ defineTutorial({
           const line = t.page.locator('#approve-sheet [data-head-commitment]');
           await expect(line).toContainText('₹6,00,000.00 budget in');
           await expect(line).toContainText('₹38,000.00 paid');
-          await expect(line).toContainText('₹0.00 approved, not yet paid');
+          await expect(line).toContainText('₹0.00 approved this month, not yet paid');
           await t.moveTo(line.locator('b'));
           await t.ring(line, 4);
         }),

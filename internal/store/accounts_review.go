@@ -734,7 +734,7 @@ func (s *Store) AssignedToTransfer(ctx context.Context, scope string, viewerID i
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(COALESCE(r.approved_amount,r.amount)
 		- (SELECT COALESCE(SUM(py.amount),0) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL)
 		- (SELECT COALESCE(SUM(d.amount),0) FROM request_deductions d WHERE d.request_id=r.id)),0)
-		FROM payment_requests r WHERE r.status='processing' AND r.processing_by=? AND `+inScope,
+		FROM payment_requests r WHERE `+mineToPaySQL+` AND `+inScope,
 		append([]any{viewerID}, args...)...).Scan(&total)
 	return total, err
 }

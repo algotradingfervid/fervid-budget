@@ -904,6 +904,12 @@ var ErrPayHeld = fmt.Errorf("%w: this request is on hold. Release the hold befor
 // heldSQL is the SQL test for a request r in effect on hold.
 const heldSQL = `r.on_hold=1 AND r.status IN ('approved','accounts_review','processing')`
 
+// mineToPaySQL is the "Assigned to me" tab's filter: what the viewer (its
+// one ?) holds to pay now. A held reservation is paused and waits under On
+// hold instead, so its row, its count, its "to transfer" total and the
+// Accounts queue badge all leave it out (b-L06).
+const mineToPaySQL = `r.status='processing' AND r.processing_by=? AND r.on_hold=0`
+
 // MayHold reports whether a person holding payment:hold, with perms ps,
 // may put r on hold themselves (ruling R3-10): any approved request; one in
 // Accounts review if they are an Accounts Manager (accounts_review:approve);
@@ -1036,7 +1042,7 @@ func accountsQueueCountsSQL(scope string, viewerID int64, staleCutoff string) (s
 		COALESCE(SUM(CASE WHEN ` + heldSQL + ` THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN ` + heldSQL + ` AND ` + holdAnsweredSQL + ` THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='partial_review' THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN ` + mineToPaySQL + ` THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by IS NOT NULL AND r.processing_by<>? THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? AND r.processing_at IS NOT NULL AND r.processing_at<=? THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='pending' AND r.urgent=1 THEN 1 ELSE 0 END),0),
@@ -1111,7 +1117,7 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		q += `r.status='processing'`
 	case "mine":
 		// "Assigned to me" (CR-03/05): what the reader holds and must pay.
-		q += `r.status='processing' AND r.processing_by=?`
+		q += mineToPaySQL
 		args = append(args, opts.ViewerID)
 	case "hold":
 		// A hold pauses a request in one of HoldStatuses, and every writer

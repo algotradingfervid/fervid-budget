@@ -354,3 +354,14 @@ func fileSize(size int64) string {
 		return fmt.Sprintf("%d B", size)
 	}
 }
+
+// lockFrozenNote is what the lock confirmation adds after "N approved
+// requests are still waiting for payment" when n of them wait on a
+// cancellation decision (a-L01): " (2 with a cancellation requested)", or ""
+// for none.
+func lockFrozenNote(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (%d with a cancellation requested)", n)
+}
