@@ -107,12 +107,12 @@ Bullets: Correcting a wrong bank reference, with a reason · Reversing a payment
 
 *View; open Reverse payment; ring its hint.*
 > Suresh opens Reverse payment. It says what will happen.
-> The payment stays in the history, but stops counting in every total. The request goes back to the queue, for Accounts to pay again.
+> The payment stays in the history, but stops counting in every total. The request will be approved, and back with Accounts to be paid again.
 > The requester, the approver and Meera are told. And Suresh cannot pay it himself.
 
 *Type the reason; Reverse payment; accept the confirm; ring the two banners.*
 > He writes the reason, selects Reverse payment, and confirms.
-> The payment is marked reversed, with his reason. The request is approved, and back in the queue.
+> The payment is marked reversed, with his reason. The request is approved, and back with Accounts to be paid again.
 
 *Accounts queue; Take for processing on Sahyadri; ring the refusal.*
 > Could Suresh pay it again himself? He tries, and DOSA refuses.
@@ -128,7 +128,7 @@ Bullets: Correcting a wrong bank reference, with a reason · Reversing a payment
 
 *Notifications (1); ring the reversal notice.*
 > Back with Meera. Her notifications tell her the Sahyadri payment was reversed.
-> The request is back to be paid again.
+> The notice says where the request went: approved, and back with Accounts.
 
 *Accounts queue; ring the Sahyadri row.*
 > It is in her Accounts queue, approved, for the full ₹3,60,000.
