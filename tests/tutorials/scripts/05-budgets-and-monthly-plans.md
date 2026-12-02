@@ -1,19 +1,30 @@
 # Video 5 — Budgets and monthly plans
 
 Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/05-budgets-and-monthly-plans.spec.ts`
-Output: `output/tutorials/videos/05-budgets-and-monthly-plans.*` · Port 21005 (re-record 2026-12-02) · Target length: 4–6 minutes
+Output: `output/tutorials/videos/05-budgets-and-monthly-plans.*` · Port 21201 (re-record round 5, 2026-12-02, app 19577fa) · Target length: 4–6 minutes
 
 **Starting state** (`companyAfter(page, 4)`): rules, people, the three projects and ten heads. No budgets, no
 monthly plans.
-**Ending state** (what `afterVideo5` reproduces): this month budgeted on **Budgets** with each head's
-`monthlyBudget` (total ₹77,30,000); next month made with **Create budget** → *Copy an existing budget* from this
-month (source shows this month); last month locked with `story.lockReason`. This month and next stay **Open**:
+**Ending state** (what `afterVideo5` reproduces): this month budgeted with each head's `monthlyBudget`
+(total ₹77,30,000) and **published**; next month made with **Create budget** → *Copy an existing budget* from this
+month, saved as a draft and **published** (source shows this month); last month locked with `story.lockReason`.
+On camera, Pune Metro's four heads are built in the planner (one line each, "Monthly allocation"); the other six
+heads join the draft off camera at ₹0 (`planStoryHeads`) and get their amounts on **Budgets**. The result is the
+same as `afterVideo5`, so `state.ts` is unchanged. This month and next stay **Open**:
 video 8 pays today, and a locked month refuses payments.
 
 The narration says "this month", "next month" and "last month", never a month name, so it stays true whenever
 the video is recorded (months are worked out at recording time, as in `state.ts`).
 
-Facts checked against the running app (not just `docs/manual/admin/budgets.html` and `monthly-plans-and-locking.html`):
+Round 5 (19577fa) facts, checked in the running app 2026-12-02:
+- A month with no plan: **Budgets** shows "There is no budget for <Month YYYY>." and no boxes; Home's **Budget events** tile shows "<Month YYYY> has no budget · Create this month's budget" (link `/budgets/new?month=…`).
+- The blank planner needs a project, a head and a line per head: **＋ Add project** / **＋ Add expense head** open a dialog ("Choose an existing project/expense head", button **Add project** / **Add head**); new items arrive collapsed; **＋ Add line** gives "Line 1 description" and "Amount (₹)". Step 3's button for a new month is **Save as draft** ("This saves <Month> as a draft. Nobody else sees it until you publish it."); after it: "Draft saved. Publish it when it is ready." and the draft panel.
+- Draft panel "Draft — not published": "Until it is published, the grid, reports, Home and approvers see no budget for <Month>. You can edit or delete a draft. Once published, the budget can be edited, but not deleted." Buttons **Publish**, **Delete draft**. Home then shows "<Month> is a draft · Publish it so it counts" (link `/budgets?month=…`). A draft month's **Budgets** has a box per head and **Save Budgets**.
+- Publish sheet: "Publish the <Month> budget? · It goes live in the grid, reports and Home.", "Once published, the budget can be edited, but not deleted.", a list of projects/heads created in the draft with amounts (none here: video 4 made them all; "A head at ₹0 still goes live, as a ₹0 line."), tick "Yes, publish the <Month> budget", **Not yet** / **Publish budget**. Then "The <Month> budget is published. It can be edited, but not deleted."
+- Delete draft sheet: removes the amounts and lines, and projects/heads created only for that draft (template checked; not used on camera).
+- Monthly plans Status after publishing: *Published* (was *Open*).
+
+Older facts checked against the running app (not just `docs/manual/admin/budgets.html` and `monthly-plans-and-locking.html`):
 - Menu **Budget** group: **Variance grid**, **Budgets**, **Monthly plans**.
 - **Budgets** opens on the current month; columns Project, Head, Status (*Active*), Budget, Actual, Used. Each active
   head has a box labelled "Budget for <project> / <head>", prefilled ₹0.00; **Save Budgets** at the foot. Plain digits
@@ -47,125 +58,112 @@ Facts checked against the running app (not just `docs/manual/admin/budgets.html`
 
 ## Title card (narrated)
 
-Bullets: Understand budgets and monthly plans · Budget this month, and copy it into next month ·
+Bullets: Understand budgets, drafts and monthly plans · Budget this month, publish it, and copy it into next month ·
 See budget against spending, and lock a finished month
 
-> Welcome back. In this video, you give each of Sunrise Infra's heads a monthly budget, and plan next month in a few clicks.
+> Welcome back. In this video, you budget Sunrise Infra's heads, publish the budget, and copy it into next month.
 > You will also see where spending is tracked, and how to lock a finished month.
 
 ## Step 1 — Budgets and monthly plans, in plain words
 
-Under the transition: the concept card (Budget · Monthly plan · Variance grid · Locking).
+Concept card (Budget · Monthly plan "All the budgets for one month. A draft until you publish it." · Variance grid · Locking).
 
 > First, four ideas, in plain words.
-
-*Light Budget.*
 > A budget is how much one head may spend in one month, like ₹25,00,000 for Cement and steel, on Pune Metro.
-
-*Light Monthly plan.*
-> A monthly plan is all the budgets for one month, together.
-
-*Light Variance grid.*
+> A monthly plan is all of one month's budgets. It starts as a draft, and counts once you publish it.
 > The variance grid sets each budget against what was actually paid.
-
-*Light Locking.*
 > And locking closes a finished month, so nobody can change it.
 
-*All lit.*
-> A budget does not stop anyone spending. It shows you early where spending runs ahead of plan.
+## Step 2 — This month's budget, as a draft
 
-## Step 2 — This month's budget
+The recording window starts on the sign-in page (the on-camera browser is a new, signed-out context, so
+`startUrl: '/'` cannot skip it: take 3 failed on that).
 
-The recording window starts on the sign-in page.
+> Sign in as before.
 
-> Sign in with your own password, as before.
+*Sign in → Home; ring the Budget events line "<month> has no budget".*
+> Home reminds you that this month has no budget. Select Create this month's budget.
 
-*Sign in → Home.*
-> Select Budgets, under Budget in the menu.
+*Click it; ring Budget month and the start choice.*
+> The planner opens on this month. Keep Start with a blank budget, and select Continue to amounts.
+> A budget is made of projects, their heads, and lines. Select Add project, and choose Pune Metro.
 
-*Click Budgets; ring the Month box, then the budget boxes.*
-> It opens on this month, with a box for every head. Type each amount in rupees; no commas needed.
-> Every box needs an amount. For a head with no budget, type 0.
+*Add project dialog → Pune Metro Package 4 → Add project; open the project.*
+> Under the project, select Add expense head, and choose Cement and steel. Then open it, and select Add line.
+> Describe the line, and type its amount in rupees; no commas needed.
 
-*Type the four Pune Metro amounts (2500000 · 600000 · 1500000 · 150000).*
-> Now the Nashik Highway heads, and the head office.
+*"Monthly allocation", 2500000; ring the total ₹25,00,000.00.*
+> The total adds up as you type. Add every other head the same way. Then select Review budget, and Save as draft.
 
-*Type the six others (1800000 · 450000 · 200000 · 350000 · 60000 · 120000).*
-> Then select Save Budgets.
+*Review; Save as draft; ring the draft panel.*
+> Saved, as a draft. Nobody else sees it, and it counts nowhere, until you publish it.
 
-*Click Save Budgets; ring Actual and Used.*
-> Saved, and each amount now shows in rupees.
-> Actual and Used fill in as payments are recorded. For now, they are zero.
+## Step 3 — Publishing the budget
 
-## Step 3 — Planning next month
+Under the transition (off camera): the other nine heads join the draft with their `monthlyBudget` (planStoryHeads,
+then a Budgets save, as `afterVideo5`); Home. (Round 5 take 1 ran 526 s with three more heads built in the planner
+and six amounts typed on Budgets; take 2 ran 411 s; both cut.)
+
+*Ring the Budget events line "<month> is a draft".*
+> To save time, the other nine heads are already added. On Home, the reminder now says this month is a draft. Select it.
+
+*Budgets; ring the draft panel.*
+> Until you publish it, the grid, reports, Home and approvers see no budget for this month.
+
+*Ring Delete draft (not pressed).*
+> Delete draft would throw it away, with any project or head made inside it. Select Publish instead.
+
+*The Publish sheet opens; ring "Once published…".*
+> Once published, a budget can be edited, but not deleted.
+> Tick the box, and select Publish budget.
+
+*Tick, Publish budget; ring the published banner.*
+> Published. It now counts everywhere.
+
+## Step 4 — Planning next month
 
 > Most months look alike, so you can copy this one into next month. Select Create budget.
-
-*Click Create budget.*
 > In Budget month, choose next month, then Copy an existing budget.
-
-*Set next month; click Copy an existing budget; ring Copy from and its total.*
 > Copy from offers this month, with its total. Select Continue to amounts.
 
-*Click Continue to amounts; ring the total (₹77,30,000.00).*
-> Every head is copied with its amount, and you could change any of them here.
-> Select Review budget, check the total, then select Create budget.
+*Ring the total (₹77,30,000.00).*
+> Every head is copied with its amount, ready to change. Select Review budget, then Save as draft.
 
-*Click Review budget →, ring the total, click Create budget; ring "Budget saved."*
-> Next month's plan is saved.
+*Review, Save as draft; ring the draft panel.*
+> Next month is saved as a draft. Publish it the same way.
 
-## Step 4 — Where the budget is tracked
+*Publish → tick → Publish budget; ring the banner.*
+
+## Step 5 — Where the budget is tracked
 
 > Select Monthly plans, in the menu.
-
-*Click Monthly plans; ring the two rows.*
-> Every month with a plan is listed, with its budget, what is paid, and what remains. Both are Open.
-
-*Ring next month's Source (this month).*
-> Next month names this month as its source. Now select Grid, on this month's row, to see where the budget is tracked.
-
-*Click Grid; ring the four boxes.*
+> Every month with a plan is listed, with its budget, what is paid, and what remains. Both are Published. Select Grid, on this month's row.
 > This is the variance grid. At the top: the budget, what has been paid, what remains, and the share used.
 
-*Ring the Due column.*
-> Each head has a row. Due shows its usual payment day, marked Upcoming until then.
-> Once that day passes with nothing paid, it is marked Overdue, as a reminder.
-> In video eight, you will see the first payment land here.
+## Step 6 — Locking a month
 
-## Step 5 — Locking a month
+Under the transition: last month's variance grid, loaded directly (this also avoids the earlier filter-swap
+`noscript` bug; the running-month warning is no longer shown, for length).
 
-Under the transition: this month's variance grid.
+> Last, locking. A locked month takes no new payments or budget changes, but reports still cover it.
+> Sunrise did not use DOSA last month, so lock it now, and nobody can date a payment there by mistake.
 
-> Last, locking. Once a month is over, and its payments are recorded and checked, you lock it.
-> A locked month takes no new payments and no budget changes, but you can still see it, and reports still cover it.
-> This month is still running, so leave it open.
+*Scroll to Month Close; ring it.*
+> At the foot, under Month Close, type a reason; it goes into the audit log.
 
-*Scroll to Month Close; ring the "has not ended" warning.*
-> At the foot of the grid, Month Close warns that this month has not ended.
-> It also counts the approved requests still waiting for payment.
-
-> But Sunrise did not use DOSA last month, so locking it now stops anyone dating a payment there by mistake.
-
-*Scroll up; set Month to last month, Apply (the spec then reloads the same address: after the grid's filter swap,
-Month Close's no-JavaScript tick becomes a live field and Lock Month is refused with "Tick the box to confirm";
-app bug reported 2026-12-02); scroll to Month Close; ring it.*
-> Last month has ended, so there is no such warning here.
-> Type a reason; it goes into the audit log.
-
-*Type the reason (`story.lockReason`).*
+*Type `story.lockReason`.*
 > Select Lock Month, and confirm.
 
-*Accept the confirm, click Lock Month; ring the locked bar.*
+*Accept the confirm; ring the locked bar.*
 > Last month is locked, showing who locked it and why.
-> In a locked month that has ended, a budgeted head that was never paid reads Not paid, closed.
 > If it ever needs a correction, unlock it here with a reason, then lock it again.
 
 ## Recap (closing card, narrated)
 
-Ticks: Learned what a budget, a monthly plan and the variance grid are · Typed this month's budget for all ten heads ·
+Ticks: Learned what a budget, a monthly plan and the variance grid are · Built this month's budget as a draft, then published it ·
 Made next month's plan by copying this month · Locked last month, with a reason, before go-live
 
 Next: Video 6 — Vendors and their bank details
 
-> You budgeted this month, copied it into next month, saw the variance grid, and locked last month.
+> You budgeted and published this month, copied it into next month, and locked last month.
 > Next, we add Sunrise Infra's vendors and their bank details. See you there.
