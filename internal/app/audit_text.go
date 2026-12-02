@@ -411,6 +411,9 @@ var auditEntityFields = map[string][]auditField{
 		{"name", "Document", "", ""},
 		{"Treatment", "", "skip", ""}, {"PaidOnVerbal", "", "skip", ""}, {"ApprovalRecordedAt", "", "skip", ""},
 		{"RequestFirstPaidOn", "", "skip", ""}, {"SplitTotal", "", "skip", ""}, {"SplitHeads", "", "skip", ""},
+		// The payee's current name, joined when read: a rename is not a change
+		// to the payment.
+		{"Payee", "", "skip", ""},
 	},
 	"budget": {{"HeadID", "Head", "head", ""}, {"Month", "Month", "", ""}, {"Amount", "Amount", "money", ""}},
 	"budget_month": {

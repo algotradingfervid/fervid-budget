@@ -524,6 +524,33 @@ ON CONFLICT(key) DO NOTHING;
 			WHERE due_day GLOB '0[1-9]' OR due_day GLOB '0[1-3][0-9]'`)
 		return err
 	}},
+	{Version: 71, Name: "payee_vendor_link", Up: upPayeeVendorLink},
+}
+
+// upPayeeVendorLink is migration v71 (leak fix d-L04), safe to re-run. A
+// vendor's totals and Payments tab now follow payments.vendor_id alone, never
+// the payee text, so the links the old name match stood in for are stored
+// once, here, where the match is unambiguous today:
+//   - a payment settling a request takes the request's vendor_id (only vendor
+//     invoices and vendor advances carry one), as v10 did;
+//   - a legacy ledger payment with no request takes the one vendor whose
+//     current name equals its payee exactly (trimmed, any case), and none
+//     when no vendor or several do.
+//
+// Deposits, statutory payments, reimbursements and employee advances settle
+// requests with no vendor, so they stay unlinked and leave every vendor page:
+// an employee's reimbursement is never a vendor payment.
+func upPayeeVendorLink(tx *sql.Tx) error {
+	if _, err := tx.Exec(`UPDATE payments
+		SET vendor_id=(SELECT r.vendor_id FROM payment_requests r WHERE r.id=payments.request_id)
+		WHERE vendor_id IS NULL AND request_id IS NOT NULL`); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE payments
+		SET vendor_id=(SELECT MIN(v.id) FROM vendors v WHERE lower(trim(v.name))=lower(trim(payments.vendor_payee)))
+		WHERE vendor_id IS NULL AND request_id IS NULL AND trim(COALESCE(vendor_payee,''))<>''
+		AND (SELECT COUNT(*) FROM vendors v WHERE lower(trim(v.name))=lower(trim(payments.vendor_payee)))=1`)
+	return err
 }
 
 // upAccountsReadGrants is migration v53, safe to re-run. It gives the system

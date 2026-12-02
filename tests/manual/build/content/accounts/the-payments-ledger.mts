@@ -47,7 +47,7 @@ export default page({
       [
         [`**Month**`, `One calendar month at a time. The ledger opens on the current one.`],
         [`**Status**`, `\`Active\` by default; \`Removed / voided\` for the ones taken out of the totals; \`All\` for both.`],
-        [`**Search**`, `Matches the project, the head, the payee, the invoice number, the transaction reference and the remarks. The placeholder names the first four.`],
+        [`**Search**`, `Matches the project, the head (every head and project of a split payment), the payee by its current name, the invoice number, the transaction reference and the remarks. The placeholder names the first four.`],
       ],
     ),
 

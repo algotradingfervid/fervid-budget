@@ -102,7 +102,7 @@
             {{range .Payments}}
               <tr>
                 <td data-label="Date">{{.PaidOn}}</td>
-                <td data-label="Payee">{{.VendorPayee}}</td>
+                <td data-label="Payee">{{.Payee}}</td>
                 <td data-label="Invoice / reference">{{.InvoiceNo}} {{.ReferenceNo}}</td>
                 <td class="num" data-label="Amount">{{money .Amount}}{{if .SplitTotal}}<span class="t-sub">share of {{money .SplitTotal}} split payment</span>{{end}}</td>
                 <td data-label="Record"><a href="/payments/{{.ID}}?report_back={{$.ReportURL}}">Open payment {{.ID}}</a></td>

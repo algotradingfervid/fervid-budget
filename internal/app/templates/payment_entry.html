@@ -408,7 +408,7 @@
         <td data-label="Date">{{dateLong .PaidOn}}</td>
         {{/* The request as it stands now, in the pill every other screen
              uses; while it can still be paid, what is left to pay (USR-01). */}}
-        <td data-label="Status">{{if .Voided}}<span class="pill bad">Payment voided</span>{{else}}{{$p := statusPill .Request $.User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>{{if and (or (eq .Request.Status "approved") (eq .Request.Status "processing")) (gt (sub (approvedOf .Request) .Request.PaidAmount) 0)}}<span class="t-sub">{{money (sub (approvedOf .Request) .Request.PaidAmount)}} still to pay</span>{{end}}{{end}}</td>
+        <td data-label="Status">{{if .Voided}}<span class="pill bad">Reversed</span>{{else}}{{$p := statusPill .Request $.User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>{{if and (or (eq .Request.Status "approved") (eq .Request.Status "processing")) (gt (sub (approvedOf .Request) .Request.PaidAmount) 0)}}<span class="t-sub">{{money (sub (approvedOf .Request) .Request.PaidAmount)}} still to pay</span>{{end}}{{end}}</td>
       </tr>
       {{else}}<tr><td colspan="5" class="empty">You have not paid a request yet.</td></tr>{{end}}
     </tbody>

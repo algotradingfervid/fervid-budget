@@ -108,8 +108,8 @@ export default page({
 
     section('Searching and exporting'),
     prose(
-      `The **Search** box matches the request number, the payee, the invoice number, the purpose and
-       the requester's name. Type and select **Apply**; the tab counts change with it, so you can see
+      `The **Search** box matches the request number, the payee, the invoice number, the purpose,
+       the requester's name, and the project and head (every head of a split request). Type and select **Apply**; the tab counts change with it, so you can see
        at a glance how many of each kind match.
 
        **Export CSV** at the top right downloads a spreadsheet of the open requests routed to you —

@@ -146,14 +146,20 @@ type MonthPlan struct {
 // Payment is one ledger row: money that left the bank against a head (or, for
 // a recoverable request, against no head).
 type Payment struct {
-	ID            int64
-	HeadID        int64
-	ProjectID     int64
-	Project       string
-	Head          string
-	PaidOn        string
-	Amount        int64
-	VendorPayee   string
+	ID        int64
+	HeadID    int64
+	ProjectID int64
+	Project   string
+	Head      string
+	PaidOn    string
+	Amount    int64
+	// VendorPayee is the payee text stored with the payment, the fallback
+	// name for a payment with no record to follow and what a legacy ledger
+	// payment's edit form shows. Screens name the payee with Payee.
+	VendorPayee string
+	// Payee is who the payment paid as screens name it (paymentPayeeSQL): the
+	// vendor's or employee's current name, else VendorPayee.
+	Payee         string
 	PaymentMode   string
 	InvoiceNo     string
 	ReferenceNo   string

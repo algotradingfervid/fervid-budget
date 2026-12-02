@@ -12,8 +12,11 @@ import (
 // FTS5 trigram index (request_search) when the viewer's scope is wider than
 // their own, and must find exactly the rows the LIKE search finds.
 
-// searchLegacyIDs is the request search as it was before the index: the six
-// LIKE predicates over the viewer's scope, nothing else. The needle is the
+// searchLegacyIDs is the request search as a plain LIKE over the viewer's
+// scope, with no index: the six fields, plus (leak fix e-L03) the project and
+// head names of the row and of every split line, and the payee as
+// requestPayeeSQL names it (e-L02: an employee payment's payee is its
+// requester). The needle is the
 // trimmed search text, wildcards escaped and not lower-cased (QUA-05: LIKE
 // already ignores ASCII case, and lower-casing in Go made "Émile" miss
 // "Émile").
@@ -25,12 +28,16 @@ func searchLegacyIDs(t *testing.T, s *Store, scope string, viewerID int64, query
 	}
 	scopeSQL, args := requestScopeSQL("r", scope, viewerID)
 	needle := "%" + q + "%"
-	args = append(args, needle, needle, needle, needle, needle, needle)
+	args = append(args, needle, needle, needle, needle, needle, needle, needle, needle, needle)
 	rows, err := s.DB().QueryContext(t.Context(), `SELECT r.id FROM payment_requests r
  JOIN users ru ON ru.id=r.requester_id LEFT JOIN vendors v ON v.id=r.vendor_id
+ LEFT JOIN projects p ON p.id=r.project_id LEFT JOIN heads h ON h.id=r.head_id
  WHERE `+scopeSQL+` AND (r.number LIKE ? ESCAPE '\' OR r.purpose LIKE ? ESCAPE '\'
  OR r.short_title LIKE ? ESCAPE '\' OR r.invoice_no LIKE ? ESCAPE '\'
- OR COALESCE(v.name,r.vendor_payee) LIKE ? ESCAPE '\' OR ru.name LIKE ? ESCAPE '\') ORDER BY r.id`, args...)
+ OR COALESCE(v.name,CASE WHEN r.type IN ('reimbursement','employee_advance') THEN NULL ELSE r.vendor_payee END) LIKE ? ESCAPE '\'
+ OR ru.name LIKE ? ESCAPE '\' OR p.name LIKE ? ESCAPE '\' OR h.name LIKE ? ESCAPE '\'
+ OR EXISTS(SELECT 1 FROM request_splits rs JOIN projects sp ON sp.id=rs.project_id JOIN heads sh ON sh.id=rs.head_id
+	WHERE rs.request_id=r.id AND (sp.name LIKE ? ESCAPE '\' OR sh.name LIKE ? ESCAPE '\'))) ORDER BY r.id`, append(args, needle)...)
 	if err != nil {
 		t.Fatal(err)
 	}

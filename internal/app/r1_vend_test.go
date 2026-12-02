@@ -136,8 +136,9 @@ func TestR1VendExistingBadValueIsShownThenRefused(t *testing.T) {
 	}
 }
 
-// R1-11 / QUA-03: the Payments tab lists a direct payment recorded against
-// the vendor's exact name, as "Paid this year" counts it.
+// R1-11 / QUA-03, leak fix d-L04: the Payments tab and "Paid this year" list
+// the payments linked to the vendor by id; a payment carrying only the
+// vendor's name as payee text is on neither.
 func TestR1VendPaymentsTabListsPayeeNamePayments(t *testing.T) {
 	s := newAppTestServer(t)
 	s.loginAdmin()
@@ -149,8 +150,12 @@ func TestR1VendPaymentsTabListsPayeeNamePayments(t *testing.T) {
 		headID, id, time.Now().Format("2006-01-02"), actor.ID, headID, time.Now().Format("2006-01-02"), actor.ID); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, "payments tab", s.get("/vendors/"+strconvFormat(id)+"/payments"), "INV-LINKED", "INV-BYNAME")
-	mustContain(t, "vendor list", s.get("/vendors"), "4,200")
+	tab := s.get("/vendors/" + strconvFormat(id) + "/payments")
+	mustContain(t, "payments tab", tab, "INV-LINKED")
+	mustNotContain(t, "payments tab", tab, "INV-BYNAME")
+	list := s.get("/vendors")
+	mustContain(t, "vendor list", list, "3,000.00")
+	mustNotContain(t, "vendor list", list, "4,200")
 }
 
 // Unparsable payment terms do not hide the other bad fields: one refusal

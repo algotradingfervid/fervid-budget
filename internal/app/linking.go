@@ -305,7 +305,7 @@ func (a *App) recentPaidByActor(r *http.Request, actorID int64, limit int) ([]Pa
 		}
 		out = append(out, PaidRequestRow{
 			PaymentID: p.ID, RequestID: req.ID, Number: req.Number,
-			Payee: p.VendorPayee, Amount: p.Amount, PaidOn: p.PaidOn,
+			Payee: p.Payee, Amount: p.Amount, PaidOn: p.PaidOn,
 			Settlement: p.Settlement, Request: req, Voided: p.VoidedAt != nil,
 		})
 	}

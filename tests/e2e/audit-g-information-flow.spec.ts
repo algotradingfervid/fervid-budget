@@ -2154,8 +2154,8 @@ test.describe('G · the same fact in several places', () => {
    * string match.
    *
    * Each payment carries the `vendor_id` of the request it settles, and
-   * `vendorPaidThisYear` joins on it, keeping the payee text only as a fallback
-   * for rows with no id. The payee text on the payment is a copy of the name as
+   * `vendorPaidThisYear` joins on it and never on the payee text (leak fix
+   * d-L04). The payee text on the payment is a copy of the name as
    * it stood at settlement, so a name match would lose the whole history on a
    * rename; the rename is therefore the decisive step.
    */
@@ -2196,17 +2196,19 @@ test.describe('G · the same fact in several places', () => {
     await adminPage.goto(`/payments?month=${thisMonth()}&q=${encodeURIComponent(`Vendor total ${runId}`)}`);
     const ledger = adminPage.locator('tbody tr').filter({ has: adminPage.locator(`a[href="${paymentPath}"]`) });
     await expect(ledger, 'the payment is untouched').toHaveCount(1);
+    // Leak fix e-L01: screens name the vendor by its current name, through
+    // the payment's vendor_id; the stored payee text is only a fallback.
     await expect(
       ledger.locator('td[data-label="Payee"]'),
-      'the payment keeps the payee it was written with'
-    ).toHaveText(payee);
+      'the ledger names the vendor by its current name'
+    ).toHaveText(renamed);
 
     await adminPage.goto(`/vendors?q=${encodeURIComponent(renamed)}`);
     const after = adminPage.locator('tbody tr', { hasText: renamed });
     await expect(after).toHaveCount(1);
-    // The whole point: the payment's payee text still reads the OLD name — the
-    // ledger row above proves it — and the total still finds it, because the
-    // link is `payments.vendor_id`, which the rename never touched.
+    // The whole point: the payment's stored payee text still holds the OLD
+    // name, and the total still finds it, because the link is
+    // `payments.vendor_id`, which the rename never touched.
     await expectMoney(
       adminPage,
       `tbody tr:has-text("${renamed}") td[data-label="Paid this year"]`,

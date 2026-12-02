@@ -149,7 +149,7 @@ const holdAnsweredSQL = `EXISTS (SELECT 1 FROM audit_log ha WHERE ha.entity_type
 // Callers append a WHERE clause; scanRequest reads each row.
 const requestSelect = `SELECT r.id,r.number,r.status,r.treatment,r.type,r.recoverable_category,r.recoverable_category_id,
  r.project_id,COALESCE(p.name,''),r.head_id,COALESCE(h.name,''),
- r.vendor_id,COALESCE(NULLIF(v.name,''),r.vendor_payee),COALESCE(v.gstin,''),COALESCE(v.status='inactive',0),r.vendor_payee,r.short_title,
+ r.vendor_id,` + requestPayeeSQL + `,COALESCE(v.gstin,''),COALESCE(v.status='inactive',0),r.vendor_payee,r.short_title,
  r.amount,r.purpose,COALESCE(r.needed_by,''),
  r.invoice_no,COALESCE(r.invoice_date,''),COALESCE(r.expense_date,''),r.advance_reason,
  r.counterparty,COALESCE(r.expected_return_date,''),r.repayment_notes,

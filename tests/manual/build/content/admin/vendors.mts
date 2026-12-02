@@ -115,8 +115,11 @@ export default page({
        vendor.
 
        Vendor Payments contains the payments made to this vendor: those settling its requests, and
-       direct payments whose payee is exactly the vendor’s name (ignoring case and surrounding
-       spaces). They are the same payments that make up its **Paid this year** on the list.`, `The Requests, Payments and History tabs`),
+       older direct payments recorded against it. A payment is linked to the vendor record, not
+       matched by name, so renaming the vendor keeps its payments and a new vendor with the same
+       name as a payee starts with none. Deposits, statutory payments and employee reimbursements
+       are not vendor payments. They are the same payments that make up its **Paid this year** on
+       the list.`, `The Requests, Payments and History tabs`),
 
     prose(`A GSTIN, PAN, TDS rate or bank value in the wrong format is refused. Each error appears
        beside its field and in a linked summary while preserving the rest of the form. A value
