@@ -190,6 +190,7 @@ func TestBudget5HeadWithOnlyFutureBudgetsAsksBeforeRetiring(t *testing.T) {
 	if err := draftSetBudget(s.st, s.ctx, admin, headID, budget5Month(2), 129000000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s) // a Draft's budget does not stay in any live total
 	s.loginAdmin()
 	form := url.Values{"id": {fmt.Sprint(headID)}, "project_id": {fmt.Sprint(projectOf(t, s, headID))}, "name": {"Rent Planned"}, "due_day": {"5"}, "sort_order": {"1"}}
 	resp := s.postForm("/heads", form)
@@ -239,6 +240,7 @@ func TestBudget5ProjectWithOnlyFutureBudgetsAsksBeforeRetiring(t *testing.T) {
 	if err := draftSetBudget(s.st, s.ctx, admin, headID, budget5Month(1), 1000000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s) // a Draft's budget does not stay in any live total
 	s.loginAdmin()
 	projectID := projectOf(t, s, headID)
 	form := url.Values{"id": {fmt.Sprint(projectID)}, "name": {"Operations Expansion"}, "sort_order": {"1"}}

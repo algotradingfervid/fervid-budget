@@ -26,6 +26,7 @@ const maxPlannerDraftBytes = 2 << 20
 type plannerSource struct {
 	Month  string `json:"month"`
 	Budget int64  `json:"budget"`
+	Draft  bool   `json:"draft"` // a Draft month: the "Copy from" list labels it
 }
 
 // plannerCatalogHead is one active head the planner may add.
@@ -109,7 +110,7 @@ func (a *App) plannerRender(w http.ResponseWriter, r *http.Request, status int, 
 	// Only a month with a plan or a budget can be copied: not one listed by
 	// its lock or its payments alone.
 	for _, p := range sources {
-		cfg.Sources = append(cfg.Sources, plannerSource{p.Month, p.Budget})
+		cfg.Sources = append(cfg.Sources, plannerSource{p.Month, p.Budget, p.Draft})
 	}
 	if cfg.Draft.Projects == nil {
 		cfg.Draft.Projects = []store.PlanProject{}
@@ -230,6 +231,18 @@ func (a *App) budgetPlannerData(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
+	}
+	// A Draft's figures are its editors' alone: to anyone else it is a month
+	// with no budget.
+	if p.Exists && !a.auth.Can(auth.CurrentUser(r), "budget", "edit") {
+		draft, err := a.st.MonthIsDraft(r.Context(), p.Month)
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		if draft {
+			p = store.BudgetPlan{Month: p.Month, Projects: []store.PlanProject{}}
+		}
 	}
 	if r.URL.Query().Get("state") == "1" {
 		w.Header().Set("Cache-Control", "no-store")

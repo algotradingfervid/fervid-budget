@@ -141,10 +141,13 @@ type MonthPlan struct {
 	// row): the rows of its Budgets sheet, and the count Monthly plans shows
 	// under the month (HeadCount counts every grid row).
 	BudgetedHeads int
-	Locked        bool
-	LockedAt      *time.Time
-	LockReason    string
-	LockOnly      bool // listed only because it is locked: no plan, budget or payment
+	// SourceGone is true when the plan was copied from a month that no longer
+	// has a budget: a Draft deleted since.
+	SourceGone bool
+	Locked     bool
+	LockedAt   *time.Time
+	LockReason string
+	LockOnly   bool // listed only because it is locked: no plan, budget or payment
 }
 
 // Payment is one ledger row: money that left the bank against a head (or, for

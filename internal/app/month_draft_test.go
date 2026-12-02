@@ -62,7 +62,7 @@ func TestDraftCreatedMonthShowsTheDraftBannerAndDeletes(t *testing.T) {
 	// Publishing with no budget is refused with a sentence.
 	resp := s.postForm("/months/"+month+"/publish", url.Values{"confirm": {"1"}})
 	requireStatus(t, resp, http.StatusBadRequest)
-	if body := responseBody(t, resp); !strings.Contains(body, "Enter at least one budget before publishing.") {
+	if body := responseBody(t, resp); !strings.Contains(body, "Enter at least one budget on an active head before publishing.") {
 		t.Errorf("empty publish refusal missing: %s", body)
 	}
 
@@ -376,5 +376,77 @@ func draftPlanHeads(t *testing.T, s *appTestServer, month string, heads ...int64
 		if _, err := s.st.DB().Exec(`INSERT INTO budgets(head_id,month,amount) VALUES(?,?,0) ON CONFLICT(head_id,month) DO NOTHING`, h, month); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// SUS-01: a Draft is its editors' alone. A reader with budget:view and
+// month:view (as the Accounts Manager has) sees a Draft month as a month with
+// no budget: no figures on Budgets (and no Create budget), none from
+// plan-data, no row on Monthly plans. An editor still sees it all.
+func TestDraftReadersSeeNoDraft(t *testing.T) {
+	s := newAppTestServer(t)
+	head := draftHead(t, s)
+	if err := draftSetBudget(s.st, s.ctx, s.admin(), head, "2027-02", 500000); err != nil {
+		t.Fatal(err)
+	}
+	s.seedProbeUser("reader@example.test", "Reader", "ReaderPass12345", "budget-reader",
+		[]store.Grant{{Resource: "budget", Action: "view"}, {Resource: "month", Action: "view"}, {Resource: "grid", Action: "view"}}, nil)
+	s.login("reader@example.test", "ReaderPass12345")
+	page := s.get("/budgets?month=2027-02")
+	if !strings.Contains(page, "There is no budget for February 2027.") || strings.Contains(page, "5,000.00") || strings.Contains(page, "Draft") {
+		t.Error("a reader sees the Draft on Budgets")
+	}
+	if strings.Contains(page, `href="/budgets/new?month=2027-02"`) {
+		t.Error("a reader is offered Create budget")
+	}
+	resp := s.request(http.MethodGet, "/budgets/plan-data?month=2027-02", nil, "")
+	requireStatus(t, resp, http.StatusNotFound)
+	if body := responseBody(t, resp); strings.Contains(body, "500000") {
+		t.Error("plan-data hands a reader the Draft's figures")
+	}
+	if months := s.get("/months"); strings.Contains(months, "2027-02") {
+		t.Error("Monthly plans lists the Draft to a reader")
+	}
+	if grid := s.get("/grid?month=2027-02"); strings.Contains(grid, "Open the draft budget") {
+		t.Error("the grid links a reader to the Draft")
+	}
+
+	s.loginAdmin()
+	if page := s.get("/budgets?month=2027-02"); !strings.Contains(page, "₹5,000.00") || !strings.Contains(page, "Draft — not published") {
+		t.Error("an editor no longer sees the Draft")
+	}
+	if months := s.get("/months"); !strings.Contains(months, `<span class="pill draft">Draft</span>`) {
+		t.Error("Monthly plans hides the Draft from an editor")
+	}
+}
+
+// SUS-07/08: Home lists a Draft left in a past month after this month's, and
+// Monthly plans names a source that was a deleted Draft.
+func TestDraftPastDraftsOnHomeAndDeletedSource(t *testing.T) {
+	s := newAppTestServer(t)
+	head := draftHead(t, s)
+	now := time.Now()
+	at := func(n int) string { return now.AddDate(0, n, 1-now.Day()).Format("2006-01") }
+	for _, n := range []int{-1, 0} {
+		if err := s.st.CreateMonthPlan(s.ctx, s.admin(), at(n), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := draftSetBudget(s.st, s.ctx, s.admin(), head, at(2), 1000); err != nil {
+		t.Fatal(err)
+	}
+	s.loginAdmin()
+	home := s.get("/")
+	this, past, later := strings.Index(home, monthLong(at(0))+" is a draft"), strings.Index(home, monthLong(at(-1))+" is still a draft"), strings.Index(home, monthLong(at(2))+" is a draft")
+	if this < 0 || past < 0 || later < 0 || !(this < past && past < later) || !strings.Contains(home, "Its spending has no budget") {
+		t.Fatalf("Home draft reminders out of order or missing: this %d, past %d, later %d", this, past, later)
+	}
+
+	if err := s.st.CreateMonthPlan(s.ctx, s.admin(), at(3), at(2)); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, s.postForm("/months/"+at(2)+"/delete-draft", url.Values{"confirm": {"1"}}), http.StatusSeeOther)
+	if months := s.get("/months"); !strings.Contains(months, at(2)+` <span class="muted">(deleted draft)</span>`) {
+		t.Error("Monthly plans does not mark a source that was a deleted Draft")
 	}
 }

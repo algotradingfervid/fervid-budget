@@ -179,7 +179,7 @@ func TestDraftPublishNeedsABudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := s.PublishMonth(ctx, actor, "2026-08")
-	if !errors.Is(err, ErrPublishEmptyBudget) || !strings.Contains(err.Error(), "Enter at least one budget before publishing.") {
+	if !errors.Is(err, ErrPublishEmptyBudget) || !strings.Contains(err.Error(), "Enter at least one budget on an active head before publishing.") {
 		t.Fatalf("publishing an empty Draft = %v", err)
 	}
 	if got := draftPlanStatus(t, s, "2026-08"); got != "draft" {
@@ -390,5 +390,144 @@ func TestDraftDeleteKeepsCreatedMastersUsedElsewhere(t *testing.T) {
 	}
 	if n := draftCountRows(t, s, `SELECT COUNT(*) FROM audit_log WHERE summary LIKE 'Removed %'`); n != 0 {
 		t.Fatal("a kept master was audited as removed")
+	}
+}
+
+// A reader who may not edit budgets sees a Draft month as a month with no
+// budget on Monthly plans: not listed for the Draft alone, listed as "No
+// plan" with no budget when it has payments, and not in their badge. An
+// editor sees the Draft with its figures.
+func TestDraftMonthlyPlansHideDraftsFromReaders(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	actor, head := seedActorAndHead(t, s)
+	for _, m := range []string{"2027-01", "2027-02"} {
+		if err := draftSetBudget(s, ctx, actor, head, m, 50000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.DB().Exec(`INSERT INTO payments(head_id,paid_on,amount,vendor_payee,entered_by) VALUES(?,?,?,?,?)`, head, "2027-02-03", 700, "Payee", actor.ID); err != nil {
+		t.Fatal(err)
+	}
+	byMonth := func(drafts bool) map[string]MonthPlan {
+		plans, _, _, err := s.ListMonthPlansAs(ctx, 0, drafts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]MonthPlan{}
+		for _, p := range plans {
+			out[p.Month] = p
+		}
+		return out
+	}
+	editor, reader := byMonth(true), byMonth(false)
+	if editor["2027-01"].Status != "draft" || editor["2027-01"].Budget != 50000 {
+		t.Fatalf("editor sees %+v, want the Draft with its budget", editor["2027-01"])
+	}
+	if _, listed := reader["2027-01"]; listed {
+		t.Fatal("a reader is shown a month listed only for its Draft")
+	}
+	if p := reader["2027-02"]; p.Status != "noplan" || p.Budget != 0 || p.Actual != 700 {
+		t.Fatalf("reader sees %+v, want No plan with no budget and the spend", p)
+	}
+	readerBadge, err := s.BadgeCounts(ctx, actor.ID+1000, NewPermissionSet([]Grant{{Resource: "month", Action: "view"}}, nil))
+	if err != nil || readerBadge["open_months"] != 0 {
+		t.Fatalf("reader badge = %v, %v; want 0 (their list shows no Draft)", readerBadge, err)
+	}
+	editorBadge, err := s.BadgeCounts(ctx, actor.ID+2000, NewPermissionSet([]Grant{{Resource: "month", Action: "view"}, {Resource: "budget", Action: "edit"}}, nil))
+	if err != nil || editorBadge["open_months"] != 2 {
+		t.Fatalf("editor badge = %v, %v; want 2", editorBadge, err)
+	}
+	if planned, err := s.PlannedMonths(ctx); err != nil || len(planned) != 2 || !planned[0].Draft {
+		t.Fatalf("PlannedMonths = %+v, %v; want the Drafts marked", planned, err)
+	}
+}
+
+// A retired head's budget in a future Draft does not count as staying, and a
+// Draft whose only budgets are on retired heads cannot be published.
+func TestDraftRetiredHeadsAndFutureBudgets(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	actor, head := seedActorAndHead(t, s)
+	now := s.now().In(time.Local)
+	next := now.AddDate(0, 1, 1-now.Day()).Format("2006-01")
+	if err := draftSetBudget(s, ctx, actor, head, next, 50000); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := s.FutureBudgetsForHead(ctx, head); err != nil || f.Any() {
+		t.Fatalf("FutureBudgetsForHead counts a Draft's budget as staying: %+v, %v", f, err)
+	}
+	if _, err := s.DB().Exec(`UPDATE heads SET active=0 WHERE id=?`, head); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PublishMonth(ctx, actor, next); !errors.Is(err, ErrPublishEmptyBudget) {
+		t.Fatalf("publishing a Draft with budgets only on retired heads = %v", err)
+	}
+}
+
+// Delete draft, then save the stale wizard again: its new project and head
+// are created again cleanly. A second tab saving a create for a month that
+// exists is refused with a sentence, and leaves nothing behind.
+func TestDraftStaleWizardAfterDelete(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	actor, _ := seedActorAndHead(t, s)
+	plan := draftNewMastersPlan("2027-03")
+	if err := s.SaveBudgetPlan(ctx, actor, plan, false); err != nil {
+		t.Fatal(err)
+	}
+	err := s.SaveBudgetPlan(ctx, actor, plan, false)
+	if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "a budget already exists for 2027-03") {
+		t.Fatalf("a second create for the month = %v, want a sentence", err)
+	}
+	if err := s.DeleteDraftMonth(ctx, actor, "2027-03"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveBudgetPlan(ctx, actor, plan, false); err != nil {
+		t.Fatalf("saving the stale wizard after Delete draft: %v", err)
+	}
+	if n := draftCountRows(t, s, `SELECT (SELECT COUNT(*) FROM projects WHERE name='SRM Chennai')+(SELECT COUNT(*) FROM heads WHERE name='Procurement')`); n != 2 {
+		t.Fatalf("re-created masters = %d, want one project and one head", n)
+	}
+}
+
+// A plan copied from a Draft that is deleted names its source as gone.
+func TestDraftDeletedSourceIsMarked(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	actor, head := seedActorAndHead(t, s)
+	if err := draftSetBudget(s, ctx, actor, head, "2027-03", 50000); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateMonthPlan(ctx, actor, "2027-04", "2027-03"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteDraftMonth(ctx, actor, "2027-03"); err != nil {
+		t.Fatal(err)
+	}
+	plans, _, _, err := s.ListMonthPlans(ctx, 0)
+	if err != nil || len(plans) != 1 || plans[0].SourceMonth != "2027-03" || !plans[0].SourceGone {
+		t.Fatalf("plans = %+v, %v; want April naming its deleted source", plans, err)
+	}
+}
+
+// Home lists Drafts left behind in past months, newest first, at most three.
+func TestDraftBudgetEventsListPastDrafts(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	actor, _ := seedActorAndHead(t, s)
+	now := s.now().In(time.Local)
+	at := func(n int) string { return now.AddDate(0, n, 1-now.Day()).Format("2006-01") }
+	for _, n := range []int{-1, -2, -3, -4, -14} {
+		if err := s.CreateMonthPlan(ctx, actor, at(n), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e, err := s.BudgetEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{at(-1), at(-2), at(-3)}; strings.Join(e.PastDraftMonths, ",") != strings.Join(want, ",") {
+		t.Fatalf("PastDraftMonths = %v, want %v", e.PastDraftMonths, want)
 	}
 }

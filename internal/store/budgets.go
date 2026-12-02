@@ -264,7 +264,7 @@ func (s *Store) FutureBudgetsForProject(ctx context.Context, projectID int64) (F
 func (s *Store) futureBudgets(ctx context.Context, where string, id int64) (FutureBudgets, error) {
 	var f FutureBudgets
 	rows, err := s.db.QueryContext(ctx, `SELECT b.month, SUM(b.amount), EXISTS(SELECT 1 FROM month_locks ml WHERE ml.month=b.month)
-		FROM budgets b WHERE `+where+` AND b.month>? AND b.amount>0 GROUP BY b.month ORDER BY b.month`, id, s.thisMonth())
+		FROM budgets b WHERE `+where+` AND b.month>? AND b.amount>0 AND `+liveBudgetRule("b")+` GROUP BY b.month ORDER BY b.month`, id, s.thisMonth())
 	if err != nil {
 		return f, err
 	}
@@ -437,6 +437,7 @@ func (s *Store) CreateMonthPlan(ctx context.Context, actor User, targetMonth, so
 type MonthBudget struct {
 	Month  string
 	Budget int64
+	Draft  bool // the month's budget is a Draft (the planner labels it)
 }
 
 // PlannedMonths lists the months that have a budget plan (a month row or any
@@ -444,7 +445,7 @@ type MonthBudget struct {
 // budget planner can copy from. Unlike ListMonthPlans it reads no payments
 // (PERF-07).
 func (s *Store) PlannedMonths(ctx context.Context) ([]MonthBudget, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT m.month, COALESCE(t.budget,0)
+	rows, err := s.db.QueryContext(ctx, `SELECT m.month, COALESCE(t.budget,0), EXISTS(SELECT 1 FROM budget_months d WHERE d.month=m.month AND d.status='draft')
 		FROM (SELECT month FROM budget_months UNION SELECT month FROM budgets) m
 		LEFT JOIN (SELECT month, SUM(amount) AS budget FROM budgets GROUP BY month) t ON t.month=m.month
 		ORDER BY m.month DESC`)
@@ -455,7 +456,7 @@ func (s *Store) PlannedMonths(ctx context.Context) ([]MonthBudget, error) {
 	var out []MonthBudget
 	for rows.Next() {
 		var m MonthBudget
-		if err := rows.Scan(&m.Month, &m.Budget); err != nil {
+		if err := rows.Scan(&m.Month, &m.Budget, &m.Draft); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -480,18 +481,25 @@ func (s *Store) LatestPlannedMonth(ctx context.Context) (string, error) {
 // the page size sets the cost of a view (R4 PERF-05).
 const MonthPlanPageSize = 12
 
-// plannedMonthsSQL lists the months that have a plan, a budget or a payment.
-// The payment months are found by seeking idx_payments_paid_on once per month
-// (the first payment on or after the next month's first day), so the cost
-// follows the number of months, not the number of payments.
-const plannedMonthsSQL = `WITH RECURSIVE paid_month(month) AS (
+// plannedMonthsSQL lists the months that have a plan, a budget or a payment,
+// as a budget editor sees them (Drafts included); plannedMonthsSQLFor(false)
+// is the same for a reader who may not edit budgets, to whom a Draft is no
+// budget at all. The payment months are found by seeking idx_payments_paid_on
+// once per month (the first payment on or after the next month's first day),
+// so the cost follows the number of months, not the number of payments.
+var plannedMonthsSQL = plannedMonthsSQLFor(true)
+
+// plannedMonthsSQLFor is plannedMonthsSQL with or without Drafts.
+func plannedMonthsSQLFor(drafts bool) string {
+	return `WITH RECURSIVE paid_month(month) AS (
 			SELECT substr(MIN(paid_on),1,7) FROM payments
 			UNION ALL SELECT (SELECT substr(MIN(paid_on),1,7) FROM payments WHERE paid_on >= date(pm.month||'-01','+1 month'))
 			FROM paid_month pm WHERE pm.month IS NOT NULL),
 		planned(month) AS (
-			SELECT month FROM budget_months
-			UNION SELECT month FROM budgets
+			SELECT month FROM ` + visiblePlans(drafts) + `
+			UNION SELECT month FROM ` + visibleBudgets(drafts) + `
 			UNION SELECT month FROM paid_month WHERE month IS NOT NULL)`
+}
 
 // monthStatusSQL is a listed month's status on the monthly plans screen,
 // over its plan row bm and its lock row ml (either may be missing): "locked"
@@ -508,6 +516,12 @@ const monthStatusSQL = `CASE WHEN ml.month IS NOT NULL THEN 'locked' ELSE COALES
 const openMonthsCountSQL = `SELECT COUNT(*) FROM budget_months bm LEFT JOIN month_locks ml ON ml.month=bm.month
 		WHERE ` + monthStatusSQL + ` IN ('open','draft')`
 
+// readerOpenMonthsCountSQL is openMonthsCountSQL for a reader who may not
+// edit budgets: their list shows no Draft, so their badge counts the
+// Published pills alone.
+const readerOpenMonthsCountSQL = `SELECT COUNT(*) FROM budget_months bm LEFT JOIN month_locks ml ON ml.month=bm.month
+		WHERE ` + monthStatusSQL + `='open'`
+
 // ListMonthPlans lists one page of the months that have a plan, a budget, a
 // payment or a lock, newest first from offset, with their budget-versus-actual
 // totals, and how many such months there are in all. The totals and the head
@@ -516,10 +530,18 @@ const openMonthsCountSQL = `SELECT COUNT(*) FROM budget_months bm LEFT JOIN mont
 // over the page's months only, so a view's cost does not grow with all of
 // history (PERF-07). LockOnly marks a month listed by its lock alone. It also
 // returns the offset the page starts at: the last page's when offset is past
-// the end (R5-7).
+// the end (R5-7). It lists Drafts, as a budget editor sees them;
+// ListMonthPlansAs chooses.
 func (s *Store) ListMonthPlans(ctx context.Context, offset int) ([]MonthPlan, int, int, error) {
+	return s.ListMonthPlansAs(ctx, offset, true)
+}
+
+// ListMonthPlansAs is ListMonthPlans for a budget editor (drafts) or for a
+// reader who may not edit budgets, to whom a Draft month is no budget at all:
+// it is listed only for its payments or lock, as "No plan", with no budget.
+func (s *Store) ListMonthPlansAs(ctx context.Context, offset int, drafts bool) ([]MonthPlan, int, int, error) {
 	var months []string
-	rows, err := s.db.QueryContext(ctx, plannedMonthsSQL+`
+	rows, err := s.db.QueryContext(ctx, plannedMonthsSQLFor(drafts)+`
 		SELECT month FROM planned UNION SELECT month FROM month_locks ORDER BY 1 DESC`)
 	if err != nil {
 		return nil, 0, 0, err
@@ -546,37 +568,46 @@ func (s *Store) ListMonthPlans(ctx context.Context, offset int) ([]MonthPlan, in
 	first, last := page[len(page)-1], page[0]
 	from, _ := monthBounds(first)
 	_, to := monthBounds(last)
-	plans, err := s.monthPlans(ctx, first, last, from, to)
+	plans, err := s.monthPlans(ctx, first, last, from, to, drafts)
 	return plans, len(months), offset, err
 }
 
-// monthPlansSQL is monthPlans' query. Its arguments are the payment range
-// [from, to) and the first and last listed month.
-var monthPlansSQL = plannedMonthsSQL + `,
+// monthPlansSQL is monthPlans' query for a budget editor (Drafts included).
+// Its arguments are the payment range [from, to) and the first and last
+// listed month.
+var monthPlansSQL = monthPlansSQLFor(true)
+
+// monthPlansSQLFor is monthPlansSQL with or without Drafts. SourceGone marks
+// a plan copied from a month that no longer has a budget (a deleted Draft).
+func monthPlansSQLFor(drafts bool) string {
+	return plannedMonthsSQLFor(drafts) + `,
 		head_month(month,head_id,actual) AS (
 			SELECT substr(paid_on,1,7), head_id, SUM(amount) FROM (` + spendRowsSQL + `) WHERE paid_on>=? AND paid_on<? GROUP BY 1,2),
 		months(month) AS (SELECT month FROM (SELECT month FROM planned UNION SELECT month FROM month_locks) WHERE month>=? AND month<=?),
 		figures(month,budget,actual,heads,budgeted) AS (
 			SELECT m.month, SUM(COALESCE(b.amount,0)), SUM(COALESCE(hs.actual,0)), COUNT(*), SUM(b.id IS NOT NULL)
 			FROM months m CROSS JOIN heads h JOIN projects p ON p.id=h.project_id
-			LEFT JOIN budgets b ON b.head_id=h.id AND b.month=m.month
+			LEFT JOIN ` + visibleBudgets(drafts) + ` b ON b.head_id=h.id AND b.month=m.month
 			LEFT JOIN head_month hs ON hs.head_id=h.id AND hs.month=m.month
 			WHERE ` + gridRowRule + `
 			GROUP BY m.month)
 		SELECT m.month,` + monthStatusSQL + `,COALESCE(bm.source_month,''),COALESCE(u.name,''),bm.created_at,ml.locked_at,COALESCE(ml.reason,''),
-			pl.month IS NULL,COALESCE(f.budget,0),COALESCE(f.actual,0),COALESCE(f.heads,0),COALESCE(f.budgeted,0)
+			pl.month IS NULL,COALESCE(f.budget,0),COALESCE(f.actual,0),COALESCE(f.heads,0),COALESCE(f.budgeted,0),
+			bm.source_month IS NOT NULL AND NOT EXISTS(SELECT 1 FROM budget_months sm WHERE sm.month=bm.source_month)
+				AND NOT EXISTS(SELECT 1 FROM budgets sb WHERE sb.month=bm.source_month)
 		FROM months m
 		LEFT JOIN planned pl ON pl.month=m.month
 		LEFT JOIN figures f ON f.month=m.month
-		LEFT JOIN budget_months bm ON bm.month=m.month
+		LEFT JOIN ` + visiblePlans(drafts) + ` bm ON bm.month=m.month
 		LEFT JOIN users u ON u.id=bm.created_by
 		LEFT JOIN month_locks ml ON ml.month=m.month
 		ORDER BY m.month DESC`
+}
 
 // monthPlans is ListMonthPlans' figures for the listed months from first to
 // last, whose payments are dated in [from, to).
-func (s *Store) monthPlans(ctx context.Context, first, last, from, to string) ([]MonthPlan, error) {
-	rows, err := s.db.QueryContext(ctx, monthPlansSQL, from, to, first, last)
+func (s *Store) monthPlans(ctx context.Context, first, last, from, to string, drafts bool) ([]MonthPlan, error) {
+	rows, err := s.db.QueryContext(ctx, monthPlansSQLFor(drafts), from, to, first, last)
 	if err != nil {
 		return nil, err
 	}
@@ -587,7 +618,7 @@ func (s *Store) monthPlans(ctx context.Context, first, last, from, to string) ([
 		var plan MonthPlan
 		var createdAt, lockedAt sql.NullTime
 		if err := rows.Scan(&plan.Month, &plan.Status, &plan.SourceMonth, &plan.CreatedByName, &createdAt, &lockedAt, &plan.LockReason,
-			&plan.LockOnly, &plan.Budget, &plan.Actual, &plan.HeadCount, &plan.BudgetedHeads); err != nil {
+			&plan.LockOnly, &plan.Budget, &plan.Actual, &plan.HeadCount, &plan.BudgetedHeads, &plan.SourceGone); err != nil {
 			return nil, err
 		}
 		if createdAt.Valid {

@@ -21,6 +21,9 @@ type BudgetEvents struct {
 	// months ahead, oldest first, so this month comes first: a draft
 	// forgotten there leaves the month with no live budget.
 	DraftMonths []string
+	// PastDraftMonths are Draft months before this month (within the last
+	// year), newest first, at most three: their spending has no budget.
+	PastDraftMonths []string
 	// OverBudget is how many heads are over budget this month (the grid's
 	// "Over budget" count).
 	OverBudget int
@@ -33,7 +36,7 @@ type BudgetEvents struct {
 
 // Any reports whether there is anything to show.
 func (e BudgetEvents) Any() bool {
-	return len(e.UnlockedMonths) > 0 || e.NoPlan || len(e.DraftMonths) > 0 || e.OverBudget > 0 || len(e.Locks) > 0
+	return len(e.UnlockedMonths) > 0 || e.NoPlan || len(e.DraftMonths) > 0 || len(e.PastDraftMonths) > 0 || e.OverBudget > 0 || len(e.Locks) > 0
 }
 
 // BudgetEvents reads the Home tile's events as of the store's clock.
@@ -81,6 +84,23 @@ func (s *Store) BudgetEvents(ctx context.Context) (BudgetEvents, error) {
 	}
 	draftRows.Close()
 	if err := draftRows.Err(); err != nil {
+		return e, err
+	}
+	// A Draft cannot be locked, so a past one is simply left behind.
+	pastRows, err := s.db.QueryContext(ctx, `SELECT month FROM budget_months WHERE status='draft' AND month<? AND month>=? ORDER BY month DESC LIMIT 3`, e.Month, yearAgo)
+	if err != nil {
+		return e, err
+	}
+	for pastRows.Next() {
+		var m string
+		if err := pastRows.Scan(&m); err != nil {
+			pastRows.Close()
+			return e, err
+		}
+		e.PastDraftMonths = append(e.PastDraftMonths, m)
+	}
+	pastRows.Close()
+	if err := pastRows.Err(); err != nil {
 		return e, err
 	}
 	grid, err := s.Grid(ctx, e.Month, "", "")

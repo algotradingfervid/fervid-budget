@@ -224,6 +224,7 @@ func TestBudget5FutureBudgetsOfAHeadAndProject(t *testing.T) {
 	if err := draftSetBudget(s, ctx, actor, other, budget5Month(1), 999); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAll(t, s) // a Draft's budget does not stay in any live total
 	want := FutureBudgets{Months: []MonthAmount{{budget5Month(1), 200}, {budget5Month(2), 300}}, Total: 500}
 	got, err := s.FutureBudgetsForHead(ctx, headID)
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -265,6 +266,7 @@ func TestBudget5FutureMonthRuleAtMonthBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	draftPublishAll(t, s)
 	if _, err := s.DB().Exec(`UPDATE heads SET active=0`); err != nil {
 		t.Fatal(err)
 	}

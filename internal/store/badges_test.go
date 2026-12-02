@@ -36,6 +36,7 @@ func TestBadgeCountsRunOnlyThePermittedSubSelects(t *testing.T) {
 	if err := draftSetBudget(s, ctx, actor, headID, "2026-04", 50000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAll(t, s) // a reader without budget:edit counts no Draft
 
 	for _, testCase := range []struct {
 		name     string

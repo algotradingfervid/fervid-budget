@@ -276,7 +276,17 @@ func (a *App) budgetEventsArea(r *http.Request, closer, editor bool) (*WorkArea,
 	}
 	var links []NavLink
 	if editor {
-		for _, m := range e.DraftMonths {
+		// This month first, then drafts left behind in past months, then the
+		// next two months.
+		upcoming := e.DraftMonths
+		if len(upcoming) > 0 && upcoming[0] == e.Month {
+			links = append(links, NavLink{Label: monthLong(e.Month) + " is a draft", Sub: "Publish it so it counts", Href: "/budgets?month=" + e.Month})
+			upcoming = upcoming[1:]
+		}
+		for _, m := range e.PastDraftMonths {
+			links = append(links, NavLink{Label: monthLong(m) + " is still a draft", Sub: "Its spending has no budget", Href: "/budgets?month=" + m})
+		}
+		for _, m := range upcoming {
 			links = append(links, NavLink{Label: monthLong(m) + " is a draft", Sub: "Publish it so it counts", Href: "/budgets?month=" + m})
 		}
 	}

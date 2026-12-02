@@ -23,7 +23,7 @@ var (
 	ErrMonthPublished     = fmt.Errorf("%w: This month's budget is published. It can be edited, but not deleted.", ErrValidation)
 	ErrMonthAlreadyLive   = fmt.Errorf("%w: This month's budget is already published.", ErrValidation)
 	ErrNoDraftMonth       = fmt.Errorf("%w: This month has no draft budget.", ErrValidation)
-	ErrPublishEmptyBudget = fmt.Errorf("%w: Enter at least one budget before publishing.", ErrValidation)
+	ErrPublishEmptyBudget = fmt.Errorf("%w: Enter at least one budget on an active head before publishing.", ErrValidation)
 	ErrLockDraftMonth     = fmt.Errorf("%w: Publish this month's budget before locking it.", ErrValidation)
 )
 
@@ -35,6 +35,25 @@ var (
 // is live. The lookup is one budget_months primary-key seek.
 func liveBudgetRule(b string) string {
 	return `NOT EXISTS(SELECT 1 FROM budget_months dm WHERE dm.month=` + b + `.month AND dm.status='draft')`
+}
+
+// visiblePlans is budget_months as a reader sees it: every plan for a budget
+// editor (drafts), published and locked plans alone for a reader who may not
+// edit budgets, to whom a Draft month is a month with no budget.
+func visiblePlans(drafts bool) string {
+	if drafts {
+		return "budget_months"
+	}
+	return "(SELECT * FROM budget_months WHERE status<>'draft')"
+}
+
+// visibleBudgets is budgets as a reader sees it: every row for a budget
+// editor, the live ones (liveBudgetRule) for a reader who may not edit them.
+func visibleBudgets(drafts bool) string {
+	if drafts {
+		return "budgets"
+	}
+	return "(SELECT * FROM budgets WHERE " + liveBudgetRule("budgets") + ")"
 }
 
 // newPlanStatusSQL is the status a new plan row takes, with the month as its
@@ -107,7 +126,8 @@ func monthBudgetTotals(ctx context.Context, q rowQuerier, month string) (count, 
 }
 
 // PublishMonth makes a Draft month's budget live. It is refused for a month
-// with no Draft, one already published, and one with no budget above ₹0. The
+// with no Draft, one already published, and one with no budget above ₹0 on an
+// active head (and project). The
 // status is read inside the write transaction, so a publish racing a delete
 // of the same Draft cannot both succeed.
 func (s *Store) PublishMonth(ctx context.Context, actor User, month string) error {
@@ -126,7 +146,13 @@ func (s *Store) PublishMonth(ctx context.Context, actor User, month string) erro
 	if err != nil {
 		return err
 	}
-	if count == 0 {
+	// A budget only on retired heads is no budget anyone can spend against.
+	var live int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM budgets b JOIN heads h ON h.id=b.head_id JOIN projects p ON p.id=h.project_id
+		WHERE b.month=? AND b.amount>0 AND h.active=1 AND p.active=1`, month).Scan(&live); err != nil {
+		return err
+	}
+	if live == 0 {
 		return ErrPublishEmptyBudget
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE budget_months SET status='open', published_at=CURRENT_TIMESTAMP, published_by=?, updated_at=CURRENT_TIMESTAMP WHERE month=?`, actor.ID, month); err != nil {

@@ -68,7 +68,7 @@ export default page({
       { text: 'Open the month on **Budgets** (or in the planner) and enter at least one budget above ₹0.' },
       {
         text: 'Select **Publish** in the **Draft — not published** banner and confirm.',
-        note: 'A panel asks "Publish the March 2026 budget?" and says that, once published, it can be edited but not deleted. Tick the box, then select **Publish budget**. **Delete draft** asks the same way. A month with no budget above ₹0 is refused: "Enter at least one budget before publishing." Publishing is recorded in the audit trail and on the Home budget events tile.',
+        note: 'A panel asks "Publish the March 2026 budget?" and says that, once published, it can be edited but not deleted. Tick the box, then select **Publish budget**. **Delete draft** asks the same way. A month with no budget above ₹0 on an active head is refused: "Enter at least one budget on an active head before publishing." Publishing is recorded in the audit trail and on the Home budget events tile.',
       },
     ]),
     prose(
@@ -83,7 +83,10 @@ export default page({
       'Publishing and deleting need the same permission as creating a month. There is no unpublish. ' +
       'So a draft is not forgotten, the **Budget events** tile on Home lists each draft from this month ' +
       'to two months ahead ("February 2027 is a draft — Publish it so it counts"), this month first, ' +
-      'to people who can edit budgets.',
+      'then any draft left in a past month ("November 2026 is still a draft — Its spending has no budget"), ' +
+      'to people who can edit budgets. People who cannot edit budgets (the Accounts Manager, for one) never ' +
+      'see a draft: to them it is a month with no budget, on Budgets and on this list. **Copy from** marks ' +
+      'draft months "(draft)", and a plan copied from a draft deleted since shows "(deleted draft)" as its source.',
     ),
 
     section('Locking a month'),

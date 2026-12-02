@@ -30,12 +30,16 @@ type badgeSpec struct {
 	Action   string
 	// Expr is a scalar sub-select with no parameters.
 	Expr string
+	// ReaderExpr, when set, is Expr for a reader who may not edit budgets,
+	// whose list shows no Drafts.
+	ReaderExpr string
+	reader     bool // ReaderExpr was chosen
 }
 
 var badgeSpecs = []badgeSpec{
 	{
 		Key: "open_months", Resource: "month", Action: "view",
-		Expr: openMonthsCountSQL,
+		Expr: openMonthsCountSQL, ReaderExpr: readerOpenMonthsCountSQL,
 	},
 }
 
@@ -107,6 +111,10 @@ func (s *Store) BadgeCounts(ctx context.Context, userID int64, perms PermissionS
 		if perms == nil || !perms.Can(spec.Resource, spec.Action) {
 			continue
 		}
+		if spec.ReaderExpr != "" && !perms.Can("budget", "edit") {
+			spec.Expr = spec.ReaderExpr
+			spec.reader = true
+		}
 		specs = append(specs, spec)
 	}
 	if len(specs) == 0 {
@@ -147,7 +155,11 @@ func (s *Store) BadgeCounts(ctx context.Context, userID int64, perms PermissionS
 func badgeFingerprint(specs []badgeSpec) string {
 	keys := make([]string, 0, len(specs))
 	for _, spec := range specs {
-		keys = append(keys, spec.Key)
+		key := spec.Key
+		if spec.reader {
+			key += "/reader"
+		}
+		keys = append(keys, key)
 	}
 	return strings.Join(keys, ",")
 }

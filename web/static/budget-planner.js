@@ -294,7 +294,7 @@
 
   $('month').value = draft.month;
   $('month').disabled = edit || locked;
-  $('source-month').innerHTML = sources.map(s => `<option value="${esc(s.month)}">${esc(monthLabel(s.month))}</option>`).join('');
+  $('source-month').innerHTML = sources.map(s => `<option value="${esc(s.month)}">${esc(monthLabel(s.month))}${s.draft ? ' (draft)' : ''}</option>`).join('');
   if (draft.sourceMonth && sources.some(s => s.month === draft.sourceMonth)) {
     $('source-month').value = draft.sourceMonth;
     $('copy').checked = true;

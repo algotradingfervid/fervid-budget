@@ -82,7 +82,8 @@ var gridStatuses = map[string]bool{"": true, "all": true, "unbudgeted": true, "o
 // first, from ?offset=.
 func (a *App) monthsPageData(r *http.Request) (PageData, error) {
 	offset := max(int(parseID(r.URL.Query().Get("offset"))), 0)
-	plans, total, offset, err := a.st.ListMonthPlans(r.Context(), offset)
+	// A reader who may not edit budgets sees no Draft (or its figures).
+	plans, total, offset, err := a.st.ListMonthPlansAs(r.Context(), offset, a.auth.Can(auth.CurrentUser(r), "budget", "edit"))
 	if err != nil {
 		return PageData{}, err
 	}
@@ -144,7 +145,8 @@ func (a *App) monthCreate(w http.ResponseWriter, r *http.Request) {
 
 // budgetsPageData is the budgets screen for one month: the grid, every
 // active head, and which heads have line-item (detailed) budgets.
-func (a *App) budgetsPageData(ctx context.Context, month string) (PageData, error) {
+func (a *App) budgetsPageData(r *http.Request, month string) (PageData, error) {
+	ctx := r.Context()
 	revision, seen, err := a.formStamp(ctx, func() (string, error) { return a.st.BudgetsRevision(ctx, month) })
 	if err != nil {
 		return PageData{}, err
@@ -166,7 +168,12 @@ func (a *App) budgetsPageData(ctx context.Context, month string) (PageData, erro
 	data := PageData{Title: "Budgets", Month: month, Grid: grid, Heads: heads, BudgetLineHeads: lineHeads, BudgetReleasable: a.st.IsReleaseMonth(month),
 		FormRevision: revision, FormSeen: seen}
 	// A month nobody has created has no sheet: only Create budget makes one.
+	// A Draft is not anyone's budget but its editors': to a reader who may
+	// not edit budgets it is a month with no budget, with no figures.
 	data.Bud.NoBudget = !has
+	if grid.Draft && !a.auth.Can(auth.CurrentUser(r), "budget", "edit") {
+		data.Bud.NoBudget, data.Grid = true, store.GridData{Month: month}
+	}
 	for _, row := range grid.Rows {
 		if (row.Active && !lineHeads[row.HeadID]) || (!row.Active && data.BudgetReleasable && row.Budget > 0 && row.Actual == 0) {
 			data.Bud.AnyEditable = true
@@ -178,7 +185,7 @@ func (a *App) budgetsPageData(ctx context.Context, month string) (PageData, erro
 
 // budgets shows the budgets screen for the month in ?month= (default: now).
 func (a *App) budgets(w http.ResponseWriter, r *http.Request) {
-	data, err := a.budgetsPageData(r.Context(), validMonthOrCurrent(r.URL.Query().Get("month")))
+	data, err := a.budgetsPageData(r, validMonthOrCurrent(r.URL.Query().Get("month")))
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -217,7 +224,7 @@ func (a *App) monthDraftAction(change func(ctx context.Context, u store.User, mo
 			http.Redirect(w, r, "/budgets?month="+month+"&"+done+"=1", http.StatusSeeOther)
 			return
 		}
-		data, dataErr := a.budgetsPageData(r.Context(), month)
+		data, dataErr := a.budgetsPageData(r, month)
 		if dataErr != nil {
 			a.respondStoreError(w, r, dataErr)
 			return
@@ -269,7 +276,7 @@ func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !has && !locked {
-		data, err := a.budgetsPageData(r.Context(), month)
+		data, err := a.budgetsPageData(r, month)
 		if err != nil {
 			a.respondStoreError(w, r, err)
 			return
@@ -298,7 +305,7 @@ func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 		for k := range r.Form {
 			headID, idErr := strconv.ParseInt(strings.TrimPrefix(k, "budget_"), 10, 64)
 			if _, inPlan := stored[headID]; strings.HasPrefix(k, "budget_") && idErr == nil && !inPlan {
-				data, err := a.budgetsPageData(r.Context(), month)
+				data, err := a.budgetsPageData(r, month)
 				if err != nil {
 					a.respondStoreError(w, r, err)
 					return
@@ -344,7 +351,7 @@ func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/budgets?month="+month, http.StatusSeeOther)
 		return
 	}
-	data, err := a.budgetsPageData(r.Context(), month)
+	data, err := a.budgetsPageData(r, month)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
