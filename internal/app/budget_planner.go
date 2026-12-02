@@ -140,13 +140,19 @@ func (a *App) plannerRender(w http.ResponseWriter, r *http.Request, status int, 
 	}
 	data := PageData{Title: title, Month: draft.Month, Error: message, Notice: notice, BudgetPlannerJSON: template.JS(raw)}
 	data.Bud.MonthDraft = monthDraft
+	if monthDraft {
+		if data.Bud.DraftRemovals, err = a.st.DraftRemovals(r.Context(), draft.Month); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+	}
 	a.renderStatus(w, r, status, "budget-planner", data)
 }
 
 // restoreSavedNames overwrites the project and head names and read-only flags
 // in a rejected draft with the stored values, keeping the amounts the user
 // typed. A rejected draft may not rename or un-retire anything on screen. A
-// head is read-only if it is retired, its project is read-only, or it has moved
+// head is read-only if it is retired (a Draft's own draft-only head is not), its project is read-only, or it has moved
 // to another project.
 func restoreSavedNames(draft *store.BudgetPlan, projects []store.Project, heads []store.Head) {
 	projectByID := map[int64]store.Project{}
@@ -160,12 +166,12 @@ func restoreSavedNames(draft *store.BudgetPlan, projects []store.Project, heads 
 	for i := range draft.Projects {
 		project := &draft.Projects[i]
 		if saved, ok := projectByID[project.ID]; ok {
-			project.Name, project.ReadOnly = saved.Name, !saved.Active
+			project.Name, project.ReadOnly = saved.Name, !saved.Active && saved.DraftMonth == ""
 		}
 		for j := range project.Heads {
 			head := &project.Heads[j]
 			if saved, ok := headByID[head.ID]; ok {
-				head.Name, head.ReadOnly = saved.Name, !saved.Active || project.ReadOnly || saved.ProjectID != project.ID
+				head.Name, head.ReadOnly = saved.Name, (!saved.Active && saved.DraftMonth == "") || project.ReadOnly || saved.ProjectID != project.ID
 			}
 		}
 	}

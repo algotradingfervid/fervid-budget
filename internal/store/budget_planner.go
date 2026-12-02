@@ -69,12 +69,19 @@ type PlanProject struct {
 // any. Revision fingerprints the plan so a save from a stale browser tab can be
 // refused. Exists and Locked describe the month when the plan was read.
 type BudgetPlan struct {
-	Month       string        `json:"month"`
-	SourceMonth string        `json:"sourceMonth"`
-	Revision    string        `json:"revision"`
-	Exists      bool          `json:"exists"`
-	Locked      bool          `json:"locked"`
-	Projects    []PlanProject `json:"projects"`
+	Month       string `json:"month"`
+	SourceMonth string `json:"sourceMonth"`
+	Revision    string `json:"revision"`
+	Exists      bool   `json:"exists"`
+	Locked      bool   `json:"locked"`
+	// Status is the plan's status ("draft", "open" or "locked"; "" with no
+	// plan row). It is part of Revision, so a planner opened on a Draft that
+	// was published, deleted or locked since is refused (c-L07).
+	Status   string        `json:"status"`
+	Projects []PlanProject `json:"projects"`
+	// SourceGone marks a plan copied from a Draft that was deleted since. It
+	// is set after Revision, so the delete does not make an open planner stale.
+	SourceGone bool `json:"sourceGone,omitempty"`
 }
 
 // upBudgetLines is the migration that creates the budget_lines table.
@@ -122,11 +129,11 @@ func readBudgetPlan(ctx context.Context, q querier, month string) (BudgetPlan, e
 		return p, err
 	}
 	p.Locked = n > 0
-	err := q.QueryRowContext(ctx, `SELECT COALESCE(source_month,'') FROM budget_months WHERE month=?`, month).Scan(&p.SourceMonth)
+	err := q.QueryRowContext(ctx, `SELECT COALESCE(source_month,''), status FROM budget_months WHERE month=?`, month).Scan(&p.SourceMonth, &p.Status)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return p, err
 	}
-	rows, err := q.QueryContext(ctx, `SELECT p.id,p.name,p.active,h.id,h.name,h.active,b.id,b.amount,
+	rows, err := q.QueryContext(ctx, `SELECT p.id,p.name,`+openMasterSQL("p")+`,h.id,h.name,`+openMasterSQL("h")+`,b.id,b.amount,
  COALESCE(l.description,'`+planAllocationLine+`'),COALESCE(l.amount,b.amount)
  FROM budgets b JOIN heads h ON h.id=b.head_id JOIN projects p ON p.id=h.project_id
  LEFT JOIN budget_lines l ON l.budget_id=b.id WHERE b.month=?
@@ -162,6 +169,13 @@ func readBudgetPlan(ctx context.Context, q querier, month string) (BudgetPlan, e
 	raw, _ := json.Marshal(p)
 	hash := sha256.Sum256(raw)
 	p.Revision = hex.EncodeToString(hash[:])
+	if p.SourceMonth != "" {
+		has, err := monthHasBudget(ctx, q, p.SourceMonth)
+		if err != nil {
+			return p, err
+		}
+		p.SourceGone = !has
+	}
 	return p, nil
 }
 
@@ -206,6 +220,9 @@ func (s *Store) SaveBudgetPlan(ctx context.Context, actor User, in BudgetPlan, e
 		return classify(err)
 	}
 	w := newPlanWriter(tx, actor, perms, in.Month, before, edit)
+	if err := tx.QueryRowContext(ctx, `SELECT status='draft' FROM budget_months WHERE month=?`, in.Month).Scan(&w.draft); err != nil {
+		return err
+	}
 	for _, project := range in.Projects {
 		if err := w.saveProject(ctx, project); err != nil {
 			return err
@@ -255,7 +272,7 @@ func checkPlanPreconditions(ctx context.Context, tx *sql.Tx, in BudgetPlan, edit
 			return before, fmt.Errorf("%w: this budget no longer exists", ErrValidation)
 		}
 		if in.Revision == "" || in.Revision != before.Revision {
-			return before, fmt.Errorf("%w: this budget changed since you opened it; reload the latest budget before saving", ErrValidation)
+			return before, fmt.Errorf("%w: This budget changed since you opened it. Reload to see the change.", ErrValidation)
 		}
 	} else if before.Exists {
 		return before, fmt.Errorf("%w: a budget already exists for %s; open it to edit instead", ErrValidation, in.Month)
@@ -284,6 +301,8 @@ type planWriter struct {
 	perms        PermissionSet
 	month        string
 	edit         bool
+	draft        bool  // the month is a Draft: its new masters are draft-only
+	planID       int64 // the Draft's plan instance, read when first needed
 	oldHeads     map[int64]PlanHead
 	seenProjects map[int64]bool
 	seenHeads    map[int64]bool
@@ -334,11 +353,13 @@ func (w *planWriter) saveProject(ctx context.Context, project PlanProject) error
 // Any other ID must be an existing project.
 func (w *planWriter) resolveProject(ctx context.Context, project PlanProject) (int64, bool, error) {
 	if project.ID != 0 {
-		var active bool
-		if err := w.tx.QueryRowContext(ctx, `SELECT name,active FROM projects WHERE id=?`, project.ID).Scan(&project.Name, &active); err != nil {
+		var active, draftOnly, removed bool
+		if err := w.tx.QueryRowContext(ctx, `SELECT name,active,draft_plan IS NOT NULL,removed_at IS NOT NULL FROM projects WHERE id=?`, project.ID).
+			Scan(&project.Name, &active, &draftOnly, &removed); err != nil || removed || (draftOnly && !w.draft) {
+			// A removed project, or a Draft's own one outside the Drafts.
 			return 0, false, fmt.Errorf("%w: choose an existing project", ErrValidation)
 		}
-		return project.ID, active, nil
+		return project.ID, active || draftOnly, nil
 	}
 	if !w.perms.Can("project", "create") {
 		return 0, false, ErrForbidden
@@ -363,9 +384,13 @@ func (w *planWriter) resolveProject(ctx context.Context, project PlanProject) (i
 	if err := w.tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sort_order),0)+1 FROM projects`).Scan(&order); err != nil {
 		return 0, false, err
 	}
-	// created_for_month ties the project to the plan it was made in, so
-	// deleting that month's Draft removes it again when nothing else uses it.
-	res, err := w.tx.ExecContext(ctx, `INSERT INTO projects(name,sort_order,created_for_month) VALUES(?,?,?)`, project.Name, order, w.month)
+	// A Draft's new project is draft-only until a Draft that includes it is
+	// published (draft_masters.go).
+	active, draftPlan, err := w.newMasterState(ctx)
+	if err != nil {
+		return 0, false, err
+	}
+	res, err := w.tx.ExecContext(ctx, `INSERT INTO projects(name,sort_order,active,draft_plan) VALUES(?,?,?,?)`, project.Name, order, active, draftPlan)
 	if err != nil {
 		return 0, false, classify(err)
 	}
@@ -376,7 +401,7 @@ func (w *planWriter) resolveProject(ctx context.Context, project PlanProject) (i
 	// The same row UpsertProject writes, so the project's own history shows
 	// its creation (ADM-10).
 	if err := recordAuditTx(ctx, w.tx, auditBy(w.actor, "create", "project", &pid, "Created project "+project.Name).withChange(nil,
-		map[string]any{"name": project.Name, "active": 1, "sort_order": order})); err != nil {
+		map[string]any{"name": project.Name, "active": active, "sort_order": order})); err != nil {
 		return 0, false, err
 	}
 	return pid, true, nil
@@ -441,11 +466,12 @@ func (w *planWriter) saveHead(ctx context.Context, pid int64, projectActive bool
 func (w *planWriter) resolveHead(ctx context.Context, pid int64, projectActive bool, head PlanHead) (int64, bool, error) {
 	if head.ID != 0 {
 		var parent int64
-		var active bool
-		if err := w.tx.QueryRowContext(ctx, `SELECT project_id,name,active FROM heads WHERE id=?`, head.ID).Scan(&parent, &head.Name, &active); err != nil || parent != pid {
+		var active, draftOnly, removed bool
+		if err := w.tx.QueryRowContext(ctx, `SELECT project_id,name,active,draft_plan IS NOT NULL,removed_at IS NOT NULL FROM heads WHERE id=?`, head.ID).
+			Scan(&parent, &head.Name, &active, &draftOnly, &removed); err != nil || parent != pid || removed || (draftOnly && !w.draft) {
 			return 0, false, fmt.Errorf("%w: head does not belong to this project", ErrValidation)
 		}
-		return head.ID, active, nil
+		return head.ID, active || draftOnly, nil
 	}
 	if !w.perms.Can("head", "create") {
 		return 0, false, ErrForbidden
@@ -468,7 +494,11 @@ func (w *planWriter) resolveHead(ctx context.Context, pid int64, projectActive b
 	if err := w.tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sort_order),0)+1 FROM heads WHERE project_id=?`, pid).Scan(&order); err != nil {
 		return 0, false, err
 	}
-	res, err := w.tx.ExecContext(ctx, `INSERT INTO heads(project_id,name,sort_order,created_for_month) VALUES(?,?,?,?)`, pid, head.Name, order, w.month)
+	active, draftPlan, err := w.newMasterState(ctx)
+	if err != nil {
+		return 0, false, err
+	}
+	res, err := w.tx.ExecContext(ctx, `INSERT INTO heads(project_id,name,sort_order,active,draft_plan) VALUES(?,?,?,?,?)`, pid, head.Name, order, active, draftPlan)
 	if err != nil {
 		return 0, false, classify(err)
 	}
@@ -478,10 +508,27 @@ func (w *planWriter) resolveHead(ctx context.Context, pid int64, projectActive b
 	}
 	// The same row UpsertHead writes (ADM-10).
 	if err := recordAuditTx(ctx, w.tx, auditBy(w.actor, "create", "head", &hid, "Created head "+head.Name).withChange(nil,
-		map[string]any{"project_id": pid, "name": head.Name, "due_day": "", "active": 1, "sort_order": order})); err != nil {
+		map[string]any{"project_id": pid, "name": head.Name, "due_day": "", "active": active, "sort_order": order})); err != nil {
 		return 0, false, err
 	}
 	return hid, true, nil
+}
+
+// newMasterState is the active flag and draft_plan of a project or head the
+// planner creates: draft-only (inactive, owned by this plan instance) in a
+// Draft, a normal active master in a published month.
+func (w *planWriter) newMasterState(ctx context.Context) (int, any, error) {
+	if !w.draft {
+		return 1, nil, nil
+	}
+	if w.planID == 0 {
+		id, err := planInstanceTx(ctx, w.tx, w.month)
+		if err != nil {
+			return 0, nil, err
+		}
+		w.planID = id
+	}
+	return 0, w.planID, nil
 }
 
 // writeHeadBudget sets head hid's budget for the month to amount and replaces

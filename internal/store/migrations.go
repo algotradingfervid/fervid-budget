@@ -527,6 +527,7 @@ ON CONFLICT(key) DO NOTHING;
 	// v64 (month drafts): a month's budget is a Draft until published; the
 	// plan row records who published it and when.
 	{Version: 64, Name: "month_draft", Up: upMonthDraft},
+	{Version: 65, Name: "draft_masters", Up: upDraftMasters},
 }
 
 // upAccountsReadGrants is migration v53, safe to re-run. It gives the system

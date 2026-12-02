@@ -224,6 +224,8 @@ func TestBudget5HeadWithOnlyFutureBudgetsAsksBeforeRetiring(t *testing.T) {
 	if err := draftSetBudget(s.st, s.ctx, admin, current, budget5Month(0), 50000); err != nil {
 		t.Fatal(err)
 	}
+	// Published: a draft's budget asks first (c-L05).
+	draftPublishAllApp(t, s)
 	requireStatus(t, s.postForm("/heads", url.Values{"id": {fmt.Sprint(current)}, "project_id": {fmt.Sprint(projectOf(t, s, current))},
 		"name": {"Rent Current"}, "due_day": {"5"}, "sort_order": {"1"}}), http.StatusSeeOther)
 	if s.headActive(current) {

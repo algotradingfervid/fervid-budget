@@ -5,7 +5,6 @@ package app
 // or edit depends on the posted id, so each save handler checks it itself.
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -33,6 +32,42 @@ func (a *App) canSaveMaster(r *http.Request, resource string, id int64) bool {
 	return a.auth.Can(auth.CurrentUser(r), resource, "view") && a.canSave(r, resource, id)
 }
 
+// draftMastersShown reports whether the signed-in user sees draft-only
+// projects and heads (a Draft's new masters) on the masters screens: budget
+// editors do, marked with their Draft; nobody else sees them before the Draft
+// is published.
+func (a *App) draftMastersShown(r *http.Request) bool {
+	return a.auth.Can(auth.CurrentUser(r), "budget", "edit")
+}
+
+// visibleProjects drops draft-only projects unless shown is set.
+func visibleProjects(projects []store.Project, shown bool) []store.Project {
+	if shown {
+		return projects
+	}
+	out := projects[:0:0]
+	for _, p := range projects {
+		if p.DraftMonth == "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// visibleHeads drops draft-only heads unless shown is set.
+func visibleHeads(heads []store.Head, shown bool) []store.Head {
+	if shown {
+		return heads
+	}
+	out := heads[:0:0]
+	for _, h := range heads {
+		if h.DraftMonth == "" {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
 // projects lists every project, active and retired.
 func (a *App) projects(w http.ResponseWriter, r *http.Request) {
 	projects, err := a.st.ListProjects(r.Context(), false)
@@ -40,6 +75,7 @@ func (a *App) projects(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	projects = visibleProjects(projects, a.draftMastersShown(r))
 	a.render(w, r, "projects", PageData{Title: "Projects", Projects: projects})
 }
 
@@ -82,6 +118,7 @@ func (a *App) projectSave(w http.ResponseWriter, r *http.Request) {
 			a.respondStoreError(w, r, loadErr)
 			return
 		}
+		projects = visibleProjects(projects, a.draftMastersShown(r))
 		for i := range projects {
 			if projects[i].ID == id {
 				projects[i].Name, projects[i].Active, projects[i].SortOrder, projects[i].Revision = form.Name, form.Active, form.SortOrder, form.Revision
@@ -175,7 +212,7 @@ func (f *masterForm) refusal(err error, duplicate string) string {
 
 // heads lists every head with the projects it can be filed under.
 func (a *App) heads(w http.ResponseWriter, r *http.Request) {
-	data, err := a.headsPageData(r.Context())
+	data, err := a.headsPageData(r)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -189,11 +226,13 @@ func (a *App) heads(w http.ResponseWriter, r *http.Request) {
 // select offers. Without the retired projects, a head filed under one would
 // have no matching option, the browser would pick the first project, and
 // saving that row would silently move the head.
-func (a *App) headsPageData(ctx context.Context) (PageData, error) {
+func (a *App) headsPageData(r *http.Request) (PageData, error) {
+	ctx := r.Context()
 	heads, err := a.st.ListHeads(ctx, false)
 	if err != nil {
 		return PageData{}, err
 	}
+	heads = visibleHeads(heads, a.draftMastersShown(r))
 	projects, err := a.st.ListProjects(ctx, true)
 	if err != nil {
 		return PageData{}, err
@@ -202,7 +241,9 @@ func (a *App) headsPageData(ctx context.Context) (PageData, error) {
 	if err != nil {
 		return PageData{}, err
 	}
-	data := PageData{Title: "Heads", Heads: heads, Projects: projects, AllProjects: allProjects}
+	// A head may be moved only to a normal project, so the row pickers never
+	// offer a Draft's own new one; a draft-only head's row has no picker.
+	data := PageData{Title: "Heads", Heads: heads, Projects: projects, AllProjects: visibleProjects(allProjects, false)}
 	// A head ticked Active under a retired project is retired all the same;
 	// the screen says so (V-bud-19).
 	data.Bud.RetiredProjects = map[int64]bool{}
@@ -247,7 +288,7 @@ func (a *App) headSave(w http.ResponseWriter, r *http.Request) {
 			a.respondStoreError(w, r, err)
 			return
 		}
-		data, loadErr := a.headsPageData(r.Context())
+		data, loadErr := a.headsPageData(r)
 		if loadErr != nil {
 			a.respondStoreError(w, r, loadErr)
 			return

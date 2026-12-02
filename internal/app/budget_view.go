@@ -36,4 +36,10 @@ type BudgetView struct {
 	// NoBudget is true on Budgets for a month nobody has created (no plan and
 	// no budgets): it shows an empty state with Create budget, not a sheet.
 	NoBudget bool
+	// DraftRemovals names the projects and heads Delete draft would remove,
+	// for its sheet (store.DraftRemovals).
+	DraftRemovals []string
+	// OutsidePlan is the month's spend on heads that are not in its plan,
+	// listed read-only under the Budgets sheet (c-L09).
+	OutsidePlan []store.GridRow
 }

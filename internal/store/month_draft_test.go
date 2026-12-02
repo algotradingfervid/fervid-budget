@@ -268,8 +268,14 @@ func TestDraftPublishAndDeleteRaceHasOneWinner(t *testing.T) {
 // drafts that set budgets up and expect them live.
 func draftPublishAll(t *testing.T, s *Store) {
 	t.Helper()
-	if _, err := s.DB().Exec(`UPDATE budget_months SET status='open' WHERE status='draft'`); err != nil {
-		t.Fatal(err)
+	// As Publish does: every draft goes live, and with it every draft's own
+	// new projects and heads.
+	for _, q := range []string{`UPDATE budget_months SET status='open' WHERE status='draft'`,
+		`UPDATE projects SET active=1, draft_plan=NULL WHERE draft_plan IS NOT NULL`,
+		`UPDATE heads SET active=1, draft_plan=NULL WHERE draft_plan IS NOT NULL`} {
+		if _, err := s.DB().Exec(q); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -344,8 +350,8 @@ func TestDraftDeleteRemovesTheMastersItCreated(t *testing.T) {
 	if err := s.SaveBudgetPlan(ctx, actor, draftNewMastersPlan("2027-03"), false); err != nil {
 		t.Fatal(err)
 	}
-	if n := draftCountRows(t, s, `SELECT COUNT(*) FROM heads WHERE name='Procurement' AND created_for_month='2027-03'`); n != 1 {
-		t.Fatal("the planner did not record which month's plan created the head")
+	if n := draftCountRows(t, s, `SELECT COUNT(*) FROM heads WHERE name='Procurement' AND draft_plan IS NOT NULL AND active=0`); n != 1 {
+		t.Fatal("the planner did not make the Draft's new head draft-only")
 	}
 	dec, err := s.BudgetsGrid(ctx, "2026-12")
 	if err != nil {
@@ -357,7 +363,7 @@ func TestDraftDeleteRemovesTheMastersItCreated(t *testing.T) {
 	if err := s.DeleteDraftMonth(ctx, actor, "2027-03"); err != nil {
 		t.Fatal(err)
 	}
-	if n := draftCountRows(t, s, `SELECT (SELECT COUNT(*) FROM heads WHERE name='Procurement')+(SELECT COUNT(*) FROM projects WHERE name='SRM Chennai')`); n != 0 {
+	if n := draftCountRows(t, s, `SELECT (SELECT COUNT(*) FROM heads WHERE name='Procurement' OR removed_at IS NULL AND name LIKE 'Procurement%')+(SELECT COUNT(*) FROM projects WHERE name='SRM Chennai' OR removed_at IS NULL AND name LIKE 'SRM Chennai%')`); n != 0 {
 		t.Fatal("Delete draft left the project or head it created")
 	}
 	for _, want := range []string{"Removed head Procurement (SRM Chennai), created for the deleted draft March 2027", "Removed project SRM Chennai, created for the deleted draft March 2027"} {

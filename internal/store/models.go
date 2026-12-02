@@ -71,6 +71,9 @@ type Project struct {
 	SortOrder int
 	CreatedAt time.Time
 	Revision  string // the row's form revision (ruling R4-3), set by ListProjects
+	// DraftMonth is set for a draft-only project: the month of the Draft that
+	// created it, which is not yet published.
+	DraftMonth string
 }
 
 // Head is a budget line inside a project that budgets and payments are
@@ -85,6 +88,8 @@ type Head struct {
 	SortOrder int
 	CreatedAt time.Time
 	Revision  string // the row's form revision (ruling R4-3), set by ListHeads
+	// DraftMonth is set for a draft-only head, as for Project.
+	DraftMonth string
 }
 
 // RecoverableCategory is one admin-configurable kind of recoverable payment.

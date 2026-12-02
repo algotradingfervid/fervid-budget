@@ -149,10 +149,12 @@
 <tr><td>Actual</td><td>Actual spending recorded against the head for the selected month.</td></tr>
 <tr><td>Used</td><td>Actual as a percentage of budget. Positive actual spending against a zero budget is labelled No budget.</td></tr>
 </tbody></table></div>
+<p>The sheet lists the month’s plan only. When money was paid that month on a head that is not in the plan, a read-only <strong>Spending on heads outside this plan</strong> list under the sheet names each such head with its actual, so the sheet’s Actual column is never the whole story without saying so. The variance grid shows the same spend as unbudgeted.</p>
 <h2 id="limits-on-changes">Limits on changes</h2>
 <div class="table-wrap"><table><thead><tr><th scope="col">Situation</th><th scope="col">What happens</th></tr></thead><tbody>
 <tr><td>The month is locked</td><td>The saved plan can be expanded and read, but its amounts and structure cannot be changed. An authorized user must unlock it first.</td></tr>
-<tr><td>A project or head is retired</td><td>Its saved lines remain visible and read-only in the existing month. They are excluded when copying to a new month.</td></tr>
+<tr><td>A project or head is retired</td><td>Its saved lines remain visible and read-only in the existing month. They are excluded when copying to a new month. Retiring one that a draft budgets asks first and names the drafts; such a draft cannot be published until that budget is released to ₹0 or the head is reactivated.</td></tr>
+<tr><td>A project or head was created for a draft</td><td>It is shown in that draft as an ordinary project or head, but nowhere else until a draft that includes it is published. Projects and Heads show it only to people who can edit budgets, marked &quot;Only in the draft March 2027&quot;.</td></tr>
 <tr><td>The target month already exists</td><td>Create is refused. Open that month and edit its existing budget instead.</td></tr>
 <tr><td>The user cannot create projects or heads</td><td>Existing items can be chosen when available; the corresponding new-item option is not offered.</td></tr>
 </tbody></table></div>

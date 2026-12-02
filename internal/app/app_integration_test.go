@@ -1714,7 +1714,7 @@ func TestHeadsScreenIsSuppliedEveryProjectIncludingRetiredOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data, err := s.probeApp().headsPageData(s.ctx)
+	data, err := s.probeApp().headsPageData(httptest.NewRequestWithContext(s.ctx, http.MethodGet, "/heads", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

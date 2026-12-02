@@ -62,21 +62,29 @@ export default page({
       'another month. Until it is published, the ' +
       'variance grid, reports and exports, Home and approvers treat the month as having no budget; ' +
       'payments in it still count as actual spending. Budgets and the planner show the draft with a ' +
-      '**Draft — not published** banner, and the variance grid says the budget is not published yet.',
+      '**Draft — not published** banner, and the variance grid says the budget is not published yet. ' +
+      'The **Create budget** form never adds to a month that already has a budget: it is refused with ' +
+      '"A budget already exists for March 2027." Open that month and edit it instead.',
     ),
     steps([
       { text: 'Open the month on **Budgets** (or in the planner) and enter at least one budget above ₹0.' },
       {
         text: 'Select **Publish** in the **Draft — not published** banner and confirm.',
-        note: 'A panel asks "Publish the March 2026 budget?" and says that, once published, it can be edited but not deleted. Tick the box, then select **Publish budget**. **Delete draft** asks the same way. A month with no budget above ₹0 on an active head is refused: "Enter at least one budget on an active head before publishing." Publishing is recorded in the audit trail and on the Home budget events tile.',
+        note: 'A panel asks "Publish the March 2026 budget?" and says that, once published, it can be edited but not deleted. Tick the box, then select **Publish budget**. **Delete draft** asks the same way. A month with no budget above ₹0 on an active head is refused: "Enter at least one budget on an active head before publishing." So is a draft with a budget on a head (or project) retired since: "Events is retired. Remove its budget or reactivate it before publishing." Release that budget to ₹0 on Budgets, or reactivate the head, then publish. A planner page opened before the month was published, deleted or locked cannot save over it: "This budget changed since you opened it. Reload to see the change." Publishing is recorded in the audit trail and on the Home budget events tile.',
       },
     ]),
     prose(
       'A published month can still be edited, as before, but it can no longer be deleted. While it is ' +
       'a draft, **Delete draft** in the same banner removes that month’s plan, budgets and budget lines ' +
-      '(and nothing else: payments and requests are never touched), after a confirmation. Projects and ' +
-      'heads created in the planner only for that draft are removed too, each with an audit line; one ' +
-      'used anywhere else (another month’s budget, a request or a payment) is kept. A published ' +
+      '(and nothing else: payments and requests are never touched), after a confirmation. A project or ' +
+      'head created in the planner for a draft belongs to that draft until a draft that includes it is ' +
+      'published: until then nobody can raise a request or pay against it, it is not on the grid, and ' +
+      'only people who can edit budgets see it on Projects and Heads, marked "Only in the draft March ' +
+      '2027" (it is changed in the planner, not there). Publishing makes it a normal active project or ' +
+      'head. **Delete draft** removes the ones no other draft uses, and its panel lists them first ' +
+      '("Removes: SRM Chennai, Procurement"); each removal has an audit line, its name is free to use ' +
+      'again, and its number is never given to anything else. One that another draft (a copy) still ' +
+      'uses stays with that draft. A published ' +
       'month refuses deletion: "This month\'s budget is published. It can be edited, but not deleted." ' +
       'After a delete you land on this screen with "The draft January 2027 budget was deleted.", and the ' +
       'month is gone from the list; its Budgets screen says "There is no budget for January 2027." ' +
@@ -86,7 +94,9 @@ export default page({
       'then any draft left in a past month ("November 2026 is still a draft — Its spending has no budget"), ' +
       'to people who can edit budgets. People who cannot edit budgets (the Accounts Manager, for one) never ' +
       'see a draft: to them it is a month with no budget, on Budgets and on this list. **Copy from** marks ' +
-      'draft months "(draft)", and a plan copied from a draft deleted since shows "(deleted draft)" as its source.',
+      'draft months "(draft)", and a plan copied from a draft deleted since shows "(deleted draft)" as its source ' +
+      'here and "Copied from a deleted draft" in the planner. On the variance grid they see "There is no ' +
+      'budget for February 2027.", as on Budgets.',
     ),
 
     section('Locking a month'),

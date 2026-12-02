@@ -120,13 +120,20 @@ export default page({
         ['Used', 'Actual as a percentage of budget. Positive actual spending against a zero budget is labelled No budget.'],
       ],
     ),
+    prose(
+      'The sheet lists the month’s plan only. When money was paid that month on a head that is not in ' +
+      'the plan, a read-only **Spending on heads outside this plan** list under the sheet names each such ' +
+      'head with its actual, so the sheet’s Actual column is never the whole story without saying so. ' +
+      'The variance grid shows the same spend as unbudgeted.',
+    ),
 
     section('Limits on changes'),
     table(
       ['Situation', 'What happens'],
       [
         ['The month is locked', 'The saved plan can be expanded and read, but its amounts and structure cannot be changed. An authorized user must unlock it first.'],
-        ['A project or head is retired', 'Its saved lines remain visible and read-only in the existing month. They are excluded when copying to a new month.'],
+        ['A project or head is retired', 'Its saved lines remain visible and read-only in the existing month. They are excluded when copying to a new month. Retiring one that a draft budgets asks first and names the drafts; such a draft cannot be published until that budget is released to ₹0 or the head is reactivated.'],
+        ['A project or head was created for a draft', 'It is shown in that draft as an ordinary project or head, but nowhere else until a draft that includes it is published. Projects and Heads show it only to people who can edit budgets, marked "Only in the draft March 2027".'],
         ['The target month already exists', 'Create is refused. Open that month and edit its existing budget instead.'],
         ['The user cannot create projects or heads', 'Existing items can be chosen when available; the corresponding new-item option is not offered.'],
       ],

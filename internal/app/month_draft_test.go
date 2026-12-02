@@ -191,8 +191,14 @@ func TestDraftPlannerSaveIsADraft(t *testing.T) {
 // drafts that set budgets up and expect them live.
 func draftPublishAllApp(t *testing.T, s *appTestServer) {
 	t.Helper()
-	if _, err := s.st.DB().Exec(`UPDATE budget_months SET status='open' WHERE status='draft'`); err != nil {
-		t.Fatal(err)
+	// As Publish does: every draft goes live, and with it every draft's own
+	// new projects and heads.
+	for _, q := range []string{`UPDATE budget_months SET status='open' WHERE status='draft'`,
+		`UPDATE projects SET active=1, draft_plan=NULL WHERE draft_plan IS NOT NULL`,
+		`UPDATE heads SET active=1, draft_plan=NULL WHERE draft_plan IS NOT NULL`} {
+		if _, err := s.st.DB().Exec(q); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -348,7 +354,7 @@ func TestDraftSheetIsThePlanAndDeleteRemovesItsNewMasters(t *testing.T) {
 	}
 
 	march := s.get("/budgets?month=2027-03")
-	if !strings.Contains(march, "Projects and heads created only for this draft are removed too.") {
+	if !strings.Contains(march, "Removes: SRM Chennai, Procurement") {
 		t.Error("the Delete draft sheet does not say it removes what the draft created")
 	}
 	requireStatus(t, s.postForm("/months/2027-03/delete-draft", url.Values{"confirm": {"1"}}), http.StatusSeeOther)

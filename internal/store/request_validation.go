@@ -374,6 +374,16 @@ func validateRequestRefs(ctx context.Context, q rowQuerier, in RequestInput) err
 			return fmt.Errorf("%w: that budget head belongs to a different project — choose a head under the project you named", ErrValidation)
 		}
 		if headActive != 1 || projectActive != 1 {
+			// A head removed with a deleted draft, or still only in a draft,
+			// is no head the requester could have been offered.
+			var gone bool
+			if err := q.QueryRowContext(ctx, `SELECT h.removed_at IS NOT NULL OR h.draft_plan IS NOT NULL OR p.removed_at IS NOT NULL OR p.draft_plan IS NOT NULL
+ FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.id=?`, in.HeadID).Scan(&gone); err != nil {
+				return err
+			}
+			if gone {
+				return fmt.Errorf("%w: that budget head does not exist — choose one of the heads offered", ErrValidation)
+			}
 			return fmt.Errorf("%w: that budget head has been retired — choose a head that is still open", ErrValidation)
 		}
 	} else if in.ProjectID > 0 {

@@ -61,6 +61,18 @@ func (a *App) grid(w http.ResponseWriter, r *http.Request) {
 	}
 	data := PageData{Title: "Variance Grid", Grid: grid, CloseGrid: closeGrid, Month: month, Status: status, Query: q, Payments: payments,
 		Error: a.lockErrorMessage(r, r.URL.Query().Get("lock_error"), month)}
+	// A month with no budget says so, as Budgets does. To a reader who may
+	// not edit budgets a Draft is such a month: the grid never mentions it
+	// (c-L08).
+	has, err := a.st.MonthHasBudget(r.Context(), month)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	data.Bud.NoBudget = !has
+	if grid.Draft && !a.auth.Can(u, "budget", "edit") {
+		data.Grid.Draft, data.CloseGrid.Draft, data.Bud.NoBudget = false, false, true
+	}
 	if !grid.Locked && month >= currentMonth() && a.auth.Can(u, "month", "lock") {
 		data.Bud.LockRunning = true
 		if data.Bud.LockWaiting, err = a.st.AwaitingPaymentCount(r.Context()); err != nil {
@@ -173,6 +185,29 @@ func (a *App) budgetsPageData(r *http.Request, month string) (PageData, error) {
 	data.Bud.NoBudget = !has
 	if grid.Draft && !a.auth.Can(auth.CurrentUser(r), "budget", "edit") {
 		data.Bud.NoBudget, data.Grid = true, store.GridData{Month: month}
+	}
+	if data.Bud.NoBudget {
+		return data, nil
+	}
+	if grid.Draft {
+		if data.Bud.DraftRemovals, err = a.st.DraftRemovals(ctx, month); err != nil {
+			return PageData{}, err
+		}
+	}
+	// The sheet is the plan alone, so spend on any other head that month is
+	// listed under it, read-only, from the variance grid's own figures.
+	live, err := a.st.Grid(ctx, month, "", "")
+	if err != nil {
+		return PageData{}, err
+	}
+	inPlan := map[int64]bool{}
+	for _, row := range grid.Rows {
+		inPlan[row.HeadID] = true
+	}
+	for _, row := range live.Rows {
+		if !inPlan[row.HeadID] && row.Actual != 0 {
+			data.Bud.OutsidePlan = append(data.Bud.OutsidePlan, row)
+		}
 	}
 	for _, row := range grid.Rows {
 		if (row.Active && !lineHeads[row.HeadID]) || (!row.Active && data.BudgetReleasable && row.Budget > 0 && row.Actual == 0) {

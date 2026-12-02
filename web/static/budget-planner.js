@@ -119,6 +119,8 @@
   const heads = () => draft.projects.flatMap(p => p.heads);
   const lines = () => heads().flatMap(h => h.lines);
   const isReadOnly = (p, h) => locked || p.readOnly || (h && h.readOnly);
+  // A saved plan copied from a Draft that was deleted since says so (c-L10).
+  const copiedFrom = () => draft.sourceGone ? 'Copied from a deleted draft' : 'Copied from ' + monthLabel(draft.sourceMonth);
 
   /* Sum of paise values; null if any is invalid or the total passes MAX. */
   const sum = values => {
@@ -174,7 +176,7 @@
 
   /* The "March 2031 · Copied from February 2031" line and the grid link. */
   function context() {
-    $('context').textContent = monthLabel(draft.month) + ' · ' + (draft.sourceMonth ? 'Copied from ' + monthLabel(draft.sourceMonth) : edit ? 'Editing the saved budget' : 'Starting blank');
+    $('context').textContent = monthLabel(draft.month) + ' · ' + (draft.sourceMonth ? copiedFrom() : edit ? 'Editing the saved budget' : 'Starting blank');
     $('grid-link').href = '/grid?month=' + encodeURIComponent(draft.month || $('month').value);
   }
 
@@ -630,7 +632,7 @@
   function review() {
     $('review-month').textContent = monthLabel(draft.month);
     if (asDraft) $('save-hint').textContent = 'This saves ' + monthLabel(draft.month) + ' as a draft. Nobody else sees it until you publish it.';
-    $('review-source').textContent = draft.sourceMonth ? 'Copied from ' + monthLabel(draft.sourceMonth) : edit ? 'Existing budget' : 'Started blank';
+    $('review-source').textContent = draft.sourceMonth ? copiedFrom() : edit ? 'Existing budget' : 'Started blank';
     $('review-groups').innerHTML = draft.projects.map(reviewProjectHTML).join('');
     const additions = draft.projects.flatMap(p => [
       ...(p.id === 0 ? ['Project: ' + p.name] : []),

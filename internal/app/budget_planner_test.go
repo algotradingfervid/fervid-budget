@@ -120,6 +120,8 @@ func TestBudgetPlannerRejectedDraftUsesCanonicalMetadata(t *testing.T) {
 	s := newAppTestServer(t)
 	s.loginAdmin()
 	requireStatus(t, s.postForm("/budgets/plan", plannerForm(t, plannerFixture("2026-07"), "create")), http.StatusSeeOther)
+	// Published, so its new head is a normal one that can then be retired.
+	draftPublishAllApp(t, s)
 	p, err := s.st.BudgetPlan(s.ctx, "2026-07")
 	if err != nil {
 		t.Fatal(err)

@@ -1522,6 +1522,8 @@ tr.total .pctxt {
 }
 .draft-panel > h2 { margin: 0 0 6px; font-size: 16px; color: var(--warn); }
 .draft-panel p { margin: 0 0 10px; }
+.outside-plan { margin-top: 20px; }
+.outside-plan > h2 { margin: 0 0 8px; font-size: 16px; }
 .draft-panel a { text-decoration: underline; }
 /* Budgets for a month nobody has created: no sheet, just Create budget. */
 .empty-budget { padding: 24px; margin-bottom: 24px; }

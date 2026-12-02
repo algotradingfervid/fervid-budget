@@ -78,6 +78,12 @@ func (s *Store) SetBudgetsAtRevision(ctx context.Context, actor User, month, rev
 			return err
 		}
 	}
+	// A Draft's own new heads (draft-only) are open on that Draft's sheet;
+	// in a published month they read as inactive and are refused.
+	draft, err := monthIsDraft(ctx, tx, month)
+	if err != nil {
+		return err
+	}
 	var actorID any
 	if actor.ID != 0 {
 		actorID = actor.ID
@@ -101,8 +107,8 @@ func (s *Store) SetBudgetsAtRevision(ctx context.Context, actor User, month, rev
 		var headActive, projectActive bool
 		if err := tx.QueryRowContext(ctx, `SELECT p.name || ' / ' || h.name, p.name,
 			(SELECT COUNT(*) FROM budget_lines l JOIN budgets b ON b.id=l.budget_id WHERE b.head_id=h.id AND b.month=?),
-			h.active=1, p.active=1
-			FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.id=?`, month, input.HeadID).Scan(&label, &projectName, &detailed, &headActive, &projectActive); err != nil {
+			h.active=1 OR (h.draft_plan IS NOT NULL AND ?), p.active=1 OR (p.draft_plan IS NOT NULL AND ?)
+			FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.id=? AND h.removed_at IS NULL`, month, draft, draft, input.HeadID).Scan(&label, &projectName, &detailed, &headActive, &projectActive); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: unknown budget head", ErrValidation)
 			}
@@ -323,12 +329,10 @@ func (s *Store) Budget(ctx context.Context, headID int64, month string) (Budget,
 }
 
 // CreateMonthPlan opens targetMonth for planning, as a Draft (see
-// month_draft.go) unless the month already had live budgets. With a sourceMonth it also
-// copies that month's non-zero budgets (and their budget lines) for heads that
-// are still active; heads that already have a budget in targetMonth keep it.
-// The month must not be locked. A month that already has a plan is not
-// created again: a copy into it is audited as an update, and one that copies
-// nothing changes nothing.
+// month_draft.go). With a sourceMonth it also copies that month's non-zero
+// budgets (and their budget lines) for heads that are still open.
+// The month must not be locked, and a month that already has a budget is
+// refused: it is opened and edited, never created again or merged into.
 func (s *Store) CreateMonthPlan(ctx context.Context, actor User, targetMonth, sourceMonth string) error {
 	targetMonth = strings.TrimSpace(targetMonth)
 	sourceMonth = strings.TrimSpace(sourceMonth)
@@ -351,6 +355,13 @@ func (s *Store) CreateMonthPlan(ctx context.Context, actor User, targetMonth, so
 	} else if locked {
 		return ErrLockedMonth
 	}
+	// A month that already has a budget is opened and edited, never created
+	// again or copied into (c-L06).
+	if has, err := monthHasBudget(ctx, tx, targetMonth); err != nil {
+		return err
+	} else if has {
+		return fmt.Errorf("%w: A budget already exists for %s.", ErrValidation, MonthName(targetMonth))
+	}
 	if sourceMonth != "" {
 		var sourceBudgets int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM budgets WHERE month=? AND amount>0`, sourceMonth).Scan(&sourceBudgets); err != nil {
@@ -361,16 +372,11 @@ func (s *Store) CreateMonthPlan(ctx context.Context, actor User, targetMonth, so
 		}
 	}
 
-	var existed bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM budget_months WHERE month=?)`, targetMonth).Scan(&existed); err != nil {
-		return err
-	}
 	var source any
 	if sourceMonth != "" {
 		source = sourceMonth
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO budget_months(month,status,source_month,created_by) VALUES(?,`+newPlanStatusSQL+`,?,?)
-		ON CONFLICT(month) DO UPDATE SET updated_at=CURRENT_TIMESTAMP, source_month=COALESCE(budget_months.source_month, excluded.source_month)`,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO budget_months(month,status,source_month,created_by) VALUES(?,`+newPlanStatusSQL+`,?,?)`,
 		targetMonth, targetMonth, source, actor.ID); err != nil {
 		return classify(err)
 	}
@@ -380,7 +386,7 @@ func (s *Store) CreateMonthPlan(ctx context.Context, actor User, targetMonth, so
 		rows, err := tx.QueryContext(ctx, `INSERT INTO budgets(head_id,month,amount)
 		 SELECT h.id, ?, sb.amount FROM heads h JOIN projects p ON p.id=h.project_id
 		 JOIN budgets sb ON sb.head_id=h.id AND sb.month=?
-		 WHERE h.active=1 AND p.active=1 AND sb.amount>0
+		 WHERE `+openMasterSQL("h")+` AND `+openMasterSQL("p")+` AND sb.amount>0
 		 ON CONFLICT(head_id,month) DO NOTHING RETURNING id`, targetMonth, sourceMonth)
 		if err != nil {
 			return classify(err)
@@ -411,19 +417,7 @@ func (s *Store) CreateMonthPlan(ctx context.Context, actor User, targetMonth, so
 	}
 
 	action, summary := "create", "Created monthly plan "+targetMonth
-	switch {
-	case existed && copied == 0:
-		// The plan was already there and nothing was copied into it: nothing
-		// changed, so nothing is written or audited (ADM-13).
-		return nil
-	case existed:
-		word := "budgets"
-		if copied == 1 {
-			word = "budget"
-		}
-		action = "update"
-		summary = fmt.Sprintf("Copied %d %s from %s into monthly plan %s", copied, word, sourceMonth, targetMonth)
-	case sourceMonth != "":
+	if sourceMonth != "" {
 		summary = fmt.Sprintf("%s from %s with %d copied budgets", summary, sourceMonth, copied)
 	}
 	after := map[string]any{"month": targetMonth, "source_month": sourceMonth, "copied_budgets": copied}

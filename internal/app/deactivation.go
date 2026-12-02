@@ -122,7 +122,11 @@ func (a *App) projectRetirementNeedsConfirm(w http.ResponseWriter, r *http.Reque
 		return false, err
 	}
 	future, err := a.st.FutureBudgetsForProject(r.Context(), id)
-	if err != nil || (open.Total == 0 && !future.Any()) {
+	if err != nil {
+		return false, err
+	}
+	drafts, err := a.st.DraftBudgetsOn(r.Context(), "project", id)
+	if err != nil || (open.Total == 0 && !future.Any() && len(drafts) == 0) {
 		return false, err
 	}
 	c := DeactivationConfirm{
@@ -132,15 +136,18 @@ func (a *App) projectRetirementNeedsConfirm(w http.ResponseWriter, r *http.Reque
 		Requests:      open.Rows,
 		RequestsTotal: open.Total,
 	}
-	if open.Total == 0 {
-		c.Lead, c.Consequence, c.ConfirmText = futureBudgetsText("This project's heads have", future), futureBudgetsKeep(future), futureBudgetsConfirm(future)
-	} else {
+	switch {
+	case open.Total == 0 && !future.Any():
+		c.Lead, c.Consequence, c.ConfirmText = draftBudgetsLead("project", drafts), draftBudgetsKeep("project", drafts), draftBudgetsConfirm(drafts)
+	case open.Total == 0:
+		c.Lead, c.Consequence, c.ConfirmText = futureBudgetsText("This project's heads have", future), futureBudgetsKeep(future)+draftBudgetsNote("project", drafts), futureBudgetsConfirm(future)
+	default:
 		consequence := "Each is paid against a head in this project, so none of them can be paid while the project is inactive. Reactivate the project to pay them."
 		if open.Total == 1 {
 			consequence = "It is paid against a head in this project, so it cannot be paid while the project is inactive. Reactivate the project to pay it."
 		}
 		c.Lead = fmt.Sprintf("%s still %s.", countRequests(open.Total, "is", "are"), filedUnder("project", open.Rows))
-		c.Consequence = consequence + " Requests not charged to a head in this project can still be paid, so they are not listed." + futureBudgetsNote("Its heads also have", future)
+		c.Consequence = consequence + " Requests not charged to a head in this project can still be paid, so they are not listed." + futureBudgetsNote("Its heads also have", future) + draftBudgetsNote("project", drafts)
 		c.ConfirmText = "I understand " + plural(open.Total, "this request", "these requests") + " cannot be paid until the project is active again"
 	}
 	a.confirmDeactivation(w, r, c)
@@ -164,7 +171,11 @@ func (a *App) headDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Reques
 		return false, err
 	}
 	future, err := a.st.FutureBudgetsForHead(r.Context(), id)
-	if err != nil || (open.Total == 0 && !future.Any()) {
+	if err != nil {
+		return false, err
+	}
+	drafts, err := a.st.DraftBudgetsOn(r.Context(), "head", id)
+	if err != nil || (open.Total == 0 && !future.Any() && len(drafts) == 0) {
 		return false, err
 	}
 	c := DeactivationConfirm{
@@ -174,12 +185,15 @@ func (a *App) headDeactivationNeedsConfirm(w http.ResponseWriter, r *http.Reques
 		Requests:      open.Rows,
 		RequestsTotal: open.Total,
 	}
-	if open.Total == 0 {
-		c.Lead, c.Consequence, c.ConfirmText = futureBudgetsText("This head has", future), futureBudgetsKeep(future), futureBudgetsConfirm(future)
-	} else {
+	switch {
+	case open.Total == 0 && !future.Any():
+		c.Lead, c.Consequence, c.ConfirmText = draftBudgetsLead("head", drafts), draftBudgetsKeep("head", drafts), draftBudgetsConfirm(drafts)
+	case open.Total == 0:
+		c.Lead, c.Consequence, c.ConfirmText = futureBudgetsText("This head has", future), futureBudgetsKeep(future)+draftBudgetsNote("head", drafts), futureBudgetsConfirm(future)
+	default:
 		c.Lead = fmt.Sprintf("%s still %s.", countRequests(open.Total, "is", "are"), filedUnder("head", open.Rows))
 		c.Consequence = plural(open.Total, "A payment needs an active head, so it cannot be paid while the head is inactive. Reactivate the head to pay it.",
-			"A payment needs an active head, so none of these can be paid while it is inactive. Reactivate the head to pay them.") + futureBudgetsNote("It also has", future)
+			"A payment needs an active head, so none of these can be paid while it is inactive. Reactivate the head to pay them.") + futureBudgetsNote("It also has", future) + draftBudgetsNote("head", drafts)
 		c.ConfirmText = "I understand " + plural(open.Total, "this request", "these requests") + " cannot be paid until the head is active again"
 	}
 	a.confirmDeactivation(w, r, c)
@@ -402,6 +416,38 @@ func futureBudgetsNote(subject string, f store.FutureBudgets) string {
 		return ""
 	}
 	return " " + futureBudgetsText(subject, f) + " " + futureBudgetsKeep(f)
+}
+
+// draftBudgetsLead names the Draft months that budget the project or head
+// being retired (c-L05): "This head has a budget in the draft January 2027
+// (₹50,000.00)."
+func draftBudgetsLead(kind string, drafts []store.DraftBudget) string {
+	subject := "This head has"
+	if kind == "project" {
+		subject = "This project's heads have"
+	}
+	return fmt.Sprintf("%s %s in the %s %s.", subject, plural(len(drafts), "a budget", "budgets"),
+		plural(len(drafts), "draft", "drafts"), store.DraftBudgetsText(drafts, money.FormatPaise))
+}
+
+// draftBudgetsKeep says what retiring does to those drafts: Publish refuses a
+// Draft with a budget on a retired head.
+func draftBudgetsKeep(kind string, drafts []store.DraftBudget) string {
+	return plural(len(drafts), "That draft", "Those drafts") + " cannot be published until the budget is removed or the " + kind + " is reactivated."
+}
+
+// draftBudgetsConfirm is the tick-box text when only drafts are affected.
+func draftBudgetsConfirm(drafts []store.DraftBudget) string {
+	return plural(len(drafts), "I understand that draft cannot be published until its budget is removed", "I understand those drafts cannot be published until their budgets are removed")
+}
+
+// draftBudgetsNote is the drafts' lead and consequence added to another
+// reason, or "" with no drafts.
+func draftBudgetsNote(kind string, drafts []store.DraftBudget) string {
+	if len(drafts) == 0 {
+		return ""
+	}
+	return " " + draftBudgetsLead(kind, drafts) + " " + draftBudgetsKeep(kind, drafts)
 }
 
 // countRequests says "1 unfinished request <one>" or "N unfinished requests

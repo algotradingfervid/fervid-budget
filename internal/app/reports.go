@@ -80,7 +80,7 @@ func (a *App) report(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, head := range heads {
-			if head.ID == headID && (projectID == 0 || head.ProjectID == projectID) {
+			if head.ID == headID && head.DraftMonth == "" && (projectID == 0 || head.ProjectID == projectID) {
 				contextLabel = head.Project + " / " + head.Name
 				break
 			}
@@ -92,7 +92,7 @@ func (a *App) report(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, project := range projects {
-			if project.ID == projectID {
+			if project.ID == projectID && project.DraftMonth == "" {
 				contextLabel = project.Name
 				break
 			}

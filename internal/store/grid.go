@@ -73,7 +73,7 @@ func (s *Store) grid(ctx context.Context, month, status, q string, plan bool) (G
 	}
 	rows, err := s.db.QueryContext(ctx, `WITH spend AS (`+spendRowsSQL+`),
 		head_spend AS (SELECT head_id, SUM(amount) AS actual FROM spend WHERE paid_on>=? AND paid_on<? GROUP BY head_id)
-		SELECT p.id,p.name,h.id,h.name,h.active,p.active,COALESCE(h.due_day,''),COALESCE(b.amount,0),COALESCE(hs.actual,0)
+		SELECT p.id,p.name,h.id,h.name,`+openMasterSQL("h")+`,`+openMasterSQL("p")+`,COALESCE(h.due_day,''),COALESCE(b.amount,0),COALESCE(hs.actual,0)
 		FROM heads h JOIN projects p ON p.id=h.project_id
 		LEFT JOIN budgets b ON b.head_id=h.id AND b.month=? AND `+budgetRule+`
 		LEFT JOIN head_spend hs ON hs.head_id=h.id

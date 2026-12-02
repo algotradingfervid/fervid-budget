@@ -162,6 +162,19 @@
       {{end}}
     </tbody>
   </table>
+  {{with .Bud.OutsidePlan}}
+    {{/* Read-only: the plan is changed in the planner, and this spend is
+         already in the variance grid. */}}
+    <section class="outside-plan" aria-labelledby="outside-plan-heading" data-outside-plan>
+      <h2 id="outside-plan-heading">Spending on heads outside this plan</h2>
+      <table class="t-cards">
+        <thead><tr><th>Project</th><th>Head</th><th class="num">Actual</th></tr></thead>
+        <tbody>
+          {{range .}}<tr><td data-label="Project">{{.Project}}</td><td class="t-lead" data-label="Head">{{.Head}}</td><td class="num" data-label="Actual">{{money .Actual}}</td></tr>{{end}}
+        </tbody>
+      </table>
+    </section>
+  {{end}}
   {{if .Perms.Can "budget" "edit"}}
     <div class="form-actions">
       {{/* The sheet is the month's plan alone; heads join it in the planner. */}}
@@ -212,7 +225,8 @@
           {{template "sheet_close" (dict "ID" "delete-draft-sheet")}}
         </div>
         <div class="sh-body stack-12">
-          <p>Its budget amounts and lines are removed. Projects and heads created only for this draft are removed too. Payments and requests are not affected.</p>
+          <p>Its budget amounts and lines are removed. Payments and requests are not affected.</p>
+          {{with .Bud.DraftRemovals}}<p data-draft-removals>Removes: {{range $i, $n := .}}{{if $i}}, {{end}}{{$n}}{{end}}</p><p class="hint">These were created for this draft and no other draft uses them.</p>{{end}}
           <label class="checkline"><input type="checkbox" name="confirm" value="1" required> Yes, delete the draft {{monthLong .Month}} budget</label>
         </div>
         {{template "sheet_foot" (dict "ID" "delete-draft-sheet" "Back" "Keep it" "Tone" "danger" "Submit" "Delete draft")}}
@@ -239,7 +253,16 @@
   <table class="t-cards">
     <thead><tr><th>Name</th><th>Status</th><th>Order</th><th>Update</th></tr></thead>
     <tbody>
-      {{range .Projects}}
+      {{range .Projects}}{{if .DraftMonth}}
+        {{/* A Draft's own new project: shown to budget editors only, and
+             changed only in the planner until that Draft is published. */}}
+        <tr class="draft-master">
+          <td class="t-lead" data-label="Name">{{.Name}}</td>
+          <td data-label="Status"><span class="pill draft">Only in the draft {{monthLong .DraftMonth}}</span></td>
+          <td data-label="Order">{{.SortOrder}}</td>
+          <td data-label="Update"><a href="/budgets?month={{.DraftMonth}}">Open the draft</a></td>
+        </tr>
+      {{else}}
         <tr>
           <td class="t-lead" data-label="Name"><input form="project-{{.ID}}" {{if not ($.Perms.Can "project" "edit")}}disabled{{end}} name="name" aria-label="Name for {{.Name}}" value="{{.Name}}" required maxlength="120"{{if and $f (eq $f.ID .ID) $f.NameError}} aria-invalid="true" aria-describedby="project-{{.ID}}-error"{{end}}>{{if and $f (eq $f.ID .ID) $f.NameError}}<span class="field-error-message" id="project-{{.ID}}-error">{{$f.NameError}}</span>{{end}}</td>
           <td data-label="Status"><label class="checkline"><input form="project-{{.ID}}" {{if not ($.Perms.Can "project" "edit")}}disabled{{end}} type="checkbox" name="active" {{check .Active}}> {{boolText .Active}}</label></td>
@@ -250,7 +273,7 @@
               </form>
               <button form="project-{{.ID}}">Save</button></span>{{else}}<span class="muted">Read only</span>{{end}}</td>
         </tr>
-      {{else}}
+      {{end}}{{else}}
         <tr>
           <td colspan="4" class="empty" data-label="">No projects yet.{{if .Perms.Can "project" "create"}} Add the first one above.{{end}}</td>
         </tr>
@@ -287,7 +310,16 @@
   <table class="t-cards heads-editor">
     <thead><tr><th>Project</th><th>Head</th><th>Due</th><th>Status</th><th>Order</th><th>Update</th></tr></thead>
     <tbody>
-      {{range .Heads}}{{$head := .}}
+      {{range .Heads}}{{$head := .}}{{if .DraftMonth}}
+        <tr class="draft-master">
+          <td data-label="Project">{{.Project}}</td>
+          <td class="t-lead" data-label="Head">{{.Name}}</td>
+          <td data-label="Due">{{.DueDay}}</td>
+          <td data-label="Status"><span class="pill draft">Only in the draft {{monthLong .DraftMonth}}</span></td>
+          <td data-label="Order">{{.SortOrder}}</td>
+          <td data-label="Update"><a href="/budgets?month={{.DraftMonth}}">Open the draft</a></td>
+        </tr>
+      {{else}}
         <tr>
           <td data-label="Project"><select form="head-{{.ID}}" {{if not ($.Perms.Can "head" "edit")}}disabled{{end}} name="project_id" aria-label="Project for {{.Name}}" title="{{.Project}}" data-project-select data-chosen="{{$head.ProjectID}}">
               {{range $.AllProjects}}{{if eq .ID $head.ProjectID}}
@@ -304,7 +336,7 @@
               </form>
               <button form="head-{{.ID}}">Save</button></span>{{else}}<span class="muted">Read only</span>{{end}}</td>
         </tr>
-      {{else}}
+      {{end}}{{else}}
         <tr>
           <td colspan="6" class="empty" data-label="">No heads yet.{{if .Perms.Can "head" "create"}} Add the first one above.{{end}}</td>
         </tr>

@@ -184,7 +184,8 @@ func TestGridAndMonthsPluraliseHeadCounts(t *testing.T) {
 	if !strings.Contains(grid, "1 budgeted head is unpaid, 0 have unbudgeted spend, and 0 are over budget.") {
 		t.Fatalf("the month close sentence is not pluralised: %s", cut(grid, "<h2>Month Close</h2>", "</p>"))
 	}
-	requireStatus(t, s.postForm("/months", url.Values{"target_month": {month}}), http.StatusSeeOther)
+	// The month already has its plan: creating it again is refused (c-L06).
+	requireStatus(t, s.postForm("/months", url.Values{"target_month": {month}}), http.StatusBadRequest)
 	months := s.get("/months")
 	if !strings.Contains(months, "<small>1 head</small>") {
 		t.Fatalf("/months does not say \"1 head\": %s", cut(months, `data-label="Month"`, "</td>"))

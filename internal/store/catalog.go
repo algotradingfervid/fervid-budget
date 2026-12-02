@@ -139,6 +139,11 @@ func (s *Store) UpsertProjectAtRevision(ctx context.Context, id int64, revision,
 	defer tx.Rollback()
 	var before map[string]any
 	if id != 0 {
+		// A Draft's own new project changes only in the planner until the
+		// Draft is published; a removed one never changes.
+		if err := refuseDraftMasterTx(ctx, tx, "projects", id); err != nil {
+			return 0, err
+		}
 		var raw string
 		err = tx.QueryRowContext(ctx, `SELECT json_object('name',name,'active',active,'sort_order',sort_order) FROM projects WHERE id=?`, id).Scan(&raw)
 		if err != nil {
@@ -199,9 +204,11 @@ func (s *Store) UpsertProjectAtRevision(ctx context.Context, id int64, revision,
 
 // ListProjects returns projects in display order, optionally only active ones.
 func (s *Store) ListProjects(ctx context.Context, activeOnly bool) ([]Project, error) {
-	q := `SELECT id,name,active,sort_order,created_at FROM projects`
+	// A removed project is never listed. A draft-only one is inactive, so
+	// only the full list has it, with its Draft's month.
+	q := `SELECT id,name,active,sort_order,created_at,` + draftMonthSQL("projects") + ` FROM projects WHERE removed_at IS NULL`
 	if activeOnly {
-		q += ` WHERE active=1`
+		q += ` AND active=1`
 	}
 	q += ` ORDER BY sort_order,name`
 	rows, err := s.db.QueryContext(ctx, q)
@@ -213,7 +220,7 @@ func (s *Store) ListProjects(ctx context.Context, activeOnly bool) ([]Project, e
 	for rows.Next() {
 		var p Project
 		var active int
-		if err := rows.Scan(&p.ID, &p.Name, &active, &p.SortOrder, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &active, &p.SortOrder, &p.CreatedAt, &p.DraftMonth); err != nil {
 			return nil, err
 		}
 		p.Active = active == 1
@@ -257,8 +264,16 @@ func (s *Store) UpsertHeadAtRevision(ctx context.Context, id int64, revision str
 		return 0, err
 	}
 	defer tx.Rollback()
+	// Nor does a head of a draft-only or removed project, or one that is
+	// draft-only or removed itself.
+	if err := refuseDraftMasterTx(ctx, tx, "projects", projectID); err != nil {
+		return 0, err
+	}
 	var before map[string]any
 	if id != 0 {
+		if err := refuseDraftMasterTx(ctx, tx, "heads", id); err != nil {
+			return 0, err
+		}
 		var raw string
 		err = tx.QueryRowContext(ctx, `SELECT json_object('project_id',project_id,'name',name,'due_day',due_day,'active',active,'sort_order',sort_order) FROM heads WHERE id=?`, id).Scan(&raw)
 		if err != nil {
@@ -566,10 +581,10 @@ func (s *Store) openRequests(ctx context.Context, where string, args ...any) (Op
 // ListHeads returns heads with their project names in display order;
 // activeOnly keeps heads that are active in an active project.
 func (s *Store) ListHeads(ctx context.Context, activeOnly bool) ([]Head, error) {
-	q := `SELECT h.id,h.project_id,p.name,h.name,COALESCE(h.due_day,''),h.active,h.sort_order,h.created_at
-	      FROM heads h JOIN projects p ON p.id=h.project_id`
+	q := `SELECT h.id,h.project_id,p.name,h.name,COALESCE(h.due_day,''),h.active,h.sort_order,h.created_at,` + draftMonthSQL("h") + `
+	      FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.removed_at IS NULL`
 	if activeOnly {
-		q += ` WHERE h.active=1 AND p.active=1`
+		q += ` AND h.active=1 AND p.active=1`
 	}
 	q += ` ORDER BY p.sort_order,p.name,h.sort_order,h.name`
 	rows, err := s.db.QueryContext(ctx, q)
@@ -581,7 +596,7 @@ func (s *Store) ListHeads(ctx context.Context, activeOnly bool) ([]Head, error) 
 	for rows.Next() {
 		var h Head
 		var active int
-		if err := rows.Scan(&h.ID, &h.ProjectID, &h.Project, &h.Name, &h.DueDay, &active, &h.SortOrder, &h.CreatedAt); err != nil {
+		if err := rows.Scan(&h.ID, &h.ProjectID, &h.Project, &h.Name, &h.DueDay, &active, &h.SortOrder, &h.CreatedAt, &h.DraftMonth); err != nil {
 			return nil, err
 		}
 		h.Active = active == 1
