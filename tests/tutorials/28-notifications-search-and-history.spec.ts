@@ -80,7 +80,6 @@ defineTutorial({
   ],
   intro: [
     'Welcome back to Using DOSA day to day.',
-    'This one is for everyone: how to stay on top of your work, and find things fast.',
     `We follow ${anita.name}, project manager on Pune Metro, after a few busy days.`
   ],
   setup: async (page) => {
@@ -91,7 +90,7 @@ defineTutorial({
     {
       title: 'Signing in, and the badges',
       steps: [
-        say('Anita opens DOSA in her browser, and signs in with her email and password.'),
+        say('Anita signs in with her email and password.'),
         act(async (t) => {
           await t.type(t.page.getByLabel('Email'), anita.email);
           await t.type(t.page.getByLabel('Password'), teamPassword);
@@ -127,7 +126,7 @@ defineTutorial({
           await t.ring(t.page.locator('a.notif.unread'), 2);
         }),
         say(
-          'Notifications is your in-box inside DOSA. When something happens to a request you raised, or approve, a notice lands here.',
+          'Notifications is your in-box inside DOSA.',
           'New notices are shaded until you open them.'
         ),
         act(async (t) => {
@@ -146,14 +145,14 @@ defineTutorial({
           await expect(t.page.locator('a.notif')).toHaveCount(1);
           await t.ring(t.page.locator('a.notif'), 2);
         }),
-        say('Mentions holds notices that need an answer from you, like a request returned for correction.'),
+        say('Mentions holds notices that need an answer from you.'),
         act(async (t) => {
           await t.unring();
           const rem = t.page.locator('.segmented a', { hasText: 'Reminders' });
           await t.moveTo(rem);
           await t.ring(rem, 4);
         }),
-        say('Reminders holds DOSA’s nudges. At Sunrise Infra, a request waiting on you for three days brings one, and another every two days.'),
+        say('Reminders holds DOSA’s nudges about requests waiting on you.'),
         act(async (t) => {
           await t.unring();
           await t.click(t.page.locator('.segmented a', { hasText: 'All' }));
@@ -167,8 +166,19 @@ defineTutorial({
         ),
         act(async (t) => {
           await t.unring();
+          const old = t.page.locator('a.notif.is-retired');
+          await expect(old).toHaveCount(1);
+          await expect(old.locator('.n-retired')).toHaveText('No longer needs you');
+          await t.scrollTo(old, 'end');
+          await t.moveTo(old.locator('.n-retired'));
+          await t.ring(old, 2);
+        }),
+        say('A notice that no longer needs you turns grey. Anita already approved this bill, so it is left out of the badge and the Unread count.'),
+        act(async (t) => {
+          await t.unring();
           const row = notice(t, `${jcb.vendor}`).filter({ hasText: 'needs your approval' });
           await expect(row.locator('.n-open')).toHaveText('Open request →');
+          await t.scrollTo(row);
           await t.moveTo(row.locator('b'));
           await t.ring(row, 2);
         }),
@@ -196,7 +206,7 @@ defineTutorial({
         }),
         say('At the bottom of every request is its history and conversation.'),
         act((t) => t.ring(t.page.locator('ol.thread'), 6)),
-        say('It lists every step, who took it, and when.', 'If someone changes a detail, like the vendor or the head, it shows the old value and the new one.'),
+        say('It lists every step, who took it, and when.'),
         act(async (t) => {
           const c = t.page.locator('ol.thread li.is-comment');
           await t.moveTo(c);
@@ -214,7 +224,7 @@ defineTutorial({
           await t.moveTo(mine);
           await t.ring(mine, 4);
         }),
-        say('Her comment joins the history, with her name and the time.', 'Vikram gets a notice about it, and so would the approver and the accountant handling it.'),
+        say('Her comment joins the history, with her name and the time, and Vikram gets a notice about it.'),
         act((t) => t.unring())
       ]
     },
@@ -227,7 +237,7 @@ defineTutorial({
           await t.moveTo(t.page.locator('#q'));
           await t.ring(t.page.locator('#q'));
         }),
-        say('The search box takes a request number, a vendor, a person, or any word from the purpose.', 'For an invoice number, type it as it is on the bill, or just its last few digits.'),
+        say('The search box takes a request number, a vendor, a person, a project or head, or any word from the purpose.', 'For an invoice number, type it as it is on the bill, or just its last few digits.'),
         act(async (t) => {
           await t.unring();
           await t.type(t.page.locator('#q'), 'Deccan');
@@ -244,6 +254,18 @@ defineTutorial({
           await t.ring(t.page.locator('a.req-card'), 2);
         }),
         say('All shows every request, open or closed: here, the two paid Deccan bills.'),
+        act(async (t) => {
+          await t.unring();
+          await t.type(t.page.locator('#q'), 'Pune equipment');
+          await t.click(t.page.locator('form.toolbar').getByRole('button', { name: 'Apply' }));
+          const card = t.page.locator('a.req-card');
+          await expect(card).toHaveCount(1);
+          await expect(card).toContainText(jcb.shortTitle);
+          await expect(card).toContainText(`${jcb.project} / ${jcb.head}`);
+          await t.moveTo(card);
+          await t.ring(card, 2);
+        }),
+        say('Search matches word by word, across project and head names, even on split requests. Pune equipment finds the JCB bill.'),
         act((t) => t.unring())
       ]
     },
@@ -257,8 +279,7 @@ defineTutorial({
         say('DOSA works on your phone too, in its browser.'),
         act((t) => t.showPanel(phoneCard(0))),
         say(
-          'Along the bottom are tabs: Home and Requests on the left. The big round button in the middle is your main job: Approve, for a manager like Anita.',
-                    'The envelope at the top shows your unread notices.'
+          'Along the bottom are tabs: Home and Requests on the left. The big round button in the middle is your main job: Approve, for a manager like Anita.'
         ),
         act((t) => t.showPanel(phoneCard(1))),
         say('More, at the bottom right, opens the full menu, with the same badges.')
@@ -286,21 +307,7 @@ defineTutorial({
           await t.moveTo(t.page.locator('.tut-for'));
           await t.ring(t.page.locator('.tut-for'), 4);
         }),
-        say('Who is it for narrows the list to your job. Anita selects Approvers.'),
-        act(async (t) => {
-          await t.unring();
-          await t.click(t.page.locator('.tut-chip', { hasText: 'Approvers' }));
-          await expect(t.page).toHaveURL(/for=approvers/);
-          await t.ring(t.page.locator('ol.tut-list'), 6);
-        }),
-        say('Now the list shows only videos for approvers. She selects one.'),
-        act(async (t) => {
-          await t.unring();
-          await t.click(t.page.locator('.tut-row', { hasText: 'Approving requests' }));
-          await expect(t.page).toHaveURL(/v=22/);
-          await t.ring(t.page.locator('#player video'), 4);
-        }),
-        say('The video plays on this page, with Previous and Next below it.'),
+        say('Who is it for narrows the list to your job.'),
         act((t) => t.unring()),
         say('Last, your password, which is yours alone.'),
         act(async (t) => {
@@ -350,7 +357,7 @@ defineTutorial({
     'Saw DOSA on a phone, the Help videos, and how to change your password'
   ],
   outro: [
-    'You saw where your work waits for you, how to follow a request’s story, and how to find any request in seconds.',
+    'You saw where your work waits, how to follow a request’s story, and how to find any request.',
     'Next, fixing a request that was sent back to you. See you there.'
   ],
   next: { n: 29, title: 'Fixing a sent-back request' }
