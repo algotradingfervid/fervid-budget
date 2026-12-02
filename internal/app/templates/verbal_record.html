@@ -7,22 +7,23 @@
      the person who gave the verbal approval sees it (store
      Request.MayRecordVerbal), or, once they have left, the approver recording
      it in their place; everyone else reads the pills and history. A request
-     whose verbal approval was disputed shows everyone the dispute instead. */}}
-{{define "verbal_record_banner"}}{{if .Request2.VerbalDisputedAt}}
+     whose verbal approval was disputed shows everyone the dispute instead,
+     read through store Request.VerbalDispute, as the requests export is. */}}
+{{define "verbal_record_banner"}}{{$d := .Request2.VerbalDispute}}{{if .Request2.VerbalDisputedAt}}
 <div class="banner bad">
   <span class="b-ico" aria-hidden="true">!</span>
   <div>
-    <b>{{.Request2.VerbalGiverName}} says they did not give the verbal approval this request was paid on</b>
-    <p>Disputed on {{dayLong .Request2.VerbalDisputedAt}}: “{{.Request2.VerbalDisputeNote}}”</p>
+    <b>{{$d.By}} says they did not give the verbal approval this request was paid on</b>
+    <p>Disputed on {{dayLong $d.At}}: “{{$d.Note}}”</p>
     <p>Accounts, the Accounts Managers and the administrators were told. What was paid stays recorded{{if not .Request2.ApprovalRecordedAt}}, and nothing more is paid on this approval{{end}}.</p>
   </div>
 </div>
-{{else if .Request2.VerbalBarAt}}
+{{else if $d.At}}
 <div class="banner warn" id="verbal-bar">
   <span class="b-ico" aria-hidden="true">!</span>
   <div>
-    <b>{{if .Request2.VerbalBarByName}}{{.Request2.VerbalBarByName}}{{else}}The approver{{end}} disputed a verbal approval on this request</b>
-    <p>Disputed on {{dayLong .Request2.VerbalBarAt}}{{if .Request2.VerbalBarNote}}: “{{.Request2.VerbalBarNote}}”{{else}}.{{end}}</p>
+    <b>{{$d.By}} disputed a verbal approval on this request</b>
+    <p>Disputed on {{dayLong $d.At}}{{if $d.Note}}: “{{$d.Note}}”{{else}}.{{end}}</p>
     <p>It can never be paid on a verbal approval{{if eq .Request2.Status "pending"}}, so it waits for {{.Request2.ManagerName}}'s approval in the app{{end}}.</p>
   </div>
 </div>

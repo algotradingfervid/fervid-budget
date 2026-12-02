@@ -99,11 +99,12 @@ var verbalCSVHeader = []string{"Paid on verbal approval", "Verbal approver", "Ho
 	"Recorded by", "Checked by", "Approval recorded", "Gap (days)", "Verbal note", "Verbal approval disputed", "Dispute note"}
 
 // verbalCSVCells are req's verbal-approval cells, matching verbalCSVHeader:
-// all blank for a request with no verbal approval. firstPaidOn is the
+// all blank for a request with no verbal approval and no dispute. firstPaidOn is the
 // request's first payment day, for the gap.
 func verbalCSVCells(req store.Request, firstPaidOn string) []string {
 	cells := make([]string, len(verbalCSVHeader))
-	if req.VerbalHow == "" && !req.PaidOnVerbal {
+	dispute := req.VerbalDispute()
+	if req.VerbalHow == "" && !req.PaidOnVerbal && dispute.At == nil {
 		return cells
 	}
 	if req.PaidOnVerbal {
@@ -127,9 +128,11 @@ func verbalCSVCells(req store.Request, firstPaidOn string) []string {
 		cells[6] = "To be recorded"
 	}
 	cells[8] = csvText(req.VerbalNote)
-	if req.VerbalDisputedAt != nil {
-		cells[9] = req.VerbalDisputedAt.Local().Format(time.DateOnly)
-		cells[10] = csvText(req.VerbalDisputeNote)
+	// The standing dispute, as the request page shows it (store
+	// Request.VerbalDispute): also once the verbal approval it was on is gone.
+	if dispute.At != nil {
+		cells[9] = dispute.At.Local().Format(time.DateOnly)
+		cells[10] = csvText(dispute.Note)
 	}
 	return cells
 }

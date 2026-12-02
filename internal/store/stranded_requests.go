@@ -7,11 +7,17 @@
 
 package store
 
+// approverCanActSQL is true while request r's approver may approve it:
+// approverSQL holds for them (active, the approval grant, a request scope
+// that reaches it). A verbal approval counts only from such an approver
+// (verbalPayableSQL); its negation is strandedApproverSQL.
+const approverCanActSQL = `EXISTS(SELECT 1 FROM users u WHERE u.id=r.manager_id AND ` + approverSQL + `)`
+
 // strandedApproverSQL is true for a request r waiting on its approver's
 // decision (pending, a cancellation to decide, a partial payment to review)
 // when that approver may no longer approve: approverSQL fails for them.
 const strandedApproverSQL = `r.status IN ('pending','cancellation_requested','partial_review')
- AND NOT EXISTS(SELECT 1 FROM users u WHERE u.id=r.manager_id AND ` + approverSQL + `)`
+ AND NOT ` + approverCanActSQL
 
 // holderInactiveSQL is true when the accountant named as r's holder
 // (processing_by) is deactivated, whatever r's status. A cancellation asked

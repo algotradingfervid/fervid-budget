@@ -45,6 +45,17 @@ var actionNotices = []actionNotice{
 	{[]string{"reminder_stale_reservation"}, `r.status='processing' AND r.processing_at IS NOT NULL AND notifications.created_at > r.processing_at`},
 	{[]string{"payment_partial_review"}, `r.status='partial_review' AND r.manager_id=notifications.user_id`},
 	{[]string{"request_hold_answered"}, `COALESCE(r.on_hold,0)=1`},
+	// "Record your approval" (F8): live while a verbal approval Accounts paid
+	// or took the request on still waits for its approver to record it
+	// (ApprovalToRecord); recorded, disputed, reversed back to awaiting
+	// approval, withdrawn, rejected, cancelled or moved to another approver
+	// ends it. The reminder also reaches stand-ins, who are not the approver,
+	// so it is tied to the state only.
+	{[]string{"approval_to_record"}, approvalToRecordSQLFor("r") + ` AND r.manager_id=notifications.user_id`},
+	{[]string{"reminder_approval_to_record"}, approvalToRecordSQLFor("r")},
+	// "Asked to cancel" (F8): live until the cancellation is accepted or
+	// declined.
+	{[]string{"request_cancellation_requested"}, `r.status='cancellation_requested'`},
 }
 
 // retireNoticesSQL marks every live actionable notice about one request

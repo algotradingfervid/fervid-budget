@@ -58,8 +58,9 @@ func (s *Store) MarkUrgent(ctx context.Context, actor User, id int64, reason str
 		return false, err
 	}
 	// Once a verbal approval on it was disputed, no verbal approval is
-	// recorded on it again (a-L02); it may still be marked urgent.
-	if v != nil && before.VerbalBarAt != nil {
+	// recorded on it again (a-L02), and none is taken from an approver who
+	// may no longer approve it (F7); it may still be marked urgent.
+	if v != nil && (before.VerbalBarAt != nil || before.ApproverCannotAct) {
 		return false, fmt.Errorf("%w: %s", ErrValidation, before.VerbalPayBlock())
 	}
 	if v == nil && before.Urgent && reason == before.UrgencyReason {

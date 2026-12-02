@@ -224,6 +224,24 @@ func VerbalReassignRefusal(r Request) error {
 	return fmt.Errorf("%w: %s. It cannot be reassigned", ErrValidation, verbalGiverOnly(r))
 }
 
+// DisputeOutcome is what a dispute of a verbal approval left, for the
+// {{dispute_outcome}} token of the dispute notice (F1), from the request as
+// it is after the dispute: its status, its approver and what is paid on it
+// by payments not reversed. Money paid is for Accounts to chase; with none
+// paid the request only ever had a reservation, which the dispute ended.
+func DisputeOutcome(status, approver string, paid int64) string {
+	if approver == "" {
+		approver = "the approver"
+	}
+	switch {
+	case paid > 0:
+		return money.FormatPaise(paid) + " is paid on it. Check what was paid and whether it can be stopped or recovered. Nothing more is paid on it."
+	case status == "pending":
+		return "Nothing was paid on it, so it is no longer reserved: it is back with " + approver + " to approve in the app. It can never be paid on a verbal approval again."
+	}
+	return "Nothing is paid on it. It can never be paid on a verbal approval again."
+}
+
 // MsgDisputeNoteRequired refuses a dispute without a note.
 const MsgDisputeNoteRequired = "say what happened, so Accounts can follow it up"
 

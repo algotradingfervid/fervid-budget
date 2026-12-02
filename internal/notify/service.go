@@ -751,6 +751,7 @@ var templateFields = []struct {
 	{"reversed_amount", func(v RequestView) string { return money.FormatPaise(v.ReversedAmount) }},
 	{"after_reversal", func(v RequestView) string { return store.AfterReversal(v.Status, v.ManagerName, v.VerbalPayable) }},
 	{"after_release", func(v RequestView) string { return store.AfterRelease(v.Status) }},
+	{"dispute_outcome", func(v RequestView) string { return store.DisputeOutcome(v.Status, v.ManagerName, v.PaidAmount) }},
 	{"holder", func(v RequestView) string { return v.HolderName }},
 	{"link", func(v RequestView) string { return v.Link }},
 }
