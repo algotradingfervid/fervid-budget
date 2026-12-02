@@ -66,6 +66,54 @@ func MayPayVerbalOn(ps PermissionSet, uid int64, r Request, review bool) bool {
 	return MayPayVerbal(ps, review) && refuseOwnPayment(uid, r) == nil
 }
 
+// VerbalPayerRefusal is why user uid, with permissions ps, may not pay r on
+// its verbal approval for who they are, or nil when they may: the grants
+// (verbalPayRefusal), a request they raised or approve (refuseOwnPayment),
+// and having reversed a payment on it (reversed; ErrPayAfterReversing,
+// ruling R5-1, br1-U1). payOnVerbal refuses with it, in this order, and the
+// verbal tab and the confirm window show its sentence in place of the button
+// (N6), so nothing is offered that the store then refuses. What r's state
+// allows is VerbalPayable and VerbalPayBlock.
+func VerbalPayerRefusal(ps PermissionSet, uid int64, r Request, review, reversed bool) error {
+	if err := verbalPayRefusal(ps, review); err != nil {
+		return err
+	}
+	if err := refuseOwnPayment(uid, r); err != nil {
+		return err
+	}
+	if reversed {
+		return ErrPayAfterReversing
+	}
+	return nil
+}
+
+// ReversedRequestsBy reports which of the requests ids uid reversed a
+// payment on (reversedOnRequestQ for a page of rows in one query), for
+// VerbalPayerRefusal on a list.
+func (s *Store) ReversedRequestsBy(ctx context.Context, uid int64, ids []int64) (map[int64]bool, error) {
+	out := map[int64]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	args := []any{uid}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT request_id FROM payments WHERE voided_by=? AND request_id IN (?`+strings.Repeat(",?", len(ids)-1)+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // VerbalPayers lists the active users who may pay r on its verbal approval
 // now (MayPayVerbalOn under the current Accounts review setting). Whether
 // each may see r is the caller's check.
@@ -132,6 +180,15 @@ const verbalOpenSQL = `r.verbal_bar_at IS NULL AND r.verbal_lapsed_at IS NULL`
 // approver. disputedNeedsReversalSQL is the same rule in SQL.
 func (r Request) DisputedNeedsReversal() bool {
 	return r.PaidOnVerbal && r.ApprovalRecordedAt == nil && r.VerbalDisputedAt != nil
+}
+
+// WaitsForReversal reports whether r waits for an administrator to reverse
+// its payments: DisputedNeedsReversal, in a status a payment can be reversed
+// from (reversibleStatuses), with Accounts review on or off. The waiting line,
+// DisputedReversals (the Accounts review page's list and the Home area) all
+// follow it; waitsForReversalSQL is the same rule in SQL.
+func (r Request) WaitsForReversal() bool {
+	return r.DisputedNeedsReversal() && reversibleStatuses[r.Status]
 }
 
 // disputedNeedsReversalSQL is DisputedNeedsReversal in SQL for the request
@@ -273,16 +330,14 @@ func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked b
 	if err != nil {
 		return err
 	}
-	if err := verbalPayRefusal(ps, on == "1" || d != nil); err != nil {
-		return err
-	}
-	if err := refuseOwnPayment(actor.ID, req); err != nil {
-		return err
-	}
 	// Whoever reversed a payment on it may not pay it again (ruling R5-1):
 	// refused here, before the request is taken, as Reserve refuses it
 	// (br1-U1), so no reservation is left that its holder cannot pay.
-	if err := refuseReverserPayQ(ctx, tx, id, actor.ID); err != nil {
+	reversed, err := reversedOnRequestQ(ctx, tx, id, actor.ID)
+	if err != nil {
+		return err
+	}
+	if err := VerbalPayerRefusal(ps, actor.ID, req, on == "1" || d != nil, reversed); err != nil {
 		return err
 	}
 	if req.Status != "pending" {

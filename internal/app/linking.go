@@ -259,9 +259,18 @@ func (a *App) accountsQueue(w http.ResponseWriter, r *http.Request) {
 	}
 	if tab == "verbal" {
 		ps, review := a.auth.Permissions(u), a.reviewEnabled(r)
-		data.AccountsReview.VerbalPayable = map[int64]bool{}
+		ids := make([]int64, 0, len(set.Unavailable))
 		for _, req := range set.Unavailable {
-			data.AccountsReview.VerbalPayable[req.ID] = store.MayPayVerbalOn(ps, u.ID, req, review)
+			ids = append(ids, req.ID)
+		}
+		reversed, err := a.st.ReversedRequestsBy(r.Context(), u.ID, ids)
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		data.AccountsReview.VerbalPayRefusal = map[int64]string{}
+		for _, req := range set.Unavailable {
+			data.AccountsReview.VerbalPayRefusal[req.ID] = verbalPayerRefusalText(store.VerbalPayerRefusal(ps, u.ID, req, review, reversed[req.ID]))
 		}
 	}
 	a.render(w, r, "accounts_queue", data)

@@ -76,7 +76,7 @@ export default page({
         text: 'Write in **Why it should still be paid**. This one is required — the placeholder notes that the requester and Accounts both see it.',
         shot: 'manager/cancellation-decline-sheet',
       },
-      { text: 'Select **Decline and unfreeze**.', note: 'You land back on the Cancellations tab, and the request is gone from it.' },
+      { text: 'Select **Decline and unfreeze** (**Decline (stays on hold)** for a request Accounts had put on hold).', note: 'You land back on the Cancellations tab, and the request is gone from it.' },
     ]),
     fields(
       [

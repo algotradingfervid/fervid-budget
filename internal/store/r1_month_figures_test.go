@@ -159,6 +159,12 @@ func figuresFixture(t *testing.T) *Store {
 	if err := s.LockMonth(ctx, u, "2027-05", "lock only"); err != nil {
 		t.Fatal(err)
 	}
+	// The heads existed before the months were locked, as real time would
+	// have it: the setup runs within one second, and a head counts in a
+	// locked month only if it went live strictly before the lock (N7).
+	if _, err := s.DB().Exec(`UPDATE heads SET created_at=datetime('now','-1 minute')`); err != nil {
+		t.Fatal(err)
+	}
 	return s
 }
 

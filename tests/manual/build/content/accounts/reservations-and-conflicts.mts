@@ -79,7 +79,7 @@ export default page({
        request, and the tick confirming no payment has been initiated.`,
     ),
     steps([
-      { text: 'Choose **Release it** — the request goes back to `approved` for anybody in Accounts to pick up.' },
+      { text: 'Choose **Release it** — the request goes back to `approved` for anybody in Accounts to pick up. If the Accounts Manager assigned it to you, it goes back to Accounts review instead, and the option says so.' },
       { text: 'Type the reason.' },
       { text: 'Tick **I confirm no payment has been initiated for this request**.' },
       {

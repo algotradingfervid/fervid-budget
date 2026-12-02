@@ -13,8 +13,9 @@
      requests, oldest submission first. Paying opens the confirm window (a
      GET); nothing changes until it is confirmed. The button is offered only
      where paying can work (ruling R3-16): where store.MayPayVerbalOn allows
-     the reader (AccountsReview.VerbalPayable), so never on a request they
-     raised or approve, and while Accounts review is on only once a verbal
+     the reader (AccountsReview.VerbalPayRefusal, store.VerbalPayerRefusal),
+     so never on a request they raised or approve, nor to whoever reversed a
+     payment on it, and while Accounts review is on only once a verbal
      approval is recorded, since the review page needs one. */}}
 {{define "verbal_pay_queue"}}
 <div class="stack-12">
@@ -25,7 +26,8 @@
     <div class="rc-meta">{{.RequesterName}} · {{.Vendor}} · {{if .VerbalOn}}Verbal approval from {{.ManagerName}} {{template "verbal_pay_said" .}}{{else}}No verbal approval recorded yet{{end}}</div>
     <div class="rc-foot">
       <span class="pill urgent">Urgent</span><span class="pill awaiting">Awaiting approval</span><span class="row-end"></span>
-      {{if not (index $.AccountsReview.VerbalPayable .ID)}}<span class="hint">{{if eq .RequesterID $.User.ID}}You raised this request{{else}}You approve this request{{end}}</span>
+      {{$why := index $.AccountsReview.VerbalPayRefusal .ID}}
+      {{if $why}}<span class="hint" data-verbal-refusal>{{$why}}</span>
       {{else if and $.AccountsReview.Enabled (not .VerbalOn)}}<span class="hint">{{.RequesterName}} must record the verbal approval before it can be paid</span>
       {{else}}<a class="btn small primary" href="/requests/{{.ID}}/pay-verbal">Pay on verbal approval</a>{{end}}
     </div>
@@ -61,7 +63,10 @@
       <div class="banner bad" style="margin:0"><span class="b-ico" aria-hidden="true">✕</span>
         <div><b>{{.Error}}</b><p>Nothing has been saved.</p></div></div>
       {{end}}
-      {{if $r.VerbalPayBlock}}
+      {{if and $r.VerbalPayable .PayVerbalRefusal}}
+      <div class="banner bad" style="margin:0" id="pay-verbal-refused"><span class="b-ico" aria-hidden="true">✕</span>
+        <div><b>{{.PayVerbalRefusal}}</b><p>Nothing has been reserved.</p></div></div>
+      {{else if $r.VerbalPayBlock}}
       <div class="banner bad" style="margin:0" id="pay-verbal-blocked"><span class="b-ico" aria-hidden="true">✕</span>
         <div><b>{{$r.VerbalPayBlock}}</b>{{if $r.VerbalBarNote}}<p>Their note: “{{$r.VerbalBarNote}}”</p>{{end}}</div></div>
       {{else if not $r.VerbalPayable}}
@@ -92,7 +97,7 @@
         </div>
       </div>
       {{end}}
-      {{if $r.VerbalPayable}}
+      {{if and $r.VerbalPayable (not .PayVerbalRefusal)}}
       <div class="compare">
         <div class="cmp-row"><span class="l">Paid to</span><span class="v">{{$r.Vendor}}</span></div>
         {{if gt (len .SplitLines) 1}}<div class="cmp-row"><span class="l">Charged to</span><span class="v">{{len .SplitLines}} project lines</span></div>
@@ -111,7 +116,7 @@
     <div class="sh-foot">
       <a class="btn outline" href="/accounts-queue?tab=verbal">Go back</a>
       <span class="row-end"></span>
-      {{if $r.VerbalPayable}}<button class="btn primary" type="submit">Pay on verbal approval</button>
+      {{if and $r.VerbalPayable (not .PayVerbalRefusal)}}<button class="btn primary" type="submit">Pay on verbal approval</button>
       {{else}}<a class="btn primary" href="/requests/{{$r.ID}}">Open the request</a>{{end}}
     </div>
   </div>

@@ -256,7 +256,10 @@
   </dl>
   {{/* Shown on every visit, since the confirmation banner shows only once: a
        reader arriving from the ledger later still learns why there is no Edit. */}}
-  {{if not (voided .Payment)}}<p class="hint">This payment was recorded against {{.Request2.Number}}. Its amount, date and payee are fixed: to change them, an Admin or Accounts Manager reverses it and Accounts pays the request again. They can also correct its reference, mode or remarks. The current request balance is shown above.</p>{{end}}
+  {{/* Who can reverse it follows the reader's own standing (N1): they may,
+       below; they hold the grant but raised, approved or handled the
+       request (the store's refusal); or someone with the grant does. */}}
+  {{if not (voided .Payment)}}<p class="hint" id="payment-who-reverses">This payment was recorded against {{.Request2.Number}}. Its amount, date and payee are fixed: to change them, {{if .MayReversePayment}}you can reverse it below, and Accounts pays the request again. You can also correct its reference, mode or remarks.{{else if .ReverseRefusal}}another Admin or Accounts Manager reverses it and Accounts pays the request again. {{.ReverseRefusal}}{{else}}an Admin or Accounts Manager reverses it and Accounts pays the request again. They can also correct its reference, mode or remarks.{{end}} The current request balance is shown above.</p>{{end}}
 </div>
 
 {{/* Correct a typo, or reverse the payment (payment:reverse). Both are

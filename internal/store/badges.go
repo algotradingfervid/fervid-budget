@@ -198,10 +198,11 @@ func accountsReviewWaitingFor(review bool) string {
 	return `r.status='accounts_review' AND r.on_hold=0 AND NOT ` + disputedNeedsReversalSQL
 }
 
-// accountsReviewDisputedSQL is a request in Accounts review that waits for an
-// administrator instead (r2b-L02): money is paid on a verbal approval its
-// giver disputed, and only reversing those payments moves it on.
-const accountsReviewDisputedSQL = `(r.status='accounts_review' AND ` + disputedNeedsReversalSQL + `)`
+// waitsForReversalSQL is Request.WaitsForReversal in SQL for the request
+// aliased r: money is paid on a verbal approval its giver disputed, in any
+// status a payment can be reversed from, with Accounts review on or off, and
+// only reversing those payments moves it on (r2b-L02, N1).
+const waitsForReversalSQL = `(r.status IN ('approved','accounts_review','processing','partial_review','completed','completed_partial') AND ` + disputedNeedsReversalSQL + `)`
 
 // AccountsReviewBadge counts the Accounts review list for viewerID: the rows
 // of AccountsReviewList (its Total) for the viewer's request scope. Like the

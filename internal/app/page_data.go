@@ -299,6 +299,10 @@ type PageData struct {
 	Tab              string
 	PayVerbal        store.VerbalApproval // the pay-on-verbal window's typed fields (CR-01)
 	PayVerbalChanged bool                 // the redrawn window shows a request that changed since it was opened
+	// PayVerbalRefusal is why the reader may not pay this request on its
+	// verbal approval for who they are (store.VerbalPayerRefusal), shown in
+	// place of the button; "" when they may (N6).
+	PayVerbalRefusal string
 	RecentPaid       []PaidRequestRow
 	PickerMore       int // matching requests the capped payment picker leaves out (R4-9)
 	Settlement       SettlementPreview
@@ -319,6 +323,10 @@ type PageData struct {
 	// PaymentFixForm names which one was refused ("correct" or "reverse") so it
 	// opens again.
 	MayReversePayment bool
+	// ReverseRefusal is why a reader holding payment:reverse may not reverse
+	// this payment (they raised, approved or handled the request), as a
+	// sentence; "" when they may or lack the grant (N1).
+	ReverseRefusal string
 	PaymentFix        store.PaymentCorrection
 	PaymentFixForm    string
 	// Trail is the partial-review screen's history: the request's and the

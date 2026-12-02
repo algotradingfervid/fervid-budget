@@ -65,16 +65,8 @@ func linkedPaymentChangeTx(ctx context.Context, tx *sql.Tx, actor User, paymentI
 	if !ps.Can("payment", "reverse") {
 		return Payment{}, Request{}, fmt.Errorf("%w: reversing or correcting a payment needs the reverse-payment permission", ErrForbidden)
 	}
-	switch {
-	case req.RequesterID == actor.ID:
-		return Payment{}, Request{}, ErrReverseOwnRaised
-	case req.RaisedOrApprovedBy(actor.ID):
-		return Payment{}, Request{}, ErrReverseOwnApproved
-	}
-	if handlers, err := paymentHandlersQ(ctx, tx, req); err != nil {
+	if err := reverseRefusalQ(ctx, tx, req, actor.ID); err != nil {
 		return Payment{}, Request{}, err
-	} else if handlers[actor.ID] {
-		return Payment{}, Request{}, ErrReverseOwnPayment
 	}
 	if p.VoidedAt != nil {
 		return Payment{}, Request{}, fmt.Errorf("%w: this payment was already reversed", ErrValidation)
@@ -87,6 +79,35 @@ func linkedPaymentChangeTx(ctx context.Context, tx *sql.Tx, actor User, paymentI
 		return Payment{}, Request{}, ErrLockedMonth
 	}
 	return p, req, nil
+}
+
+// reverseRefusalQ is why uid, who holds payment:reverse, may not reverse or
+// correct a payment on r for who they are: they raised it, approved it, or
+// handled its money (paymentHandlersQ, ruling R5-1). nil when they may; any
+// other error is a failed read. linkedPaymentChangeTx refuses with it, and
+// the payment page tells its reader the same (ReverseRefusal).
+func reverseRefusalQ(ctx context.Context, q querier, r Request, uid int64) error {
+	switch {
+	case r.RequesterID == uid:
+		return ErrReverseOwnRaised
+	case r.RaisedOrApprovedBy(uid):
+		return ErrReverseOwnApproved
+	}
+	handlers, err := paymentHandlersQ(ctx, q, r)
+	if err != nil {
+		return err
+	}
+	if handlers[uid] {
+		return ErrReverseOwnPayment
+	}
+	return nil
+}
+
+// ReverseRefusal is reverseRefusalQ on the store, for the payment page: one
+// of ErrReverseOwnRaised, ErrReverseOwnApproved or ErrReverseOwnPayment, nil
+// when uid may, or a failed read.
+func (s *Store) ReverseRefusal(ctx context.Context, r Request, uid int64) error {
+	return reverseRefusalQ(ctx, s.db, r, uid)
 }
 
 // ReversePayment reverses a payment recorded against a request, in one

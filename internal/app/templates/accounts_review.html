@@ -76,16 +76,16 @@
     </tbody>
   </table>
 </div>
-{{/* r2b-L02: requests in review with money paid on a disputed verbal
-     approval wait for an administrator, not for the Accounts Manager, so
+{{/* r2b-L02, N1: requests with money paid on a disputed verbal
+     approval, in any status (store.DisputedReversals), wait for an administrator, not for the Accounts Manager, so
      they are listed apart and left out of the figures and the badge. */}}
 {{with $v.Page.Disputed}}
 <section class="card" id="review-disputed" style="margin-top:14px">
   <div class="card-head"><h2>Waiting on an administrator to reverse a payment</h2><span class="muted small">{{$v.Page.DisputedTotal}} · not counted above</span></div>
   <div class="card-body">
-  <p class="hint">The approver says they did not give the verbal approval these were paid on. They cannot be approved for payment or sent back. An administrator reverses the payments, and each then goes back to its approver for an approval in the app.</p>
+  <p class="hint">The approver says they did not give the verbal approval these were paid on. Nothing more is paid on them, and none can be approved for payment or sent back. An administrator reverses the payments, and each then goes back to its approver for an approval in the app. They are listed here whether Accounts review is on or off.</p>
   <ul>
-    {{range .}}<li><a href="/requests/{{.ID}}">{{.Number}}</a> · {{.ShortTitle}} · {{money .PaidAmount}} paid · disputed by {{.VerbalGiverName}}{{with .VerbalDisputedAt}} on {{dayLong .}}{{end}}</li>{{end}}
+    {{range .}}<li><a href="/requests/{{.ID}}">{{.Number}}</a> · {{.ShortTitle}} · {{$p := statusPill . $.User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span> · {{money .PaidAmount}} paid · disputed by {{.VerbalGiverName}}{{with .VerbalDisputedAt}} on {{dayLong .}}{{end}}</li>{{end}}
   </ul>
   {{if gt $v.Page.DisputedTotal (len .)}}<p class="muted small">Showing the first {{len .}} of {{$v.Page.DisputedTotal}}.</p>{{end}}
   </div>

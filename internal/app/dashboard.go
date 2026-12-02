@@ -166,6 +166,25 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if perms.Can("payment", "reverse") {
+		// Money paid on a verbal approval its giver disputed waits for a
+		// reversal (N1): the Accounts review page's own list of them
+		// (store.DisputedReversals), so the count and rows agree with it.
+		disputed, n, err := a.st.DisputedReversals(r.Context(), u.ID, scope, dashboardRows)
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		counts["reversals"] = n
+		if n > 0 {
+			area := WorkArea{Key: "reversals", Icon: "↺", Title: "Waiting on an administrator to reverse a payment", Count: n, Requests: disputed}
+			if perms.Can("accounts_review", "approve") {
+				area.FootText, area.FootHref = "Open the list in Accounts review →", "/accounts-review#review-disputed"
+			}
+			areas = append(areas, area)
+		}
+	}
+
 	if perms.Can("payment", "process") {
 		// The accounts queue's own query, so the count and rows match the queue
 		// exactly: approved, unclaimed, not on hold, within the caller's scope.
