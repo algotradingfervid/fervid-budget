@@ -59,7 +59,7 @@ export default page({
       {
         name: 'Marking a request urgent',
         required: false,
-        note: '`Requires a reason`, `Free to mark, no reason`, or `Disabled`.',
+        note: '`Requires a reason`, `Free to mark, no reason`, or `Disabled`. With `Disabled`, requests already marked urgent keep the Urgent label but are ordinary requests waiting for their approver: they leave the **Urgent · verbal approval** tab and its count, cannot be paid on a verbal approval, and the Accounts staff told they could pay one on a verbal approval are told it no longer stands.',
       },
     ]),
     note(

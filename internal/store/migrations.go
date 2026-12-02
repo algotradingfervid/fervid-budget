@@ -524,6 +524,9 @@ ON CONFLICT(key) DO NOTHING;
 			WHERE due_day GLOB '0[1-9]' OR due_day GLOB '0[1-3][0-9]'`)
 		return err
 	}},
+	// v66 (leak fixes, verbal): the dispute bar on a request, resolved
+	// verbal-approval notices and the verbal_approval_lapsed rule.
+	{Version: 66, Name: "verbal_bar", Up: upVerbalBar},
 }
 
 // upAccountsReadGrants is migration v53, safe to re-run. It gives the system

@@ -170,7 +170,8 @@
 <div class="banner good">
   <span class="b-ico" aria-hidden="true">✓</span>
   <div>
-    <b>Payment reversed. {{.Request2.Number}} is {{if eq .Request2.Status "accounts_review"}}back in Accounts review{{else}}approved and back in the queue{{end}} to be paid again.</b>
+    {{if eq .Request2.Status "pending"}}<b>Payment reversed. {{.Request2.Number}} is back awaiting approval{{if .Request2.VerbalPayable}}, in Urgent · verbal approval: check the verbal approval again before paying it{{else}} with {{.Request2.ManagerName}}, for an approval in the app{{end}}.</b>
+    {{else}}<b>Payment reversed. {{.Request2.Number}} is {{if eq .Request2.Status "accounts_review"}}back in Accounts review{{else}}approved and back in the queue{{end}} to be paid again.</b>{{end}}
     <p>The requester and the approver have been told. This payment stays in the history and no longer counts in any total.</p>
   </div>
 </div>

@@ -105,6 +105,9 @@ func TestVerbalGiverWithdrawTellsThoseWhoMayPay(t *testing.T) {
 	s := f.s
 	withVerbal := noticeUrgentPending(t, f, 503, true)
 	without := noticeUrgentPending(t, f, 504, false)
+	// Recording it told the Accounts Managers, who may pay it, that they may
+	// (a-L06: the do-not-pay notice goes to those told).
+	lfVerbalToldMayPay(t, s, withVerbal, f.am.ID)
 	s.login("sneha@example.test", "RequesterPass123")
 	for _, id := range []int64{withVerbal, without} {
 		requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/withdraw", id), url.Values{}), http.StatusSeeOther)

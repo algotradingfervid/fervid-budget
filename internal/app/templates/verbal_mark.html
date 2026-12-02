@@ -26,6 +26,7 @@
         <input id="mu-reason" name="urgency_reason" value="{{.Reason}}" maxlength="2000"{{if .ReasonRequired}} required{{end}}{{if .ReasonError}} aria-invalid="true" aria-describedby="mu-reason-error" data-dialog-initial-focus{{end}}>
         {{if .ReasonError}}<span id="mu-reason-error" class="field-error-message" role="alert">{{.Error}}</span>{{end}}
       </div>
+      {{if .Barred}}<p class="hint" style="margin:0">{{.Barred}}</p>{{else}}
       <div class="verbal-box">
         <label class="checkline"><input type="checkbox" name="verbal"{{if .Verbal}} checked{{end}}><span><b>{{$r.ManagerName}} is unavailable and approved this verbally</b><br><small class="muted">Tick only if you have their go-ahead. Accounts can then pay before {{$r.ManagerName}} approves in the app.</small></span></label>
         <div class="form-grid" data-when="verbal:on">
@@ -39,7 +40,7 @@
             <input id="mu-note" name="verbal_note" value="{{.Note}}" maxlength="500">
           </div>
         </div>
-      </div>
+      </div>{{end}}
       <p class="hint" style="margin:0">{{$r.ManagerName}} is told now, and Accounts too when you record a verbal approval. Is another manager free to approve in the app? <a href="/requests/{{$r.ID}}/edit">Change the approver</a> instead.</p>
     </div>
     {{template "sheet_foot" (dict "ID" "mark-urgent-sheet" "Href" (and .Open (printf "/requests/%d" $r.ID)) "Back" "Go back" "Tone" "primary" "Submit" (or (and .AlreadyUrgent "Save") "Mark as urgent"))}}

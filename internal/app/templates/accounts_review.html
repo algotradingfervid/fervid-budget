@@ -95,6 +95,13 @@
 {{template "top" .}}
 {{$v := .AccountsReview}}{{$r := .Request2}}
 {{if $v.Error}}<div class="banner bad" role="alert"><span class="b-ico" aria-hidden="true">✕</span><div><b>{{$v.Error}}</b>{{with $v.ErrorBody}}<p>{{.}}</p>{{end}}</div></div>{{end}}
+{{/* b-L01, b-L02: money still paid on a verbal approval its giver has not
+     recorded is not an ordinary approval; a disputed one is not approved. */}}
+{{if and $r.PaidOnVerbal (not $r.ApprovalRecordedAt) (ne $r.Status "pending")}}{{if $r.VerbalDisputedAt}}
+<div class="banner bad" id="review-verbal-disputed"><span class="b-ico" aria-hidden="true">!</span><div><b>{{$r.VerbalGiverName}} says they did not give the verbal approval this request was paid on</b><p>“{{$r.VerbalDisputeNote}}” It cannot be approved for payment. Reverse its payments and it goes back to {{$r.ManagerName}} for an approval in the app.</p></div></div>
+{{else}}
+<div class="banner warn" id="review-verbal-unrecorded"><span class="b-ico" aria-hidden="true">!</span><div><b>Paid on {{$r.VerbalGiverName}}'s verbal approval, not yet recorded in the app</b><p>Verbal approval: {{verbalApproval $r}}. The approval shown below is the stand-in Accounts took it on.</p></div></div>
+{{end}}{{end}}
 <div class="req-head">
   <div class="rh-top"><span class="rh-no">{{$r.Number}}</span><span class="rh-amt">{{money $v.Approved}}</span></div>
   <h1>{{$r.ShortTitle}}</h1>
@@ -239,7 +246,7 @@
 </div>{{end}}{{end}}
 
 {{/* The request page's way into the review, for the Accounts Manager. */}}
-{{define "accounts_review_action"}}{{if and (.Perms.Can "accounts_review" "approve") (or (eq .Request2.Status "accounts_review") (and (eq .Request2.Status "pending") .Request2.Urgent .Request2.VerbalOn (not .Request2.PaidOnVerbal)))}}<a class="btn primary" href="/requests/{{.Request2.ID}}/accounts-review">Review and assign</a>{{end}}{{end}}
+{{define "accounts_review_action"}}{{if and (.Perms.Can "accounts_review" "approve") (or (eq .Request2.Status "accounts_review") (and .Request2.VerbalPayable .Request2.VerbalOn (not .Request2.PaidOnVerbal)))}}<a class="btn primary" href="/requests/{{.Request2.ID}}/accounts-review">Review and assign</a>{{end}}{{end}}
 
 {{/* C · The payment queue's "Assigned to me" tab link, banner line and rows. */}}
 {{define "accounts_assigned_tab"}}{{if or .AccountsReview.Enabled .Linkable.Counts.ReservedByMe}}<a class="{{if eq .Tab "mine"}}is-active{{end}}" {{if eq .Tab "mine"}}aria-current="page"{{end}} href="/accounts-queue?tab=mine">Assigned to me <span class="n">{{.Linkable.Counts.ReservedByMe}}</span></a>{{end}}{{end}}

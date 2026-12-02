@@ -530,7 +530,7 @@
       {{if .Perms.Can "reservation" "release"}}
       <label>
         <input type="radio" name="action" value="release" checked>
-        <span><b>Release it</b><small>{{if and .Request2.PaidOnVerbal (not .Request2.ApprovalRecordedAt) (eq .Request2.PaidAmount 0)}}Back to Awaiting approval — it is still urgent, and Accounts can pay it on the verbal approval again.{{else}}Back to Approved — awaiting payment. Anyone in Accounts can pick it up.{{end}}</small></span>
+        <span><b>Release it</b><small>{{if and .Request2.PaidOnVerbal (not .Request2.ApprovalRecordedAt) (eq .Request2.PaidAmount 0)}}{{if or .Request2.VerbalDisputedAt .Request2.VerbalBarAt}}Back to Awaiting approval with {{.Request2.ManagerName}}: {{.Request2.VerbalGiverName}} disputed the verbal approval, so it needs an approval in the app and cannot be paid on a verbal approval again.{{else if .Request2.UrgencyOff}}Back to Awaiting approval with {{.Request2.ManagerName}}. Urgency is switched off, so it waits for an approval in the app.{{else}}Back to Awaiting approval — it is still urgent, and Accounts can pay it on the verbal approval again.{{end}}{{else}}Back to Approved — awaiting payment. Anyone in Accounts can pick it up.{{end}}</small></span>
       </label>
       {{end}}
       {{if .Perms.Can "reservation" "reassign"}}

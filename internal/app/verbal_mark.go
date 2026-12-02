@@ -30,6 +30,10 @@ type markUrgentSheet struct {
 	How, On, Note  string
 	Today, MinDay  string // YYYY-MM-DD bounds for the date field
 	Hows           []markUrgentHow
+	// Barred is the sentence saying a verbal approval on this request was
+	// disputed, so none may be recorded (store.Request.VerbalPayBlock); the
+	// window then only marks it urgent.
+	Barred string
 }
 
 // markUrgentHow is one option of the "How" select.
@@ -51,6 +55,10 @@ func (a *App) markUrgentSheetFor(r *http.Request, req store.Request) (*markUrgen
 	if mode == "disabled" {
 		return nil, nil
 	}
+	// After a dispute only the urgency itself is left to set (a-L02).
+	if req.VerbalBarAt != nil && req.Urgent {
+		return nil, nil
+	}
 	sheet := &markUrgentSheet{
 		ReasonRequired: mode != "free",
 		AlreadyUrgent:  req.Urgent,
@@ -59,6 +67,9 @@ func (a *App) markUrgentSheetFor(r *http.Request, req store.Request) (*markUrgen
 		On:             req.VerbalOn,
 		Note:           req.VerbalNote,
 		Today:          time.Now().Format("2006-01-02"),
+	}
+	if req.VerbalBarAt != nil {
+		sheet.Barred = req.VerbalPayBlock()
 	}
 	if req.SubmittedAt != nil {
 		local := req.SubmittedAt.In(time.Local)

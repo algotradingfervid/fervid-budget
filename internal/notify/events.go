@@ -73,8 +73,15 @@ const (
 	// EventVerbalWithdrawn: the requester withdrew a request that had a
 	// verbal approval recorded (V-req-09). Told, on top of the approver's
 	// request_withdrawn, to those who were told it could be paid
-	// (store.VerbalPayers): do not pay it.
+	// (request_verbal_approval) and may pay on a verbal approval: do not pay
+	// it. It is the withdrawal's wording of EventVerbalLapsed.
 	EventVerbalWithdrawn = "request_withdrawn_verbal"
+	// EventVerbalLapsed: a verbal approval Accounts were told they may pay on
+	// no longer stands (store.VerbalStands): an edit, a return, a send-back,
+	// a reassignment, a rejection, a cancellation, a dispute, or urgency
+	// switched off (a-L06, migration v66). Told to the same people as
+	// EventVerbalWithdrawn; their "can be paid" notice is marked resolved.
+	EventVerbalLapsed = "verbal_approval_lapsed"
 
 	// Accounts review and assignment (CR-03/05).
 
@@ -188,6 +195,7 @@ var AllEvents = []string{
 	EventVerbalDisputed, EventVerbalWithdrawn,
 	EventInstallmentPaid, EventAccountsReviewBalance, EventPaymentReversedAccounts,
 	EventRequestComment, EventApprovalMovedAway, EventApprovalReassignedRequester,
+	EventVerbalLapsed,
 }
 
 // reminderLabel names which reminder went out, for the history row

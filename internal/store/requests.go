@@ -160,6 +160,7 @@ const requestSelect = `SELECT r.id,r.number,r.status,r.treatment,r.type,r.recove
  r.verbal_how,COALESCE(r.verbal_on,''),r.verbal_note,r.verbal_recorded_by,COALESCE(vru.name,''),
  r.verbal_checked_by,COALESCE(vcu.name,''),r.paid_on_verbal,r.approval_recorded_at,
  r.verbal_approver_id,COALESCE(vau.name,''),COALESCE(vau.active=0,mu.active=0),r.verbal_disputed_at,r.verbal_dispute_note,
+ r.verbal_bar_at,COALESCE(vbu.name,''),r.verbal_bar_note,EXISTS(SELECT 1 FROM app_settings us WHERE us.key='urgency_mode' AND us.value='disabled'),
  CASE WHEN r.paid_on_verbal=1 THEN EXISTS(SELECT 1 FROM payments pv WHERE pv.request_id=r.id AND pv.voided_at IS NOT NULL)
   AND NOT EXISTS(SELECT 1 FROM payments pl WHERE pl.request_id=r.id AND pl.voided_at IS NULL) ELSE 0 END,
  r.accounts_reviewed_by,COALESCE(aru.name,''),COALESCE(r.accounts_reviewed_at,''),r.assigned_by,COALESCE(asu.name,''),r.assign_note,
@@ -179,6 +180,7 @@ LEFT JOIN users pu ON pu.id=r.processing_by
 LEFT JOIN users vru ON vru.id=r.verbal_recorded_by
 LEFT JOIN users vcu ON vcu.id=r.verbal_checked_by
 LEFT JOIN users vau ON vau.id=r.verbal_approver_id
+LEFT JOIN users vbu ON vbu.id=r.verbal_bar_by
 LEFT JOIN users aru ON aru.id=r.accounts_reviewed_by
 LEFT JOIN users asu ON asu.id=r.assigned_by`
 
@@ -187,8 +189,8 @@ LEFT JOIN users asu ON asu.id=r.assigned_by`
 func scanRequest(sc rowScanner) (Request, error) {
 	var r Request
 	var catID, projID, headID, vendorID, approvedAmt, approvedBy, processingBy, verbalRecordedBy, verbalCheckedBy, verbalApprover, reviewedBy, assignedBy sql.NullInt64
-	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt, verbalDisputedAt sql.NullTime
-	var urgent, onHold, holdAnswered, chargesRetired, concernOpen, paidOnVerbal, requesterInactive, managerInactive, vendorInactive, verbalApproverInactive, verbalReversed int
+	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt, verbalDisputedAt, verbalBarAt sql.NullTime
+	var urgent, onHold, holdAnswered, chargesRetired, concernOpen, paidOnVerbal, requesterInactive, managerInactive, vendorInactive, verbalApproverInactive, verbalReversed, urgencyOff int
 	err := sc.Scan(&r.ID, &r.Number, &r.Status, &r.Treatment, &r.Type, &r.RecoverableCategory, &catID,
 		&projID, &r.Project, &headID, &r.Head,
 		&vendorID, &r.Vendor, &r.VendorGSTIN, &vendorInactive, &r.VendorPayee, &r.ShortTitle,
@@ -201,7 +203,8 @@ func scanRequest(sc rowScanner) (Request, error) {
 		&r.DecisionReason, &r.CancelReason, &r.PreCancelStatus, &onHold, &r.HoldReason, &processingBy, &r.ProcessingByName, &processingAt, &concernOpen,
 		&r.VerbalHow, &r.VerbalOn, &r.VerbalNote, &verbalRecordedBy, &r.VerbalRecordedByName,
 		&verbalCheckedBy, &r.VerbalCheckedByName, &paidOnVerbal, &approvalRecordedAt,
-		&verbalApprover, &r.VerbalApproverName, &verbalApproverInactive, &verbalDisputedAt, &r.VerbalDisputeNote, &verbalReversed,
+		&verbalApprover, &r.VerbalApproverName, &verbalApproverInactive, &verbalDisputedAt, &r.VerbalDisputeNote,
+		&verbalBarAt, &r.VerbalBarByName, &r.VerbalBarNote, &urgencyOff, &verbalReversed,
 		&reviewedBy, &r.AccountsReviewedByName, &r.AccountsReviewedAt, &assignedBy, &r.AssignedByName, &r.AssignNote,
 		&r.StatutoryCategory, &r.StatutoryPeriod, &r.ChallanRef, &r.PenaltyAmount,
 		&reminder, &submitted, &r.CreatedAt, &r.UpdatedAt, &r.PaidAmount, &holdAnswered, &chargesRetired)
@@ -222,6 +225,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 	r.PaidOnVerbal = paidOnVerbal == 1
 	r.VerbalApproverInactive = verbalApproverInactive == 1
 	r.VerbalPaymentReversed = verbalReversed == 1
+	r.UrgencyOff = urgencyOff == 1
 	for _, p := range []struct {
 		src sql.NullInt64
 		dst **int64
@@ -239,7 +243,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 		dst **time.Time
 	}{{approvedAt, &r.ApprovedAt}, {processingAt, &r.ProcessingAt},
 		{reminder, &r.ReminderLastSent}, {submitted, &r.SubmittedAt}, {approvalRecordedAt, &r.ApprovalRecordedAt},
-		{verbalDisputedAt, &r.VerbalDisputedAt}} {
+		{verbalDisputedAt, &r.VerbalDisputedAt}, {verbalBarAt, &r.VerbalBarAt}} {
 		if p.src.Valid {
 			v := p.src.Time
 			*p.dst = &v

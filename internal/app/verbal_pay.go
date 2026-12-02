@@ -68,7 +68,9 @@ func (a *App) payVerbal(w http.ResponseWriter, r *http.Request) {
 // verbal tab with the reason; anyone else, who may not pay on a verbal
 // approval while review is on, goes to a queue tab they can use (R3-16).
 func (a *App) verbalIsReviewed(w http.ResponseWriter, r *http.Request, req store.Request) bool {
-	if !a.reviewEnabled(r) {
+	// A dispute or urgency switched off stops everyone: the window says
+	// why, and the store refuses a confirm (a-L02, d-L06).
+	if !a.reviewEnabled(r) || req.VerbalPayBlock() != "" {
 		return false
 	}
 	to := fmt.Sprintf("/requests/%d/accounts-review", req.ID)

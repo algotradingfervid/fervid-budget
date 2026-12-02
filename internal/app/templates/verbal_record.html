@@ -17,6 +17,15 @@
     <p>Accounts, the Accounts Managers and the administrators were told. What was paid stays recorded{{if not .Request2.ApprovalRecordedAt}}, and nothing more is paid on this approval{{end}}.</p>
   </div>
 </div>
+{{else if .Request2.VerbalBarAt}}
+<div class="banner warn" id="verbal-bar">
+  <span class="b-ico" aria-hidden="true">!</span>
+  <div>
+    <b>{{if .Request2.VerbalBarByName}}{{.Request2.VerbalBarByName}}{{else}}The approver{{end}} disputed a verbal approval on this request</b>
+    <p>Disputed on {{dayLong .Request2.VerbalBarAt}}{{if .Request2.VerbalBarNote}}: “{{.Request2.VerbalBarNote}}”{{else}}.{{end}}</p>
+    <p>It can never be paid on a verbal approval{{if eq .Request2.Status "pending"}}, so it waits for {{.Request2.ManagerName}}'s approval in the app{{end}}.</p>
+  </div>
+</div>
 {{else if .Request2.MayRecordVerbal .User.ID}}
 {{$paidOn := firstPaidOn .RequestPayments}}
 {{$standIn := .Request2.StandsInForVerbalGiver .User.ID}}

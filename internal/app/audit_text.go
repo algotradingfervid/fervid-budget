@@ -373,6 +373,8 @@ var auditEntityFields = map[string][]auditField{
 		{"VerbalCheckedBy", "Verbal approval checked by", "user", "VerbalCheckedByName"},
 		{"VerbalApproverID", "Verbal approval given by", "user", "VerbalApproverName"},
 		{"VerbalDisputedAt", "Verbal approval disputed at", "time", ""}, {"VerbalDisputeNote", "Dispute note", "", ""},
+		{"VerbalBarAt", "Never to be paid on a verbal approval since", "time", ""}, {"VerbalBarByName", "Verbal approval disputed by", "", ""},
+		{"VerbalBarNote", "Disputed verbal approval note", "", ""},
 		{"PaidOnVerbal", "Paid on verbal approval", "bool", ""}, {"ApprovalRecordedAt", "Approval recorded at", "time", ""},
 		{"AccountsReviewedBy", "Approved for payment by", "user", "AccountsReviewedByName"},
 		{"AccountsReviewedAt", "Approved for payment at", "time", ""},

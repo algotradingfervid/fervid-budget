@@ -277,7 +277,9 @@ func (s *Service) deliverOnce(ctx context.Context, event string, req store.Reque
 //     their own request_assigned, marked urgent (urgentForHolder), and the
 //     email still copies management, once, as the approval would;
 //   - request_verbal_approval: those who may pay it now (ruling R3-16,
-//     store.VerbalPayers).
+//     store.VerbalPayers);
+//   - request_withdrawn_verbal and verbal_approval_lapsed: those it told
+//     who may pay on a verbal approval (store.VerbalNoticeHolders).
 func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.NotificationSetting, req store.Request) ([]store.User, error) {
 	if !cfg.IncludeAccounts {
 		return nil, nil
@@ -289,8 +291,10 @@ func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.Not
 	case event == EventRequestAssigned, event == EventPaymentReversedAccounts, event == EventRequestComment,
 		event == EventRequestUrgent && req.Status == "processing" && req.AssignedBy != nil:
 		return nil, nil
-	case event == EventRequestVerbalApproval, event == EventVerbalWithdrawn:
+	case event == EventRequestVerbalApproval:
 		return s.st.VerbalPayers(ctx, req)
+	case event == EventVerbalWithdrawn, event == EventVerbalLapsed:
+		return s.st.VerbalNoticeHolders(ctx, req.ID)
 	case event == EventVerbalDisputed:
 		return s.disputeAudience(ctx)
 	}

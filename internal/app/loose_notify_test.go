@@ -118,12 +118,15 @@ func TestLooseVerbalWithdrawalTellsEachPersonOnce(t *testing.T) {
 		verbal_on=date('now','localtime'), verbal_note='yes on call', verbal_recorded_by=?, verbal_approver_id=? WHERE id=?`, p.rita.ID, p.kavita, id); err != nil {
 		t.Fatal(err)
 	}
+	// Recording it told the accountant they may pay it (a-L06: the
+	// do-not-pay notice goes to those told).
+	lfVerbalToldMayPay(t, s, id, p.accountant.ID)
 	p.asRita()
 	requireStatus(t, s.postForm(fmt.Sprintf("/requests/%d/withdraw", id), url.Values{}), http.StatusSeeOther)
 	if n := reqflowNotices(t, s, p.accountant.ID, notify.EventVerbalWithdrawn, id); n != 1 {
 		t.Fatalf("the accountant got %d do-not-pay notices, want 1", n)
 	}
-	if n := looseNoticesAbout(t, s, p.accountant.ID, id); n != 1 {
+	if n := looseNoticesAbout(t, s, p.accountant.ID, id) - 1; n != 1 {
 		t.Fatalf("the accountant got %d notices for one withdrawal, want 1", n)
 	}
 	// The approver, who may not pay it, still gets the plain withdrawal.

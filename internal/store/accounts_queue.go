@@ -40,7 +40,7 @@ var (
 	ErrPayOwnRaised   = fmt.Errorf("%w: you cannot pay a request you raised yourself", ErrForbidden)
 	ErrPayOwnApproved = fmt.Errorf("%w: you approved this request, so someone else must pay it", ErrForbidden)
 	// ErrPayDisputedVerbal: the verbal approval it was taken on is disputed.
-	ErrPayDisputedVerbal = fmt.Errorf("%w: the approver says they did not give the verbal approval this request was taken on, so nothing more can be paid on it. Release it so it goes back for approval", ErrValidation)
+	ErrPayDisputedVerbal = fmt.Errorf("%w: the approver says they did not give the verbal approval this request was taken on, so nothing more can be paid on it. Reverse its payments and it goes back to the approver for an approval in the app", ErrValidation)
 	// ErrPayNeedsProcess refuses recording a request's payment to someone
 	// without payment:process, even one still holding its reservation.
 	ErrPayNeedsProcess = fmt.Errorf("%w: paying a request needs the Payments · Process permission, which your role no longer holds. Ask an administrator, or ask a colleague to pay it", ErrForbidden)
@@ -586,6 +586,13 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 		if urgent != 1 {
 			return 0, fmt.Errorf("%w: only an urgent request can be paid on a verbal approval", ErrForbidden)
 		}
+		// A request whose verbal approval was disputed is never paid on one
+		// again (a-L02), not even as paid earlier.
+		if barred, err := requestInTx(ctx, tx, requestID); err != nil {
+			return 0, err
+		} else if barred.VerbalBarAt != nil {
+			return 0, fmt.Errorf("%w: %s", ErrValidation, barred.VerbalPayBlock())
+		}
 		v, err := verbalApprovalForPayment(*in.Verbal, submittedAt, approvedAt, in.Now)
 		if err != nil {
 			return 0, err
@@ -1039,7 +1046,7 @@ func accountsQueueCountsSQL(scope string, viewerID int64, staleCutoff string) (s
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by IS NOT NULL AND r.processing_by<>? THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='processing' AND r.processing_by=? AND r.processing_at IS NOT NULL AND r.processing_at<=? THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN r.status='pending' AND r.urgent=1 THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN ` + verbalPayableSQL + ` THEN 1 ELSE 0 END),0),
 		(SELECT COUNT(*) FROM payment_requests r WHERE r.status IN ('completed','completed_partial') AND ` + scopeSQL + `)
 		FROM payment_requests r WHERE r.status IN ('approved','accounts_review','processing','partial_review','pending') AND ` + scopeSQL
 	args := []any{viewerID, viewerID, viewerID, staleCutoff}
@@ -1134,8 +1141,9 @@ func (s *Store) LinkablePaymentRequests(ctx context.Context, opts LinkableOption
 		q += `r.status IN ('completed','completed_partial')`
 	case "verbal":
 		// CR-01: urgent requests awaiting approval, which Accounts may pay on
-		// a verbal approval. Never "Take for processing": see below.
-		q += `r.status='pending' AND r.urgent=1`
+		// a verbal approval (verbalPayableSQL: not barred by a dispute, and
+		// urgency not switched off). Never "Take for processing": see below.
+		q += verbalPayableSQL
 	default:
 		return out, fmt.Errorf("%w: unknown queue tab %q", ErrValidation, opts.Status)
 	}

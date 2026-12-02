@@ -228,7 +228,10 @@ func (s *Store) submitRequestTx(ctx context.Context, tx *sql.Tx, actor User, id 
 }
 
 // WithdrawRequest lets the requester take back a request that is still
-// pending. A withdrawn request is final.
+// pending. A withdrawn request is final, so its verbal approval is forgotten
+// with the one helper (clearVerbalApprovalSQL), as on a return or rejection
+// (a-L08); the history keeps it, and those told they may pay on it are told
+// not to (internal/app's verbal follow-up).
 func (s *Store) WithdrawRequest(ctx context.Context, actor User, id int64) error {
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
@@ -245,7 +248,7 @@ func (s *Store) WithdrawRequest(ctx context.Context, actor User, id int64) error
 	if !canTransition(before.Status, "withdrawn") {
 		return fmt.Errorf("%w: %s cannot be withdrawn", ErrValidation, statusPhrase(before.Status))
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='withdrawn', updated_at=CURRENT_TIMESTAMP
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='withdrawn', `+clearVerbalApprovalSQL+`updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status=? AND requester_id=?`, id, before.Status, actor.ID)
 	if err != nil {
 		return err
@@ -253,7 +256,7 @@ func (s *Store) WithdrawRequest(ctx context.Context, actor User, id int64) error
 	if err := affectedOne(res); err != nil {
 		return err
 	}
-	after := before
+	after := clearVerbal(before)
 	after.Status = "withdrawn"
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
 		Action: "withdraw", EntityType: "payment_request", EntityID: &id,

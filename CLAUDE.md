@@ -25,7 +25,10 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
   - The "can see this request" rule lives in `store.CanViewRequest` / `a.userSeesRequest`.
   - The payment visibility rule (payment scope plus, for a request's payment, the request scope) lives in `paymentRuleSQL`; every payment list, the register and the audit reader use it. A copy in `VendorPayments` and the statutory register showed references to people who couldn't open the payment.
   - Who may pay on a verbal approval lives in `store/verbal_pay.go` (`MayPayVerbal`, `MayPayVerbalOn`, `VerbalPayers`). Three copies had already drifted apart.
-  - "Forget a verbal approval" clears every verbal column (verbal_*, paid_on_verbal, verbal_checked_by, approval_recorded_at) from one helper. A send-back that cleared only some of them let ₹9 lakh count as approved.
+  - "Forget a verbal approval" clears every verbal column (verbal_*, paid_on_verbal, verbal_checked_by, approval_recorded_at) from one helper. A send-back that cleared only some of them let ₹9 lakh count as approved. Withdraw uses it too.
+  - Whether a request may be paid on a verbal approval at all lives in `Request.VerbalPayable` / `verbalPayableSQL` (`store/verbal_pay.go`): pending, urgent, not barred by a dispute, urgency not Disabled. The verbal tab, its count and badge, the AM review list and pay-verbal all use it. Rebuilding it as `status='pending' AND urgent=1` let a disputed request be paid again (₹9,000) and kept urgent requests payable with urgency off.
+  - A dispute bars the request for good (`verbal_bar_*`, v66). The bar is not a verbal-approval column: the forget helper keeps it.
+  - When a verbal approval Accounts were told they may pay on stops standing (`store.VerbalStands`), the follow-up goes from one place: `verbalLapse` inside `fireAction` (`app/notify_hook.go`), which also resolves the old "can be paid" notices. Don't add per-handler notices for it.
   Wrap the existing one instead.
 - **Copy paths drop fields.** A re-raise or copy rebuilt from stored columns loses anything never stored (attachments, the duplicate override reason). List every `RequestInput` field the create path reads and say where the copy gets it.
 - **A stored override or exception reason belongs to the field values it was given for.** Clear it when those fields change.
