@@ -659,21 +659,29 @@ func (s *Store) AccountsReviewList(ctx context.Context, opts AccountsReviewOptio
 		return out, err
 	}
 	out.Truncated = out.Offset+len(out.Requests) < out.Total
-	dscope, dargs := requestScopeSQL("r", opts.Scope, opts.ViewerID)
+	out.Disputed, out.DisputedTotal, err = s.DisputedReversals(ctx, opts.ViewerID, opts.Scope, DisputedMax)
+	return out, err
+}
+
+// DisputedReversals lists the requests in Accounts review that wait for an
+// administrator to reverse a payment made on a disputed verbal approval
+// (accountsReviewDisputedSQL, r2b-L02) within the reader's request scope,
+// longest disputed first, at most limit of them, and counts them all. The
+// Accounts review page and the Home area for whoever may reverse payments
+// both read it, so the two always agree (N1).
+func (s *Store) DisputedReversals(ctx context.Context, viewerID int64, scope string, limit int) ([]Request, int, error) {
+	dscope, dargs := requestScopeSQL("r", scope, viewerID)
 	dwhere := ` WHERE ` + accountsReviewDisputedSQL + ` AND ` + dscope
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests r`+dwhere, dargs...).Scan(&out.DisputedTotal); err != nil {
-		return out, err
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests r`+dwhere, dargs...).Scan(&total); err != nil || total == 0 {
+		return nil, total, err
 	}
-	if out.DisputedTotal > 0 {
-		drows, err := s.db.QueryContext(ctx, requestSelect+dwhere+` ORDER BY r.verbal_disputed_at, r.id LIMIT ?`, append(dargs, DisputedMax)...)
-		if err != nil {
-			return out, err
-		}
-		if out.Disputed, err = collectRequests(drows); err != nil {
-			return out, err
-		}
+	drows, err := s.db.QueryContext(ctx, requestSelect+dwhere+` ORDER BY r.verbal_disputed_at, r.id LIMIT ?`, append(dargs, limit)...)
+	if err != nil {
+		return nil, total, err
 	}
-	return out, nil
+	list, err := collectRequests(drows)
+	return list, total, err
 }
 
 // AssigneeCandidates lists the active people who may record payments, each

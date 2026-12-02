@@ -19,13 +19,23 @@ import (
 // live and recorded against req, they neither raised nor approved req, and
 // they never handled its money (store.PaymentHandlers). The store refuses
 // the rest, such as a locked month, with a sentence.
-func (a *App) mayReversePayment(r *http.Request, req store.Request, p store.Payment) (bool, error) {
+//
+// refusal is the sentence for a reader who holds payment:reverse but may not
+// use it on this request for who they are (store.ReverseRefusal, the store's
+// own refusal), so the page tells them someone else must; "" otherwise.
+func (a *App) mayReversePayment(r *http.Request, req store.Request, p store.Payment) (may bool, refusal string, err error) {
 	u := auth.CurrentUser(r)
-	if p.RequestID == nil || p.VoidedAt != nil || !a.auth.Can(u, "payment", "reverse") || req.RaisedOrApprovedBy(u.ID) {
-		return false, nil
+	if p.RequestID == nil || p.VoidedAt != nil || !a.auth.Can(u, "payment", "reverse") {
+		return false, "", nil
 	}
-	handlers, err := a.st.PaymentHandlers(r.Context(), req)
-	return !handlers[u.ID], err
+	switch err := a.st.ReverseRefusal(r.Context(), req, u.ID); {
+	case err == nil:
+		return true, "", nil
+	case errors.Is(err, store.ErrReverseOwnRaised), errors.Is(err, store.ErrReverseOwnApproved), errors.Is(err, store.ErrReverseOwnPayment):
+		return false, sentence(friendly(err)), nil
+	default:
+		return false, "", err
+	}
 }
 
 // paymentFixRefusal is whether err is a refusal the payment page shows in

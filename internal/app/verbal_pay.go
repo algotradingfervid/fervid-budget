@@ -5,6 +5,7 @@ package app
 // and the "Paid earlier on verbal approval" fields of the payment entry.
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -116,13 +117,44 @@ func (a *App) verbalRefusal(r *http.Request) string {
 	return ""
 }
 
+// verbalPayerRefusalText is store.VerbalPayerRefusal's refusal as the verbal
+// tab and the confirm window show it in place of "Pay on verbal approval",
+// or "" when there is none. On a request the reader raised or approves the
+// tab keeps its short note.
+func verbalPayerRefusalText(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, store.ErrPayOwnRaised):
+		return "You raised this request"
+	case errors.Is(err, store.ErrPayOwnApproved):
+		return "You approve this request"
+	}
+	return sentence(friendly(err))
+}
+
 // renderPayVerbal draws the confirm window for req with the revision it
-// shows, which the confirm posts back (ruling R2-5).
+// shows, which the confirm posts back (ruling R2-5). A reader the store
+// would refuse for who they are (store.VerbalPayerRefusal) reads why in place
+// of the button (N6).
 func (a *App) renderPayVerbal(w http.ResponseWriter, r *http.Request, status int, req store.Request, typed store.VerbalApproval, errMsg string) {
 	revision, err := a.st.RequestEditRevision(r.Context(), req)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
+	}
+	u := auth.CurrentUser(r)
+	reversed, err := a.st.ReversedOnRequest(r.Context(), req.ID, u.ID)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	refusal := ""
+	if perr := store.VerbalPayerRefusal(a.auth.Permissions(u), u.ID, req, a.reviewEnabled(r), reversed); perr != nil {
+		refusal = sentence(friendly(perr))
+		if friendly(perr) == errMsg {
+			errMsg = "" // the refusal is said once, in place of the button
+		}
 	}
 	// A redraw for another reason still says when the request moved since
 	// the window was opened; a stale refusal already says so itself.
@@ -136,7 +168,7 @@ func (a *App) renderPayVerbal(w http.ResponseWriter, r *http.Request, status int
 	}
 	a.renderStatus(w, r, status, "verbal_pay", PageData{
 		Title: "Pay on verbal approval · " + req.Number, Request2: req, PayVerbal: typed, Error: errMsg, RequestRevision: revision,
-		PayVerbalChanged: changed, SplitLines: lines,
+		PayVerbalChanged: changed, SplitLines: lines, PayVerbalRefusal: refusal,
 	})
 }
 

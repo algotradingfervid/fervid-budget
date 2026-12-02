@@ -29,9 +29,11 @@ type AccountsReviewView struct {
 	// MayPayVerbal is whether the reader may pay on a verbal approval now
 	// (store.MayPayVerbal): the payment queue offers its verbal tab.
 	MayPayVerbal bool
-	// VerbalPayable is, per request id on the verbal tab, whether the reader
-	// may pay that request on its verbal approval (store.MayPayVerbalOn).
-	VerbalPayable map[int64]bool
+	// VerbalPayRefusal is, per request id on the verbal tab, why the reader
+	// may not pay that request on its verbal approval
+	// (store.VerbalPayerRefusal), shown in place of the button; "" when they
+	// may.
+	VerbalPayRefusal map[int64]string
 
 	// The review list (screen A). Rows are one page of Page; the figures are
 	// the whole list's.

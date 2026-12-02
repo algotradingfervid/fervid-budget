@@ -946,9 +946,12 @@ const mineToPaySQL = `r.status='processing' AND r.processing_by=? AND r.on_hold=
 // may put r on hold themselves (ruling R3-10): any approved request; one in
 // Accounts review if they are an Accounts Manager (accounts_review:approve);
 // one in processing if it is assigned to them. reviewOn is whether Accounts
-// review is switched on; the last two need it.
+// review is switched on; the last two need it. Money paid on a verbal
+// approval its giver disputed (DisputedNeedsReversal) is never held: only
+// an administrator's reversal moves it, so a question to the requester
+// would change nothing (N1).
 func MayHold(ps PermissionSet, uid int64, r Request, reviewOn bool) bool {
-	return !r.OnHold && (r.Status == "approved" || reviewOn) && holdKeeper(ps, uid, r)
+	return !r.OnHold && !r.DisputedNeedsReversal() && (r.Status == "approved" || reviewOn) && holdKeeper(ps, uid, r)
 }
 
 // MayUnhold reports whether that person may lift r's hold: the same people
@@ -1006,6 +1009,9 @@ func (s *Store) HoldRequest(ctx context.Context, actor User, id int64, reason st
 	reviewOn, err := appSetting(ctx, tx, SettingAccountsReview)
 	if err != nil {
 		return err
+	}
+	if req.DisputedNeedsReversal() {
+		return fmt.Errorf("%w: %s", ErrValidation, MsgDisputedNeedsReversal(req, "put on hold"))
 	}
 	if !MayHold(ps, actor.ID, req, reviewOn == "1") {
 		return fmt.Errorf("%w: only an approved, not-already-held request can be held; with Accounts review on, the Accounts Manager can hold one in review and the assignee one assigned to them", ErrForbidden)

@@ -39,14 +39,18 @@ const spendRowsSQL = `SELECT py.paid_on AS paid_on, py.head_id AS head_id, CASE 
 // head total: every open head (head and project both active), plus a retired
 // one with a budget or a spend row that month. A locked month's books are
 // closed (decision 6, r2c-L05): its open heads are only those that were live
-// when it was locked (heads.live_at, set when publishing made a Draft's new
+// before it was locked (heads.live_at, set when publishing made a Draft's new
 // head live, else created_at); a head made later shows there only with a
 // budget or spend in it. It needs heads as h, projects as p, the month's
 // budgets row as b, the head's spend that month as hs and the month's lock
 // (month_locks, LEFT JOINed) as ml. The grid, its CSV, the reports and the
 // Monthly plans figures all read it. datetime() compares the two times in
 // UTC however each was written.
-const gridRowRule = `((h.active=1 AND p.active=1 AND (ml.locked_at IS NULL OR datetime(COALESCE(h.live_at,h.created_at))<=datetime(ml.locked_at)))
+//
+// A head counts as live at the lock only if it went live strictly before it
+// (N7): both times are kept to the second, so a publish in the same second
+// as the lock is after it, and the tie always falls the same way.
+const gridRowRule = `((h.active=1 AND p.active=1 AND (ml.locked_at IS NULL OR datetime(COALESCE(h.live_at,h.created_at))<datetime(ml.locked_at)))
 	OR b.id IS NOT NULL OR hs.head_id IS NOT NULL)`
 
 // Grid builds the budget-versus-actual table for one month ("YYYY-MM"; an

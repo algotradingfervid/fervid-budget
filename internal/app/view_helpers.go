@@ -80,6 +80,13 @@ func waitingOn(req store.Request, viewerID int64, perms store.PermissionSet) Wai
 // someone who can no longer act (reassignAdvice).
 func waitingOnStatus(req store.Request, viewerID int64, perms store.PermissionSet) Waiting {
 	you := Waiting{Text: "Waiting on you", Class: "you"}
+	// Money paid on a verbal approval its giver disputed waits for an
+	// administrator to reverse it, whatever else is true: nothing more is
+	// paid on it, it is neither approved for payment nor sent back, and a
+	// hold's answer would not move it (store.DisputedNeedsReversal, N1).
+	if req.DisputedNeedsReversal() && waitsForReversalStatuses[req.Status] {
+		return Waiting{Text: "Waiting on an administrator to reverse its payments"}
+	}
 	// An approved request on hold waits on the requester to answer Accounts'
 	// question, whatever else is true, and then on Accounts to read the reply.
 	if activeHold(req) {
@@ -168,6 +175,11 @@ func waitingOnStatus(req store.Request, viewerID int64, perms store.PermissionSe
 	}
 }
 
+// waitsForReversalStatuses are the statuses in which a disputed verbal
+// pay-out waits for an administrator's reversal rather than for Accounts or
+// the Accounts Manager: the ones it could otherwise be paid from.
+var waitsForReversalStatuses = map[string]bool{"approved": true, "accounts_review": true, "processing": true}
+
 // cantActMark is how a waiting line marks someone who can no longer act on
 // the step it waits for (the one can-act test, store/stranded_requests.go):
 // "inactive" for a deactivated account, else "can't act" (a lost grant or
@@ -201,10 +213,25 @@ func reassignAdvice(mayReassign bool, useButton string) string {
 // deactivated (holderInactiveSQL, the stranded rule) is said to need
 // reassigning. The cancel page, the approver's decision page and its
 // decline sheet all say it this way (F4).
-func declineReturnsTo(req store.Request) template.HTML {
+//
+// A request on hold goes back on hold (N4), as store.AfterDecline tells the
+// notice's readers: while the cancellation is pending the hold is suspended
+// with its question kept (hold_reason), which DecideCancellation restores
+// on a decline. viewerID, the reader, reads "you" for themselves as the
+// requester.
+func declineReturnsTo(req store.Request, viewerID int64) template.HTML {
 	status := req.Status
+	held := activeHold(req)
 	if status == "cancellation_requested" {
 		status = req.PreCancelStatus
+		held = req.HoldReason != ""
+	}
+	if held {
+		who := template.HTMLEscapeString(req.RequesterName)
+		if req.RequesterID == viewerID {
+			who = "you"
+		}
+		return template.HTML("<b>On hold</b>, waiting on " + who + " to answer Accounts' question before it can be paid")
 	}
 	switch status {
 	case "accounts_review":

@@ -66,7 +66,7 @@ export default page({
       [
         ['Straight away', 'Your approver is notified and the request shows **Cancellation requested**.'],
         ['If they accept', 'The request is cancelled and closed. Nothing can be paid against it.'],
-        ['If they decline', 'It returns to where it was: **Approved — awaiting payment** and Accounts can proceed, **Accounts review**, or the accountant holding it, who can go on paying it. If that accountant is inactive, the screen says so and that it will need reassigning.'],
+        ['If they decline', 'It returns to where it was: **Approved — awaiting payment** and Accounts can proceed, **Accounts review**, back **On hold** if Accounts had put it on hold (waiting on you to answer their question), or the accountant holding it, who can go on paying it. If that accountant is inactive, the screen says so and that it will need reassigning.'],
       ],
       'The wording is the screen’s own.',
     ),

@@ -826,7 +826,7 @@
           <li>{{.Request2.ManagerName}} is notified and the request shows <b>Cancellation requested</b>.</li>
           <li>If they accept, the request is cancelled and closed. Nothing can be paid against it.</li>
           {{/* A decline returns it to the status it is asked from (pre_cancel_status). */}}
-          <li>If they decline, it returns to {{declineReturnsTo .Request2}}.</li>
+          <li>If they decline, it returns to {{declineReturnsTo .Request2 .User.ID}}.</li>
         </ul>
       </div>
     </div>
@@ -877,7 +877,7 @@
 {{template "request_thread" .}}
 
 <div class="action-bar">
-  <span class="ab-note d-only">{{if eq .Request2.Status "cancellation_requested"}}Declining returns it to {{declineReturnsTo .Request2}}.{{else}}Cancelling closes the request permanently.{{end}}</span>
+  <span class="ab-note d-only">{{if eq .Request2.Status "cancellation_requested"}}Declining returns it to {{declineReturnsTo .Request2 .User.ID}}.{{else}}Cancelling closes the request permanently.{{end}}</span>
   <span class="row-end"></span>
   {{if eq .Request2.Status "cancellation_requested"}}
     <button class="btn outline" type="button" data-open="decline-sheet" popovertarget="decline-sheet">Decline — keep it live</button>
@@ -927,7 +927,7 @@
     <div class="sh-head">
       <div>
         <h2>Decline the cancellation</h2>
-        <p class="sh-sub" data-decline-dest>The request returns to {{declineReturnsTo .Request2}}.</p>
+        <p class="sh-sub" data-decline-dest>The request returns to {{declineReturnsTo .Request2 .User.ID}}.</p>
       </div>
       {{template "sheet_close" (dict "ID" "decline-sheet")}}
     </div>

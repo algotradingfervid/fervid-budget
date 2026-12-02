@@ -222,7 +222,7 @@ func (a *App) renderLinkedPayment(w http.ResponseWriter, r *http.Request, status
 		a.respondStoreError(w, r, err)
 		return
 	}
-	if data.MayReversePayment, err = a.mayReversePayment(r, req, p); err != nil {
+	if data.MayReversePayment, data.ReverseRefusal, err = a.mayReversePayment(r, req, p); err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
