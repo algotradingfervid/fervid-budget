@@ -267,7 +267,7 @@ func strandedConfirm(st store.Stranded, deactivating bool) DeactivationConfirm {
 		why = "Once deactivated they cannot sign in, so"
 	}
 	var lead []string
-	waiting, held, raised, approverFor, inReview := 0, 0, 0, 0, false
+	waiting, held, frozenHeld, raised, approverFor, inReview := 0, 0, 0, 0, 0, false
 	for _, u := range st.Users {
 		if u.Waiting.Total > 0 {
 			// A returned request waits on its requester now and on this
@@ -295,6 +295,11 @@ func strandedConfirm(st store.Stranded, deactivating bool) DeactivationConfirm {
 			lead = appendFrozenLead(lead, rows, u.Name)
 			c.Requests = append(c.Requests, rows...)
 			held += len(rows)
+			for _, o := range rows {
+				if o.Status == "cancellation_requested" {
+					frozenHeld++
+				}
+			}
 		}
 		if u.Raised.Total > 0 {
 			lead = append(lead, fmt.Sprintf("%d unfinished %s raised by %s %s waiting on them: returned for correction, or on hold for their answer.",
@@ -322,12 +327,26 @@ func strandedConfirm(st store.Stranded, deactivating bool) DeactivationConfirm {
 	case waiting > 0:
 		c.Consequence = why + " " + these + " " + stays + " stuck until someone reassigns " + plural(n, "it", "them") + ". " + openThem + " and use Reassign approval."
 		c.ConfirmText = "I will reassign " + these + " to another approver"
+	case held > 0 && frozenHeld == held:
+		// A reservation frozen by a cancellation request cannot be reassigned
+		// until the approver decides (r2a-L09).
+		c.Consequence = why + " nobody will pay " + plural(n, "it", "these") + " if the cancellation is declined. " +
+			plural(n, "It", "They") + " can be reassigned only once the approver declines the cancellation; " + plural(n, "it", "each") +
+			" then shows under Waiting on someone who can't act."
+		c.ConfirmText = "I will have " + these + " reassigned if the cancellation is declined"
 	case held > 0:
 		c.Consequence = why + " nobody will pay " + plural(n, "it", "these") + " until someone reassigns " + plural(n, "it", "them") + ". " + openThem + " and use Reassign."
+		if frozenHeld > 0 {
+			c.Consequence += " One waiting on a cancellation decision can be reassigned only once the approver declines the cancellation."
+		}
 		c.ConfirmText = "I will have " + these + " reassigned to another accountant"
 	}
 	if raised > 0 {
-		c.Consequence = strings.TrimSpace(c.Consequence + " Once deactivated they cannot sign in to answer " + plural(raised, "the request they raised", "the requests they raised") +
+		cannot := " Once deactivated they cannot sign in to answer "
+		if !deactivating {
+			cannot = " After this change they cannot correct or answer "
+		}
+		c.Consequence = strings.TrimSpace(c.Consequence + cannot + plural(raised, "the request they raised", "the requests they raised") +
 			". The approver or an administrator can reject a returned request with a reason, such as \"The requester has left.\" Accounts or the approver can release or cancel one on hold.")
 		c.ConfirmText = joinConfirm(c.ConfirmText, "have "+plural(raised, "their request", "their requests")+" rejected, released or cancelled")
 	}

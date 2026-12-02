@@ -584,13 +584,22 @@ type Request struct {
 	// ManagerInactive is true once the approver's account is deactivated, so
 	// the requester's pages say who it waits on is inactive (V-req-22).
 	ManagerInactive bool
-	// ApproverCannotAct is true while the request waits on its approver's
-	// decision and they may no longer approve: deactivated, or no longer
-	// passing approverSQL after a role change (strandedApproverSQL, d-L05).
+	// ApproverCannotAct is true while the request waits on its approver (a
+	// decision, or a verbal approval to record) and they can no longer act:
+	// deactivated, or without the grant or scope (strandedApproverSQL).
 	ApproverCannotAct bool `json:"-"`
-	// HolderInactive is true while the request is reserved to pay by an
-	// accountant whose account is deactivated (strandedHolderSQL, d-L05).
-	HolderInactive bool `json:"-"`
+	// HolderCannotAct is true while the request is held to pay by an
+	// accountant who can no longer pay it: deactivated, or without the grant
+	// or scope (strandedHolderSQL).
+	HolderCannotAct bool `json:"-"`
+	// RequesterCannotAct is true while the request waits on its requester
+	// (returned, or on hold for an answer) and they can no longer act
+	// (strandedRequesterSQL).
+	RequesterCannotAct bool `json:"-"`
+	// VerbalGiverCannotAct is true while its verbal approval waits to be
+	// recorded and the person who gave it can no longer approve
+	// (verbalGiverCannotActSQL): it may then be reassigned.
+	VerbalGiverCannotAct bool `json:"-"`
 	// HolderAccountInactive is true when the accountant named in
 	// processing_by is deactivated, in any status (holderInactiveSQL): a
 	// pending cancellation asked from processing returns to them on a decline.
@@ -725,18 +734,19 @@ func (r Request) VerbalGiverName() string {
 
 // MayRecordVerbal reports whether uid may record r's approval to record
 // (decision 7): only the person who gave the verbal approval, while they are
-// the request's approver. Once the giver has left (deactivated), an
-// administrator may reassign it, and the approver it goes to records it in
+// the request's approver. Once the giver can no longer act (deactivated, or
+// without the grant or scope: VerbalGiverCannotAct), an administrator may
+// reassign it, and the approver it goes to records it in
 // their place (StandsInForVerbalGiver). Never the requester.
 func (r Request) MayRecordVerbal(uid int64) bool {
 	if !r.ApprovalToRecord() || uid == r.RequesterID || uid != r.ManagerID {
 		return false
 	}
-	return r.VerbalGiverID() == uid || r.VerbalApproverInactive
+	return r.VerbalGiverID() == uid || r.VerbalGiverCannotAct
 }
 
 // StandsInForVerbalGiver reports whether uid would record r's verbal
-// approval in place of a giver who has left.
+// approval in place of a giver who can no longer act.
 func (r Request) StandsInForVerbalGiver(uid int64) bool {
 	return r.MayRecordVerbal(uid) && r.VerbalGiverID() != uid
 }

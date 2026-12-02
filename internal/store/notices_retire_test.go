@@ -54,7 +54,7 @@ func TestNoticesRetireFollowsTheRequestsState(t *testing.T) {
 	// Pending with the manager: their ask is live, a report to them is not touched.
 	set(`UPDATE payment_requests SET status='pending', approved_amount=NULL, approved_by=NULL, approved_at=NULL WHERE id=?`)
 	ask := noticesAdd(t, s, manager, id, "request_submitted", old)
-	report := noticesAdd(t, s, manager, id, "request_approved", old)
+	report := noticesAdd(t, s, manager, id, "request_rejected", old)
 	retire(false)
 	if noticesRetired(t, s, ask) {
 		t.Fatal("a live approval ask was retired")
@@ -96,8 +96,9 @@ func TestNoticesRetireFollowsTheRequestsState(t *testing.T) {
 		t.Fatal("the previous holder's assignment or the earlier stale reminder is live after the reassignment")
 	}
 
-	// Hold answered: live while the hold stands.
-	set(`UPDATE payment_requests SET on_hold=1 WHERE id=?`)
+	// Hold answered: live while the hold stands, for a reader who may lift
+	// it (MayUnhold: on a request in processing, its holder).
+	set(`UPDATE payment_requests SET on_hold=1, processing_by=? WHERE id=?`, acc.ID)
 	answered := noticesAdd(t, s, acc.ID, id, "request_hold_answered", later)
 	retire(false)
 	if noticesRetired(t, s, answered) {

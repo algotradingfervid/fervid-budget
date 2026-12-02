@@ -18,9 +18,13 @@ import (
 //
 // The route needs approval:reassign and the request must be in the caller's
 // request scope. mayReassignApprover then allows only the request's own
-// approver, or a holder of user:edit rescuing a request whose approver cannot
-// act; otherwise any manager could take another manager's request and approve
-// it themselves. A target and a reason are required, and the store refuses
+// approver, or a holder of user:edit (an administrator), who may move any
+// pending approval, also one whose approver can still act, for example an
+// approver on leave (decision 4); otherwise any manager could take another
+// manager's request and approve it themselves. Every reassignment is in the
+// request's history (approval_reassign) and both approvers are told
+// (fireApproverChanged). A verbal approval still to record moves only once
+// its giver can no longer act (store.VerbalReassignRefusal). A target and a reason are required, and the store refuses
 // reassigning a request to yourself, to its own requester, or to anyone who
 // handled its payment (ruling R4-1); each refusal draws the page again with the
 // sheet open and the reason kept. The new approver is notified.
@@ -36,7 +40,8 @@ func (a *App) requestReassignApprover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A verbal approval still to be recorded stays with the person who gave
-	// it (decision 7): said as a sentence on the request page.
+	// it while they can act on it (decision 7): said as a sentence on the
+	// request page.
 	if err := store.VerbalReassignRefusal(req); err != nil {
 		data, derr := a.requestDetailData(r, req, req.Number)
 		if derr != nil {

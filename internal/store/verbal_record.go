@@ -107,7 +107,7 @@ func (s *Store) RecordApproval(ctx context.Context, actor User, id int64, note, 
 	}
 	summary := actor.Name + " recorded their approval for " + money.FormatPaise(amount) + ". " + gap
 	if standIn {
-		summary = actor.Name + " recorded the approval for " + money.FormatPaise(amount) + " in place of " + before.VerbalGiverName() + ", who gave the verbal approval and has left. " + gap
+		summary = actor.Name + " recorded the approval for " + money.FormatPaise(amount) + " in place of " + before.VerbalGiverName() + ", who gave the verbal approval and can no longer act on it. " + gap
 	}
 	if before.VerbalOn != "" {
 		summary += "; verbal approval given " + longDay(before.VerbalOn)
@@ -199,7 +199,8 @@ func (s *Store) FirstPaidOn(ctx context.Context, ids []int64) (map[int64]string,
 // ReassignableRequest reports whether ReassignRequest would move r: a status
 // waiting on its approver, unless a verbal approval is still to be recorded,
 // which only its giver may record (decision 7, VerbalReassignRefusal); once
-// the giver has left, that approval may be reassigned whatever the status.
+// the giver can no longer act, that approval may be reassigned whatever the
+// status.
 // Screens use it to withhold the control where the POST would refuse.
 func ReassignableRequest(r Request) bool {
 	if r.ApprovalToRecord() {
@@ -215,10 +216,13 @@ func verbalGiverOnly(r Request) string {
 }
 
 // VerbalReassignRefusal is the refusal of reassigning r's approval while its
-// verbal approval waits to be recorded by a giver who is still active
-// (decision 7), or nil.
+// verbal approval waits to be recorded by a giver who can still act on it
+// (decision 7), or nil. A giver who can no longer act (deactivated, or
+// without the grant or scope: the one can-act test, VerbalGiverCannotAct)
+// lets it be reassigned to another approver, who records it in their place;
+// the verbal approval stays in the history (decision 3).
 func VerbalReassignRefusal(r Request) error {
-	if !r.ApprovalToRecord() || r.VerbalApproverInactive {
+	if !r.ApprovalToRecord() || r.VerbalGiverCannotAct {
 		return nil
 	}
 	return fmt.Errorf("%w: %s. It cannot be reassigned", ErrValidation, verbalGiverOnly(r))

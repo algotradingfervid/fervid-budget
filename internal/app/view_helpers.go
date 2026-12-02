@@ -47,6 +47,16 @@ func waitingOn(req store.Request, viewerID int64, perms store.PermissionSet) Wai
 		return w
 	}
 	if req.ManagerID != viewerID || req.RequesterID == viewerID {
+		// An approver who can no longer record it is marked, with who can
+		// move it (the stranded rule, decision 3).
+		if req.ApproverCannotAct {
+			who := req.ManagerName + " (" + cantActMark(req.ManagerInactive) + ") to record their approval. " +
+				reassignAdvice(mayReassignApproverWith(perms, viewerID, req), "Use Reassign approval to send it to another approver")
+			if w.Class == "done" {
+				return Waiting{Text: "Waiting on " + who}
+			}
+			return Waiting{Text: w.Text + ", and on " + who}
+		}
 		if w.Class == "done" {
 			return Waiting{Text: "Waiting on " + req.ManagerName + " to record their approval"}
 		}
@@ -83,7 +93,17 @@ func waitingOnStatus(req store.Request, viewerID int64, perms store.PermissionSe
 		if req.RequesterID == viewerID {
 			return you
 		}
-		return Waiting{Text: "Waiting on " + req.RequesterName + " to clarify"}
+		text := "Waiting on " + req.RequesterName + " to clarify"
+		if req.RequesterCannotAct {
+			text = "Waiting on " + req.RequesterName + " (" + cantActMark(req.RequesterInactive) + ") to clarify. Accounts can release it, or the approver can cancel it"
+		}
+		// A hold kept by an accountant who can no longer act is listed as
+		// stranded for that too, so the line says why (r2e-U1).
+		if req.HolderCannotAct && req.ProcessingByName != "" {
+			text += ". It is held by " + req.ProcessingByName + " (Accounts, " + cantActMark(req.HolderAccountInactive) + "). " +
+				reassignAdvice(mayHandOnWith(perms, viewerID, req), "Use Reassign to hand it to someone who can pay it")
+		}
+		return Waiting{Text: text}
 	}
 	switch req.Status {
 	case "pending", "cancellation_requested":
@@ -94,6 +114,9 @@ func waitingOnStatus(req store.Request, viewerID int64, perms store.PermissionSe
 	case "returned":
 		if req.RequesterID == viewerID {
 			return you
+		}
+		if req.RequesterCannotAct {
+			return Waiting{Text: "Waiting on " + req.RequesterName + " (" + cantActMark(req.RequesterInactive) + "). The approver or an administrator can reject it with a reason"}
 		}
 		return Waiting{Text: "Waiting on " + req.RequesterName}
 	case "approved":
@@ -113,8 +136,8 @@ func waitingOnStatus(req store.Request, viewerID int64, perms store.PermissionSe
 		// Name the accountant who reserved it, when the name was loaded. A
 		// deactivated holder will never pay it; say so, and who can move it
 		// (d-L05).
-		if req.ProcessingByName != "" && req.HolderInactive {
-			return Waiting{Text: "Waiting on " + req.ProcessingByName + " (Accounts, inactive). " +
+		if req.ProcessingByName != "" && req.HolderCannotAct {
+			return Waiting{Text: "Waiting on " + req.ProcessingByName + " (Accounts, " + cantActMark(req.HolderAccountInactive) + "). " +
 				reassignAdvice(mayHandOnWith(perms, viewerID, req), "Use Reassign to hand it to someone who can pay it")}
 		}
 		if req.ProcessingByName != "" {
@@ -143,6 +166,17 @@ func waitingOnStatus(req store.Request, viewerID int64, perms store.PermissionSe
 	default:
 		return Waiting{}
 	}
+}
+
+// cantActMark is how a waiting line marks someone who can no longer act on
+// the step it waits for (the one can-act test, store/stranded_requests.go):
+// "inactive" for a deactivated account, else "can't act" (a lost grant or
+// scope).
+func cantActMark(inactive bool) string {
+	if inactive {
+		return "inactive"
+	}
+	return "can't act"
 }
 
 // askAdminToReassign closes a waiting line naming someone who can no longer
