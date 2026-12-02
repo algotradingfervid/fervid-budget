@@ -70,7 +70,7 @@
   <p class="grid-scope-note">Showing {{len .Grid.Rows}} of {{len .CloseGrid.Rows}} {{plural (len .CloseGrid.Rows) "head" "heads"}}. Totals and status counts above describe the filtered rows. <a href="/grid?month={{.Month}}">Clear filters</a></p>
   <p class="grid-scope-note">Full month company total: budget {{money .CloseGrid.Total.Budget}} · actual {{money .CloseGrid.Total.Actual}} · remaining {{money .CloseGrid.Total.Variance}}. Month Close always reviews the full month.</p>
 {{end}}
-{{if .Grid.Draft}}<div class="draft-panel" role="status" data-month-draft>The {{.Month}} budget is a draft and is not published yet, so this grid shows no budget for {{.Month}}.{{if .Perms.Can "budget" "view"}} <a href="/budgets?month={{.Month}}">Open the draft budget</a>{{end}}</div>{{end}}
+{{if .Grid.Draft}}<div class="draft-panel" role="status" data-month-draft>The {{monthLong .Month}} budget is a draft and is not published yet, so this grid shows no budget for {{monthLong .Month}}.{{if .Perms.Can "budget" "view"}} <a href="/budgets?month={{.Month}}">Open the draft budget</a>{{end}}</div>{{end}}
 {{if .Grid.Locked}}<div class="locked">Month {{.Month}} is locked by {{.Grid.Lock.ActorName}}. Reason: {{.Grid.Lock.Reason}}</div>{{end}}
 <div class="gridwrap d-only">
   <div class="card scroll">

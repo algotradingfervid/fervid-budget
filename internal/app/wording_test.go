@@ -112,7 +112,7 @@ func TestWordingReportCSVReadsAsTheScreen(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Csv")
 	month := time.Now().Format("2006-01")
-	if err := s.st.SetBudget(s.ctx, admin, headID, month, 100000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headID, month, 100000); err != nil {
 		t.Fatal(err)
 	}
 	draftPublishAllApp(t, s)

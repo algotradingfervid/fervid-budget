@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"fervidbudget/internal/money"
 )
@@ -41,6 +42,35 @@ func liveBudgetRule(b string) string {
 // live before the plan row existed (a month budgeted before plans had a
 // status) and stay live.
 const newPlanStatusSQL = `CASE WHEN EXISTS(SELECT 1 FROM budgets WHERE month=?) THEN 'open' ELSE 'draft' END`
+
+// MonthName is "January 2027" for "2027-01", or month itself when it is not a
+// valid month.
+func MonthName(month string) string {
+	t, err := time.Parse("2006-01", month)
+	if err != nil {
+		return month
+	}
+	return t.Format("January 2006")
+}
+
+// NoMonthBudgetError refuses a budget save into a month that has no budget: only
+// Create budget makes a month (as a Draft), never a save.
+func NoMonthBudgetError(month string) error {
+	return fmt.Errorf("%w: There is no budget for %s. Create it first.", ErrValidation, MonthName(month))
+}
+
+// MonthHasBudget reports whether month has a budget to show and edit: a plan
+// row (Draft, published or locked), or budgets saved before plans had a status.
+func (s *Store) MonthHasBudget(ctx context.Context, month string) (bool, error) {
+	return monthHasBudget(ctx, s.db, month)
+}
+
+// monthHasBudget is MonthHasBudget through q.
+func monthHasBudget(ctx context.Context, q rowQuerier, month string) (bool, error) {
+	var has bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM budget_months WHERE month=?) OR EXISTS(SELECT 1 FROM budgets WHERE month=?)`, month, month).Scan(&has)
+	return has, err
+}
 
 // MonthIsDraft reports whether month's budget is a Draft, not yet published.
 func (s *Store) MonthIsDraft(ctx context.Context, month string) (bool, error) {
@@ -102,7 +132,7 @@ func (s *Store) PublishMonth(ctx context.Context, actor User, month string) erro
 	if _, err := tx.ExecContext(ctx, `UPDATE budget_months SET status='open', published_at=CURRENT_TIMESTAMP, published_by=?, updated_at=CURRENT_TIMESTAMP WHERE month=?`, actor.ID, month); err != nil {
 		return err
 	}
-	summary := fmt.Sprintf("Published the %s budget: %s across %d %s", month, money.FormatPaise(total), count, pluralWord(count, "head", "heads"))
+	summary := fmt.Sprintf("Published the %s budget: %s across %d %s", MonthName(month), money.FormatPaise(total), count, pluralWord(count, "head", "heads"))
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "publish", "budget_month", nil, summary).
 		withChange(map[string]any{"month": month, "status": "draft"}, map[string]any{"month": month, "status": "published", "budget": total})); err != nil {
 		return err
@@ -139,7 +169,7 @@ func (s *Store) DeleteDraftMonth(ctx context.Context, actor User, month string) 
 			return err
 		}
 	}
-	summary := fmt.Sprintf("Deleted the draft %s budget: %s across %d %s", month, money.FormatPaise(total), count, pluralWord(count, "head", "heads"))
+	summary := fmt.Sprintf("Deleted the draft %s budget: %s across %d %s", MonthName(month), money.FormatPaise(total), count, pluralWord(count, "head", "heads"))
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "delete", "budget_month", nil, summary).
 		withChange(map[string]any{"month": month, "status": "draft", "budget": total, "budgets": count}, nil)); err != nil {
 		return err

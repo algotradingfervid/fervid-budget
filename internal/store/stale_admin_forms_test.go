@@ -38,7 +38,7 @@ func TestStaleBudgetsSaveFromAnOldScreenIsRefused(t *testing.T) {
 	kiran := seedUser(t, s, "kiran@example.com", "Kiran", "admin")
 	rent := seedHead(t, s, "Head Office", "Office rent")
 	month := time.Now().Format("2006-01")
-	if err := s.SetBudgets(ctx, priya, month, []BudgetInput{{HeadID: cement, Amount: 2500000_00}, {HeadID: rent, Amount: 300000_00}}); err != nil {
+	if err := draftSetBudgets(s, ctx, priya, month, []BudgetInput{{HeadID: cement, Amount: 2500000_00}, {HeadID: rent, Amount: 300000_00}}); err != nil {
 		t.Fatal(err)
 	}
 	drawn, err := s.BudgetsRevision(ctx, month)

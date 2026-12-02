@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import * as story from './story';
 import * as s25 from './story-25';
-import { companyAfter, monthKey, postForm, publishMonth, signIn } from './state';
+import { companyAfter, createMonth, monthKey, postForm, publishMonth, signIn } from './state';
 import { pdfUpload } from '../e2e/fixtures';
 
 /**
@@ -28,6 +28,7 @@ export async function companyFor25(page: Page) {
   // 1. Last month reopened and budgeted like this month; extra heads and vendors.
   await page.goto(`/grid?month=${last}`);
   await postForm(page, `/months/${last}/unlock`, [['reason', 'Budgets for the month entered after go-live.']]);
+  await createMonth(page, last);
   await page.goto(`/budgets?month=${last}`);
   const fields: [string, string][] = [['month', last]];
   for (const project of story.projects) {

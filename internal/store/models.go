@@ -137,6 +137,9 @@ type MonthPlan struct {
 	Variance      int64
 	UsedPercent   string
 	HeadCount     int
+	// BudgetedHeads is how many heads have a budget above ₹0 that month: the
+	// count Monthly plans shows under the month (HeadCount counts every grid row).
+	BudgetedHeads int
 	Locked        bool
 	LockedAt      *time.Time
 	LockReason    string

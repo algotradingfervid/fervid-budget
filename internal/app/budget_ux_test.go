@@ -15,7 +15,7 @@ func TestUXBudgetPartialSaveLinksRejectedCellsAndKeepsSavedValue(t *testing.T) {
 	actor, a := s.seedHead("UXValid")
 	_, b := s.seedHead("UXBad")
 	_, c := s.seedHead("UXNegative")
-	if err := s.st.SetBudget(s.ctx, actor, b, "2026-04", 50000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, actor, b, "2026-04", 50000); err != nil {
 		t.Fatal(err)
 	}
 	s.loginAdmin()
@@ -48,7 +48,7 @@ func TestUXGridSeparatesFilteredSubtotalAndFullMonthAndRecoversNoMatch(t *testin
 	actor, a := s.seedHead("OfficeRentUX")
 	_, b := s.seedHead("UtilitiesUX")
 	for id, amount := range map[int64]int64{a: 1000000, b: 250000} {
-		if err := s.st.SetBudget(s.ctx, actor, id, "2026-04", amount); err != nil {
+		if err := draftSetBudget(s.st, s.ctx, actor, id, "2026-04", amount); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -91,7 +91,7 @@ func TestUXReportDrilldownCarriesIDsDatesAndSourceScope(t *testing.T) {
 	actor, head := s.seedHead("DrillUX")
 	_, other := s.seedHead("OtherUX")
 	for id, amount := range map[int64]int64{head: 200000, other: 800000} {
-		if err := s.st.SetBudget(s.ctx, actor, id, "2026-04", amount); err != nil {
+		if err := draftSetBudget(s.st, s.ctx, actor, id, "2026-04", amount); err != nil {
 			t.Fatal(err)
 		}
 	}

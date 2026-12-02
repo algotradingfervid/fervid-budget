@@ -159,7 +159,7 @@ func TestR2DeactNoHeadOrBudgetOnRetiredMasters(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Depot")
 	projectID := projectOf(t, s, headID)
-	if err := s.st.SetBudget(s.ctx, admin, headID, "2026-10", 50000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headID, "2026-10", 50000); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.st.UpsertProject(s.ctx, projectID, "Operations Depot", false, 1); err != nil {
@@ -190,7 +190,7 @@ func TestR2DeactNoHeadOrBudgetOnRetiredMasters(t *testing.T) {
 func TestR2DeactLockOnlyMonthShowsNoHeadCount(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, head := s.seedHead("Lock count")
-	if err := s.st.SetBudget(s.ctx, admin, head, "2026-06", 150000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, head, "2026-06", 150000); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.st.LockMonth(s.ctx, admin, "2031-05", "Freeze"); err != nil {

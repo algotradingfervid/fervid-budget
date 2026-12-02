@@ -105,6 +105,9 @@ func (a *App) months(w http.ResponseWriter, r *http.Request) {
 	}
 	data.TargetMonth = defaultTargetMonth(latest)
 	data.SourceMonth = previousMonth(data.TargetMonth)
+	if deleted := r.URL.Query().Get("deleted"); validMonthInput(deleted) {
+		data.Notice = "The draft " + monthLong(deleted) + " budget was deleted."
+	}
 	a.render(w, r, "months", data)
 }
 
@@ -156,8 +159,14 @@ func (a *App) budgetsPageData(ctx context.Context, month string) (PageData, erro
 	if err != nil {
 		return PageData{}, err
 	}
+	has, err := a.st.MonthHasBudget(ctx, month)
+	if err != nil {
+		return PageData{}, err
+	}
 	data := PageData{Title: "Budgets", Month: month, Grid: grid, Heads: heads, BudgetLineHeads: lineHeads, BudgetReleasable: a.st.IsReleaseMonth(month),
 		FormRevision: revision, FormSeen: seen}
+	// A month nobody has created has no sheet: only Create budget makes one.
+	data.Bud.NoBudget = !has
 	for _, row := range grid.Rows {
 		if (row.Active && !lineHeads[row.HeadID]) || (!row.Active && data.BudgetReleasable && row.Budget > 0 && row.Actual == 0) {
 			data.Bud.AnyEditable = true
@@ -176,18 +185,16 @@ func (a *App) budgets(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.URL.Query().Get("published") == "1" && !data.Grid.Draft:
-		data.Notice = "The " + data.Month + " budget is published. It can be edited, but not deleted."
-	case r.URL.Query().Get("deleted") == "1":
-		data.Notice = "The draft " + data.Month + " budget was deleted."
+		data.Notice = "The " + monthLong(data.Month) + " budget is published. It can be edited, but not deleted."
 	}
 	a.render(w, r, "budgets", data)
 }
 
 // monthDraftAction returns the handler that publishes or deletes (by change)
-// the Draft month in the path, from the Budgets screen or the planner. With
-// JavaScript off the confirm dialog never ran, so the form's noscript part
-// asks for a tick instead, as the month lock does. Success goes to the
-// month's Budgets screen with done set; a refusal draws that screen again
+// the Draft month in the path, from the Budgets screen or the planner. Both
+// are confirmed in an in-page sheet with a tick box, and refused without it. Success goes to the
+// month's Budgets screen with done set, or for a deleted draft to Monthly
+// plans, where the month is gone; a refusal draws the Budgets screen again
 // with the sentence.
 func (a *App) monthDraftAction(change func(ctx context.Context, u store.User, month string) error, done string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -197,12 +204,16 @@ func (a *App) monthDraftAction(change func(ctx context.Context, u store.User, mo
 			return
 		}
 		var err error
-		if r.FormValue("noscript") == "1" && r.FormValue("confirm") != "1" {
+		if r.FormValue("confirm") != "1" {
 			err = errDraftConfirm
 		} else {
 			err = change(r.Context(), auth.CurrentUser(r), month)
 		}
-		if err == nil {
+		switch {
+		case err == nil && done == "deleted":
+			http.Redirect(w, r, "/months?deleted="+month, http.StatusSeeOther)
+			return
+		case err == nil:
 			http.Redirect(w, r, "/budgets?month="+month+"&"+done+"=1", http.StatusSeeOther)
 			return
 		}
@@ -224,8 +235,8 @@ func (a *App) monthDraftAction(change func(ctx context.Context, u store.User, mo
 	}
 }
 
-// errDraftConfirm refuses a Publish or Delete draft posted with JavaScript
-// off and the confirm box left unticked.
+// errDraftConfirm refuses a Publish or Delete draft posted with the confirm
+// box left unticked.
 var errDraftConfirm = errors.New("Tick the box to confirm, then press the button again. Nothing was changed.")
 
 // budgetSave saves the budgets screen. Each "budget_<headID>" field is read
@@ -238,6 +249,29 @@ func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 	month := strings.TrimSpace(r.FormValue("month"))
 	if !validMonthInput(month) {
 		a.respondError(w, r, http.StatusBadRequest, "A valid month is required.", nil)
+		return
+	}
+	// Saving never makes a month: a month nobody has created is refused here,
+	// whatever was posted, and again by the store. A locked month is left to
+	// the store, which refuses it as locked (409).
+	has, err := a.st.MonthHasBudget(r.Context(), month)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	locked, err := a.st.MonthIsLocked(r.Context(), month)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if !has && !locked {
+		data, err := a.budgetsPageData(r.Context(), month)
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		data.Error = friendly(store.NoMonthBudgetError(month))
+		a.renderStatus(w, r, http.StatusBadRequest, "budgets", data)
 		return
 	}
 	// What is stored now, so the summary counts only the amounts that really

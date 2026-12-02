@@ -23,8 +23,9 @@ func (s *Store) SetBudget(ctx context.Context, actor User, headID int64, month s
 // locked, a budget on an inactive head (or a head in an inactive project)
 // cannot change except to be released (set to zero) in a future month, and a
 // head whose budget has detailed lines is changed through the budget planner,
-// not here. Each changed head gets an audit row; unchanged ones are skipped,
-// and a save that changes nothing writes nothing, not even the month plan
+// not here. The month must already have a budget (Create budget makes one):
+// a save never creates a month. Each changed head gets an audit row;
+// unchanged ones are skipped, and a save that changes nothing writes nothing
 // (R5-10).
 func (s *Store) SetBudgets(ctx context.Context, actor User, month string, inputs []BudgetInput) error {
 	return s.SetBudgetsAtRevision(ctx, actor, month, "", inputs)
@@ -61,6 +62,12 @@ func (s *Store) SetBudgetsAtRevision(ctx context.Context, actor User, month, rev
 		return err
 	} else if locked {
 		return ErrLockedMonth
+	}
+	// Saving never makes a month: only Create budget does, as a Draft.
+	if has, err := monthHasBudget(ctx, tx, month); err != nil {
+		return err
+	} else if !has {
+		return NoMonthBudgetError(month)
 	}
 	if revision != "" {
 		current, err := budgetsRevisionQ(ctx, tx, month)
@@ -134,8 +141,9 @@ func (s *Store) SetBudgetsAtRevision(ctx context.Context, actor User, month, rev
 			return fmt.Errorf("%w: %s has detailed budget lines; use Edit budget lines to change its amount", ErrValidation, label)
 		}
 		if !changed {
-			// The first real change opens the month plan: a Draft, unless the
-			// month already had live budgets (newPlanStatusSQL).
+			// The month has a plan, or live budgets from before plans had a
+			// status; the first real change gives the latter its plan row,
+			// published (newPlanStatusSQL).
 			if _, err := tx.ExecContext(ctx, `INSERT INTO budget_months(month,status,created_by) VALUES(?,`+newPlanStatusSQL+`,?) ON CONFLICT(month) DO UPDATE SET updated_at=CURRENT_TIMESTAMP`, month, month, actorID); err != nil {
 				return classify(err)
 			}
@@ -548,15 +556,15 @@ var monthPlansSQL = plannedMonthsSQL + `,
 		head_month(month,head_id,actual) AS (
 			SELECT substr(paid_on,1,7), head_id, SUM(amount) FROM (` + spendRowsSQL + `) WHERE paid_on>=? AND paid_on<? GROUP BY 1,2),
 		months(month) AS (SELECT month FROM (SELECT month FROM planned UNION SELECT month FROM month_locks) WHERE month>=? AND month<=?),
-		figures(month,budget,actual,heads) AS (
-			SELECT m.month, SUM(COALESCE(b.amount,0)), SUM(COALESCE(hs.actual,0)), COUNT(*)
+		figures(month,budget,actual,heads,budgeted) AS (
+			SELECT m.month, SUM(COALESCE(b.amount,0)), SUM(COALESCE(hs.actual,0)), COUNT(*), SUM(COALESCE(b.amount,0)>0)
 			FROM months m CROSS JOIN heads h JOIN projects p ON p.id=h.project_id
 			LEFT JOIN budgets b ON b.head_id=h.id AND b.month=m.month
 			LEFT JOIN head_month hs ON hs.head_id=h.id AND hs.month=m.month
 			WHERE ` + gridRowRule + `
 			GROUP BY m.month)
 		SELECT m.month,` + monthStatusSQL + `,COALESCE(bm.source_month,''),COALESCE(u.name,''),bm.created_at,ml.locked_at,COALESCE(ml.reason,''),
-			pl.month IS NULL,COALESCE(f.budget,0),COALESCE(f.actual,0),COALESCE(f.heads,0)
+			pl.month IS NULL,COALESCE(f.budget,0),COALESCE(f.actual,0),COALESCE(f.heads,0),COALESCE(f.budgeted,0)
 		FROM months m
 		LEFT JOIN planned pl ON pl.month=m.month
 		LEFT JOIN figures f ON f.month=m.month
@@ -579,7 +587,7 @@ func (s *Store) monthPlans(ctx context.Context, first, last, from, to string) ([
 		var plan MonthPlan
 		var createdAt, lockedAt sql.NullTime
 		if err := rows.Scan(&plan.Month, &plan.Status, &plan.SourceMonth, &plan.CreatedByName, &createdAt, &lockedAt, &plan.LockReason,
-			&plan.LockOnly, &plan.Budget, &plan.Actual, &plan.HeadCount); err != nil {
+			&plan.LockOnly, &plan.Budget, &plan.Actual, &plan.HeadCount, &plan.BudgetedHeads); err != nil {
 			return nil, err
 		}
 		if createdAt.Valid {

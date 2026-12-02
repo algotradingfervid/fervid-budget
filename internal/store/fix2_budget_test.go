@@ -100,7 +100,7 @@ func TestFix2BudReleaseRetiredHeadThisMonth(t *testing.T) {
 	_, paidHead := fix2budHeadNamed(t, s, "Paid")
 	month := s.thisMonth()
 	for _, h := range []int64{headID, paidHead} {
-		if err := s.SetBudget(ctx, actor, h, month, 500000); err != nil {
+		if err := draftSetBudget(s, ctx, actor, h, month, 500000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -110,10 +110,10 @@ func TestFix2BudReleaseRetiredHeadThisMonth(t *testing.T) {
 	if _, err := s.DB().ExecContext(ctx, `UPDATE heads SET active=0`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetBudget(ctx, actor, headID, month, 0); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, month, 0); err != nil {
 		t.Fatalf("releasing this month's unspent budget: %v", err)
 	}
-	if err := s.SetBudget(ctx, actor, paidHead, month, 0); !errors.Is(err, ErrValidation) {
+	if err := draftSetBudget(s, ctx, actor, paidHead, month, 0); !errors.Is(err, ErrValidation) {
 		t.Fatalf("releasing a budget with a payment this month = %v, want refused", err)
 	}
 	var summary string
@@ -129,17 +129,17 @@ func TestFix2BudRetiredProjectWording(t *testing.T) {
 	ctx := t.Context()
 	actor, headID := seedActorAndHead(t, s)
 	next := time.Now().AddDate(0, 1, 0).Format("2006-01")
-	if err := s.SetBudget(ctx, actor, headID, next, 500000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, next, 500000); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.DB().ExecContext(ctx, `UPDATE projects SET active=0`); err != nil {
 		t.Fatal(err)
 	}
-	err := s.SetBudget(ctx, actor, headID, next, 600000)
+	err := draftSetBudget(s, ctx, actor, headID, next, 600000)
 	if err == nil || !strings.Contains(err.Error(), "Operations / Rent is in the retired project Operations. Reactivate the project before changing its budget.") {
 		t.Fatalf("refusal = %v", err)
 	}
-	if err := s.SetBudget(ctx, actor, headID, next, 0); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, next, 0); err != nil {
 		t.Fatal(err)
 	}
 	var summary string
@@ -157,7 +157,7 @@ func TestFix2BudPlannerSaveKeepsUntouchedHeadsPlain(t *testing.T) {
 	headB := seedHead(t, s, "Travel Co", "Travel")
 	month := "2026-12"
 	for _, h := range []int64{headA, headB} {
-		if err := s.SetBudget(ctx, actor, h, month, 500000); err != nil {
+		if err := draftSetBudget(s, ctx, actor, h, month, 500000); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -45,7 +45,7 @@
     <tbody>
       {{range .MonthPlans}}
         <tr>
-          <td class="t-lead" data-label="Month"><strong>{{.Month}}</strong>{{if not .LockOnly}}<br><small>{{.HeadCount}} {{plural .HeadCount "head" "heads"}}</small>{{end}}</td>
+          <td class="t-lead" data-label="Month"><strong>{{.Month}}</strong>{{if not .LockOnly}}<br><small>{{.BudgetedHeads}} {{plural .BudgetedHeads "head" "heads"}}</small>{{end}}</td>
           <td data-label="Status"><span><span class="pill {{.Status}}">{{planStatusText .Status}}</span>{{if .LockedAt}}<br><small>{{datep .LockedAt}}</small>{{end}}</span></td>
           <td data-label="Source">{{if .LockOnly}}<span class="muted">Locked only</span>{{else if .SourceMonth}}{{.SourceMonth}}{{else}}<span class="muted">Manual</span>{{end}}</td>
           <td class="num" data-label="Budget">{{money .Budget}}</td>
@@ -85,12 +85,26 @@
 </section>
 {{if .Perms.Can "budget" "edit"}}
   <div class="toolbar">
-    {{if .Perms.Can "month" "create"}}<a class="btn primary" href="/budgets/new">Create budget</a>{{end}}<a class="btn outline" href="/budgets/plan?month={{.Month}}">Edit budget lines</a>
+    {{if .Perms.Can "month" "create"}}<a class="btn primary" href="/budgets/new">Create budget</a>{{end}}{{if not .Bud.NoBudget}}<a class="btn outline" href="/budgets/plan?month={{.Month}}">Edit budget lines</a>{{end}}
   </div>
 {{end}}
 <form class="toolbar" method="get">
   <label>Month<input type="month" name="month" value="{{.Month}}"></label><button>Open</button>{{if .Perms.Can "month" "view"}}<a class="btn outline" href="/months">Month history</a>{{end}}{{if .Perms.Can "grid" "view"}}<a class="btn outline" href="/grid?month={{.Month}}">View grid</a>{{end}}
 </form>
+{{if and .Bud.NoBudget .Grid.Locked}}
+  <div class="locked">This month is locked. Unlock it with a reason before changing budgets or payments.</div>
+{{end}}
+{{if .Bud.NoBudget}}
+{{/* A month nobody has created: no sheet, so it cannot look like a budget,
+     and only Create budget makes one. */}}
+<section class="card empty-budget" data-no-budget>
+  <h2>There is no budget for {{monthLong .Month}}.</h2>
+  <div class="cluster">
+    {{if and (.Perms.Can "month" "create") (.Perms.Can "budget" "edit")}}<a class="btn primary" href="/budgets/new?month={{.Month}}">Create budget</a>{{end}}
+    {{if .Perms.Can "month" "view"}}<a href="/months">Monthly plans</a>{{end}}
+  </div>
+</section>
+{{else}}
 {{/* On paper the month and its total head the page (V-bud-23). */}}
 <h2 class="print-heading">Budgets · {{.Month}} · Total budget {{money .Grid.Total.Budget}} · Actual {{money .Grid.Total.Actual}}</h2>
 {{if .Grid.Locked}}
@@ -155,28 +169,51 @@
     </div>
   {{end}}
 </form>
+{{end}}
 {{template "bottom" .}}
 {{end}}
 
 {{/* The Draft banner of a month whose budget is not published yet, with
-     Publish and Delete draft for whoever may create a month. Shown on the
-     Budgets screen and the planner. With JavaScript off there is no confirm
-     dialog, so each form asks for a tick instead, as the month lock does. */}}
+     Publish (primary) and Delete draft (danger outline, apart from it) for
+     whoever may create a month. Shown on the Budgets screen and the planner.
+     Each opens an in-page sheet with a tick box and its own confirm button,
+     not a browser dialog; popover works with JavaScript off, and the server
+     refuses either without the tick. */}}
 {{define "month_draft_panel"}}
 <section class="draft-panel" aria-labelledby="draft-panel-heading" data-month-draft>
   <h2 id="draft-panel-heading">Draft — not published</h2>
-  <p>The {{.Month}} budget is a draft. Until it is published, the grid, reports, Home and approvers see no budget for {{.Month}}. You can edit or delete a draft. Once published, the budget can be edited, but not deleted.</p>
+  <p>The {{monthLong .Month}} budget is a draft. Until it is published, the grid, reports, Home and approvers see no budget for {{monthLong .Month}}. You can edit or delete a draft. Once published, the budget can be edited, but not deleted.</p>
   {{if .Perms.Can "month" "create"}}
     <div class="draft-actions">
-      <form method="post" action="/months/{{.Month}}/publish" data-confirm="Publish the {{.Month}} budget? Once published, it can be edited, but not deleted.">
+      <button class="btn primary" type="button" data-open="publish-sheet" popovertarget="publish-sheet">Publish</button>
+      <button class="btn danger-outline" type="button" data-open="delete-draft-sheet" popovertarget="delete-draft-sheet">Delete draft</button>
+    </div>
+    <div class="overlay" id="publish-sheet" popover>
+      <form class="sheet" method="post" action="/months/{{.Month}}/publish">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <noscript><input type="hidden" name="noscript" value="1"><label class="checkline"><input type="checkbox" name="confirm" value="1"> Yes, publish the {{.Month}} budget: it can then be edited, but not deleted</label></noscript>
-        <button class="primary">Publish</button>
+        <div class="sh-head">
+          <div><h2>Publish the {{monthLong .Month}} budget?</h2><p class="sh-sub">It goes live in the grid, reports and Home.</p></div>
+          {{template "sheet_close" (dict "ID" "publish-sheet")}}
+        </div>
+        <div class="sh-body stack-12">
+          <p>Once published, the budget can be edited, but not deleted.</p>
+          <label class="checkline"><input type="checkbox" name="confirm" value="1" required> Yes, publish the {{monthLong .Month}} budget</label>
+        </div>
+        {{template "sheet_foot" (dict "ID" "publish-sheet" "Back" "Not yet" "Tone" "primary" "Submit" "Publish budget")}}
       </form>
-      <form method="post" action="/months/{{.Month}}/delete-draft" data-confirm="Delete the draft {{.Month}} budget? Its budget amounts and lines are removed. Payments and requests are not affected.">
+    </div>
+    <div class="overlay" id="delete-draft-sheet" popover>
+      <form class="sheet" method="post" action="/months/{{.Month}}/delete-draft">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <noscript><input type="hidden" name="noscript" value="1"><label class="checkline"><input type="checkbox" name="confirm" value="1"> Yes, delete the draft {{.Month}} budget</label></noscript>
-        <button class="danger">Delete draft</button>
+        <div class="sh-head">
+          <div><h2>Delete the draft {{monthLong .Month}} budget?</h2><p class="sh-sub">This cannot be undone.</p></div>
+          {{template "sheet_close" (dict "ID" "delete-draft-sheet")}}
+        </div>
+        <div class="sh-body stack-12">
+          <p>Its budget amounts and lines are removed. Payments and requests are not affected.</p>
+          <label class="checkline"><input type="checkbox" name="confirm" value="1" required> Yes, delete the draft {{monthLong .Month}} budget</label>
+        </div>
+        {{template "sheet_foot" (dict "ID" "delete-draft-sheet" "Back" "Keep it" "Tone" "danger" "Submit" "Delete draft")}}
       </form>
     </div>
   {{end}}

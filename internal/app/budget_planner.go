@@ -55,7 +55,8 @@ type plannerConfig struct {
 	SavedHeadIDs     []int64                 `json:"savedHeadIds"`
 	Saved            bool                    `json:"saved"`
 	Error            string                  `json:"error,omitempty"`
-	MaxAmount        int64                   `json:"maxAmount"` // the most one head may be budgeted, in paise (V-bud-15)
+	MaxAmount        int64                   `json:"maxAmount"`  // the most one head may be budgeted, in paise (V-bud-15)
+	MonthDraft       bool                    `json:"monthDraft"` // the saved month is a Draft: the planner says "Save changes" and "as a draft"
 }
 
 // plannerRender draws the planner page for draft with the given status. It
@@ -113,6 +114,12 @@ func (a *App) plannerRender(w http.ResponseWriter, r *http.Request, status int, 
 	if cfg.Draft.Projects == nil {
 		cfg.Draft.Projects = []store.PlanProject{}
 	}
+	monthDraft, err := a.st.MonthIsDraft(r.Context(), draft.Month)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	cfg.MonthDraft = monthDraft
 	// json.Marshal escapes HTML characters. This is data, never executable input.
 	raw, err := json.Marshal(cfg)
 	if err != nil {
@@ -123,15 +130,10 @@ func (a *App) plannerRender(w http.ResponseWriter, r *http.Request, status int, 
 	if edit {
 		title = "Edit monthly budget"
 	}
-	monthDraft, err := a.st.MonthIsDraft(r.Context(), draft.Month)
-	if err != nil {
-		a.respondStoreError(w, r, err)
-		return
-	}
 	notice := ""
 	switch {
 	case cfg.Saved && monthDraft:
-		notice = "Budget saved as a draft. Publish it to make it live in the grid and reports."
+		notice = "Draft saved. Publish it when it is ready."
 	case cfg.Saved:
 		notice = "Budget saved. Your budget lines and totals are now available in the grid and reports."
 	}
@@ -202,7 +204,8 @@ func (a *App) budgetPlannerNew(w http.ResponseWriter, r *http.Request) {
 }
 
 // budgetPlannerEdit opens the planner on a saved month (?month=, default the
-// current month). A month with no budget yet is sent to the new-budget page.
+// current month). A month with no budget yet is sent to its Budgets screen,
+// which says so and offers Create budget.
 func (a *App) budgetPlannerEdit(w http.ResponseWriter, r *http.Request) {
 	month := validMonthOrCurrent(r.URL.Query().Get("month"))
 	p, err := a.st.BudgetPlan(r.Context(), month)
@@ -211,7 +214,7 @@ func (a *App) budgetPlannerEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !p.Exists {
-		http.Redirect(w, r, "/budgets/new?month="+month, http.StatusSeeOther)
+		http.Redirect(w, r, "/budgets?month="+month, http.StatusSeeOther)
 		return
 	}
 	a.plannerRender(w, r, http.StatusOK, p, true, "")

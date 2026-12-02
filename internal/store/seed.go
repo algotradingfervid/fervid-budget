@@ -132,6 +132,10 @@ func (s *Store) createSampleBudgetData(ctx context.Context, actor User, month st
 	if actor.ID == 0 {
 		return fmt.Errorf("%w: seed actor is required", ErrValidation)
 	}
+	// The sample month is made first, as Create budget makes one.
+	if err := s.CreateMonthPlan(ctx, actor, month, ""); err != nil {
+		return err
+	}
 	for i, project := range sampleProjects {
 		projectID, err := s.UpsertProject(ctx, 0, project.Name, true, i+1)
 		if err != nil {

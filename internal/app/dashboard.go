@@ -272,16 +272,16 @@ func (a *App) budgetEventsArea(r *http.Request) (*WorkArea, error) {
 	}
 	var links []NavLink
 	for _, m := range e.UnlockedMonths {
-		links = append(links, NavLink{Label: m + " is still unlocked", Sub: "Review it and lock it when its payments are complete", Href: "/grid?month=" + m})
+		links = append(links, NavLink{Label: monthLong(m) + " is still unlocked", Sub: "Review it and lock it when its payments are complete", Href: "/grid?month=" + m})
 	}
 	if e.Draft {
-		links = append(links, NavLink{Label: e.Month + " budget is a draft", Sub: "Publish it to make it live", Href: "/budgets?month=" + e.Month})
+		links = append(links, NavLink{Label: "The " + monthLong(e.Month) + " budget is a draft", Sub: "Publish it to make it live", Href: "/budgets?month=" + e.Month})
 	}
 	if e.NoPlan {
-		links = append(links, NavLink{Label: e.Month + " has no budget", Sub: "Create this month's budget", Href: "/budgets?month=" + e.Month})
+		links = append(links, NavLink{Label: monthLong(e.Month) + " has no budget", Sub: "Create this month's budget", Href: "/budgets/new?month=" + e.Month})
 	}
 	if e.OverBudget > 0 {
-		links = append(links, NavLink{Label: fmt.Sprintf("%d %s over budget in %s", e.OverBudget, plural(e.OverBudget, "head is", "heads are"), e.Month),
+		links = append(links, NavLink{Label: fmt.Sprintf("%d %s over budget in %s", e.OverBudget, plural(e.OverBudget, "head is", "heads are"), monthLong(e.Month)),
 			Sub: "Open the grid filtered to over budget", Href: "/grid?month=" + e.Month + "&status=over"})
 	}
 	for _, l := range e.Locks {

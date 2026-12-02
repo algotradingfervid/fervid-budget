@@ -1,11 +1,14 @@
 package app
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"testing"
+
+	"fervidbudget/internal/store"
 )
 
 // draftHead makes an active project and head for the draft tests.
@@ -38,10 +41,17 @@ func TestDraftCreatedMonthShowsTheDraftBannerAndDeletes(t *testing.T) {
 	draftCreateMonth(t, s, month)
 
 	budgets := s.get("/budgets?month=" + month)
-	for _, want := range []string{"Draft — not published", `action="/months/2026-08/publish"`, `action="/months/2026-08/delete-draft"`, "Delete draft"} {
+	for _, want := range []string{"Draft — not published", `action="/months/2026-08/publish"`, `action="/months/2026-08/delete-draft"`,
+		`<button class="btn primary" type="button" data-open="publish-sheet" popovertarget="publish-sheet">Publish</button>`,
+		`<button class="btn danger-outline" type="button" data-open="delete-draft-sheet" popovertarget="delete-draft-sheet">Delete draft</button>`,
+		`<div class="overlay" id="publish-sheet" popover>`, `<div class="overlay" id="delete-draft-sheet" popover>`,
+		"Yes, publish the August 2026 budget", "Yes, delete the draft August 2026 budget"} {
 		if !strings.Contains(budgets, want) {
 			t.Errorf("Budgets screen of a Draft lacks %q", want)
 		}
+	}
+	if strings.Contains(budgets, `data-confirm="Publish`) || strings.Contains(budgets, `data-confirm="Delete the draft`) {
+		t.Error("Publish or Delete draft still asks with a browser dialog")
 	}
 	months := s.get("/months")
 	if !strings.Contains(months, `<span class="pill draft">Draft</span>`) {
@@ -49,7 +59,7 @@ func TestDraftCreatedMonthShowsTheDraftBannerAndDeletes(t *testing.T) {
 	}
 
 	// Publishing with no budget is refused with a sentence.
-	resp := s.postForm("/months/"+month+"/publish", url.Values{})
+	resp := s.postForm("/months/"+month+"/publish", url.Values{"confirm": {"1"}})
 	requireStatus(t, resp, http.StatusBadRequest)
 	if body := responseBody(t, resp); !strings.Contains(body, "Enter at least one budget before publishing.") {
 		t.Errorf("empty publish refusal missing: %s", body)
@@ -59,7 +69,7 @@ func TestDraftCreatedMonthShowsTheDraftBannerAndDeletes(t *testing.T) {
 		t.Fatal(err)
 	}
 	grid := s.get("/grid?month=" + month)
-	if !strings.Contains(grid, "budget is a draft and is not published yet") {
+	if !strings.Contains(grid, "The August 2026 budget is a draft and is not published yet") {
 		t.Error("the grid of a Draft month has no notice")
 	}
 	if strings.Contains(grid, `action="/months/2026-08/lock"`) || !strings.Contains(grid, "Publish this month's budget before locking it.") {
@@ -74,13 +84,18 @@ func TestDraftCreatedMonthShowsTheDraftBannerAndDeletes(t *testing.T) {
 		t.Fatal("a Draft month was locked")
 	}
 
-	// JavaScript off, the box not ticked: nothing is deleted.
-	resp = s.postForm("/months/"+month+"/delete-draft", url.Values{"noscript": {"1"}})
+	// The confirm box not ticked: nothing is published or deleted.
+	resp = s.postForm("/months/"+month+"/publish", url.Values{})
+	requireStatus(t, resp, http.StatusBadRequest)
+	if draft, _ := s.st.MonthIsDraft(s.ctx, month); !draft {
+		t.Fatal("an unticked Publish published the Draft")
+	}
+	resp = s.postForm("/months/"+month+"/delete-draft", url.Values{})
 	requireStatus(t, resp, http.StatusBadRequest)
 	if draft, _ := s.st.MonthIsDraft(s.ctx, month); !draft {
 		t.Fatal("an unticked JavaScript-off delete removed the Draft")
 	}
-	resp = s.postForm("/months/"+month+"/delete-draft", url.Values{"noscript": {"1"}, "confirm": {"1"}})
+	resp = s.postForm("/months/"+month+"/delete-draft", url.Values{"confirm": {"1"}})
 	requireStatus(t, resp, http.StatusSeeOther)
 	if draft, _ := s.st.MonthIsDraft(s.ctx, month); draft {
 		t.Fatal("Delete draft left the Draft")
@@ -88,8 +103,12 @@ func TestDraftCreatedMonthShowsTheDraftBannerAndDeletes(t *testing.T) {
 	if b, _ := s.st.BudgetsGrid(s.ctx, month); b.Total.Budget != 0 {
 		t.Fatalf("Delete draft left budgets: %d", b.Total.Budget)
 	}
-	if body := s.get(resp.Header.Get("Location")); !strings.Contains(body, "The draft 2026-08 budget was deleted.") {
-		t.Error("no notice after deleting the draft")
+	if loc := resp.Header.Get("Location"); loc != "/months?deleted=2026-08" {
+		t.Fatalf("Delete draft went to %q, want Monthly plans", loc)
+	}
+	months = s.get(resp.Header.Get("Location"))
+	if !strings.Contains(months, "The draft August 2026 budget was deleted.") || strings.Contains(months, `href="/grid?month=2026-08"`) {
+		t.Error("Monthly plans after Delete draft lacks the notice or still lists the month")
 	}
 }
 
@@ -99,28 +118,39 @@ func TestDraftPublishedMonthIsEditableButNotDeletable(t *testing.T) {
 	s := newAppTestServer(t)
 	s.loginAdmin()
 	head := draftHead(t, s)
+	if _, other := s.seedHead("DraftOther"); other == 0 {
+		t.Fatal("no second head")
+	}
 	const month = "2026-09"
 	draftCreateMonth(t, s, month)
 	if err := s.st.SetBudget(s.ctx, s.admin(), head, month, 500000); err != nil {
 		t.Fatal(err)
 	}
-	resp := s.postForm("/months/"+month+"/publish", url.Values{"noscript": {"1"}, "confirm": {"1"}})
+	resp := s.postForm("/months/"+month+"/publish", url.Values{"confirm": {"1"}})
 	requireStatus(t, resp, http.StatusSeeOther)
 	page := s.get(resp.Header.Get("Location"))
-	if !strings.Contains(page, "budget is published. It can be edited, but not deleted.") {
+	if !strings.Contains(page, "The September 2026 budget is published. It can be edited, but not deleted.") {
 		t.Error("no notice after publishing")
 	}
 	if strings.Contains(page, "Delete draft") || strings.Contains(page, "Draft — not published") {
 		t.Error("a published month still shows the Draft banner or Delete draft")
 	}
-	if months := s.get("/months"); !strings.Contains(months, `<span class="pill open">Published</span>`) {
+	months := s.get("/months")
+	if !strings.Contains(months, `<span class="pill open">Published</span>`) {
 		t.Error("Monthly plans does not show the month as Published")
+	}
+	// Two active heads, one budgeted: the list counts the budgeted one.
+	if !strings.Contains(months, "<strong>2026-09</strong><br><small>1 head</small>") {
+		t.Error("Monthly plans does not count only the budgeted heads")
+	}
+	if home := s.get("/"); !strings.Contains(home, "Published the September 2026 budget") {
+		t.Error("Home budget events do not name the publish by month name")
 	}
 	if grid := s.get("/grid?month=" + month); strings.Contains(grid, "not published yet") || !strings.Contains(grid, `action="/months/2026-09/lock"`) {
 		t.Error("the grid of a published month still reads as a Draft")
 	}
 
-	del := s.postForm("/months/"+month+"/delete-draft", url.Values{})
+	del := s.postForm("/months/"+month+"/delete-draft", url.Values{"confirm": {"1"}})
 	requireStatus(t, del, http.StatusBadRequest)
 	if body := responseBody(t, del); !strings.Contains(body, "This month&#39;s budget is published. It can be edited, but not deleted.") {
 		t.Errorf("delete refusal missing: %s", body)
@@ -151,7 +181,7 @@ func TestDraftPlannerSaveIsADraft(t *testing.T) {
 		t.Fatal("a planner-created month is not a Draft")
 	}
 	body := s.get("/budgets/plan?month=2026-10&saved=1")
-	if !strings.Contains(body, "Budget saved as a draft. Publish it to make it live in the grid and reports.") || !strings.Contains(body, "Draft — not published") {
+	if !strings.Contains(body, "Draft saved. Publish it when it is ready.") || !strings.Contains(body, "Draft — not published") {
 		t.Error("the planner does not say the saved budget is a draft")
 	}
 }
@@ -162,5 +192,73 @@ func draftPublishAllApp(t *testing.T, s *appTestServer) {
 	t.Helper()
 	if _, err := s.st.DB().Exec(`UPDATE budget_months SET status='open' WHERE status='draft'`); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// draftSetBudget is SetBudget into a month created first, as Create budget
+// would, when it has no budget yet (a save never makes a month).
+func draftSetBudget(st *store.Store, ctx context.Context, actor store.User, headID int64, month string, amount int64) error {
+	if has, err := st.MonthHasBudget(ctx, month); err == nil && !has {
+		_ = st.CreateMonthPlan(ctx, actor, month, "")
+	}
+	return st.SetBudget(ctx, actor, headID, month, amount)
+}
+
+// A month nobody has created shows no sheet on Budgets: an empty state with
+// Create budget for that month, and no inputs or Save Budgets. Edit budget
+// lines sends it there too. Saving into it is refused with a sentence and
+// writes nothing, so only Create budget ever makes a month.
+func TestDraftMonthWithNoBudgetShowsNoSheetAndRefusesSaves(t *testing.T) {
+	s := newAppTestServer(t)
+	s.loginAdmin()
+	head := draftHead(t, s)
+	const month = "2027-01"
+	page := s.get("/budgets?month=" + month)
+	if !strings.Contains(page, "There is no budget for January 2027.") || !strings.Contains(page, `href="/budgets/new?month=2027-01"`) {
+		t.Error("Budgets for a month with no budget lacks the empty state and its Create budget")
+	}
+	if strings.Contains(page, `name="budget_`) || strings.Contains(page, "Save Budgets") || strings.Contains(page, "Edit budget lines") {
+		t.Error("Budgets for a month with no budget still draws the sheet")
+	}
+	edit := s.request(http.MethodGet, "/budgets/plan?month="+month, nil, "")
+	requireStatus(t, edit, http.StatusSeeOther)
+	if loc := edit.Header.Get("Location"); loc != "/budgets?month="+month {
+		t.Errorf("Edit budget lines on a month with no budget went to %q", loc)
+	}
+	for _, form := range []url.Values{
+		{"month": {month}, "budget_" + strconv.FormatInt(head, 10): {"5,000"}},
+		{"month": {month}},
+	} {
+		resp := s.postForm("/budgets", form)
+		requireStatus(t, resp, http.StatusBadRequest)
+		if body := responseBody(t, resp); !strings.Contains(body, "There is no budget for January 2027. Create it first.") {
+			t.Errorf("save into a month with no budget: refusal missing")
+		}
+	}
+	if has, _ := s.st.MonthHasBudget(s.ctx, month); has {
+		t.Fatal("a refused save made the month")
+	}
+}
+
+// The user's path: Create budget in the wizard makes a Draft with the banner;
+// Delete draft removes it everywhere.
+func TestDraftWizardMonthDeletedIsGoneEverywhere(t *testing.T) {
+	s := newAppTestServer(t)
+	s.loginAdmin()
+	p := plannerFixture("2027-01")
+	requireStatus(t, s.postForm("/budgets/plan", plannerForm(t, p, "create")), http.StatusSeeOther)
+	if page := s.get("/budgets?month=2027-01"); !strings.Contains(page, "Draft — not published") || !strings.Contains(page, "The January 2027 budget is a draft.") {
+		t.Fatal("a wizard-created month does not show the Draft banner")
+	}
+	resp := s.postForm("/months/2027-01/delete-draft", url.Values{"confirm": {"1"}})
+	requireStatus(t, resp, http.StatusSeeOther)
+	if page := s.get("/budgets?month=2027-01"); !strings.Contains(page, "There is no budget for January 2027.") || strings.Contains(page, `name="budget_`) {
+		t.Error("Budgets still draws a sheet for the deleted month")
+	}
+	if months := s.get("/months"); strings.Contains(months, `href="/grid?month=2027-01"`) {
+		t.Error("Monthly plans still lists the deleted month")
+	}
+	if g, _ := s.st.Grid(s.ctx, "2027-01", "", ""); g.Draft || g.Total.Budget != 0 {
+		t.Errorf("grid of the deleted month: draft=%v budget=%d", g.Draft, g.Total.Budget)
 	}
 }

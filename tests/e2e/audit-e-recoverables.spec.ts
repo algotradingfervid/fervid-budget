@@ -211,6 +211,9 @@ async function gridActualForHead(page: Page, month: string, headName: string): P
  * before/after tests depend on — it only acts when the budget is genuinely 0.
  */
 async function ensureHeadHasBudget(page: Page, month: string, headName: string) {
+  // Saving never makes a month: create it first (a no-op when it exists).
+  const created = await probePost(page, '/months', { target_month: month, source_mode: 'blank' });
+  if (created.status !== 303) throw new Error(`failed to create ${month}: ${created.outcome}\n${created.body.slice(0, 300)}`);
   await page.goto(`/budgets?month=${month}`);
   const row = page.locator('tr').filter({ has: page.locator('td.t-lead', { hasText: headName }) });
   const input = row.locator('input[name^="budget_"]');
@@ -222,7 +225,7 @@ async function ensureHeadHasBudget(page: Page, month: string, headName: string) 
   if (resp.status !== 303) throw new Error(`failed to seed a budget for "${headName}": ${resp.outcome}\n${resp.body.slice(0, 300)}`);
   // A month's first budget makes it a Draft, which the reports do not count
   // until it is published. A month that is already published refuses (400).
-  const published = await probePost(page, `/months/${month}/publish`, {});
+  const published = await probePost(page, `/months/${month}/publish`, { confirm: '1' });
   if (published.status !== 303 && published.status !== 400) {
     throw new Error(`failed to publish ${month}: ${published.outcome}\n${published.body.slice(0, 300)}`);
   }

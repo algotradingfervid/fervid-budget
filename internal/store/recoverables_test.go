@@ -453,7 +453,7 @@ func TestGridAndReportExcludeRecoverablePayments(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	actor, headID := seedActorAndHead(t, s)
-	if err := s.SetBudget(ctx, actor, headID, "2026-02", 1000000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-02", 1000000); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CreatePayment(ctx, actor, PaymentInput{HeadID: headID, PaidOn: "2026-02-05", Amount: 300000, VendorPayee: "Budget Vendor"}); err != nil {
@@ -499,7 +499,7 @@ func TestRecoverablePaymentExcludedFromActualsButInRecoverableReport(t *testing.
 	ctx := context.Background()
 	s := newTestStore(t)
 	actor, headID := seedActorAndHead(t, s)
-	if err := s.SetBudget(ctx, actor, headID, "2026-03", 1000000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-03", 1000000); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CreatePayment(ctx, actor, PaymentInput{HeadID: headID, PaidOn: "2026-03-03", Amount: 250000, VendorPayee: "Budget Vendor"}); err != nil {

@@ -83,6 +83,21 @@ export function backdateExpectedReturn(id: number, date: string): void {
 }
 
 /**
+ * Creates month (as a blank Draft) when it has no budget yet. Saving budgets
+ * never makes a month, and Budgets shows no sheet for one nobody created.
+ */
+export async function createMonthIfMissing(page: Page, month: string) {
+  await page.goto(`/budgets?month=${month}`);
+  if ((await page.locator('[data-no-budget]').count()) === 0) return;
+  const csrf = await page.locator('input[name="csrf"]').first().inputValue();
+  const res = await page.request.post('/months', {
+    form: { csrf, target_month: month, source_mode: 'blank' },
+    maxRedirects: 0
+  });
+  expect(res.status(), `create ${month}`).toBe(303);
+}
+
+/**
  * Publishes month's budget when it is a Draft. A month's first budget makes
  * it a Draft, which the grid and reports do not count until it is published;
  * a month already published (or never planned) is left alone.
@@ -91,8 +106,10 @@ export async function publishMonthIfDraft(page: Page, month: string) {
   await page.goto(`/budgets?month=${month}`);
   const publish = page.getByRole('button', { name: 'Publish', exact: true });
   if ((await publish.count()) === 0) return;
-  page.once('dialog', dialog => dialog.accept());
   await publish.click();
+  const sheet = page.locator('#publish-sheet');
+  await sheet.getByRole('checkbox').check();
+  await sheet.getByRole('button', { name: 'Publish budget' }).click();
   await expect(page).toHaveURL(/published=1/);
 }
 

@@ -2625,6 +2625,9 @@ test.describe('G · the same fact in several places', () => {
     const errors = capturePageErrors(adminPage);
     const FRESH = '2028-06'; // the seed budgets 2026-06 only, and no test uses this one
 
+    // Saving never makes a month: a month nobody created shows no sheet, so it
+    // is created first, as Create budget does.
+    expect((await probePost(adminPage, '/months', { target_month: FRESH, source_mode: 'blank' })).status).toBe(303);
     await adminPage.goto(`/budgets?month=${FRESH}`);
     const inputs = adminPage.locator('input[name^="budget_"]');
     const count = await inputs.count();
@@ -4061,8 +4064,12 @@ test.describe('G · a locked month', () => {
       // A budget edit is refused too — the form is disabled and the POST fails.
       await adminPage.goto(`/budgets?month=${MONTH}`);
       await expect(adminPage.locator('.locked'), 'the budgets screen says the month is locked').toBeVisible();
-      const anyHead = await adminPage.locator('input[name^="budget_"]').first().getAttribute('name');
+      // The month may have no budget (a lock alone), so there may be no sheet:
+      // the head id comes from the Heads screen.
+      await adminPage.goto('/heads');
+      const anyHead = `budget_${await adminPage.locator('form[action="/heads"] input[name="id"]').first().inputValue()}`;
       expect(anyHead, 'the budgets form names its inputs budget_<headID>').toMatch(/^budget_\d+$/);
+      await adminPage.goto(`/budgets?month=${MONTH}`);
       const budget = await probePost(adminPage, '/budgets', { month: MONTH, [anyHead!]: '100.00' });
       // One condition, one status code: a locked-month budget save answers 409,
       // exactly as a locked-month void or month edit does.

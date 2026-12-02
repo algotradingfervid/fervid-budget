@@ -41,7 +41,7 @@ export default page({
         note: 'Add existing or new projects and expense heads, then add described budget lines. Projects and heads start collapsed. Expand them as needed; the totals update while you type.',
       },
       {
-        text: 'Select **Review budget →**, check the month and totals, then **Create budget**.',
+        text: 'Select **Review budget →**, check the month and totals, then **Save as draft**.',
         note: 'Only this final save creates the month, any new projects and heads, and its budget lines. They are saved together; an invalid plan does not partially create the month. The saved month is a **Draft**: nobody outside the budget screens sees its figures until you publish it.',
       },
     ]),
@@ -59,7 +59,7 @@ export default page({
     section('Publishing a month'),
     prose(
       'A new month starts as a **Draft**, whether it was made with **Create budget**, copied from ' +
-      'another month, or begun by saving the first budget on **Budgets**. Until it is published, the ' +
+      'another month. Until it is published, the ' +
       'variance grid, reports and exports, Home and approvers treat the month as having no budget; ' +
       'payments in it still count as actual spending. Budgets and the planner show the draft with a ' +
       '**Draft — not published** banner, and the variance grid says the budget is not published yet.',
@@ -68,7 +68,7 @@ export default page({
       { text: 'Open the month on **Budgets** (or in the planner) and enter at least one budget above ₹0.' },
       {
         text: 'Select **Publish** in the **Draft — not published** banner and confirm.',
-        note: 'The browser asks "Publish the 2026-03 budget? Once published, it can be edited, but not deleted." first. With JavaScript off, tick the confirmation box instead. A month with no budget above ₹0 is refused: "Enter at least one budget before publishing." Publishing is recorded in the audit trail and on the Home budget events tile.',
+        note: 'A panel asks "Publish the March 2026 budget?" and says that, once published, it can be edited but not deleted. Tick the box, then select **Publish budget**. **Delete draft** asks the same way. A month with no budget above ₹0 is refused: "Enter at least one budget before publishing." Publishing is recorded in the audit trail and on the Home budget events tile.',
       },
     ]),
     prose(
@@ -76,6 +76,8 @@ export default page({
       'a draft, **Delete draft** in the same banner removes that month’s plan, budgets and budget lines ' +
       '(and nothing else: payments and requests are never touched), after a confirmation. A published ' +
       'month refuses deletion: "This month\'s budget is published. It can be edited, but not deleted." ' +
+      'After a delete you land on this screen with "The draft January 2027 budget was deleted.", and the ' +
+      'month is gone from the list; its Budgets screen says "There is no budget for January 2027." ' +
       'Publishing and deleting need the same permission as creating a month. There is no unpublish.',
     ),
 

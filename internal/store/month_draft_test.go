@@ -119,17 +119,29 @@ func TestDraftCreatedMonthIsNotLiveUntilPublished(t *testing.T) {
 	}
 }
 
-// Saving the first budget of a month with no plan makes it a Draft; a month
-// whose budgets were live before plans had a status stays live.
-func TestDraftFirstSaveMakesADraftButOldBudgetsStayLive(t *testing.T) {
+// Saving never makes a month: a save into a month with no budget is refused
+// with a sentence and writes nothing. A month whose budgets were live before
+// plans had a status stays live, and its save gives it a published plan.
+func TestDraftSaveNeverCreatesAMonth(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	actor, head := seedActorAndHead(t, s)
+	err := s.SetBudget(ctx, actor, head, "2027-01", 1000)
+	if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "There is no budget for January 2027. Create it first.") {
+		t.Fatalf("saving into a month with no budget = %v", err)
+	}
+	if n := draftCountRows(t, s, `SELECT (SELECT COUNT(*) FROM budget_months)+(SELECT COUNT(*) FROM budgets)`); n != 0 {
+		t.Fatalf("a refused save wrote %d rows", n)
+	}
+	// Created first, the month is a Draft and takes the save.
+	if err := s.CreateMonthPlan(ctx, actor, "2026-08", ""); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.SetBudget(ctx, actor, head, "2026-08", 1000); err != nil {
 		t.Fatal(err)
 	}
 	if got := draftPlanStatus(t, s, "2026-08"); got != "draft" {
-		t.Fatalf("first save made status %q, want draft", got)
+		t.Fatalf("created month status %q, want draft", got)
 	}
 	// A budget with no plan row predates drafts.
 	if _, err := s.DB().Exec(`INSERT INTO budgets(head_id,month,amount) VALUES(?,?,?)`, head, "2026-07", 2000); err != nil {
@@ -180,7 +192,7 @@ func TestDraftDeleteRemovesOnlyThatMonthsPlan(t *testing.T) {
 	s := newTestStore(t)
 	actor, head := seedActorAndHead(t, s)
 	for _, m := range []string{"2026-07", "2026-08"} {
-		if err := s.SetBudget(ctx, actor, head, m, 5000); err != nil {
+		if err := draftSetBudget(s, ctx, actor, head, m, 5000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -225,7 +237,7 @@ func TestDraftPublishAndDeleteRaceHasOneWinner(t *testing.T) {
 	actor, head := seedActorAndHead(t, s)
 	for i := 0; i < 5; i++ {
 		month := []string{"2026-04", "2026-05", "2026-06", "2026-07", "2026-08"}[i]
-		if err := s.SetBudget(ctx, actor, head, month, 5000); err != nil {
+		if err := draftSetBudget(s, ctx, actor, head, month, 5000); err != nil {
 			t.Fatal(err)
 		}
 		var wg sync.WaitGroup
@@ -258,4 +270,26 @@ func draftPublishAll(t *testing.T, s *Store) {
 	if _, err := s.DB().Exec(`UPDATE budget_months SET status='open' WHERE status='draft'`); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// draftEnsureMonth creates month as Create budget does when it has no budget
+// yet, so tests written before "saving never makes a month" can save into it.
+// A month that cannot be created (a locked one, an invalid one) is left for
+// the save to refuse.
+func draftEnsureMonth(s *Store, ctx context.Context, actor User, month string) {
+	if has, err := s.MonthHasBudget(ctx, month); err == nil && !has && validMonth(month) {
+		_ = s.CreateMonthPlan(ctx, actor, month, "")
+	}
+}
+
+// draftSetBudget is SetBudget into a month created first if need be.
+func draftSetBudget(s *Store, ctx context.Context, actor User, headID int64, month string, amount int64) error {
+	draftEnsureMonth(s, ctx, actor, month)
+	return s.SetBudget(ctx, actor, headID, month, amount)
+}
+
+// draftSetBudgets is SetBudgets into a month created first if need be.
+func draftSetBudgets(s *Store, ctx context.Context, actor User, month string, inputs []BudgetInput) error {
+	draftEnsureMonth(s, ctx, actor, month)
+	return s.SetBudgets(ctx, actor, month, inputs)
 }

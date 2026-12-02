@@ -226,7 +226,7 @@ func TestBudgetSaveAppliesReadableFieldsAndNamesTheRest(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headA := s.seedHead("BudgetA")
 	_, headB := s.seedHead("BudgetB")
-	if err := s.st.SetBudget(s.ctx, admin, headA, "2026-04", 10000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headA, "2026-04", 10000); err != nil {
 		t.Fatal(err)
 	}
 	s.loginAdmin()
@@ -263,6 +263,10 @@ func TestUnbudgetedMonthCanBeSavedAndABudgetCanBeZeroed(t *testing.T) {
 	admin, headA := s.seedHead("ZeroA")
 	_, headB := s.seedHead("ZeroB")
 	s.loginAdmin()
+	// Saving never makes a month: 2028-06 is created first, as Create budget does.
+	if err := s.st.CreateMonthPlan(s.ctx, admin, "2028-06", ""); err != nil {
+		t.Fatal(err)
+	}
 
 	// 1. Exactly what the form sends for a month nobody has budgeted: ₹0.00 in
 	// every field, the way `value="{{money .Budget}}"` renders it.
@@ -290,7 +294,7 @@ func TestUnbudgetedMonthCanBeSavedAndABudgetCanBeZeroed(t *testing.T) {
 
 	// 3. An existing figure reduced to zero. It is a real number: "no budget this
 	// month" is a state an operator must be able to reach.
-	if err := s.st.SetBudget(s.ctx, admin, headB, "2028-07", 500000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headB, "2028-07", 500000); err != nil {
 		t.Fatal(err)
 	}
 	toZero := url.Values{"month": {"2028-07"}, "budget_" + strconvFormat(headB): {"0.00"}}
@@ -322,7 +326,7 @@ func TestUnbudgetedMonthCanBeSavedAndABudgetCanBeZeroed(t *testing.T) {
 func TestLockedMonthRefusalIsAlwaysAConflict(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("LockStatus")
-	if err := s.st.SetBudget(s.ctx, admin, headID, "2026-09", 100000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headID, "2026-09", 100000); err != nil {
 		t.Fatal(err)
 	}
 	draftPublishAllApp(t, s)
@@ -704,7 +708,11 @@ func TestNoTemplateUsesLegacyBadgeClass(t *testing.T) {
 // the visible text rather than supply the missing one.
 func TestInlineRowEditorsNameTheirFieldAndRow(t *testing.T) {
 	s := newAppTestServer(t)
-	s.seedHead("Alpha")
+	admin, _ := s.seedHead("Alpha")
+	// Budgets draws its sheet only for a month that has been created.
+	if err := s.st.CreateMonthPlan(s.ctx, admin, currentMonthForTest(), ""); err != nil {
+		t.Fatal(err)
+	}
 	s.loginAdmin()
 
 	for _, tc := range []struct {
@@ -1592,7 +1600,7 @@ func TestAttachmentUploadObeysTheRequestScope(t *testing.T) {
 func TestGridIsGatedOnGridViewAndItsPaymentPanelOnPaymentView(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("GridGate")
-	if err := s.st.SetBudget(s.ctx, admin, headID, time.Now().Format("2006-01"), 85000000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headID, time.Now().Format("2006-01"), 85000000); err != nil {
 		t.Fatal(err)
 	}
 	draftPublishAllApp(t, s)

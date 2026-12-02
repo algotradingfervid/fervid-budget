@@ -12,6 +12,7 @@ import {
   login,
   openNewUserSheet,
   payerPage,
+  createMonthIfMissing,
   publishMonthIfDraft,
   settlePayment,
   thisMonth,
@@ -223,6 +224,8 @@ test('grid-pill-1 + audit-2 — On track is green like its legend, and budget sa
     await adminPage.goto('/audit?entity=budget');
     return (await adminPage.locator('body').innerText()).match(new RegExp(`${month}:`, 'g'))?.length ?? 0;
   };
+  // Saving never makes a month: create it first, as Create budget does.
+  await createMonthIfMissing(adminPage, month);
   const beforeFirst = await auditRows();
   await adminPage.goto(`/budgets?month=${month}`);
   await adminPage.getByLabel('Budget for Operations / Office Rent').fill('2,50,000.00');

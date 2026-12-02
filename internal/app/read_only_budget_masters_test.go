@@ -15,7 +15,11 @@ import (
 // to make edits the server will reject. Direct POSTs must still be forbidden.
 func TestBudgetAndMasterViewersHaveNoWriteControls(t *testing.T) {
 	s := newAppTestServer(t)
-	_, headID := s.seedHead("ReadOnly")
+	admin, headID := s.seedHead("ReadOnly")
+	// Budgets draws its (read-only) sheet only for a month that has been created.
+	if err := s.st.CreateMonthPlan(s.ctx, admin, currentMonthForTest(), ""); err != nil {
+		t.Fatal(err)
+	}
 	s.seedProbeUser("viewer@example.test", "Read-only viewer", "ReadOnly12345", "read-only", []store.Grant{
 		{Resource: "budget", Action: "view"}, {Resource: "project", Action: "view"}, {Resource: "head", Action: "view"},
 	}, nil)

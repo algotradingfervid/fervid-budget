@@ -28,12 +28,12 @@ func TestReportCurrentMonthKeepsSelectedScopeAndBack(t *testing.T) {
 	actor, head := s.seedHead("KeepScope")
 	_, other := s.seedHead("OtherScope")
 	for id, amount := range map[int64]int64{head: 12300, other: 87600} {
-		if err := s.st.SetBudget(s.ctx, actor, id, "2026-04", amount); err != nil {
+		if err := draftSetBudget(s.st, s.ctx, actor, id, "2026-04", amount); err != nil {
 			t.Fatal(err)
 		}
 	}
 	project := projectOf(t, s, head)
-	if err := s.st.SetBudget(s.ctx, actor, other, currentMonthForTest(), 87600); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, actor, other, currentMonthForTest(), 87600); err != nil {
 		t.Fatal(err)
 	}
 	s.loginAdmin()
@@ -90,7 +90,7 @@ func TestReportMultiMonthTotalsCSVLabelAndPaymentScopes(t *testing.T) {
 	_, other := s.seedHead("ExcludedReport")
 	for _, month := range []string{"2026-03", "2026-04"} {
 		for id, amount := range map[int64]int64{head: 100000, other: 900000} {
-			if err := s.st.SetBudget(s.ctx, actor, id, month, amount); err != nil {
+			if err := draftSetBudget(s.st, s.ctx, actor, id, month, amount); err != nil {
 				t.Fatal(err)
 			}
 		}

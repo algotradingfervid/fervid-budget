@@ -1520,11 +1520,19 @@ tr.total .pctxt {
   border: 1px dashed var(--warn-line);
   border-radius: 8px;
 }
-.draft-panel h2 { margin: 0 0 6px; font-size: 16px; color: var(--warn); }
+.draft-panel > h2 { margin: 0 0 6px; font-size: 16px; color: var(--warn); }
 .draft-panel p { margin: 0 0 10px; }
 .draft-panel a { text-decoration: underline; }
-.draft-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
-.draft-actions form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
+/* Budgets for a month nobody has created: no sheet, just Create budget. */
+.empty-budget { padding: 24px; margin-bottom: 24px; }
+.empty-budget h2 { margin: 0 0 14px; }
+.empty-budget .cluster { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.empty-budget a:not(.btn) { text-decoration: underline; }
+.draft-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+/* Delete draft sits apart from Publish, as an outline: never a twin of it. */
+.draft-actions .danger-outline { margin-left: auto; }
+.btn.danger-outline { color: var(--bad); background: var(--surface); border-color: var(--bad); }
+.btn.danger-outline:hover { background: var(--bad-soft); }
 
 .alert.error {
   color: var(--bad);

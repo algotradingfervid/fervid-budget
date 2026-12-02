@@ -181,7 +181,7 @@ export async function companyFor26(page: Page) {
   await page.getByLabel('Copy from').selectOption(now);
   await page.getByRole('button', { name: /Continue to amounts/ }).click();
   await page.getByRole('button', { name: /Review budget/ }).first().click();
-  await page.getByRole('button', { name: 'Create budget' }).click();
+  await page.getByRole('button', { name: 'Save as draft' }).click();
   await expect(page, `copy ${now} into ${last}`).toHaveURL(new RegExp(`/budgets/plan\\?month=${last}&saved=1`));
   await publishMonth(page, last);
 

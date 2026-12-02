@@ -25,32 +25,33 @@ func budget5Count(t *testing.T, s *appTestServer, query string, args ...any) int
 	return n
 }
 
-// ADM-01: pressing Save on an untouched budgets screen for a month with no
-// plan opens no plan and writes no audit row. Typing an amount still saves.
+// ADM-01: pressing Save on an untouched budgets screen writes no audit row
+// and no budget. Typing an amount still saves. (The month is created first:
+// a save never makes one.)
 func TestBudget5UntouchedBudgetsSaveOpensNoPlan(t *testing.T) {
 	s := newAppTestServer(t)
-	_, headID := s.seedHead("Untouched")
+	admin, headID := s.seedHead("Untouched")
 	_, other := s.seedHead("Other")
 	s.loginAdmin()
 	month := budget5Month(4)
+	if err := s.st.CreateMonthPlan(s.ctx, admin, month, ""); err != nil {
+		t.Fatal(err)
+	}
 	mustContain(t, "budgets screen", s.get("/budgets?month="+month), fmt.Sprintf(`name="budget_%d"`, headID))
 
 	audits := budget5Count(t, s, `SELECT COUNT(*) FROM audit_log`)
 	form := url.Values{"month": {month}, fmt.Sprintf("budget_%d", headID): {"₹0.00"}, fmt.Sprintf("budget_%d", other): {"₹0.00"}}
 	requireStatus(t, s.postForm("/budgets", form), http.StatusSeeOther)
-	if n := budget5Count(t, s, `SELECT COUNT(*) FROM budget_months WHERE month=?`, month); n != 0 {
-		t.Errorf("untouched save opened %d month plans, want 0", n)
+	if n := budget5Count(t, s, `SELECT COUNT(*) FROM budgets WHERE month=?`, month); n != 0 {
+		t.Errorf("untouched save wrote %d budgets, want 0", n)
 	}
 	if n := budget5Count(t, s, `SELECT COUNT(*) FROM audit_log`); n != audits {
 		t.Errorf("untouched save wrote %d audit rows, want 0", n-audits)
 	}
 
-	// Positive control: an amount typed in is saved, with its plan.
+	// Positive control: an amount typed in is saved.
 	form.Set(fmt.Sprintf("budget_%d", headID), "1,500.00")
 	requireStatus(t, s.postForm("/budgets", form), http.StatusSeeOther)
-	if n := budget5Count(t, s, `SELECT COUNT(*) FROM budget_months WHERE month=?`, month); n != 1 {
-		t.Errorf("changed save opened %d month plans, want 1", n)
-	}
 	if n := budget5Count(t, s, `SELECT amount FROM budgets WHERE head_id=? AND month=?`, headID, month); n != 150000 {
 		t.Errorf("saved budget = %d, want 150000", n)
 	}
@@ -65,7 +66,7 @@ func TestBudget5RetiredHeadFutureBudgetReleasedOnBudgetsScreen(t *testing.T) {
 	admin, headID := s.seedHead("Retiring")
 	future, current := budget5Month(1), budget5Month(-1)
 	for _, m := range []string{future, current} {
-		if err := s.st.SetBudget(s.ctx, admin, headID, m, 129000000); err != nil {
+		if err := draftSetBudget(s.st, s.ctx, admin, headID, m, 129000000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -111,7 +112,7 @@ func TestBudget5RefusedSaveRedrawsTheRetiredHeadsStoredBudget(t *testing.T) {
 	_, other := s.seedHead("Blocked")
 	future := budget5Month(1)
 	for _, h := range []int64{retired, other} {
-		if err := s.st.SetBudget(s.ctx, admin, h, future, 129000000); err != nil {
+		if err := draftSetBudget(s.st, s.ctx, admin, h, future, 129000000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -147,7 +148,7 @@ func TestBudget5RetireConfirmationMentionsFutureBudgets(t *testing.T) {
 	requester := s.seedRequester("budget5.req@example.test", "Budget Five Requester", "BudgetFivePass12345")
 	s.seedPendingRequest(955, requester.ID, admin.ID, headID, 120000)
 	for m, amount := range map[string]int64{budget5Month(0): 100000, budget5Month(1): 129000000, budget5Month(2): 1000000} {
-		if err := s.st.SetBudget(s.ctx, admin, headID, m, amount); err != nil {
+		if err := draftSetBudget(s.st, s.ctx, admin, headID, m, amount); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -187,7 +188,7 @@ func TestBudget5RetireConfirmationMentionsFutureBudgets(t *testing.T) {
 func TestBudget5HeadWithOnlyFutureBudgetsAsksBeforeRetiring(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Planned")
-	if err := s.st.SetBudget(s.ctx, admin, headID, budget5Month(2), 129000000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headID, budget5Month(2), 129000000); err != nil {
 		t.Fatal(err)
 	}
 	s.loginAdmin()
@@ -220,7 +221,7 @@ func TestBudget5HeadWithOnlyFutureBudgetsAsksBeforeRetiring(t *testing.T) {
 		t.Error("a head with nothing open and no future budget should retire without a question")
 	}
 	_, current := s.seedHead("Current")
-	if err := s.st.SetBudget(s.ctx, admin, current, budget5Month(0), 50000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, current, budget5Month(0), 50000); err != nil {
 		t.Fatal(err)
 	}
 	requireStatus(t, s.postForm("/heads", url.Values{"id": {fmt.Sprint(current)}, "project_id": {fmt.Sprint(projectOf(t, s, current))},
@@ -236,7 +237,7 @@ func TestBudget5HeadWithOnlyFutureBudgetsAsksBeforeRetiring(t *testing.T) {
 func TestBudget5ProjectWithOnlyFutureBudgetsAsksBeforeRetiring(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Expansion")
-	if err := s.st.SetBudget(s.ctx, admin, headID, budget5Month(1), 1000000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headID, budget5Month(1), 1000000); err != nil {
 		t.Fatal(err)
 	}
 	s.loginAdmin()

@@ -42,7 +42,7 @@ export default page({
         note: 'The review also lists any new projects and heads that will be created. Expand groups to inspect their lines. Use **← Edit amounts** to make corrections.',
       },
       {
-        text: 'Select **Create budget** to save the reviewed plan.',
+        text: 'Select **Save as draft** to save the reviewed plan.',
         note: 'The month, new projects and heads, budget lines, and totals are saved together. The saved plan opens with a confirmation. Nothing in the draft creates a project, head, or monthly budget before this final submission. A new month is saved as a **Draft**: select **Publish** in its banner to make it live in the grid and reports, or **Delete draft** to discard it (see [Publishing a month](page:admin/monthly-plans-and-locking#publishing-a-month)).',
       },
     ]),
@@ -53,7 +53,7 @@ export default page({
       'Work with a short outline',
     ),
     warning(
-      'Drafts are not auto-saved. Finish with **Create budget** or **Save budget changes**. Leaving ' +
+      'Drafts are not auto-saved. Finish with **Save as draft**, **Save changes** (a draft) or **Save budget changes** (a published month). Leaving ' +
       'a changed draft prompts a warning, but the draft is not a saved budget. Changing the starting ' +
       'point asks before discarding the unsaved project, head, and line changes.',
       'Save before leaving',
@@ -64,6 +64,12 @@ export default page({
       'the reported problem and review again. At least one project, one head, and one described line ' +
       'are required; a blank starting point is an empty draft, not a completed budget.',
       'One complete save',
+    ),
+
+    note(
+      'Only **Create budget** makes a month. Budgets for a month nobody has created shows "There is no ' +
+      'budget for January 2027." with a **Create budget** button for that month, not a sheet of ₹0.00 ' +
+      'boxes, and a save into such a month is refused: "There is no budget for January 2027. Create it first."',
     ),
 
     section('Change an existing budget'),

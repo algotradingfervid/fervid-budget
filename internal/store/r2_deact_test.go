@@ -248,32 +248,32 @@ func TestR2DeactNoBudgetChangeOnARetiredHead(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
 	actor, headID := seedActorAndHead(t, s)
-	if err := s.SetBudget(ctx, actor, headID, "2026-10", 50000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-10", 50000); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.DB().Exec(`UPDATE heads SET active=0 WHERE id=?`, headID); err != nil {
 		t.Fatal(err)
 	}
 	const want = "Operations / Rent is inactive. Reactivate it before changing its budget."
-	if err := s.SetBudget(ctx, actor, headID, "2026-10", 60000); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), want) {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-10", 60000); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), want) {
 		t.Errorf("budget change on a retired head = %v, want %q", err, want)
 	}
-	if err := s.SetBudget(ctx, actor, headID, "2026-11", 60000); !errors.Is(err, ErrValidation) {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-11", 60000); !errors.Is(err, ErrValidation) {
 		t.Errorf("new budget on a retired head = %v, want a refusal", err)
 	}
-	if err := s.SetBudget(ctx, actor, headID, "2026-10", 50000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-10", 50000); err != nil {
 		t.Errorf("positive control: the unchanged amount resubmitted: %v", err)
 	}
 	if _, err := s.DB().Exec(`UPDATE heads SET active=1 WHERE id=?; UPDATE projects SET active=0 WHERE id=?`, headID, projectOfHead(t, s, headID)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetBudget(ctx, actor, headID, "2026-10", 60000); !errors.Is(err, ErrValidation) {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-10", 60000); !errors.Is(err, ErrValidation) {
 		t.Errorf("budget change on a head in a retired project = %v, want a refusal", err)
 	}
 	if _, err := s.DB().Exec(`UPDATE projects SET active=1`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetBudget(ctx, actor, headID, "2026-10", 60000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-10", 60000); err != nil {
 		t.Errorf("positive control: an active head's budget changes: %v", err)
 	}
 }
@@ -309,7 +309,7 @@ func TestR2DeactCreatingAnExistingMonthPlanIsNotAuditedAgain(t *testing.T) {
 	}
 
 	// Copying into the existing month adds the budget and says so.
-	if err := s.SetBudget(ctx, actor, headID, "2026-02", 70000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-02", 70000); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.CreateMonthPlan(ctx, actor, "2026-03", "2026-02"); err != nil {
@@ -368,7 +368,7 @@ func TestR2DeactLatestPlannedMonth(t *testing.T) {
 	if got, err := s.LatestPlannedMonth(ctx); err != nil || got != "" {
 		t.Fatalf("empty store: %q (err %v)", got, err)
 	}
-	if err := s.SetBudget(ctx, actor, headID, "2026-04", 1000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-04", 1000); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.LockMonth(ctx, actor, "2031-01", "freeze"); err != nil {

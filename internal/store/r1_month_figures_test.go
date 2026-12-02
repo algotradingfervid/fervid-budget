@@ -105,7 +105,7 @@ func figuresFixture(t *testing.T) *Store {
 		{rent, "2025-12", 500000}, {rent, "2026-01", 600000}, {cement, "2026-01", 300000},
 		{oldHead, "2026-01", 90000}, {oldProjectHead, "2026-02", 25000}, {steel, "2026-02", 100},
 	} {
-		if err := s.SetBudget(ctx, u, b.head, b.month, b.amount); err != nil {
+		if err := draftSetBudget(s, ctx, u, b.head, b.month, b.amount); err != nil {
 			t.Fatal(err)
 		}
 	}

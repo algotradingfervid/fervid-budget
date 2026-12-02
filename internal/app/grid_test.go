@@ -114,7 +114,7 @@ func TestGridHidesThePaymentsPanelRatherThanClaimingItIsEmpty(t *testing.T) {
 func TestGridFiltersSwapOverHTMXAndStillWorkWithoutIt(t *testing.T) {
 	s := newAppTestServer(t)
 	actor, swapHead := s.seedHead("Swap")
-	if err := s.st.SetBudget(s.ctx, actor, swapHead, currentMonthForTest(), 10000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, actor, swapHead, currentMonthForTest(), 10000); err != nil {
 		t.Fatal(err)
 	}
 	draftPublishAllApp(t, s)
@@ -168,7 +168,7 @@ func TestGridFiltersSwapOverHTMXAndStillWorkWithoutIt(t *testing.T) {
 func TestGridAndMonthsPluraliseHeadCounts(t *testing.T) {
 	s := newAppTestServer(t)
 	actor, soloHead := s.seedHead("Solo")
-	if err := s.st.SetBudget(s.ctx, actor, soloHead, currentMonthForTest(), 10000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, actor, soloHead, currentMonthForTest(), 10000); err != nil {
 		t.Fatal(err)
 	}
 	draftPublishAllApp(t, s)
@@ -195,7 +195,7 @@ func TestGridPaymentActivityDoesNotDeclareOpenBalancesSettled(t *testing.T) {
 	s := newAppTestServer(t)
 	actor, head := s.seedHead("OutstandingBalances")
 	month := currentMonthForTest()
-	if err := s.st.SetBudget(s.ctx, actor, head, month, 1000000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, actor, head, month, 1000000); err != nil {
 		t.Fatal(err)
 	}
 	draftPublishAllApp(t, s)

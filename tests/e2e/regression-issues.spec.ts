@@ -11,6 +11,7 @@ import {
   payerPage,
   settlePayment,
   lastMonth,
+  createMonthIfMissing,
   publishMonthIfDraft,
   thisMonth,
   today,
@@ -114,6 +115,8 @@ test.describe('documented issue regression guards', () => {
   test('ISS-001 refuses a malformed budget row, saves the readable ones, and preserves input', async ({
     adminPage
   }) => {
+    // Saving never makes a month, so 2026-07 is created first.
+    await createMonthIfMissing(adminPage, '2026-07');
     await adminPage.goto('/budgets?month=2026-07');
     const inputs = adminPage.locator('input[name^="budget_"]');
     const originalFirst = await inputs.nth(0).inputValue();

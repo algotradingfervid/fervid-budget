@@ -33,4 +33,7 @@ type BudgetView struct {
 	// MonthDraft is true on the planner when the month's budget is a Draft,
 	// not yet published: the page shows the Draft banner.
 	MonthDraft bool
+	// NoBudget is true on Budgets for a month nobody has created (no plan and
+	// no budgets): it shows an empty state with Create budget, not a sheet.
+	NoBudget bool
 }
