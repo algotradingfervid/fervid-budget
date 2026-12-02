@@ -63,6 +63,15 @@ Re-checked 2026-12-02 (round 2, port 21101, app on vid2/base2):
 - Retired heads, *Take for processing* refusal, and *Split across N heads* payments: none in this video's
   data (no retired head, no statutory split), so nothing here claims or shows them.
 
+Re-checked 2026-12-02 (round 5, port 21204, app 19577fa):
+- Last month's grid (locked) shows the 12 heads it had when it was locked, with the same figures as above.
+- A new month is a Draft: the grid shows "The <month> budget is a draft and is not published yet, so this grid
+  shows no budget" until it is published. The starting state publishes every month it makes (`publishMonth`).
+- Budgets → *Month history* opens `/audit?entity=budget_month&id=YYYYMM`: the month's *Saved budget plan* (Status
+  Not set → Draft) and *Published* rows. It does not list the lock and unlock rows (entity *Month Lock*), so the
+  narration claims only saved and published. Pointed at, not clicked (the Published row prints the raw
+  "Budget: 773000000").
+
 ---
 
 ## Title card
@@ -95,6 +104,7 @@ search · Follow one head to the payments and budgets behind it.
 > To look back at a full month, change the month here.
 *Month → last month. Ring Locked and the lock line.*
 > Last month is marked Locked. Priya closed it after the month-end review, so nothing in it can change.
+> It keeps the heads it had on the day it was locked.
 *Ring the figures.*
 > About ₹71 lakh was paid, against ₹77 lakh budgeted: 92% used.
 *Ring Print.*
@@ -140,6 +150,9 @@ Under the card: sign in as Priya, open the same report page. Ring Payments behin
 > Her Budgets screen holds each head's budget for a month, beside what has been spent.
 *Ring Create budget.*
 > Create budget starts the next month, often by copying the last one.
+> A new month is a draft. The grid and reports count it only after Priya publishes it.
+*Ring Month history.*
+> Month history lists who saved this month's budget and who published it.
 
 ## Recap (closing card, next: 26 Monthly plans and reports)
 > You read the home screen and the variance grid, learned the six statuses, filtered the grid, and followed one head to its payments.

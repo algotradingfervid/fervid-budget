@@ -123,7 +123,10 @@ defineTutorial({
           await t.moveTo(t.page.locator('#grid-summary .pill.warn'));
           await t.ring(t.page.locator('#grid-summary .pill.warn, div.locked'), 4);
         }),
-        say('Last month is marked Locked. Priya closed it after the month-end review, so nothing in it can change.'),
+        say(
+          'Last month is marked Locked. Priya closed it after the month-end review, so nothing in it can change.',
+          'It keeps the heads it had on the day it was locked.'
+        ),
         act(async (t) => {
           await t.moveTo(t.page.locator('#grid-metrics .metric').nth(1));
           await t.ring(t.page.locator('#grid-metrics'), 6);
@@ -284,7 +287,17 @@ defineTutorial({
           await t.moveTo(create);
           await t.ring(create, 4);
         }),
-        say('Create budget starts the next month, often by copying the last one.'),
+        say(
+          'Create budget starts the next month, often by copying the last one.',
+          'A new month is a draft. The grid and reports count it only after Priya publishes it.'
+        ),
+        act(async (t) => {
+          const history = t.page.getByRole('link', { name: 'Month history' });
+          await t.unring();
+          await t.moveTo(history);
+          await t.ring(history, 4);
+        }),
+        say('Month history lists who saved this month’s budget and who published it.'),
         act((t) => t.unring())
       ]
     }
