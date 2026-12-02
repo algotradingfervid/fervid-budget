@@ -169,13 +169,14 @@ defineTutorial({
           await t.click(t.page.locator('#reverse-payment summary'));
           const hint = t.page.locator('#reverse-payment p.hint');
           await expect(hint).toContainText('You cannot then pay it yourself');
+          await expect(hint).toContainText('will be approved and back with Accounts to be paid again');
           await t.scrollTo(hint);
           await t.moveTo(hint);
           await t.ring(hint);
         }),
         say(
           'Suresh opens Reverse payment. It says what will happen.',
-          'The payment stays in the history, but stops counting in every total. The request goes back to the queue, for Accounts to pay again.',
+          'The payment stays in the history, but stops counting in every total. The request will be approved, and back with Accounts to be paid again.',
           'The requester, the approver and Meera are told. And Suresh cannot pay it himself.'
         ),
         act(async (t) => {
@@ -185,12 +186,13 @@ defineTutorial({
           await t.click(t.page.locator('#reverse-payment').getByRole('button', { name: 'Reverse payment' }));
           const done = t.page.locator('.banner.good', { hasText: 'Payment reversed.' });
           await expect(done).toBeVisible();
+          await expect(done).toContainText('is approved and back with Accounts to be paid again');
           await t.moveTo(done.locator('b'));
           await t.ring(t.page.locator('.banner.good, #payment-reversed'));
         }),
         say(
           'He writes the reason, selects Reverse payment, and confirms.',
-          'The payment is marked reversed, with his reason. The request is approved, and back in the queue.'
+          'The payment is marked reversed, with his reason. The request is approved, and back with Accounts to be paid again.'
         ),
         act(async (t) => {
           await t.unring();
@@ -235,12 +237,13 @@ defineTutorial({
           await t.click(menu(t, '/notifications'));
           const notice = t.page.locator('a.notif', { hasText: 'was reversed' });
           await expect(notice).toBeVisible();
+          await expect(notice).toContainText('approved and back with Accounts');
           await t.moveTo(notice);
           await t.ring(notice);
         }),
         say(
           'Back with Meera. Her notifications tell her the Sahyadri payment was reversed.',
-          'The request is back to be paid again.'
+          'The notice says where the request went: approved, and back with Accounts.'
         ),
         act(async (t) => {
           await t.unring();

@@ -46,9 +46,14 @@ export FERVID_BACKUP_HOUR=23
 # Seed, with the seed's own backup kept out of the Backups screen.
 FERVID_BACKUP_DIR="$runtime/seed-backup" "$bin" --seed --backup >/dev/null
 rm -rf "$runtime/seed-backup"
+# Projects and heads are never deleted by the app (triggers); lift the
+# triggers for this one clean-up, then put them back.
+trig="$(sqlite3 "$FERVID_DB" "SELECT group_concat(sql || ';', char(10)) FROM sqlite_master WHERE type='trigger' AND name IN ('projects_never_deleted','heads_never_deleted')")"
 sqlite3 "$FERVID_DB" "PRAGMA foreign_keys=ON; BEGIN;
+  DROP TRIGGER IF EXISTS projects_never_deleted; DROP TRIGGER IF EXISTS heads_never_deleted;
   DELETE FROM budgets; DELETE FROM heads; DELETE FROM projects;
   DELETE FROM budget_months; DELETE FROM audit_log;
+  $trig
 COMMIT;"
 left="$(sqlite3 "$FERVID_DB" "SELECT (SELECT COUNT(*) FROM projects)+(SELECT COUNT(*) FROM heads)+(SELECT COUNT(*) FROM budgets)+(SELECT COUNT(*) FROM users)")"
 [ "$left" = "1" ] || { echo "serve.sh: empty-company prep failed (rows left: $left)" >&2; exit 1; }
