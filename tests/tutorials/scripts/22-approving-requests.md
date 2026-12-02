@@ -20,6 +20,14 @@ setup series left it (there is no `afterVideo8`, so this is the end of video 7: 
 **Ending state:** request 1 approved (waiting on Accounts), request 2 returned to Vikram with a reason,
 request 3 completed with Anita's approval recorded. Anita's queue is empty; her Decided tab lists all three. No later video depends on it.
 
+## Round 5 re-check (port 21203, 2 Dec 2026, app 19577fa)
+
+- Approve sheet line now reads *₹6,00,000.00 budget in December · ₹38,000.00 paid · ₹0.00 approved this month,
+  not yet paid · ₹0.00 approved in earlier months, still unpaid* (`headCommitment` in `internal/app/request_page.go`).
+  Narration now says "from this month or earlier months".
+- Cancellation pill: shown only when part of the unpaid figure has a cancellation requested (`unpaid.Frozen > 0`).
+  None in this story, so not shown or narrated; the spec asserts it is absent.
+
 ## Round 2 re-check (port 21010, 2 Dec 2026, app bf70101 + 0b0f370)
 
 - **Approve sheet now shows the head's budget**: `[data-head-commitment]` reads *Pune Metro Package 4 / Equipment
@@ -130,7 +138,7 @@ back with a clear reason · Record an approval you gave by phone
 
 *Ring the budget line under the note.*
 > Below, the sheet shows the Equipment hire budget for this month: ₹6,00,000.
-> ₹38,000 is already paid, and nothing else is approved and waiting to be paid. So ₹72,000 fits.
+> ₹38,000 is already paid. Nothing else is approved and waiting to be paid, from this month or earlier months. So ₹72,000 fits.
 
 *Approve request → Approvals (2 cards); ring the menu badge.*
 > Accounts can now take it for payment, and Vikram Singh can no longer change it. Her queue is down to two.

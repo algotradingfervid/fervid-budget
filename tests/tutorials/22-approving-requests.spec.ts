@@ -136,12 +136,14 @@ defineTutorial({
           await expect(line).toContainText('₹6,00,000.00 budget in');
           await expect(line).toContainText('₹38,000.00 paid');
           await expect(line).toContainText('₹0.00 approved this month, not yet paid');
+          await expect(line).toContainText('₹0.00 approved in earlier months, still unpaid');
+          await expect(t.page.locator('#approve-sheet')).not.toContainText('cancellation requested');
           await t.moveTo(line.locator('b'));
           await t.ring(line, 4);
         }),
         say(
           'Below, the sheet shows the Equipment hire budget for this month: ₹6,00,000.',
-          '₹38,000 is already paid, and nothing else is approved and waiting to be paid. So ₹72,000 fits.'
+          '₹38,000 is already paid. Nothing else is approved and waiting to be paid, from this month or earlier months. So ₹72,000 fits.'
         ),
         act(async (t) => {
           await t.unring();
