@@ -89,7 +89,8 @@
   </div>
 {{end}}
 <form class="toolbar" method="get">
-  <label>Month<input type="month" name="month" value="{{.Month}}"></label><button>Open</button>{{if .Perms.Can "month" "view"}}<a class="btn outline" href="/months">Month history</a>{{end}}{{if .Perms.Can "grid" "view"}}<a class="btn outline" href="/grid?month={{.Month}}">View grid</a>{{end}}
+  <label>Month<input type="month" name="month" value="{{.Month}}"></label><button>Open</button>{{/* Month history is this month's plan and lock audit rows (keyed by
+     monthKey); without the audit log, the Monthly plans list. */}}{{if .Perms.Can "audit" "view"}}<a class="btn outline" href="/audit?entity=budget_month&amp;id={{monthKey .Month}}">Month history</a>{{else if .Perms.Can "month" "view"}}<a class="btn outline" href="/months">Monthly plans</a>{{end}}{{if .Perms.Can "grid" "view"}}<a class="btn outline" href="/grid?month={{.Month}}">View grid</a>{{end}}
 </form>
 {{if and .Bud.NoBudget .Grid.Locked}}
   <div class="locked">This month is locked. Unlock it with a reason before changing budgets or payments.</div>
@@ -212,6 +213,9 @@
         </div>
         <div class="sh-body stack-12">
           <p>Once published, the budget can be edited, but not deleted.</p>
+          {{with .Bud.DraftGoingLive}}<div data-draft-going-live><p>Goes live with it, for every month and in the request forms:</p>
+            <ul>{{range .}}<li>{{if .Head}}{{.Project}} / {{.Head}} · {{money .Amount}}{{else}}Project {{.Project}}{{end}}</li>{{end}}</ul>
+            <p class="hint">These were created for this draft. A head at ₹0 still goes live, as a ₹0 line.</p></div>{{end}}
           <label class="checkline"><input type="checkbox" name="confirm" value="1" required> Yes, publish the {{monthLong .Month}} budget</label>
         </div>
         {{template "sheet_foot" (dict "ID" "publish-sheet" "Back" "Not yet" "Tone" "primary" "Submit" "Publish budget")}}
@@ -254,13 +258,18 @@
     <thead><tr><th>Name</th><th>Status</th><th>Order</th><th>Update</th></tr></thead>
     <tbody>
       {{range .Projects}}{{if .DraftMonth}}
-        {{/* A Draft's own new project: shown to budget editors only, and
-             changed only in the planner until that Draft is published. */}}
+        {{/* A Draft's own new project: shown to budget editors only. Until
+             that Draft is published only its name changes here (r2c-L03);
+             its order and status post back unchanged. */}}
         <tr class="draft-master">
-          <td class="t-lead" data-label="Name">{{.Name}}</td>
+          <td class="t-lead" data-label="Name">{{if $.Perms.Can "project" "edit"}}<input form="project-{{.ID}}" name="name" aria-label="Name for {{.Name}}" value="{{.Name}}" required maxlength="120"{{if and $f (eq $f.ID .ID) $f.NameError}} aria-invalid="true" aria-describedby="project-{{.ID}}-error"{{end}}>{{if and $f (eq $f.ID .ID) $f.NameError}}<span class="field-error-message" id="project-{{.ID}}-error">{{$f.NameError}}</span>{{end}}{{else}}{{.Name}}{{end}}</td>
           <td data-label="Status"><span class="pill draft">Only in the draft {{monthLong .DraftMonth}}</span></td>
           <td data-label="Order">{{.SortOrder}}</td>
-          <td data-label="Update"><a href="/budgets?month={{.DraftMonth}}">Open the draft</a></td>
+          <td data-label="Update"><span>{{if $.Perms.Can "project" "edit"}}
+              <form id="project-{{.ID}}" method="post" action="/projects">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="sort_order" value="{{.SortOrder}}">
+              </form>
+              <button form="project-{{.ID}}">Save name</button> {{end}}<a href="/budgets?month={{.DraftMonth}}">Open the draft</a></span></td>
         </tr>
       {{else}}
         <tr>
@@ -311,13 +320,19 @@
     <thead><tr><th>Project</th><th>Head</th><th>Due</th><th>Status</th><th>Order</th><th>Update</th></tr></thead>
     <tbody>
       {{range .Heads}}{{$head := .}}{{if .DraftMonth}}
+        {{/* A Draft's own new head: only its name changes here until the
+             Draft is published (r2c-L03); the rest posts back unchanged. */}}
         <tr class="draft-master">
           <td data-label="Project">{{.Project}}</td>
-          <td class="t-lead" data-label="Head">{{.Name}}</td>
+          <td class="t-lead" data-label="Head">{{if $.Perms.Can "head" "edit"}}<input form="head-{{.ID}}" name="name" aria-label="Head name for {{.Name}}" value="{{.Name}}" required maxlength="120"{{if and $f (eq $f.ID .ID) $f.NameError}} aria-invalid="true" aria-describedby="head-{{.ID}}-error"{{end}}>{{if and $f (eq $f.ID .ID) $f.NameError}}<span class="field-error-message" id="head-{{.ID}}-error">{{$f.NameError}}</span>{{end}}{{else}}{{.Name}}{{end}}</td>
           <td data-label="Due">{{.DueDay}}</td>
           <td data-label="Status"><span class="pill draft">Only in the draft {{monthLong .DraftMonth}}</span></td>
           <td data-label="Order">{{.SortOrder}}</td>
-          <td data-label="Update"><a href="/budgets?month={{.DraftMonth}}">Open the draft</a></td>
+          <td data-label="Update"><span>{{if $.Perms.Can "head" "edit"}}
+              <form id="head-{{.ID}}" method="post" action="/heads">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="project_id" value="{{.ProjectID}}"><input type="hidden" name="due_day" value="{{.DueDay}}"><input type="hidden" name="sort_order" value="{{.SortOrder}}">
+              </form>
+              <button form="head-{{.ID}}">Save name</button> {{end}}<a href="/budgets?month={{.DraftMonth}}">Open the draft</a></span></td>
         </tr>
       {{else}}
         <tr>

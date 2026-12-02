@@ -145,6 +145,10 @@ func (a *App) plannerRender(w http.ResponseWriter, r *http.Request, status int, 
 			a.respondStoreError(w, r, err)
 			return
 		}
+		if data.Bud.DraftGoingLive, err = a.st.DraftGoingLive(r.Context(), draft.Month); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
 	}
 	a.renderStatus(w, r, status, "budget-planner", data)
 }

@@ -7,14 +7,15 @@ import (
 )
 
 // auditNameSQL reads the display name of each kind of record an audit
-// snapshot names by id, selecting id and name for the ids appended to it.
+// snapshot names by id, selecting id, name and whether the record was removed
+// with a deleted Draft (projects and heads only) for the ids appended to it.
 var auditNameSQL = map[string]string{
-	"user":    `SELECT id,name FROM users WHERE id IN (`,
-	"project": `SELECT id,name FROM projects WHERE id IN (`,
-	"head":    `SELECT id,name FROM heads WHERE id IN (`,
-	"vendor":  `SELECT id,name FROM vendors WHERE id IN (`,
-	"role":    `SELECT id,name FROM roles WHERE id IN (`,
-	"request": `SELECT id,number FROM payment_requests WHERE id IN (`,
+	"user":    `SELECT id,name,0 FROM users WHERE id IN (`,
+	"project": `SELECT id,name,removed_at IS NOT NULL FROM projects WHERE id IN (`,
+	"head":    `SELECT id,name,removed_at IS NOT NULL FROM heads WHERE id IN (`,
+	"vendor":  `SELECT id,name,0 FROM vendors WHERE id IN (`,
+	"role":    `SELECT id,name,0 FROM roles WHERE id IN (`,
+	"request": `SELECT id,number,0 FROM payment_requests WHERE id IN (`,
 }
 
 // AuditNames reads the names behind the ids an audit page's snapshots hold,
@@ -43,9 +44,14 @@ func (s *Store) AuditNames(ctx context.Context, ids map[string][]int64) (map[str
 		for rows.Next() {
 			var id int64
 			var name string
-			if err := rows.Scan(&id, &name); err != nil {
+			var removed bool
+			if err := rows.Scan(&id, &name, &removed); err != nil {
 				rows.Close()
 				return nil, err
+			}
+			if removed {
+				// Its own name, not the one the delete moved it aside to.
+				name = removedName(name, id)
 			}
 			names[id] = name
 		}

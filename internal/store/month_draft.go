@@ -167,7 +167,7 @@ func (s *Store) PublishMonth(ctx context.Context, actor User, month string) erro
 		return err
 	}
 	summary := fmt.Sprintf("Published the %s budget: %s across %d %s", MonthName(month), money.FormatPaise(total), count, pluralWord(count, "head", "heads"))
-	if err := recordAuditTx(ctx, tx, auditBy(actor, "publish", "budget_month", nil, summary).
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "publish", "budget_month", MonthKey(month), summary).
 		withChange(map[string]any{"month": month, "status": "draft"}, map[string]any{"month": month, "status": "published", "budget": total})); err != nil {
 		return err
 	}
@@ -215,7 +215,7 @@ func (s *Store) DeleteDraftMonth(ctx context.Context, actor User, month string) 
 		return err
 	}
 	summary := fmt.Sprintf("Deleted the draft %s budget: %s across %d %s", MonthName(month), money.FormatPaise(total), count, pluralWord(count, "head", "heads"))
-	if err := recordAuditTx(ctx, tx, auditBy(actor, "delete", "budget_month", nil, summary).
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "delete", "budget_month", MonthKey(month), summary).
 		withChange(map[string]any{"month": month, "status": "draft", "budget": total, "budgets": count}, nil)); err != nil {
 		return err
 	}

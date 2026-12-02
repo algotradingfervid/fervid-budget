@@ -197,6 +197,15 @@ func longDateOf(ts string) string {
 
 // monthLong is "November 2026" for a YYYY-MM month, or the text as given
 // when it is not one.
+// monthKey is the month's audit key (store.MonthKey), or 0 for a month that
+// is not "YYYY-MM".
+func monthKey(month string) int64 {
+	if k := store.MonthKey(month); k != nil {
+		return *k
+	}
+	return 0
+}
+
 func monthLong(month string) string {
 	if long := monthLongOf(month + "-01"); long != "" {
 		return long

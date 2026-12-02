@@ -44,6 +44,9 @@ type BudgetView struct {
 	// DraftRemovals names the projects and heads Delete draft would remove,
 	// for its sheet (store.DraftRemovals).
 	DraftRemovals []string
+	// DraftGoingLive lists the Draft's new projects and heads that Publish
+	// makes live, ₹0 heads included, for its sheet (store.DraftGoingLive).
+	DraftGoingLive []store.GoingLive
 	// OutsidePlan is the month's spend on heads that are not in its plan,
 	// listed read-only under the Budgets sheet (c-L09).
 	OutsidePlan []store.GridRow

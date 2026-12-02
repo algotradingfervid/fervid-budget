@@ -70,7 +70,7 @@ export default page({
       { text: 'Open the month on **Budgets** (or in the planner) and enter at least one budget above ₹0.' },
       {
         text: 'Select **Publish** in the **Draft — not published** banner and confirm.',
-        note: 'A panel asks "Publish the March 2026 budget?" and says that, once published, it can be edited but not deleted. Tick the box, then select **Publish budget**. **Delete draft** asks the same way. A month with no budget above ₹0 on an active head is refused: "Enter at least one budget on an active head before publishing." So is a draft with a budget on a head (or project) retired since: "Events is retired. Remove its budget or reactivate it before publishing." Release that budget to ₹0 on Budgets, or reactivate the head, then publish. A planner page opened before the month was published, deleted or locked cannot save over it: "This budget changed since you opened it. Reload to see the change." Publishing is recorded in the audit trail and on the Home budget events tile.',
+        note: 'A panel asks "Publish the March 2026 budget?" and says that, once published, it can be edited but not deleted. When the draft created new projects or heads, the panel lists them under "Goes live with it", each head with its budget; a head at ₹0 still goes live, as a ₹0 line (₹0 does not take it out of the budget). Tick the box, then select **Publish budget**. **Delete draft** asks the same way. A month with no budget above ₹0 on an active head is refused: "Enter at least one budget on an active head before publishing." So is a draft with a budget on a head (or project) retired since: "Events is retired. Remove its budget or reactivate it before publishing." Release that budget to ₹0 on Budgets, or reactivate the head, then publish. A planner page opened before the month was published, deleted or locked cannot save over it: "This budget changed since you opened it. Reload to see the change." Publishing is recorded in the audit trail and on the Home budget events tile.',
       },
     ]),
     prose(
@@ -80,7 +80,9 @@ export default page({
       'head created in the planner for a draft belongs to that draft until a draft that includes it is ' +
       'published: until then nobody can raise a request or pay against it, it is not on the grid, and ' +
       'only people who can edit budgets see it on Projects and Heads, marked "Only in the draft March ' +
-      '2027" (it is changed in the planner, not there). Publishing makes it a normal active project or ' +
+      '2027". Until then only its name can be changed there (**Save name**); anything else is changed in the planner. ' +
+      'A second draft cannot create a project or head with the same name: the planner refuses with "Project "SRM Chennai" is new in the draft January 2027, and can\'t be used in another month until that draft is published." ' +
+      'Publishing makes it a normal active project or ' +
       'head. **Delete draft** removes the ones no other draft uses, and its panel lists them first ' +
       '("Removes: SRM Chennai, Procurement"); each removal has an audit line, its name is free to use ' +
       'again, and its number is never given to anything else. One that another draft (a copy) still ' +
@@ -152,7 +154,9 @@ export default page({
     note(
       'A lock stops writes, not reads. Every screen still shows the month, the grid still totals it, ' +
       'and the reports still cover it. The variance grid marks the month with a `Locked` pill and a ' +
-      'bar naming who locked it and why.',
+      'bar naming who locked it and why. A locked month\'s grid, its CSV and the reports keep the heads that ' +
+      'existed when it was locked; a project or head made live later shows there only if it has a budget or ' +
+      'spending in that month. On Home, a locked month with no budget reads "December 2026 is locked with no budget".',
     ),
 
     section('Unlocking a month'),

@@ -73,7 +73,10 @@ func readMasterState(ctx context.Context, q rowQuerier, table string, id int64) 
 
 // refuseDraftMasterTx refuses a masters-screen write to project or head id
 // when it is draft-only or removed. A missing id is left to the caller.
-func refuseDraftMasterTx(ctx context.Context, q rowQuerier, table string, id int64) error {
+// nameOnly says the write changes nothing but the name: a draft-only master
+// may be renamed (a typo needn't wait for the publish, r2c-L03), but not
+// retired, reactivated, reordered or moved before its Draft is published.
+func refuseDraftMasterTx(ctx context.Context, q rowQuerier, table string, id int64, nameOnly bool) error {
 	// An active master is neither: the common case reads one column.
 	var active bool
 	err := q.QueryRowContext(ctx, `SELECT active FROM `+table+` WHERE id=?`, id).Scan(&active)
@@ -97,10 +100,111 @@ func refuseDraftMasterTx(ctx context.Context, q rowQuerier, table string, id int
 	switch {
 	case m.removed:
 		return fmt.Errorf("%w: That %s was removed with a deleted draft budget. Reload the page.", ErrValidation, kind)
-	case m.draftMonth != "":
-		return fmt.Errorf("%w: %s is only in the draft %s. Publish that draft before changing it here.", ErrValidation, m.name, MonthName(m.draftMonth))
+	case m.draftMonth != "" && !nameOnly:
+		return fmt.Errorf("%w: %s is only in the draft %s. Until that draft is published, only its name can change here.", ErrValidation, m.name, MonthName(m.draftMonth))
 	}
 	return nil
+}
+
+// nameClash is the existing project or head a new master's name matches.
+type nameClash struct {
+	found      bool
+	active     bool
+	removed    bool
+	draftMonth string // the owning Draft's month for a draft-only master
+}
+
+// nameClashTx finds the project or head listed by query (which selects name,
+// active, removed and the owning Draft's month) whose name has name's
+// NameKey, the way nameTakenTx matches.
+func nameClashTx(ctx context.Context, tx *sql.Tx, name, query string, args ...any) (nameClash, error) {
+	key := NameKey(name)
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nameClash{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var other string
+		c := nameClash{found: true}
+		if err := rows.Scan(&other, &c.active, &c.removed, &c.draftMonth); err != nil {
+			return nameClash{}, err
+		}
+		if NameKey(other) == key {
+			return c, nil
+		}
+	}
+	return nameClash{}, rows.Err()
+}
+
+// clashSQL lists table's names for nameClashTx; where narrows it.
+func clashSQL(table, where string) string {
+	return `SELECT name, active, removed_at IS NOT NULL, ` + draftMonthSQL(table) + ` FROM ` + table + where
+}
+
+// refusal words the planner's refusal of a new kind ("project" or "head")
+// called name in month's plan when c found one already: it names where that
+// master is, so the way out is one the planner can see (r2c-L01).
+func (c nameClash) refusal(kind, name, month string) error {
+	screen := "Projects"
+	if kind == "head" {
+		screen = "Heads"
+	}
+	switch {
+	case c.draftMonth == month:
+		return fmt.Errorf("%w: %s %q already exists in this draft. Use that one, or choose another name.", ErrValidation, capitalize(kind), name)
+	case c.draftMonth != "":
+		return fmt.Errorf("%w: %s %q is new in the draft %s, and can't be used in another month until that draft is published. Publish %s first, or choose another name.",
+			ErrValidation, capitalize(kind), name, MonthName(c.draftMonth), MonthName(c.draftMonth))
+	case !c.active && !c.removed:
+		return fmt.Errorf("%w: %s %q is retired. Reactivate it on %s first, or choose another name.", ErrValidation, capitalize(kind), name, screen)
+	}
+	return fmt.Errorf("%w: %s %q already exists; choose it from existing %ss", ErrValidation, kind, name, kind)
+}
+
+// capitalize upper-cases the first letter of an ASCII word.
+func capitalize(word string) string {
+	if word == "" {
+		return word
+	}
+	return strings.ToUpper(word[:1]) + word[1:]
+}
+
+// GoingLive is one draft-only master that publishing a Draft makes live: a
+// project (Head "") or a head, with the head's budget in the Draft.
+type GoingLive struct {
+	Project, Head string
+	Amount        int64 // paise; a head's budget in the Draft, 0 for a project
+}
+
+// DraftGoingLive lists, in order, the draft-only projects and heads that
+// publishing month's Draft makes live, as publishDraftMastersTx chooses them:
+// those its plan owns and those it budgets. A ₹0 head is listed too: it goes
+// live as a ₹0 line (decision 5).
+func (s *Store) DraftGoingLive(ctx context.Context, month string) ([]GoingLive, error) {
+	rows, err := s.db.QueryContext(ctx, `WITH plan(id) AS (SELECT COALESCE(plan_id,0) FROM budget_months WHERE month=?)
+		SELECT p.name, '', 0, p.sort_order, 0, 0 FROM projects p
+		WHERE p.draft_plan IS NOT NULL AND (p.draft_plan=(SELECT id FROM plan)
+			OR p.id IN (SELECT h.project_id FROM heads h JOIN budgets b ON b.head_id=h.id WHERE b.month=?))
+		UNION ALL
+		SELECT p.name, h.name, COALESCE(b.amount,0), p.sort_order, 1, h.sort_order FROM heads h JOIN projects p ON p.id=h.project_id
+		LEFT JOIN budgets b ON b.head_id=h.id AND b.month=?
+		WHERE h.draft_plan IS NOT NULL AND (h.draft_plan=(SELECT id FROM plan) OR b.id IS NOT NULL)
+		ORDER BY 4, 1, 5, 6, 2 LIMIT 500`, month, month, month)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []GoingLive
+	for rows.Next() {
+		var g GoingLive
+		var order, isHead, headOrder int
+		if err := rows.Scan(&g.Project, &g.Head, &g.Amount, &order, &isHead, &headOrder); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
 }
 
 // publishDraftMastersTx makes the draft-only masters of the Draft being
@@ -114,7 +218,13 @@ func publishDraftMastersTx(ctx context.Context, tx *sql.Tx, actor User, month st
 		{"projects", "project", `SELECT h.project_id FROM heads h JOIN budgets b ON b.head_id=h.id WHERE b.month=?`},
 		{"heads", "head", `SELECT head_id FROM budgets WHERE month=?`},
 	} {
-		rows, err := tx.QueryContext(ctx, `UPDATE `+m.table+` SET active=1, draft_plan=NULL
+		// A head made live here records when (live_at): a locked month's
+		// grid keeps only the heads live when it was locked (gridRowRule).
+		set := `active=1, draft_plan=NULL`
+		if m.table == "heads" {
+			set += `, live_at=CURRENT_TIMESTAMP`
+		}
+		rows, err := tx.QueryContext(ctx, `UPDATE `+m.table+` SET `+set+`
 			WHERE draft_plan IS NOT NULL AND (draft_plan=? OR id IN (`+m.included+`)) RETURNING id, name`, planID, month)
 		if err != nil {
 			return err
@@ -254,8 +364,12 @@ func applyDraftMasterFatesTx(ctx context.Context, tx *sql.Tx, actor User, month 
 			}
 			continue
 		}
+		aside, err := movedAsideNameTx(ctx, tx, f)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE `+f.table+` SET active=0, draft_plan=NULL, removed_at=CURRENT_TIMESTAMP,
-			name=name || ' (removed ' || id || ')' WHERE id=?`, f.id); err != nil {
+			name=? WHERE id=?`, aside, f.id); err != nil {
 			return classify(err)
 		}
 		summary := fmt.Sprintf("Removed project %s, created for the deleted draft %s", f.name, MonthName(month))
@@ -270,6 +384,46 @@ func applyDraftMasterFatesTx(ctx context.Context, tx *sql.Tx, actor User, month 
 		}
 	}
 	return nil
+}
+
+// movedAsideNameTx is the name a removed master f takes so its own name is
+// free again: "Goa Branch (removed 6)", or, when another project (or head of
+// the same project) already has that name, "Goa Branch (removed 6, 2)" and so
+// on, so the delete is never refused over it (r2c-U1). removedName reads the
+// original name back.
+func movedAsideNameTx(ctx context.Context, tx *sql.Tx, f draftMasterFate) (string, error) {
+	taken := `SELECT EXISTS(SELECT 1 FROM projects WHERE lower(name)=lower(?) AND id<>?)`
+	if f.table == "heads" {
+		taken = `SELECT EXISTS(SELECT 1 FROM heads WHERE lower(name)=lower(?) AND id<>? AND project_id=(SELECT project_id FROM heads WHERE id=?))`
+	}
+	for n := 1; n <= 100; n++ {
+		aside := fmt.Sprintf("%s (removed %d)", f.name, f.id)
+		if n > 1 {
+			aside = fmt.Sprintf("%s (removed %d, %d)", f.name, f.id, n)
+		}
+		args := []any{aside, f.id}
+		if f.table == "heads" {
+			args = append(args, f.id)
+		}
+		var used bool
+		if err := tx.QueryRowContext(ctx, taken, args...).Scan(&used); err != nil {
+			return "", err
+		}
+		if !used {
+			return aside, nil
+		}
+	}
+	return "", fmt.Errorf("%w: No free name was found to move %s aside. Rename the projects or heads named like it and try again.", ErrValidation, f.name)
+}
+
+// removedName is a removed master's name as it was before the delete moved
+// it aside (movedAsideNameTx), followed by " (removed)", for the audit log
+// (r2c-L06).
+func removedName(name string, id int64) string {
+	if i := strings.LastIndex(name, fmt.Sprintf(" (removed %d", id)); i >= 0 {
+		name = name[:i]
+	}
+	return name + " (removed)"
 }
 
 // retiredDraftBudgetTx refuses publishing month while it has a budget above

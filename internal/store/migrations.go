@@ -542,6 +542,9 @@ ON CONFLICT(key) DO NOTHING;
 	// v73 (final walk F5): the "reservation released" notice says where the
 	// release sent the request ({{after_release}}).
 	{Version: 73, Name: "release_wording", Up: upReleaseWording},
+	// v76 (round 2 fixes, months): ids never reused on budgets, budget_lines,
+	// roles and recoverable_categories; heads.live_at; month audit keys.
+	{Version: 76, Name: "months_fix", Up: upMonthsFix},
 }
 
 // upPayeeVendorLink is migration v71 (leak fix d-L04), safe to re-run. A

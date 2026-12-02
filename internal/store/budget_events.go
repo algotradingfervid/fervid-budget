@@ -17,6 +17,9 @@ type BudgetEvents struct {
 	UnlockedMonths []string
 	// NoPlan is true when this month has neither a plan nor a budget.
 	NoPlan bool
+	// NoPlanLocked is NoPlan for a month that is locked: no budget can be
+	// created until it is unlocked (r2c-L04).
+	NoPlanLocked bool
 	// DraftMonths are the Draft (unpublished) months from this month to two
 	// months ahead, oldest first, so this month comes first: a draft
 	// forgotten there leaves the month with no live budget.
@@ -68,6 +71,11 @@ func (s *Store) BudgetEvents(ctx context.Context) (BudgetEvents, error) {
 		return e, err
 	}
 	e.NoPlan = !planned
+	if e.NoPlan {
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM month_locks WHERE month=?)`, e.Month).Scan(&e.NoPlanLocked); err != nil {
+			return e, err
+		}
+	}
 	// At most three months, read through the budget_months primary key.
 	draftRows, err := s.db.QueryContext(ctx, `SELECT month FROM budget_months WHERE status='draft' AND month>=? AND month<=? ORDER BY month`,
 		e.Month, now.AddDate(0, 2, 1-now.Day()).Format("2006-01"))

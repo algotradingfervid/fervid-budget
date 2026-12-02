@@ -117,6 +117,19 @@ func requireNameFreeTx(ctx context.Context, tx *sql.Tx, kind, name, query string
 	return nil
 }
 
+// sameField reports whether a value read back from a json_object snapshot
+// (a number, a string or null) is the value v about to be saved. A null due
+// day is the same as a blank one.
+func sameField(stored any, v any) bool {
+	switch x := stored.(type) {
+	case nil:
+		stored = ""
+	case float64:
+		stored = int64(x)
+	}
+	return fmt.Sprint(stored) == fmt.Sprint(v)
+}
+
 // UpsertProject creates a project (id 0) or updates one, with an audit row.
 // actors is optional: seeding passes none and the audit row then has no actor.
 // It returns the project id.
@@ -139,17 +152,18 @@ func (s *Store) UpsertProjectAtRevision(ctx context.Context, id int64, revision,
 	defer tx.Rollback()
 	var before map[string]any
 	if id != 0 {
-		// A Draft's own new project changes only in the planner until the
-		// Draft is published; a removed one never changes.
-		if err := refuseDraftMasterTx(ctx, tx, "projects", id); err != nil {
-			return 0, err
-		}
 		var raw string
 		err = tx.QueryRowContext(ctx, `SELECT json_object('name',name,'active',active,'sort_order',sort_order) FROM projects WHERE id=?`, id).Scan(&raw)
 		if err != nil {
 			return 0, notFound(err)
 		}
 		if err = json.Unmarshal([]byte(raw), &before); err != nil {
+			return 0, err
+		}
+		// A Draft's own new project may only be renamed here until the Draft
+		// is published; a removed one never changes.
+		nameOnly := sameField(before["active"], boolInt(active)) && sameField(before["sort_order"], sortOrder)
+		if err := refuseDraftMasterTx(ctx, tx, "projects", id, nameOnly); err != nil {
 			return 0, err
 		}
 		if revision != "" {
@@ -264,22 +278,27 @@ func (s *Store) UpsertHeadAtRevision(ctx context.Context, id int64, revision str
 		return 0, err
 	}
 	defer tx.Rollback()
-	// Nor does a head of a draft-only or removed project, or one that is
-	// draft-only or removed itself.
-	if err := refuseDraftMasterTx(ctx, tx, "projects", projectID); err != nil {
-		return 0, err
-	}
 	var before map[string]any
+	nameOnly := false
 	if id != 0 {
-		if err := refuseDraftMasterTx(ctx, tx, "heads", id); err != nil {
-			return 0, err
-		}
 		var raw string
 		err = tx.QueryRowContext(ctx, `SELECT json_object('project_id',project_id,'name',name,'due_day',due_day,'active',active,'sort_order',sort_order) FROM heads WHERE id=?`, id).Scan(&raw)
 		if err != nil {
 			return 0, notFound(err)
 		}
 		if err = json.Unmarshal([]byte(raw), &before); err != nil {
+			return 0, err
+		}
+		nameOnly = sameField(before["project_id"], projectID) && sameField(before["due_day"], dueDay) &&
+			sameField(before["active"], boolInt(active)) && sameField(before["sort_order"], sortOrder)
+	}
+	// Nor does a head of a draft-only or removed project, or one that is
+	// draft-only or removed itself, except a draft-only head's new name.
+	if err := refuseDraftMasterTx(ctx, tx, "projects", projectID, nameOnly); err != nil {
+		return 0, err
+	}
+	if id != 0 {
+		if err := refuseDraftMasterTx(ctx, tx, "heads", id, nameOnly); err != nil {
 			return 0, err
 		}
 		if revision != "" {
