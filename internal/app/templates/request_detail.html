@@ -74,7 +74,7 @@
         <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="ap-amount" name="approved_amount" inputmode="decimal" value="{{$shown}}" required {{if .ApprovalError}}aria-invalid="true" aria-describedby="ap-error" data-dialog-initial-focus{{end}}></span>
         {{if .ApprovalError}}<span id="ap-error" class="field-error-message" role="alert">{{.ApprovalError}}</span>{{end}}
         {{if .StaleAmount}}<span class="hint" role="status"><b>The amount asked for changed since you opened this.</b> It is now {{money .Request2.Amount}}.</span>{{end}}
-        <span class="in-words">{{inWords $shown}}</span>
+        <span class="in-words" data-empty-words="Enter the amount you are approving">{{inWordsAsk "Enter the amount you are approving" $shown}}</span>
         <span class="hint">You may approve a smaller amount than was asked for.</span>
       </div>
       <div class="field">
@@ -522,7 +522,7 @@
 {{/* Placing a hold uses the same .overlay > .sheet as every other reason on this
      page. The store refuses an empty reason, which is what the asterisk means. */}}
 {{if .MayHold}}
-<div class="overlay" id="hold-sheet" popover>
+<div class="overlay" id="hold-sheet" {{template "decision_sheet_open" (dict "Page" . "ID" "hold-sheet")}}>
   <form class="sheet" method="post" action="/requests/{{.Request2.ID}}/hold">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="sh-head">
@@ -534,7 +534,8 @@
     </div>
     <div class="sh-body stack-12">
       <div class="field">
-        <label for="hold-reason">What do you need from the requester <span class="req" aria-hidden="true">*</span></label><textarea id="hold-reason" name="reason" required placeholder="They see this exactly as you write it." maxlength="2000"></textarea>
+        <label for="hold-reason">What do you need from the requester <span class="req" aria-hidden="true">*</span></label><textarea id="hold-reason" name="reason" required placeholder="They see this exactly as you write it." maxlength="2000">{{if eq .DecisionSheet "hold-sheet"}}{{.DecisionText}}{{end}}</textarea>
+        {{template "decision_sheet_error" (dict "Page" . "ID" "hold-sheet")}}
       </div>
       <p class="hint" style="margin:0">{{.Request2.RequesterName}} is asked to answer. Nobody in Accounts can reserve or pay this until you release it.</p>
     </div>

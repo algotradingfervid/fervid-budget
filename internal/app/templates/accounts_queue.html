@@ -386,13 +386,13 @@
        comments. */}}
   {{if eq .User.ID .Request2.ManagerID}}
   <label for="cmt" class="flabel">Reply to Accounts</label>
-  <textarea id="cmt" name="body" placeholder="Ask {{with .Payment.EnteredByName}}{{.}}{{else}}Accounts{{end}} something before you decide." required maxlength="4000"></textarea>
+  <textarea id="cmt" name="body" placeholder="Ask {{with .Payment.EnteredByName}}{{.}}{{else}}Accounts{{end}} something before you decide." required maxlength="4000">{{.CommentBody}}</textarea>
   {{else if and .Request2.ConcernOpen .Request2.ProcessingBy (eq (deref .Request2.ProcessingBy) .User.ID)}}
   <label for="cmt" class="flabel">Answer {{.Request2.ManagerName}}’s concern</label>
-  <textarea id="cmt" name="body" placeholder="Your reply is recorded on the thread and the review returns to {{.Request2.ManagerName}}." required maxlength="4000"></textarea>
+  <textarea id="cmt" name="body" placeholder="Your reply is recorded on the thread and the review returns to {{.Request2.ManagerName}}." required maxlength="4000">{{.CommentBody}}</textarea>
   {{else}}
   <label for="cmt" class="flabel">Add a comment</label>
-  <textarea id="cmt" name="body" placeholder="Recorded on the thread. {{.Request2.ManagerName}} decides this one." required maxlength="4000"></textarea>
+  <textarea id="cmt" name="body" placeholder="Recorded on the thread. {{.Request2.ManagerName}} decides this one." required maxlength="4000">{{.CommentBody}}</textarea>
   {{end}}
   <div class="cb-actions"><span class="row-end"></span><button class="btn primary small" type="submit">Post comment</button></div>
 </form>

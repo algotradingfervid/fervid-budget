@@ -388,6 +388,16 @@ func amountValue(paise int64) string {
 	return strings.TrimPrefix(money.FormatPaise(paise), "₹")
 }
 
+// amountInWordsAsk is amountInWords for a money field that is not the amount
+// requested: an empty field shows ask, the field's own prompt (br3-B02), as
+// fervid-app.js does from the line's data-empty-words.
+func amountInWordsAsk(ask, shown string) string {
+	if words := amountInWords(shown); words != amountInWords("") {
+		return words
+	}
+	return ask
+}
+
 // amountWordsPattern is moneyValue's amount pattern in fervid-app.js: plain
 // digits with an optional decimal part, no exponent and no "+" (V-req-06).
 var amountWordsPattern = regexp.MustCompile(`^(\d*)(?:\.(\d*))?$`)

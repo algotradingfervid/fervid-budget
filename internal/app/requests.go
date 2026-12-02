@@ -780,6 +780,7 @@ func (a *App) requestDetail(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	data.Notice = holdNotice(r.URL.Query().Get("already"), req)
 	a.render(w, r, "request_detail", data)
 }
 
@@ -1816,6 +1817,16 @@ func (a *App) requestComment(w http.ResponseWriter, r *http.Request) {
 			a.renderRefusedComment(w, r, req, err)
 			return
 		}
+		// One posted from the partial-review screen is refused there, with
+		// what was typed (br2-B04).
+		if errors.Is(err, store.ErrValidation) && req.Status == "partial_review" {
+			if data, derr := a.partialReviewData(r, req); derr == nil {
+				data.Error = sentence(friendly(err))
+				data.CommentBody = r.FormValue("body")
+				a.renderStatus(w, r, http.StatusBadRequest, "partial_review", data)
+				return
+			}
+		}
 		a.respondStoreError(w, r, err)
 		return
 	}
@@ -1916,6 +1927,13 @@ func (a *App) requestCancelForm(w http.ResponseWriter, r *http.Request) {
 	if !store.CancellationAskable(req) {
 		a.respondError(w, r, http.StatusBadRequest,
 			"Only an approved request is cancelled this way. "+reqStatusExplain(req.Status), nil)
+		return
+	}
+	// The request page says so in place of the button; the form is not
+	// offered either (br2-B05).
+	if req.PaidAmount > 0 {
+		a.respondError(w, r, http.StatusBadRequest,
+			"Part of it has already been paid, so it can no longer be cancelled. Continue the remaining balance, or resolve it through partial review.", nil)
 		return
 	}
 	a.render(w, r, "request_cancel", PageData{Title: "Request cancellation", Request2: req})

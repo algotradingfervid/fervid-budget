@@ -286,6 +286,7 @@ func (s *Service) deliverOnce(ctx context.Context, event string, req store.Reque
 //     store.VerbalPayers);
 //   - request_withdrawn_verbal and verbal_approval_lapsed: those it told
 //     who may pay on a verbal approval (store.VerbalNoticeHolders).
+//   - request_hold_answered: those who may lift the hold (store.HoldLifters).
 func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.NotificationSetting, req store.Request) ([]store.User, error) {
 	if !cfg.IncludeAccounts {
 		return nil, nil
@@ -303,6 +304,8 @@ func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.Not
 		return s.st.VerbalNoticeHolders(ctx, req.ID)
 	case event == EventVerbalDisputed:
 		return s.disputeAudience(ctx)
+	case event == EventHoldAnswered:
+		return s.st.HoldLifters(ctx, req)
 	}
 	return s.st.UsersWithPermission(ctx, "payment", "process")
 }
@@ -751,6 +754,7 @@ var templateFields = []struct {
 	{"reversed_amount", func(v RequestView) string { return money.FormatPaise(v.ReversedAmount) }},
 	{"after_reversal", func(v RequestView) string { return store.AfterReversal(v.Status, v.ManagerName, v.VerbalPayable) }},
 	{"after_release", func(v RequestView) string { return store.AfterRelease(v.Status) }},
+	{"after_decline", func(v RequestView) string { return store.AfterDecline(v.Status, v.OnHold, v.HolderName) }},
 	{"dispute_outcome", func(v RequestView) string { return store.DisputeOutcome(v.Status, v.ManagerName, v.PaidAmount) }},
 	{"holder", func(v RequestView) string { return v.HolderName }},
 	{"link", func(v RequestView) string { return v.Link }},

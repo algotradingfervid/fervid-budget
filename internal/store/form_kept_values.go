@@ -93,7 +93,7 @@ func (s *Store) ReraiseBlocker(ctx context.Context, req Request) (string, error)
 	return reraiseBlockerQ(ctx, s.db, req)
 }
 
-func reraiseBlockerQ(ctx context.Context, q rowQuerier, req Request) (string, error) {
+func reraiseBlockerQ(ctx context.Context, q querier, req Request) (string, error) {
 	if req.VendorID != nil {
 		var name, status string
 		err := q.QueryRowContext(ctx, `SELECT name, status FROM vendors WHERE id=?`, *req.VendorID).Scan(&name, &status)
@@ -112,25 +112,13 @@ func reraiseBlockerQ(ctx context.Context, q rowQuerier, req Request) (string, er
 			return "", err
 		}
 	}
-	// A statutory row's project and head only echo its first split line, and
-	// the split lines are checked on their own when the copy is raised.
+	// A statutory row's project and head only echo its first split line, so
+	// its category and every split line are checked instead (r2a-L08, r2a-U1).
 	if req.Type == "statutory" {
-		return "", nil
+		return statutoryReraiseBlocker(ctx, q, req)
 	}
 	if req.HeadID != nil {
-		var head, project string
-		var headActive, projectActive int
-		err := q.QueryRowContext(ctx, `SELECT h.name, h.active, p.name, p.active FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.id=?`, *req.HeadID).
-			Scan(&head, &headActive, &project, &projectActive)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return "", err
-		}
-		if err == nil && projectActive != 1 {
-			return fmt.Sprintf("Its project %s has been retired. Raise a new request against an open project.", project), nil
-		}
-		if err == nil && headActive != 1 {
-			return fmt.Sprintf("Its budget head %s has been retired. Raise a new request against an open head.", head), nil
-		}
+		return retiredHeadBlocker(ctx, q, *req.HeadID)
 	} else if req.ProjectID != nil {
 		var project string
 		var active int
@@ -140,6 +128,52 @@ func reraiseBlockerQ(ctx context.Context, q rowQuerier, req Request) (string, er
 		}
 		if err == nil && active != 1 {
 			return fmt.Sprintf("Its project %s has been retired. Raise a new request against an open project.", project), nil
+		}
+	}
+	return "", nil
+}
+
+// retiredHeadBlocker is ReraiseBlocker's sentence for a head, or its project,
+// retired since; "" while both are open or the head is unknown.
+func retiredHeadBlocker(ctx context.Context, q rowQuerier, headID int64) (string, error) {
+	var head, project string
+	var headActive, projectActive int
+	err := q.QueryRowContext(ctx, `SELECT h.name, h.active, p.name, p.active FROM heads h JOIN projects p ON p.id=h.project_id WHERE h.id=?`, headID).
+		Scan(&head, &headActive, &project, &projectActive)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if projectActive != 1 {
+		return fmt.Sprintf("Its project %s has been retired. Raise a new request against an open project.", project), nil
+	}
+	if headActive != 1 {
+		return fmt.Sprintf("Its budget head %s has been retired. Raise a new request against an open head.", head), nil
+	}
+	return "", nil
+}
+
+// statutoryReraiseBlocker is ReraiseBlocker for a statutory request: its
+// category retired, or any split line's head or project retired.
+func statutoryReraiseBlocker(ctx context.Context, q querier, req Request) (string, error) {
+	var name string
+	var active int
+	err := q.QueryRowContext(ctx, `SELECT name, active FROM statutory_categories WHERE code=?`, req.StatutoryCategory).Scan(&name, &active)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	if err == nil && active != 1 {
+		return fmt.Sprintf("Its statutory category %s has been retired. Raise a new request in a category that is still in use.", name), nil
+	}
+	splits, err := requestSplitsQ(ctx, q, req.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, sp := range splits {
+		if why, err := retiredHeadBlocker(ctx, q, sp.HeadID); err != nil || why != "" {
+			return why, err
 		}
 	}
 	return "", nil

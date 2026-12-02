@@ -60,6 +60,8 @@ func AudienceText(cfg store.NotificationSetting) string {
 			parts = append(parts, "those who may pay on a verbal approval")
 		case cfg.Event == EventVerbalWithdrawn || cfg.Event == EventVerbalLapsed:
 			parts = append(parts, "those told it could be paid on a verbal approval")
+		case cfg.Event == EventHoldAnswered:
+			parts = append(parts, "those in Accounts who may lift the hold")
 		case cfg.Event == EventVerbalDisputed:
 			parts = append(parts, "Accounts group, Accounts Managers and administrators")
 		case urgent:

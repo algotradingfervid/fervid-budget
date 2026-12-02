@@ -60,7 +60,7 @@ func TestPayuxReversalOfAClosedBalanceAsksTheApprover(t *testing.T) {
 	}
 	rev, _ := reverseAdminClient(t, s)
 	page := rev.get(fmt.Sprintf("/payments/%d", payID))
-	mustContain(t, "reverse form on a closed balance", page, "goes back to Stand-in Approver to decide again")
+	mustContain(t, "reverse form on a closed balance", page, "will be back with Stand-in Approver to decide again")
 	requireStatus(t, rev.postForm(fmt.Sprintf("/payments/%d/reverse", payID), url.Values{"reason": {"Paid to the wrong account"}}), http.StatusSeeOther)
 	if got := requestStatusApp(t, s, reqID); got != "partial_review" {
 		t.Fatalf("status = %q, want partial_review", got)

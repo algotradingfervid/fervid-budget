@@ -434,6 +434,10 @@ func prepareRequestInput(ctx context.Context, q querier, actor User, in RequestI
 	in = scrubFieldsNotOwned(in)
 	in.InvoiceNo, in.ChallanRef = CleanToken(in.InvoiceNo), CleanToken(in.ChallanRef)
 	in.ShortTitle, in.VendorPayee, in.Counterparty = CleanLine(in.ShortTitle), CleanLine(in.VendorPayee), CleanLine(in.Counterparty)
+	// Free text drops NUL, control and bidi characters too, keeping line
+	// breaks, tabs, ZWJ and ZWNJ (br3-B04).
+	in.Purpose, in.AdvanceReason, in.RepaymentNotes = CleanMultiline(in.Purpose), CleanMultiline(in.AdvanceReason), CleanMultiline(in.RepaymentNotes)
+	in.UrgencyReason = CleanLine(in.UrgencyReason)
 	rules, err := recoverableRules(ctx, q)
 	if err != nil {
 		return in, 0, err

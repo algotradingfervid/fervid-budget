@@ -99,7 +99,8 @@
 <section class="card">
   <div class="empty">
     <p><b>No help videos yet.</b></p>
-    <p>The videos on using and setting up DOSA have not been added to this server. Ask whoever runs DOSA for your company to add them.</p>
+    {{if .Perms.Can "config" "edit"}}<p>The videos on using and setting up DOSA have not been added to this server. They are read from the server's help videos folder (<code>FERVID_TUTORIALS_DIR</code>, <code>data/tutorials</code> by default): copy the video files there as the Operations guide's "Help videos" section describes, and they appear here.</p>
+    {{else}}<p>The videos on using and setting up DOSA have not been added to this server. Ask whoever runs DOSA for your company to add them.</p>{{end}}
   </div>
 </section>
 {{end}}

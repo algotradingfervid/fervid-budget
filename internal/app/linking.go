@@ -926,7 +926,8 @@ func reservationTrail(entries []store.AuditEntry) []store.AuditEntry {
 
 // requestRelease puts a reserved request back in the open queue, or work the
 // Accounts Manager assigned back in Accounts review, and notifies the
-// requester and approver, whose notice says which ({{after_release}}). The
+// requester and approver, whose notice says which ({{after_release}}), and,
+// when it went back to Accounts review, the Accounts Managers. The
 // store requires a reason and the confirmation. Releasing someone else's
 // reservation needs reservation:reassign.
 //
@@ -956,7 +957,14 @@ func (a *App) requestRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !backToPending {
-		a.fire(r, notify.EventReservationReleased, req.ID)
+		// Work the Accounts Manager assigned goes back to Accounts review, so
+		// the Accounts Managers are told it needs review again (r2b-L04), as
+		// when it was approved into review.
+		events := []string{notify.EventReservationReleased}
+		if now, err := a.st.Request(r.Context(), req.ID); err == nil && now.Status == "accounts_review" {
+			events = append(events, notify.EventAccountsReviewNeeded)
+		}
+		a.fireAction(r, req.ID, u.ID, events...) // never the releaser, about their own release
 	} else {
 		a.retireNotices(r, req.ID, false) // nothing is sent, but the holder's notices end
 	}
@@ -1055,11 +1063,8 @@ func (a *App) requestHold(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := a.st.HoldRequest(r.Context(), auth.CurrentUser(r), req.ID, r.FormValue("reason")); errors.Is(err, store.ErrHoldOwn) {
-		a.renderRequestRefusal(w, r, req.ID, err)
-		return
-	} else if err != nil {
-		a.respondStoreError(w, r, err)
+	if err := a.st.HoldRequest(r.Context(), auth.CurrentUser(r), req.ID, r.FormValue("reason")); err != nil {
+		a.refuseHold(w, r, req.ID, err, true)
 		return
 	}
 	a.fire(r, notify.EventRequestOnHold, req.ID)
@@ -1074,15 +1079,68 @@ func (a *App) requestUnhold(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := a.st.UnholdRequest(r.Context(), auth.CurrentUser(r), req.ID); errors.Is(err, store.ErrHoldOwn) {
-		a.renderRequestRefusal(w, r, req.ID, err)
-		return
-	} else if err != nil {
-		a.respondStoreError(w, r, err)
+	if err := a.st.UnholdRequest(r.Context(), auth.CurrentUser(r), req.ID); err != nil {
+		a.refuseHold(w, r, req.ID, err, false)
 		return
 	}
 	a.fire(r, notify.EventRequestUnheld, req.ID)
 	http.Redirect(w, r, fmt.Sprintf("/requests/%d", req.ID), http.StatusSeeOther)
+}
+
+// refuseHold answers a hold (placing) or an unhold the store refused, on the
+// request's own page rather than a bare error page (br2-B04, br3-B01):
+//   - a hold or unhold a holder of payment:hold sent from a stale tab, after
+//     the request already went on (or off) hold, goes to the request with a
+//     notice that nothing changed (holdNotice);
+//   - a hold reason to correct reopens the hold sheet with what was typed and
+//     the refusal under it;
+//   - any other refusal is said as a sentence above the request as it stands,
+//     with the store's status.
+//
+// An error that is not a refusal keeps its error page.
+func (a *App) refuseHold(w http.ResponseWriter, r *http.Request, id int64, err error, placing bool) {
+	if !errors.Is(err, store.ErrValidation) && !errors.Is(err, store.ErrForbidden) {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	now, rerr := a.st.Request(r.Context(), id)
+	if rerr != nil {
+		a.respondStoreError(w, r, rerr)
+		return
+	}
+	if errors.Is(err, store.ErrForbidden) && now.OnHold == placing && a.auth.Can(auth.CurrentUser(r), "payment", "hold") {
+		state := "held"
+		if !placing {
+			state = "unheld"
+		}
+		http.Redirect(w, r, fmt.Sprintf("/requests/%d?already=%s", id, state), http.StatusSeeOther)
+		return
+	}
+	data, derr := a.requestDetailData(r, now, now.Number)
+	if derr != nil {
+		a.respondStoreError(w, r, derr)
+		return
+	}
+	if placing && errors.Is(err, store.ErrValidation) && data.MayHold {
+		data.DecisionSheet, data.DecisionText, data.DecisionOpen = "hold-sheet", r.FormValue("reason"), true
+		data.DecisionError = sentence(friendly(err))
+	} else {
+		data.Error = sentence(friendly(err))
+	}
+	a.renderStatus(w, r, storeErrorStatus(err), "request_detail", data)
+}
+
+// holdNotice is the request page's notice after refuseHold sent a stale hold
+// or unhold there (?already=held or unheld). It is said only while the
+// request is still in that state, so it never contradicts the page.
+func holdNotice(already string, req store.Request) string {
+	switch {
+	case already == "held" && req.OnHold:
+		return "This request is already on hold, so nothing was changed."
+	case already == "unheld" && !req.OnHold:
+		return "This request is already off hold, so nothing was changed."
+	}
+	return ""
 }
 
 // requestStale is the "reserved too long" screen for a reservation open past

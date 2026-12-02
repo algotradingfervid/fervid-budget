@@ -1284,7 +1284,9 @@ test.describe('D · hold and unhold', () => {
     for (const reason of ['', '   ']) {
       const probe = await probePost(adminPage, `/requests/${request.id}/hold`, { reason });
       expect(probe.status, `a hold reason of ${JSON.stringify(reason)} is no reason at all`).toBe(400);
-      expect(probe.body).toContain('a hold reason is required');
+      // Drawn again on the request with the hold sheet open, as a sentence.
+      expect(probe.body.toLowerCase()).toContain('a hold reason is required');
+      expect(probe.body).toContain('id="hold-sheet" data-open-on-load');
     }
     expect(await isTakeable(adminPage, request), 'and the request is still payable').toBe(true);
   });
@@ -1381,8 +1383,13 @@ test.describe('D · hold and unhold', () => {
     );
     expect(await isTakeable(adminPage, request), 'and the request is payable again').toBe(true);
 
+    // A second Release from a stale tab changes nothing and lands on the
+    // request with a notice saying so (br3-B01), not a bare 403 page.
     const again = await probePost(adminPage, `/requests/${request.id}/unhold`);
-    expect(again.status, 'a request that is not on hold cannot be taken off hold').toBe(403);
+    expect(again.status, 'a request that is not on hold cannot be taken off hold').toBe(303);
+    expect(again.location ?? '').toContain(`/requests/${request.id}?already=unheld`);
+    await adminPage.goto(`/requests/${request.id}?already=unheld`);
+    await expect(adminPage.locator('.alert.success')).toContainText('already off hold, so nothing was changed');
     await adminPage.goto(`/accounts-queue?tab=hold&q=${encodeURIComponent(request.number)}`);
     await expect(adminPage.locator('tbody tr').filter({ hasText: request.number })).toHaveCount(0);
   });

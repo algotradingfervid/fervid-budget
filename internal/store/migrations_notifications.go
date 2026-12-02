@@ -97,7 +97,7 @@ var auditNotificationSettings = []NotificationSetting{
 	{Event: "request_cancellation_declined", Label: "Cancellation declined", Audience: "Requester + assigned accountant",
 		IncludeRequester: true, IncludeAccounts: true,
 		SubjectTemplate: "{{number}} stands — the cancellation was declined",
-		BodyTemplate:    "{{approver}} declined the ask to cancel {{number}}. It is approved again for {{approved_amount}} to {{payee}} and the payment is no longer frozen.\n\nOpen it: {{link}}"},
+		BodyTemplate:    "{{approver}} declined the ask to cancel {{number}} ({{approved_amount}} to {{payee}}). It is {{after_decline}}.\n\nOpen it: {{link}}"},
 }
 
 // templateText is a rule's email subject and body.
@@ -234,7 +234,7 @@ var accountsManagerNotificationSettings = []NotificationSetting{
 	{Event: "request_assigned", Label: "Assigned for payment", Audience: "Assigned accountant",
 		IncludeAccounts: true,
 		SubjectTemplate: "{{number}} is assigned to you to pay — {{payee}}",
-		BodyTemplate:    "{{number}} ({{approved_amount}} to {{payee}}) has been reviewed and assigned to you to pay. The amount to transfer and any deductions are on the request.\n\nOpen it: {{link}}"},
+		BodyTemplate:    "{{number}} ({{approved_amount}} to {{payee}}) is assigned to you to pay. The amount to transfer and any deductions are on the request.\n\nOpen it: {{link}}"},
 	{Event: "request_sent_back", Label: "Sent back from Accounts review", Audience: "Approver + requester",
 		IncludeRequester: true, IncludeManager: true,
 		SubjectTemplate: "{{number}} was sent back from Accounts review",

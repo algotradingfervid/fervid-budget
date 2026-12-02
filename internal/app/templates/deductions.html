@@ -50,7 +50,7 @@
       <div class="field span-6 money-field">
         <label for="amount">Amount sent to the bank <span class="req" aria-hidden="true">*</span></label>
         <span class="money-wrap"><span class="cur" aria-hidden="true">₹</span><input id="amount" name="amount" inputmode="decimal" value="{{if .PaymentAmount}}{{.PaymentAmount}}{{else}}{{amountValue .Payment.Amount}}{{end}}" required></span>
-        <span class="in-words">{{inWords (or .PaymentAmount (amountValue .Payment.Amount))}}</span>
+        <span class="in-words" data-empty-words="Enter the amount sent to the bank">{{inWordsAsk "Enter the amount sent to the bank" (or .PaymentAmount (amountValue .Payment.Amount))}}</span>
       </div>
       <div class="field span-12">
         <div class="banner good" id="diff-banner" style="margin:0">

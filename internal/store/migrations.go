@@ -542,6 +542,9 @@ ON CONFLICT(key) DO NOTHING;
 	// v73 (final walk F5): the "reservation released" notice says where the
 	// release sent the request ({{after_release}}).
 	{Version: 73, Name: "release_wording", Up: upReleaseWording},
+	// v78 (round 2 fix, wording): the cancellation-declined and assigned-to-pay
+	// notices say what really happened (r2a-L05, r2d-L05).
+	{Version: 78, Name: "notice_wording", Up: upNoticeWording},
 }
 
 // upPayeeVendorLink is migration v71 (leak fix d-L04), safe to re-run. A
