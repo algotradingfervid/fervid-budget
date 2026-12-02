@@ -804,7 +804,7 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 // paid. note is optional and joins the trail the requester reads.
 // ErrNothingPaidToAccept refuses accepting a shortfall on a request with
 // nothing paid.
-var ErrNothingPaidToAccept = fmt.Errorf("%w: Nothing has been paid on this request yet, so there is no shortfall to accept. Send it back to Accounts or reject it.", ErrValidation)
+var ErrNothingPaidToAccept = fmt.Errorf("%w: Nothing has been paid on this request yet, so there is no shortfall to accept. Choose Keep balance payable to send it back to Accounts.", ErrValidation)
 
 func (s *Store) AcceptPartial(ctx context.Context, actor User, id int64, note string) error {
 	note = strings.TrimSpace(note)

@@ -129,7 +129,7 @@ func TestShortfallAcceptRefusedWithNothingPaid(t *testing.T) {
 	resp := approver.postForm(fmt.Sprintf("/requests/%d/accept-partial", reqID), url.Values{"note": {"close it"}})
 	body := responseBody(t, resp)
 	requireStatus(t, resp, http.StatusBadRequest)
-	mustContain(t, "refused accept", body, "Nothing has been paid on this request yet, so there is no shortfall to accept. Send it back to Accounts or reject it.")
+	mustContain(t, "refused accept", body, "Nothing has been paid on this request yet, so there is no shortfall to accept. Choose Keep balance payable to send it back to Accounts.")
 	if got := requestStatusApp(t, s, reqID); got != "partial_review" {
 		t.Fatalf("status after a refused accept = %q, want partial_review", got)
 	}
