@@ -1134,7 +1134,13 @@ func (a *App) requestEdit(w http.ResponseWriter, r *http.Request) {
 	// to you" as well), and the approver it left that it needs nothing more
 	// from them (V-req-17).
 	if resubmitting || req.Status == "pending" {
-		if after, aerr := a.st.Request(r.Context(), req.ID); aerr == nil && after.ManagerID != req.ManagerID {
+		after, aerr := a.st.Request(r.Context(), req.ID)
+		// The approval asks already sent quote the old amount and payee; the
+		// "edited and re-sent" notice below is the live one (a-L07).
+		if aerr == nil && (after.Amount != req.Amount || after.Vendor != req.Vendor) {
+			a.retireNotices(r, req.ID, true)
+		}
+		if aerr == nil && after.ManagerID != req.ManagerID {
 			a.fireApproverChanged(r, req.ID, req.ManagerID, u.ID, notify.EventRequestEdited)
 		} else {
 			a.fire(r, notify.EventRequestEdited, req.ID)

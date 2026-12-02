@@ -3181,6 +3181,18 @@ legend {
 .notif.unread { background: var(--brand-tint); }
 .notif.unread:hover { background: #ffe9de; }
 
+/* A notice whose action no longer applies to its reader (a request
+   withdrawn, moved to someone else, or decided): greyed, never bold-unread,
+   with "No longer needs you" under the title. */
+.notif.is-retired .n-main b { color: var(--muted); font-weight: 560; }
+.notif .n-retired {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+
 .notif .n-ico {
   display: grid;
   flex: none;

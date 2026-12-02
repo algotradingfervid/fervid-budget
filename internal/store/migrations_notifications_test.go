@@ -72,14 +72,15 @@ func TestMigrationV9SeedsTheNineMissingEvents(t *testing.T) {
 	// v61 the installment-paid, balance-review and reversal-for-Accounts rules;
 	// v62 the comment, approval-moved-away and requester-told-of-a-new-approver rules;
 	// v66 the verbal-approval-no-longer-stands rule (a-L06);
-	// v68 the reversal-back-to-the-approver rule (b-L04).
+	// v68 the reversal-back-to-the-approver rule (b-L04);
+	// v69 the reservation-handed-on rule for the previous holder (b-L07).
 	want := len(defaultNotificationSettings) + len(auditNotificationSettings) + len(reassignmentNotificationSettings) + len(verbalApprovalNotificationSettings) +
 		len(accountsManagerNotificationSettings) + len(mailOutboxNotificationSettings) + len(holdAnsweredNotificationSettings) +
 		len(balanceClosedNotificationSettings) + len(approvalToRecordReminderSettings) + len(balancePayableNotificationSettings) +
 		len(paymentReversedNotificationSettings) + len(vendorBankChangedNotificationSettings) + len(verbalGiverNotificationSettings) +
-		len(payuxNotificationSettings) + len(reqflowNotificationSettings) + len(verbalLapseNotificationSettings) + len(reversalReviewNotificationSettings)
-	if want != 45 {
-		t.Fatalf("event catalogue = %d, want 45 (v7's twelve, v9's nine, v11's two, v21's two, v22's three, v26's one, v34's one, v37's one, v40's one, v48's one, v54's one, v57's one, v59's two, v61's three, v62's three, v66's one, v68's one)", want)
+		len(payuxNotificationSettings) + len(reqflowNotificationSettings) + len(verbalLapseNotificationSettings) + len(reversalReviewNotificationSettings) + len(noticesNotificationSettings)
+	if want != 46 {
+		t.Fatalf("event catalogue = %d, want 46 (v7's twelve, v9's nine, v11's two, v21's two, v22's three, v26's one, v34's one, v37's one, v40's one, v48's one, v54's one, v57's one, v59's two, v61's three, v62's three, v66's one, v68's one, v69's one)", want)
 	}
 	var count int
 	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM notification_settings`).Scan(&count); err != nil {
@@ -216,7 +217,7 @@ func TestMigrationV9IsIdempotentAndKeepsAdministratorEdits(t *testing.T) {
 		len(accountsManagerNotificationSettings) + len(mailOutboxNotificationSettings) + len(holdAnsweredNotificationSettings) +
 		len(balanceClosedNotificationSettings) + len(approvalToRecordReminderSettings) + len(balancePayableNotificationSettings) +
 		len(paymentReversedNotificationSettings) + len(vendorBankChangedNotificationSettings) + len(verbalGiverNotificationSettings) +
-		len(payuxNotificationSettings) + len(reqflowNotificationSettings) + len(verbalLapseNotificationSettings) + len(reversalReviewNotificationSettings); count != want {
+		len(payuxNotificationSettings) + len(reqflowNotificationSettings) + len(verbalLapseNotificationSettings) + len(reversalReviewNotificationSettings) + len(noticesNotificationSettings); count != want {
 		t.Fatalf("events after three applications = %d, want %d", count, want)
 	}
 	for _, in := range edits {

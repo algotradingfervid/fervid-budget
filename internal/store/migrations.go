@@ -532,6 +532,10 @@ ON CONFLICT(key) DO NOTHING;
 	// verbal-approval notices and the verbal_approval_lapsed rule.
 	{Version: 66, Name: "verbal_bar", Up: upVerbalBar},
 	{Version: 68, Name: "reversal_wording", Up: upReversalWording},
+	// v69 (leak fix, notices): notifications.superseded_at, set when the
+	// action a notice asked for no longer applies to its reader, and the
+	// "reservation handed on" rule for the previous holder (a-L07, b-L07).
+	{Version: 69, Name: "notices", Up: upNotices},
 	{Version: 71, Name: "payee_vendor_link", Up: upPayeeVendorLink},
 }
 

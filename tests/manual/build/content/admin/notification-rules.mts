@@ -65,7 +65,7 @@ export default page({
     ]),
 
     tip(`Send the test before you enable email on any event. A test that fails costs you nothing;
-       forty-five events quietly failing to deliver costs you a week of people saying they were
+       forty-six events quietly failing to deliver costs you a week of people saying they were
        never told.`),
 
     section(`The events`),
@@ -84,7 +84,7 @@ export default page({
       ],
     ),
 
-    subsection(`What the 45 events are`),
+    subsection(`What the 46 events are`),
 
     table(
       [`Event`, `Internal name`, `Goes to`],
@@ -105,7 +105,7 @@ export default page({
         [`Raised again after a rejection`, `\`request_reraised\``, `Approver`],
         [`Hold lifted`, `\`request_unheld\``, `Requester`],
         [`Reservation released`, `\`reservation_released\``, `Requester + approver`],
-        [`Reservation handed to someone else`, `\`reservation_reassigned\``, `Requester + approver + the accountant holding it (all of Accounts if nobody holds it)`],
+        [`Reservation handed to someone else`, `\`reservation_reassigned\``, `Requester + approver. The new holder hears *Assigned for payment* instead, and the previous holder *Reservation handed on — previous holder told*.`],
         [`Partial payment accepted`, `\`payment_partial_accepted\``, `Requester + the accountant holding it (all of Accounts if nobody holds it)`],
         [`Concern raised about a partial payment`, `\`payment_partial_concern\``, `The accountant holding it (all of Accounts if nobody holds it)`],
         [`Cancellation accepted`, `\`request_cancellation_accepted\``, `Requester + the accountant holding it (all of Accounts if nobody holds it)`],
@@ -123,7 +123,7 @@ export default page({
         [`Approval to record reminder`, `\`reminder_approval_to_record\``, `Approver`],
         [`Balance kept payable`, `\`payment_balance_payable\``, `Requester + Accounts group`],
         [`Payment reversed`, `\`payment_reversed\``, `Requester + approver`],
-        [`Vendor bank details changed`, `\`vendor_bank_changed\``, `Accounts Managers and administrators`],
+        [`Vendor bank details changed`, `\`vendor_bank_changed\``, `Accounts Managers and administrators. It links to the vendor only for readers who may open the vendor page, and stops showing for anyone who can no longer see bank details.`],
         [`Verbal approval disputed`, `\`verbal_approval_disputed\``, `Accounts group, Accounts Managers and administrators`],
         [`Withdrawn after a verbal approval — do not pay`, `\`request_withdrawn_verbal\``, `Those told it could be paid on a verbal approval`],
         [`Installment paid`, `\`payment_installment_paid\``, `Requester`],
@@ -134,6 +134,7 @@ export default page({
         [`Sent to a different approver — requester told`, `\`approval_reassigned_requester\``, `Requester`],
         [`Verbal approval no longer stands — do not pay on it`, `\`verbal_approval_lapsed\``, `Those told it could be paid on a verbal approval`],
         [`Payment reversed — back to the approver to decide again`, `\`payment_reversed_review\``, `Approver (always told)`],
+        [`Reservation handed on — previous holder told`, `\`reservation_moved_away\``, `The accountant who held it before. The \`{{holder}}\` token names who holds it now.`],
       ],
       `The event catalogue, in the order the screen lists it. The "Goes to" column is the audience each rule starts with; it changes when you tick a different one. It names the usual audience: some events narrow it by the request's state at the time, such as an urgent request telling the approver only while it is pending.`,
     ),

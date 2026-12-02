@@ -36,6 +36,14 @@ type Notification struct {
 	RequestID *int64
 	ReadAt    *time.Time
 	CreatedAt time.Time
+	// SupersededAt is set when the action the notice asked of its reader no
+	// longer applies to them (RetireNotices). The centre shows it greyed as
+	// "No longer needs you", and it is never counted unread.
+	SupersededAt *time.Time
+	// StoredHref is the link as written. Href is what the reader may open
+	// (notificationAccess) and may be ""; the centre still uses StoredHref
+	// to take the address out of the body text.
+	StoredHref string
 }
 
 // NotificationFilter scopes a read. Scope is "" / "all" | "unread" |
@@ -200,8 +208,16 @@ func (s *Store) pruneInBatches(ctx context.Context, query, cutoff string) (int64
 	}
 }
 
-// notificationSelect reads the columns scanNotification expects.
-const notificationSelect = `SELECT id,user_id,event,kind,request_id,title,body,href,read_at,created_at FROM notifications`
+// notificationSelect reads the columns scanNotification expects. href is the
+// reader's link expression (notificationAccess), so a row never links to a
+// page its reader cannot open.
+func notificationSelect(href string) string {
+	return `SELECT id,user_id,event,kind,request_id,title,body,` + href + `,read_at,created_at,superseded_at,href FROM notifications`
+}
+
+// notificationLive is what "unread" means everywhere: not read, and not
+// retired. The bell, the Unread tab and its count all use it.
+const notificationLive = `read_at IS NULL AND superseded_at IS NULL`
 
 // defaultNotificationLimit is the cap applied when a filter names no number.
 const defaultNotificationLimit = 100
@@ -226,7 +242,7 @@ type NotificationPage struct {
 func notificationScopeWhere(scope string) string {
 	switch scope {
 	case "unread":
-		return ` AND read_at IS NULL`
+		return ` AND ` + notificationLive
 	case "mentions":
 		return ` AND kind='mention'`
 	case "reminders":
@@ -241,7 +257,7 @@ func notificationScopeWhere(scope string) string {
 // off. An offset at or past the end (a stale link after rows were read and
 // pruned) shows the last page rather than an empty one (QUA-06).
 func (s *Store) ListNotificationsPage(ctx context.Context, f NotificationFilter) (NotificationPage, error) {
-	visible, visibleArgs, err := s.notificationVisibility(ctx, f.UserID)
+	visible, visibleArgs, href, err := s.notificationAccess(ctx, f.UserID)
 	if err != nil {
 		return NotificationPage{}, err
 	}
@@ -262,7 +278,7 @@ func (s *Store) ListNotificationsPage(ctx context.Context, f NotificationFilter)
 
 	// CURRENT_TIMESTAMP is second-resolution, so a burst written in one request
 	// shares a timestamp; id is the tie-break that keeps the order stable.
-	rows, err := s.db.QueryContext(ctx, notificationSelect+where+` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, append(args, limit, page.Offset)...)
+	rows, err := s.db.QueryContext(ctx, notificationSelect(href)+where+` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, append(args, limit, page.Offset)...)
 	if err != nil {
 		return NotificationPage{}, err
 	}
@@ -296,18 +312,18 @@ func (s *Store) ListNotifications(ctx context.Context, f NotificationFilter) ([]
 // Notification reads one row, scoped to its owner. Another user's id returns
 // ErrNotFound rather than the row, so the caller cannot leak it by guessing.
 func (s *Store) Notification(ctx context.Context, userID, id int64) (Notification, error) {
-	visible, visibleArgs, err := s.notificationVisibility(ctx, userID)
+	visible, visibleArgs, href, err := s.notificationAccess(ctx, userID)
 	if err != nil {
 		return Notification{}, err
 	}
-	return scanNotification(s.db.QueryRowContext(ctx, notificationSelect+` WHERE id=? AND user_id=?`+visible, append([]any{id, userID}, visibleArgs...)...))
+	return scanNotification(s.db.QueryRowContext(ctx, notificationSelect(href)+` WHERE id=? AND user_id=?`+visible, append([]any{id, userID}, visibleArgs...)...))
 }
 
 // scanNotification reads one row selected by notificationSelect; sql.ErrNoRows
 // becomes ErrNotFound.
 func scanNotification(sc rowScanner) (Notification, error) {
 	var n Notification
-	err := sc.Scan(&n.ID, &n.UserID, &n.Event, &n.Kind, &n.RequestID, &n.Title, &n.Body, &n.Href, &n.ReadAt, &n.CreatedAt)
+	err := sc.Scan(&n.ID, &n.UserID, &n.Event, &n.Kind, &n.RequestID, &n.Title, &n.Body, &n.Href, &n.ReadAt, &n.CreatedAt, &n.SupersededAt, &n.StoredHref)
 	if errors.Is(err, sql.ErrNoRows) {
 		return n, ErrNotFound
 	}
@@ -317,12 +333,12 @@ func scanNotification(sc rowScanner) (Notification, error) {
 // NotificationCounts counts the user's visible notifications for each filter.
 func (s *Store) NotificationCounts(ctx context.Context, userID int64) (NotificationCounts, error) {
 	var c NotificationCounts
-	visible, visibleArgs, err := s.notificationVisibility(ctx, userID)
+	visible, visibleArgs, _, err := s.notificationAccess(ctx, userID)
 	if err != nil {
 		return c, err
 	}
 	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*),
-		COALESCE(SUM(CASE WHEN read_at IS NULL THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN `+notificationLive+` THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN kind='mention' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN kind='reminder' THEN 1 ELSE 0 END),0)
 		FROM notifications WHERE user_id=?`+visible, append([]any{userID}, visibleArgs...)...).
@@ -334,18 +350,18 @@ func (s *Store) NotificationCounts(ctx context.Context, userID int64) (Notificat
 // number on the bell).
 func (s *Store) UnreadNotificationCount(ctx context.Context, userID int64) (int, error) {
 	var n int
-	visible, visibleArgs, err := s.notificationVisibility(ctx, userID)
+	visible, visibleArgs, _, err := s.notificationAccess(ctx, userID)
 	if err != nil {
 		return 0, err
 	}
-	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL`+visible, append([]any{userID}, visibleArgs...)...).Scan(&n)
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notifications WHERE user_id=? AND `+notificationLive+visible, append([]any{userID}, visibleArgs...)...).Scan(&n)
 	return n, err
 }
 
 // MarkNotificationRead is scoped by user_id, so another user's row matches
 // nothing and returns ErrNotFound rather than being marked by a guessed id.
 func (s *Store) MarkNotificationRead(ctx context.Context, userID, id int64, now time.Time) error {
-	visible, visibleArgs, err := s.notificationVisibility(ctx, userID)
+	visible, visibleArgs, _, err := s.notificationAccess(ctx, userID)
 	if err != nil {
 		return err
 	}
@@ -375,7 +391,7 @@ func (s *Store) MarkNotificationRead(ctx context.Context, userID, id int64, now 
 // MarkAllNotificationsRead marks every visible unread notification of the user
 // as read at now.
 func (s *Store) MarkAllNotificationsRead(ctx context.Context, userID int64, now time.Time) error {
-	visible, visibleArgs, err := s.notificationVisibility(ctx, userID)
+	visible, visibleArgs, _, err := s.notificationAccess(ctx, userID)
 	if err != nil {
 		return err
 	}
@@ -383,27 +399,39 @@ func (s *Store) MarkAllNotificationsRead(ctx context.Context, userID int64, now 
 	return classify(err)
 }
 
-// notificationVisibility is the WHERE fragment, with its arguments, that hides
-// a notification about a request its owner may no longer see. A notification
+// notificationAccess is the WHERE fragment, with its arguments, that hides
+// a notification about a request its owner may no longer see, and the
+// expression for the link each row shows its owner. A notification
 // was addressed to the person when the event happened; a reassignment, a role
 // change or a deactivation since then must not leave them reading about a
 // request whose page now answers 404. Notifications that name no request are
-// always visible to their owner.
+// visible to their owner, except a vendor's bank change, which is shown only
+// while the owner may still see bank details (vendor_bank:view), and links
+// to the vendor only while they may open its page (vendor:view); otherwise it
+// has no link (d-L03). Both are read now, not when it was written, so a role
+// change takes effect at once, on old rows too.
 //
 // The owner's current permissions are read once here and the row rule is the
 // same requestScopeSQL every list uses, so the inbox can never disagree with
 // the request screens about who may see what. An inactive owner holds no
 // permissions at all, so they see only their request-less notifications.
-func (s *Store) notificationVisibility(ctx context.Context, userID int64) (string, []any, error) {
+func (s *Store) notificationAccess(ctx context.Context, userID int64) (where string, args []any, href string, err error) {
 	ps, err := effectivePermissionsQ(ctx, s.db, userID)
 	if err != nil {
-		return "", nil, err
+		return "", nil, "", err
+	}
+	href = "href"
+	if !ps.Can("vendor", "view") {
+		href = `CASE WHEN event='` + vendorBankChangedEvent + `' THEN '' ELSE href END`
+	}
+	if !ps.Can("vendor_bank", "view") {
+		where = ` AND event<>'` + vendorBankChangedEvent + `'`
 	}
 	if !ps.Can("request", "view") {
-		return ` AND request_id IS NULL`, nil, nil
+		return where + ` AND request_id IS NULL`, nil, href, nil
 	}
 	scopeSQL, args := requestScopeSQL("nr", ps.Scope("request"), userID)
-	return ` AND (request_id IS NULL OR EXISTS (SELECT 1 FROM payment_requests nr WHERE nr.id=notifications.request_id AND ` + scopeSQL + `))`, args, nil
+	return where + ` AND (request_id IS NULL OR EXISTS (SELECT 1 FROM payment_requests nr WHERE nr.id=notifications.request_id AND ` + scopeSQL + `))`, args, href, nil
 }
 
 // VerbalNoticeHolders are the people told requestID "can be paid on a
@@ -445,14 +473,17 @@ func (s *Store) HasOpenVerbalNotice(ctx context.Context, requestID int64) (bool,
 // ResolveVerbalNotices marks every open "can be paid on a verbal approval"
 // notice about requestID resolved, and read: the verbal approval it
 // announced no longer stands, and its follow-up has been sent. It is the one
-// place those notices are retired.
+// place those notices are retired: RetireNotices leaves request_verbal_approval
+// out of its table, and this stamps superseded_at as well, so the centre
+// shows them as "No longer needs you" like every other retired notice.
 func (s *Store) ResolveVerbalNotices(ctx context.Context, requestID int64) error {
 	tx, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `UPDATE notifications SET resolved_at=CURRENT_TIMESTAMP, read_at=COALESCE(read_at, CURRENT_TIMESTAMP)
+	if _, err := tx.ExecContext(ctx, `UPDATE notifications SET resolved_at=CURRENT_TIMESTAMP, read_at=COALESCE(read_at, CURRENT_TIMESTAMP),
+		superseded_at=COALESCE(superseded_at, CURRENT_TIMESTAMP)
 		WHERE request_id=? AND event='request_verbal_approval' AND resolved_at IS NULL`, requestID); err != nil {
 		return classify(err)
 	}
@@ -480,3 +511,7 @@ func (s *Store) ListVerbalLapseCandidates(ctx context.Context, limit int) ([]int
 	}
 	return out, rows.Err()
 }
+
+// vendorBankChangedEvent is notify.EventVendorBankChanged, the one notice
+// about a vendor rather than a request.
+const vendorBankChangedEvent = "vendor_bank_changed"

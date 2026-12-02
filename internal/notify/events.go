@@ -161,6 +161,11 @@ const (
 	// accountant without going back to the queue. The new holder is told
 	// personally, along with the requester and the approver.
 	EventReservationReassigned = "reservation_reassigned"
+	// EventReservationMovedAway: the same reassignment, told to the
+	// accountant who held the reservation: it is no longer theirs to pay, and
+	// {{holder}} names who has it now (b-L07). internal/app addresses it to
+	// the previous holder; the new holder hears request_assigned.
+	EventReservationMovedAway = "reservation_moved_away"
 
 	// Reminders, sent by the hourly reminder job.
 
@@ -202,6 +207,7 @@ var AllEvents = []string{
 	EventRequestComment, EventApprovalMovedAway, EventApprovalReassignedRequester,
 	EventVerbalLapsed,
 	EventPaymentReversedReview,
+	EventReservationMovedAway,
 }
 
 // reminderLabel names which reminder went out, for the history row
