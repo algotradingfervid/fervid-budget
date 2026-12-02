@@ -1,7 +1,7 @@
 # Video 33 — When someone is away or leaves
 
 Series: *Using DOSA day to day* (shown as Video 13 of 16) · Spec: `tests/tutorials/33-when-someone-is-away-or-leaves.spec.ts`
-Output: `output/tutorials/videos/33-when-someone-is-away-or-leaves.*` · Target length: 5½–6 minutes · Port 21109 (round 2 re-record, 2 Dec 2026)
+Output: `output/tutorials/videos/33-when-someone-is-away-or-leaves.*` · Target length: 5½–6½ minutes · Port 21208 (round 5 re-record, app 19577fa, 2 Dec 2026)
 
 Audience: administrators and the Accounts Manager, who keep work moving when an approver or an accounts
 person is away, and when someone leaves.
@@ -20,9 +20,38 @@ setup series left it. Off camera:
 
 **Ending state:** Vikram's default approver is Rajesh Iyer; requests 1 and 2 are with Rajesh for approval,
 each with the reason *Anita is on leave until 14 December.*; request 3 is reserved by Suresh Menon; Kavya
-Reddy is inactive and her returned request is still returned (the reject sheet is left open, not submitted). No later video depends on it.
+Reddy is inactive and her returned request is rejected (*Kavya has left Sunrise.*); Home's *Waiting on someone who can't act* area is empty again. No later video depends on it.
 
-## Facts checked in the running app (port 21109, 2 Dec 2026, round 2)
+## Facts checked in the running app (port 21208, 2 Dec 2026, round 5, app 19577fa)
+
+Round-5 re-checks (probe specs against the running app):
+- **Home area for stuck work.** After Kavya is deactivated, Priya's Home shows the area *Waiting on someone
+  who can't act* (count 1) with *SIP-2026-27-00004 · Internal audit fees, first half-year*, *Raised by Kavya
+  Reddy* + *inactive*, *Returned for correction*, *Waiting on Kavya Reddy (inactive). The approver or an
+  administrator can reject it with a reason*, ₹59,000.00, foot link *Open the list →*
+  (`/requests?bucket=stranded`, whose intro says to use Reassign approval, Reassign for the ones held to pay,
+  or reject a returned request). The area shows to user:edit holders (`dashboard.go`). Before the
+  deactivation the area is absent; after the rejection it is gone again. Now shown on camera.
+- **Rejected banner fixed.** After Priya rejects, the request reads *Rejected — final* and *Priya Sharma
+  rejected this* / *"Kavya has left Sunrise."* (the round-2 bug is fixed), so the reject is now submitted
+  on camera.
+- **Role change warns too.** Unticking Manager on Anita: page *Save changes to Anita Desai?*, *2 unfinished
+  requests are waiting on Anita Desai to decide. Anita Desai is the default approver for 1 user.*, lists
+  both requests and Vikram, tick *I will reassign these requests to another approver, and give these users
+  a new default approver*, **Cancel**, **Save anyway** (`userChangeNeedsConfirm`). Narrated in one beat, not
+  shown. (Anita's roles are *Manager Requester*.)
+- **Reservation handover notices.** After Suresh takes over: Meera gets *…was reassigned to Suresh Menon*;
+  Vikram and Anita get *…is now being processed by someone else*. Narration now names all three (was:
+  "Vikram and Anita are told").
+- **Release page wording** unchanged: *Release it* — *Back to Approved — awaiting payment. Anyone in
+  Accounts can pick it up.*; the submit button reads **Release reservation** or **Reassign** after the
+  choice.
+- Reassign sheet, approval-move notices (Rajesh/Anita/Vikram), Users columns, deactivation page and reject
+  sheet: re-checked, same as round 2 below. Anita and Meera are active, so their waiting lines carry no
+  mark.
+- Engine: `serve.sh` failed on this app (`heads are never deleted` trigger blocks the sample-data
+  delete); serve.sh now drops and re-creates the two never-deleted triggers around that delete.
+
 
 Round-2 re-checks:
 - **Approval moves tell everyone.** After Priya reassigns SIP-2026-27-00001: Rajesh gets *…was reassigned to
@@ -52,9 +81,8 @@ Round-2 re-checks:
   another approver* instead (`view_helpers.go`; not shown). A reservation held by a deactivated accountant
   reads *Reserved by … (inactive)* on the Processing tab.
 - **Returned request of a leaver.** Priya (admin) sees **Reject** on Kavya's returned request; submitting it
-  closes the request (*Rejected — final*). Not submitted on camera, because the banner after it reads
-  *Rajesh Iyer rejected this* although Priya did (history says *Priya Sharma rejected returned request…*):
-  app bug, `request_detail.html:263` names the approver, not who rejected.
+  closes the request (*Rejected — final*). (Round 2 left it unsubmitted because the banner named the
+  approver; fixed by round 5.)
 
 Earlier checks (still true):
 
@@ -130,7 +158,7 @@ Under the transition: open Users.
 > Only the approver, or an administrator, sees it.
 
 *Click it; choose Rajesh Iyer in Send it to; type the reason; ring the sheet.*
-> She chooses Rajesh, and writes why. The list offers only people who can approve, never the person who raised the request.
+> She chooses Rajesh, and writes why. The list offers only people who can approve.
 
 *Reassign → Approvals; ring the notice.*
 > Rajesh is told, and so are Anita and Vikram.
@@ -160,7 +188,7 @@ Under the transition: sign in as Suresh Menon (Accounts Manager); open the Accou
 > He takes it over himself, writes why, and confirms that no payment was started.
 
 *Reassign → request page; ring the head (With Accounts — taken by you).*
-> It is now his to pay, and Vikram and Anita are told.
+> It is now his to pay. Meera, Vikram and Anita are all told.
 
 ## Step 5 — When someone leaves
 
@@ -174,19 +202,24 @@ Under the transition: sign in as Priya; open Users.
 *Save user → Deactivate Kavya Reddy?; ring the banner and the list.*
 > DOSA stops first and lists what Kavya leaves behind. Nothing is saved yet.
 > Rajesh returned one of her requests for correction. Once she leaves, nobody will correct it.
-> It would also list approvals and payments waiting on her.
+> Taking away someone's role warns you the same way.
 
-*Tick the confirmation; Deactivate anyway; All requests; ring Kavya's card (inactive).*
-> Kavya can no longer sign in, but her name stays on everything she did, marked inactive.
+*Tick the confirmation; Deactivate anyway; Home; ring the area Waiting on someone who can't act.*
+> Kavya can no longer sign in. Her name stays on everything she did, marked inactive.
+> Home now lists it under Waiting on someone who can't act: work stuck with someone who left, or lost the role to act.
+> For an approval, use Reassign approval. For a payment held in Accounts, use Reassign.
 
-*Open the card; Reject; type the reason; ring the sheet (Kavya Reddy (inactive)). Not submitted.*
-> Her approver, or an administrator, can reject it with a reason. Reject permanently closes it for good.
+*Open the row; Reject; type the reason; ring the sheet (Kavya Reddy (inactive)).*
+> Nobody can correct Kavya's request now. Her approver, or an administrator, rejects it with a reason.
+
+*Reject permanently; ring the head (Rejected — final, Priya Sharma rejected this). Then Home: the area is gone.*
+> It is closed for good, and leaves the Home list.
 
 ## Closing card (narrated)
 
 Ticks: Changed Vikram's default approver while Anita is on leave · Moved two waiting approvals to Rajesh,
 with a reason · Took over a payment Meera had reserved, after checking nothing was paid · Switched off Kavya,
-who left, and dealt with the request she left behind
+who left, and closed the request she left behind
 
 > In this video, you kept work moving while people were away, and when someone left.
 > Always write a clear reason. It goes on the request's history.

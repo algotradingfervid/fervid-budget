@@ -17,6 +17,7 @@ const menu = (t: Tut, href: string) => t.page.locator(`aside.sidebar a[href="${h
 const nameCell = (t: Tut, name: string) => t.page.locator('td[data-label="Name"]', { hasText: name });
 const userRow = (t: Tut, name: string) => t.page.locator('tbody tr', { has: nameCell(t, name) });
 const openSheet = (t: Tut) => t.page.locator('.overlay:not([hidden])');
+const stranded = (t: Tut) => t.page.locator('section.area', { has: t.page.getByRole('heading', { name: "Waiting on someone who can't act" }) });
 const approverField = 'Default approver for their own requests';
 
 /** Opens a waiting request from All requests and hands it to Rajesh with the leave reason. */
@@ -145,7 +146,7 @@ defineTutorial({
           await t.type(sheet.locator('#ra-reason'), leaveReason);
           await t.ring(sheet.locator('.sh-body'));
         }),
-        say('She chooses Rajesh, and writes why. The list offers only people who can approve, never the person who raised the request.'),
+        say('She chooses Rajesh, and writes why. The list offers only people who can approve.'),
         act(async (t) => {
           await t.unring();
           await t.click(t.page.locator('#reassign-approver-sheet').getByRole('button', { name: 'Reassign', exact: true }));
@@ -225,9 +226,7 @@ defineTutorial({
           await t.moveTo(head.getByText(/taken by you/));
           await t.ring(head);
         }),
-        say(
-          'It is now his to pay, and Vikram and Anita are told.'
-        ),
+        say('It is now his to pay. Meera, Vikram and Anita are all told.'),
         act((t) => t.unring())
       ]
     },
@@ -261,7 +260,7 @@ defineTutorial({
         say(
           'DOSA stops first and lists what Kavya leaves behind. Nothing is saved yet.',
           'Rajesh returned one of her requests for correction. Once she leaves, nobody will correct it.',
-          'It would also list approvals and payments waiting on her.'
+          'Taking away someone’s role warns you the same way.'
         ),
         act(async (t) => {
           await t.unring();
@@ -270,17 +269,22 @@ defineTutorial({
           await expect(tick.locator('input')).toBeChecked();
           await t.click(t.page.getByRole('button', { name: 'Deactivate anyway' }));
           await expect(userRow(t, kavya.name).locator('td[data-label="Status"]')).toHaveText('Inactive');
-          await t.click(menu(t, '/requests'));
-          const c = card(t, leaverRequest.shortTitle);
-          await expect(c).toContainText('inactive');
-          await t.scrollTo(c);
-          await t.moveTo(c.getByText('inactive', { exact: true }));
-          await t.ring(c);
+          await t.click(menu(t, '/'));
+          const area = stranded(t);
+          await expect(area.locator('.a-list a')).toHaveCount(1);
+          await expect(area).toContainText(`Waiting on ${kavya.name} (inactive)`);
+          await t.scrollTo(area);
+          await t.moveTo(area.locator('h2'));
+          await t.ring(area);
         }),
-        say('Kavya can no longer sign in, but her name stays on everything she did, marked inactive.'),
+        say(
+          'Kavya can no longer sign in. Her name stays on everything she did, marked inactive.',
+          'Home now lists it under Waiting on someone who can’t act: work stuck with someone who left, or lost the role to act.',
+          'For an approval, use Reassign approval. For a payment held in Accounts, use Reassign.'
+        ),
         act(async (t) => {
           await t.unring();
-          await t.click(card(t, leaverRequest.shortTitle));
+          await t.click(stranded(t).locator('.a-list a', { hasText: leaverRequest.shortTitle }));
           const btn = t.page.getByRole('button', { name: 'Reject', exact: true });
           await t.scrollTo(btn);
           await t.click(btn);
@@ -290,9 +294,25 @@ defineTutorial({
           await t.ring(sheet.locator('.sheet'));
         }),
         say(
-          'Her approver, or an administrator, can reject it with a reason. Reject permanently closes it for good.'
+          'Nobody can correct Kavya’s request now. Her approver, or an administrator, rejects it with a reason.'
         ),
-        act((t) => t.unring())
+        act(async (t) => {
+          await t.unring();
+          await t.click(t.page.locator('#reject-returned-sheet').getByRole('button', { name: 'Reject permanently' }));
+          const banner = t.page.getByText(`${admin.name} rejected this`);
+          await expect(banner).toBeVisible();
+          await expect(t.page.locator('.req-head')).toContainText('Rejected — final');
+          await t.moveTo(banner);
+          await t.ring(t.page.locator('.req-head'));
+        }),
+        say(
+          'It is closed for good, and leaves the Home list.'
+        ),
+        act(async (t) => {
+          await t.unring();
+          await t.click(menu(t, '/'));
+          await expect(stranded(t)).toHaveCount(0);
+        })
       ]
     }
   ],
@@ -300,7 +320,7 @@ defineTutorial({
     `Changed ${vikram.name}’s default approver while Anita is on leave`,
     'Moved two waiting approvals to Rajesh, with a reason',
     `Took over a payment ${meera.name} had reserved, after checking nothing was paid`,
-    `Switched off ${kavya.name}, who left, and dealt with the request she left behind`
+    `Switched off ${kavya.name}, who left, and closed the request she left behind`
   ],
   outro: [
     'In this video, you kept work moving while people were away, and when someone left.',

@@ -46,9 +46,16 @@ export FERVID_BACKUP_HOUR=23
 # Seed, with the seed's own backup kept out of the Backups screen.
 FERVID_BACKUP_DIR="$runtime/seed-backup" "$bin" --seed --backup >/dev/null
 rm -rf "$runtime/seed-backup"
+# The app's never-deleted triggers guard real data; the seed's samples are
+# dropped once here, with the triggers put back as the migration made them.
 sqlite3 "$FERVID_DB" "PRAGMA foreign_keys=ON; BEGIN;
+  DROP TRIGGER IF EXISTS heads_never_deleted; DROP TRIGGER IF EXISTS projects_never_deleted;
   DELETE FROM budgets; DELETE FROM heads; DELETE FROM projects;
   DELETE FROM budget_months; DELETE FROM audit_log;
+  CREATE TRIGGER projects_never_deleted BEFORE DELETE ON projects
+  BEGIN SELECT RAISE(ABORT, 'projects are never deleted; their ids must not be reused'); END;
+  CREATE TRIGGER heads_never_deleted BEFORE DELETE ON heads
+  BEGIN SELECT RAISE(ABORT, 'heads are never deleted; their ids must not be reused'); END;
 COMMIT;"
 left="$(sqlite3 "$FERVID_DB" "SELECT (SELECT COUNT(*) FROM projects)+(SELECT COUNT(*) FROM heads)+(SELECT COUNT(*) FROM budgets)+(SELECT COUNT(*) FROM users)")"
 [ "$left" = "1" ] || { echo "serve.sh: empty-company prep failed (rows left: $left)" >&2; exit 1; }
