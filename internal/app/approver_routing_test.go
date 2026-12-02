@@ -107,9 +107,9 @@ func TestReraiseRouteRefusesARetiredHead(t *testing.T) {
 	s.login("rhea@example.test", "RheaPass12345")
 	resp := s.postForm(fmt.Sprintf("/requests/%d/reraise", rejected), url.Values{})
 	requireStatus(t, resp, http.StatusBadRequest)
-	// The refusal is the request page's banner, which capitalises store
-	// messages, so match without case.
-	mustContain(t, "refused re-raise", strings.ToLower(responseBody(t, resp)), "that budget head has been retired")
+	// The refusal is the request page's banner and names what blocks the
+	// re-raise (d-L07, store.ReraiseBlocker); match without case.
+	mustContain(t, "refused re-raise", strings.ToLower(responseBody(t, resp)), "has been retired. raise a new request against an open head.")
 	var n int
 	if err := s.st.DB().QueryRowContext(s.ctx, `SELECT COUNT(*) FROM payment_requests`).Scan(&n); err != nil {
 		t.Fatal(err)

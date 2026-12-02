@@ -137,6 +137,8 @@ func templateFuncs() template.FuncMap {
 		"auditSummary":       auditSummary,
 		"vendorAuditChanges": vendorAuditChanges,
 		"approverAvailable":  approverAvailable,
+		"vendorReturnBack":   vendorReturnBack,
+		"vendorAddHref":      vendorAddHref,
 
 		// Paid on verbal approval (CR-01): verbal_display.go.
 		"verbalApproval":   verbalApprovalText,

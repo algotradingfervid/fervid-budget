@@ -206,9 +206,9 @@ func TestReraiseHonoursApproverChoice(t *testing.T) {
 	}
 }
 
-// A re-raise is validated exactly as a new request with the same fields: for
-// each thing that went stale after the rejection, the re-raise is refused with
-// the very message CreateRequest gives, and no request is written. An approver
+// A re-raise is validated as a new request with the same fields: for each
+// thing that went stale after the rejection, the re-raise is refused (naming
+// what blocks it, d-L07) and no request is written. An approver
 // who went stale is the exception (ELIGIBLE review): with no default approver
 // who can decide it either, the re-raise asks the requester to choose one
 // (ErrReraiseNeedsApprover) rather than dead-ending on the new-request message.
@@ -219,6 +219,7 @@ func TestReraiseRefusesWhatANewRequestWouldRefuse(t *testing.T) {
 		stale    func(t *testing.T, w routingWorld, vendorID int64)
 		want     string
 		approver bool
+		blocked  string // d-L07: the re-raise names what blocks it (ReraiseBlocker)
 	}{
 		{
 			name:  "approver lost approval:approve",
@@ -244,7 +245,8 @@ func TestReraiseRefusesWhatANewRequestWouldRefuse(t *testing.T) {
 			stale: func(t *testing.T, w routingWorld, _ int64) {
 				execSQL(t, w.s, `UPDATE projects SET active=0 WHERE id=?`, w.projectID)
 			},
-			want: "that budget head has been retired",
+			want:    "that budget head has been retired",
+			blocked: "Its project Operations has been retired. Raise a new request against an open project.",
 		},
 		{
 			name: "project retired (recoverable with no head)",
@@ -257,7 +259,8 @@ func TestReraiseRefusesWhatANewRequestWouldRefuse(t *testing.T) {
 			stale: func(t *testing.T, w routingWorld, _ int64) {
 				execSQL(t, w.s, `UPDATE projects SET active=0 WHERE id=?`, w.projectID)
 			},
-			want: "that project has been retired",
+			want:    "that project has been retired",
+			blocked: "Its project Operations has been retired. Raise a new request against an open project.",
 		},
 		{
 			name:  "head retired",
@@ -265,7 +268,8 @@ func TestReraiseRefusesWhatANewRequestWouldRefuse(t *testing.T) {
 			stale: func(t *testing.T, w routingWorld, _ int64) {
 				execSQL(t, w.s, `UPDATE heads SET active=0 WHERE id=?`, w.headID)
 			},
-			want: "that budget head has been retired",
+			want:    "that budget head has been retired",
+			blocked: "Its budget head Rent has been retired. Raise a new request against an open head.",
 		},
 		{
 			name: "vendor inactive",
@@ -277,7 +281,8 @@ func TestReraiseRefusesWhatANewRequestWouldRefuse(t *testing.T) {
 			stale: func(t *testing.T, w routingWorld, vendorID int64) {
 				execSQL(t, w.s, `UPDATE vendors SET status='inactive' WHERE id=?`, vendorID)
 			},
-			want: "that vendor is no longer active",
+			want:    "that vendor is no longer active",
+			blocked: "Its vendor Acme Supplies is inactive. Reactivate the vendor to re-raise.",
 		},
 		// Urgency switched off since is not refused: the copy is raised as
 		// a normal request (V-req-19, TestReqflowReraiseDropsUrgencyWhenSwitchedOff).
@@ -302,11 +307,18 @@ func TestReraiseRefusesWhatANewRequestWouldRefuse(t *testing.T) {
 					t.Fatalf("new request = %v, want ErrValidation containing %q", createErr, tc.want)
 				}
 			} else {
-				if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), tc.want) {
-					t.Fatalf("re-raise = %v, want ErrValidation containing %q", err, tc.want)
+				// A re-raise the request page would not offer is refused with
+				// the sentence the page shows instead (d-L07); a new request
+				// with the same fields keeps its own refusal.
+				var blocked ReraiseBlockedError
+				if !errors.As(err, &blocked) || blocked.Msg != tc.blocked {
+					t.Fatalf("re-raise = %v, want ReraiseBlockedError %q", err, tc.blocked)
 				}
-				if createErr == nil || createErr.Error() != err.Error() {
-					t.Fatalf("re-raise refusal %q differs from a new request's %v", err, createErr)
+				if why, berr := w.s.ReraiseBlocker(ctx, lfformsRequest(t, w.s, id)); berr != nil || why != tc.blocked {
+					t.Fatalf("ReraiseBlocker = %q (%v), want %q", why, berr, tc.blocked)
+				}
+				if !errors.Is(createErr, ErrValidation) || !strings.Contains(createErr.Error(), tc.want) {
+					t.Fatalf("new request = %v, want ErrValidation containing %q", createErr, tc.want)
 				}
 			}
 			if n := requestCount(t, w.s); n != before {

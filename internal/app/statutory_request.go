@@ -656,6 +656,7 @@ func (a *App) statutoryEditData(r *http.Request, stored store.Request, in store.
 	edited.StatutoryCategory, edited.StatutoryPeriod, edited.ChallanRef, edited.PenaltyAmount = in.StatutoryCategory, in.StatutoryPeriod, in.ChallanRef, in.PenaltyAmount
 	edited.Type, edited.Treatment = "statutory", "budget"
 	data.Request2, data.Stored = edited, stored
+	markEditApprover(&data, stored, auth.CurrentUser(r))
 	if data.RequestRevision, err = a.st.RequestEditRevision(r.Context(), stored); err != nil {
 		return PageData{}, err
 	}

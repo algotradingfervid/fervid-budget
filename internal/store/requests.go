@@ -708,6 +708,11 @@ func prepareEditInputTx(ctx context.Context, tx *sql.Tx, actor User, id int64, i
 	if keptUrgent {
 		in.Urgent = false
 	}
+	// Keeping an approver who can no longer approve is refused by name
+	// (d-L01); the edit form shows them marked rather than picking another.
+	if err := requireKeptApproverTx(ctx, tx, stored, in.ManagerID); err != nil {
+		return in, nil, err
+	}
 	in, categoryID, err := prepareRequestInput(ctx, tx, actor, in, false)
 	in.Urgent = in.Urgent || keptUrgent
 	return in, categoryID, err

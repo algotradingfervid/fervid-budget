@@ -232,6 +232,19 @@ type PageData struct {
 	TypeFilter string
 	Treatment  string
 	Counts     map[string]int
+
+	// ReraiseBlocked is why a rejected Request2 cannot be re-raised as it
+	// stands (store.ReraiseBlocker), shown in place of the Re-raise button.
+	ReraiseBlocked string
+	// EditApprover marks, on the edit forms, a stored approver who can no
+	// longer approve (d-L01); see markEditApprover.
+	EditApprover editApprover
+	// RestoreDraft asks fervid-app.js to put back the request form's typed
+	// values after "+ Add a new vendor" came back (d-L08).
+	RestoreDraft bool
+	// VendorReturn is the request form a new vendor returns to (d-L08).
+	VendorReturn string
+
 	// VerbalPaidOn is the first payment day of each listed request paid on a
 	// verbal approval the approver has still to record (the approvals cards).
 	VerbalPaidOn map[int64]string

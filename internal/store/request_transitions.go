@@ -713,6 +713,11 @@ func (s *Store) ReraiseRequest(ctx context.Context, actor User, id, managerID in
 	if !errors.Is(err, sql.ErrNoRows) {
 		return 0, false, err
 	}
+	if why, err := reraiseBlockerQ(ctx, tx, src); err != nil {
+		return 0, false, err
+	} else if why != "" {
+		return 0, false, ReraiseBlockedError{Msg: why}
+	}
 	srcIn := requestInputOf(src)
 	if srcIn.ManagerID, err = reraiseApproverTx(ctx, tx, actor.ID, src.ManagerID, managerID); err != nil {
 		return 0, false, err

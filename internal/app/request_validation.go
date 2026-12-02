@@ -69,6 +69,10 @@ func addStoreFieldError(out map[string]string, refusal error) {
 	if errors.Is(refusal, store.ErrApproverNotDefault) {
 		out["approver"] = "Requests must go to your default approver."
 	}
+	var gone store.ApproverGoneError
+	if errors.As(refusal, &gone) {
+		out["approver"] = sentence(friendly(refusal))
+	}
 	// An amount that could not be read says why there too (INP-10), not
 	// "greater than zero", which describes the 0 it was read as.
 	var amount amountError

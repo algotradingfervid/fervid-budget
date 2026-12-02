@@ -827,6 +827,17 @@ function moneyValue(value) {
       return;
     }
 
+    /* "+ Add a new vendor" in the request form's vendor picker (d-L08): the
+       link already carries the typed name and this form's address; what has
+       been typed so far is kept for this tab, and put back when the vendor
+       form returns here. The link then goes on as normal. */
+    const addVendor = target.closest(".combo-list .co-add");
+    if (addVendor) {
+      const form = addVendor.closest("form");
+      if (form) saveRequestDraft(form);
+      return;
+    }
+
     /* Combobox pick.
 
        Choosing a result writes its id into the hidden [data-combo-value] the
@@ -1061,7 +1072,9 @@ function moneyValue(value) {
       const sync = () => {
         const option = select.options[select.selectedIndex];
         if (!option) return;
-        const name = option.value === "" ? "your approver" : option.textContent.trim();
+        // An option may name itself differently here: a stored approver who
+        // can no longer approve reads "your approver", not their marked label.
+        const name = option.dataset.followsName || (option.value === "" ? "your approver" : option.textContent.trim());
         label.textContent = text.replace("{name}", name);
       };
 
@@ -1205,6 +1218,67 @@ function moneyValue(value) {
     }
   }
 
+  /* ---------------------------------------------------------------- */
+  /* Request form draft, kept across "+ Add a new vendor" (d-L08)      */
+  /* ---------------------------------------------------------------- */
+
+  /* The draft lives in sessionStorage (this tab only) under the form's own
+     address, and is dropped as soon as it is put back. Nothing reaches the
+     server until the form is submitted. Hidden inputs (the revision, the
+     submission key, the chosen vendor) come from the server, and files cannot
+     be kept, so neither is saved. */
+  const DRAFT_PREFIX = "fervid-request-draft:";
+  function draftKey() {
+    const here = new URL(window.location.href);
+    here.searchParams.delete("vendor_id");
+    here.searchParams.delete("restore");
+    here.searchParams.delete("vendor_q");
+    return DRAFT_PREFIX + here.pathname + here.search;
+  }
+  function saveRequestDraft(form) {
+    const fields = [];
+    for (const el of form.elements) {
+      if (!el.name || el.disabled || el.name === "q" || el.type === "file" || el.type === "hidden" ||
+          el.type === "submit" || el.type === "button") continue;
+      if (el.type === "checkbox" || el.type === "radio") fields.push([el.name, el.value, el.checked]);
+      else fields.push([el.name, el.value]);
+    }
+    try { sessionStorage.setItem(draftKey(), JSON.stringify(fields)); } catch (e) { /* storage off: nothing kept */ }
+  }
+  function restoreRequestDraft(root) {
+    const form = root.querySelector("form[data-restore-draft]");
+    if (!form || form.dataset.draftRestored) return;
+    form.dataset.draftRestored = "1";
+    let fields = null;
+    try {
+      const key = draftKey();
+      fields = JSON.parse(sessionStorage.getItem(key) || "null");
+      sessionStorage.removeItem(key);
+    } catch (e) { return; }
+    if (!Array.isArray(fields)) return;
+    const seen = new Map();
+    for (const field of fields) {
+      if (!Array.isArray(field)) continue;
+      const [name, value, checked] = field;
+      const named = Array.from(form.elements).filter((el) => el.name === name && el.type !== "hidden" && el.type !== "file");
+      if (typeof checked === "boolean") {
+        const box = named.find((el) => el.value === value);
+        if (box) box.checked = checked;
+        continue;
+      }
+      const n = seen.get(name) || 0;
+      seen.set(name, n + 1);
+      const el = named.filter((e) => e.type !== "checkbox" && e.type !== "radio")[n];
+      if (el && typeof value === "string") el.value = value;
+    }
+    // The project decides which heads are listed: redraw them for the
+    // restored project (htmx keeps the restored head, sent with the form).
+    // After this tick, so htmx has wired the select up.
+    const project = form.querySelector("#project");
+    if (project && project.value) setTimeout(() => project.dispatchEvent(new Event("change", { bubbles: true })), 0);
+    syncConditionals(form);
+  }
+
   /* Wires up the whole document. It runs on page load and again after each
      htmx swap, always over the whole document, so every step must be safe to
      repeat: each one skips elements it has already handled. */
@@ -1222,6 +1296,7 @@ function moneyValue(value) {
     adoptPopoverSheets(document);
     openServedDialogs(document);
     focusErrorSummary(document);
+    restoreRequestDraft(document);
   }
 
   /* A filter form that updates the URL (the grid's) can send the same filters

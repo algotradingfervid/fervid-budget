@@ -77,6 +77,8 @@ func (a *App) vendorsList(w http.ResponseWriter, r *http.Request) {
 func (a *App) vendorNew(w http.ResponseWriter, r *http.Request) {
 	perms := a.auth.Permissions(auth.CurrentUser(r))
 	v := store.Vendor{VendorType: "company", Status: "active"}
+	// "+ Add a new vendor" on the request form carries what was typed (d-L08).
+	v.Name = store.CleanLine(r.URL.Query().Get("name"))
 	if perms.Can("vendor_bank", "view") {
 		v.Bank = &store.VendorBank{}
 	}
@@ -108,7 +110,9 @@ func (a *App) vendorSearch(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
-	a.render(w, r, "vendor_combo_options", PageData{Title: "Vendors", Vendors: vendors, Query: q})
+	// The add row returns to the request form the search ran on (d-L08).
+	a.render(w, r, "vendor_combo_options", PageData{Title: "Vendors", Vendors: vendors, Query: q,
+		VendorReturn: vendorReturnPath(r.Header.Get("HX-Current-URL"))})
 }
 
 // vendorChoiceLimit is how many vendors the request form's no-JavaScript
@@ -197,6 +201,11 @@ func (a *App) vendorCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.respondStoreError(w, r, err)
+		return
+	}
+	// Opened from a request form: go back to it with the new vendor chosen.
+	if ret := vendorReturnPath(r.FormValue("return")); ret != "" {
+		http.Redirect(w, r, vendorReturnTo(ret, id), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/vendors/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
@@ -385,6 +394,7 @@ func (a *App) renderVendorForm(w http.ResponseWriter, r *http.Request, status in
 		Vendor:         v,
 		VendorEditable: editable,
 		Error:          errMsg,
+		VendorReturn:   vendorFormReturn(r, v),
 	})
 }
 

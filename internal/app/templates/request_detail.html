@@ -403,6 +403,9 @@
   {{/* A request is re-raised once (R1-7): after that it links to the copy. */}}
   {{if and $mine (eq .Request2.Status "rejected") .ReraisedAs}}
     <a class="btn primary" href="/requests/{{.ReraisedAs}}">View re-raised request</a>
+  {{else if and $mine (eq .Request2.Status "rejected") (.Perms.Can "request" "reraise") .ReraiseBlocked}}
+    {{/* Re-raise would be refused (store.ReraiseBlocker), so it is not offered (d-L07). */}}
+    <p class="hint" id="reraise-blocked">{{.ReraiseBlocked}}</p>
   {{else if and $mine (eq .Request2.Status "rejected") (.Perms.Can "request" "reraise")}}
     <form id="reraise-form" method="post" action="/requests/{{.Request2.ID}}/reraise"><input type="hidden" name="csrf" value="{{.CSRF}}">
       {{/* Only after a re-raise found no approver who may decide the copy. */}}

@@ -174,10 +174,15 @@
     <div class="field span-6">
       <label for="approver">Approver <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "approver"}}<span class="field-error-message" id="error-approver">{{.}}</span>{{end}}
       <select id="approver" name="manager_id" aria-required="true" {{if eq (index .Settings "allow_approver_choice") "0"}}disabled{{end}} {{if index .RequestFieldErrors "approver"}}aria-invalid="true" aria-describedby="error-approver"{{end}}>
-        <option value="">Choose an approver</option>
-        {{range .Approvers}}<option value="{{.ID}}" {{if eq $.Request2.ManagerID .ID}}selected{{end}}>{{.Name}}</option>{{end}}
+        {{$ea := .EditApprover}}{{$sendTo := .Request2.ManagerID}}{{if $ea.ToDefault}}{{$sendTo = $ea.SendTo}}{{end}}
+        <option value=""{{if $ea.Gone}} disabled{{end}}>Choose an approver</option>
+        {{/* On the edit screen, a stored approver who can no longer approve
+             stays selected and marked (d-L01, markEditApprover). */}}
+        {{if and $ea.Gone (not $ea.ToDefault)}}<option value="{{$ea.GoneID}}" selected data-follows-name="your approver">{{$ea.GoneName}} — can no longer approve</option>{{end}}
+        {{range .Approvers}}<option value="{{.ID}}" {{if eq $sendTo .ID}}selected{{end}}>{{.Name}}</option>{{end}}
       </select>
-      {{if eq (index .Settings "allow_approver_choice") "0"}}<input type="hidden" name="manager_id" value="{{.Request2.ManagerID}}">{{end}}
+      {{if eq (index .Settings "allow_approver_choice") "0"}}<input type="hidden" name="manager_id" value="{{$sendTo}}">{{end}}
+      {{template "approver_gone_hint" .}}
       {{template "you_typed" (dict "Page" $ "Field" "manager_id")}}
       <span class="hint">People who can approve any request.</span>
     </div>
@@ -281,7 +286,7 @@
 {{else}}
 <div class="banner info">
   <span class="b-ico" aria-hidden="true">i</span>
-  <div><b data-follows-select="approver" data-follows-text="Editing tells {name} again">Editing tells {{.Request2.ManagerName}} again</b>
+  <div><b data-follows-select="approver" data-follows-text="Editing tells {name} again">Editing tells {{or .EditApprover.NotifyName .Request2.ManagerName}} again</b>
     <p>Every change is recorded in the history and notifies your approver.</p></div>
 </div>
 {{end}}
@@ -302,7 +307,7 @@
     <span class="ab-note d-only">Every change is recorded in the history.</span>
     <span class="row-end"></span>
     <a class="btn outline" href="/requests/{{.Request2.ID}}">Discard changes</a>
-    <button class="btn primary" type="submit" data-follows-select="approver" data-follows-text="Save and notify {name}"{{if eq .Request2.Status "returned"}} name="submit_action" value="resubmit"{{end}}>Save and notify {{.Request2.ManagerName}}</button>
+    <button class="btn primary" type="submit" data-follows-select="approver" data-follows-text="Save and notify {name}"{{if eq .Request2.Status "returned"}} name="submit_action" value="resubmit"{{end}}>Save and notify {{or .EditApprover.NotifyName .Request2.ManagerName}}</button>
   </div>
 </form>
 {{template "bottom" .}}

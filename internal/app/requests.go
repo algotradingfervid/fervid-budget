@@ -117,6 +117,10 @@ func (a *App) requestNew(w http.ResponseWriter, r *http.Request) {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	if err = a.chooseReturnedVendor(r, &data); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	if data.SubmissionKey, err = submissionKeyFor(r); err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -176,6 +180,11 @@ func (a *App) requestFormFields(w http.ResponseWriter, r *http.Request) {
 		data.Request2.Treatment = "recoverable"
 		data.Request2.RecoverableCategory = normalizeRecoverableCategory(q.Get("recoverable_category"), data.FormType, data.Categories)
 		data.RecCategory = resolveRecoverableCategory(data.Request2.RecoverableCategory, data.Categories)
+		// A retired category the form already shows stays shown (d-L02).
+		if err := a.keepRetiredCategory(r, &data, data.FormType, q.Get("recoverable_category")); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
 	}
 	// Keep what the requester already typed in these fields.
 	data.Request2.ProjectID = optionalID(parseID(q.Get("project_id")))
@@ -358,6 +367,9 @@ func (a *App) setFormType(r *http.Request, data *PageData, kind, category string
 	data.FormType = kind
 	data.Categories = categoriesForType(kind, data.Categories)
 	data.RecCategory = resolveRecoverableCategory(category, data.Categories)
+	if err := a.keepRetiredCategory(r, data, kind, category); err != nil {
+		return err
+	}
 	return a.setVendorChoices(r, data, kind)
 }
 
@@ -829,6 +841,12 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 		if data.ReraisedAs, err = a.st.ReraisedCopyID(r.Context(), req.ID); err != nil {
 			return PageData{}, err
 		}
+		// Re-raise is offered only when it can work (d-L07).
+		if data.ReraisedAs == 0 {
+			if data.ReraiseBlocked, err = a.st.ReraiseBlocker(r.Context(), req); err != nil {
+				return PageData{}, err
+			}
+		}
 	}
 	// Most requests have no payment yet; that is not an error.
 	pay, perr := a.st.PaymentForRequest(r.Context(), req.ID)
@@ -873,6 +891,11 @@ func (a *App) requestEditForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.Stored = req
+	markEditApprover(&data, req, auth.CurrentUser(r))
+	if err := a.chooseReturnedVendor(r, &data); err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
 	a.render(w, r, "request_edit", data)
 }
 
@@ -1145,6 +1168,7 @@ func (a *App) renderRejectedEdit(w http.ResponseWriter, r *http.Request, stored 
 	}
 	data.RequestRawAmount = r.FormValue("amount")
 	keepOthersChanges(&data, stored)
+	markEditApprover(&data, stored, auth.CurrentUser(r))
 	if data.StaleFields["VendorID"] {
 		// The no-JS vendor list must offer the vendor now shown.
 		if err := a.setVendorChoices(r, &data, data.FormType); err != nil {
@@ -1726,7 +1750,8 @@ func (a *App) requestReraise(w http.ResponseWriter, r *http.Request) {
 		a.renderStatus(w, r, http.StatusBadRequest, "request_detail", data)
 		return
 	}
-	needsApprover := errors.Is(err, store.ErrReraiseNeedsApprover) || (chosen > 0 && errors.Is(err, store.ErrValidation))
+	var blocked store.ReraiseBlockedError
+	needsApprover := errors.Is(err, store.ErrReraiseNeedsApprover) || (chosen > 0 && errors.Is(err, store.ErrValidation) && !errors.As(err, &blocked))
 	if needsApprover || errors.Is(err, store.ErrReraiseNoDefaultApprover) {
 		data, derr := a.requestDetailData(r, req, req.Number)
 		if derr == nil && needsApprover {

@@ -44,6 +44,12 @@ export default page({
        request from this one and takes you to its confirmation screen. A request is raised again
        only once: after that the button reads **View re-raised request** and opens the copy.`,
     ),
+    note(
+      `**Raise it again** is not offered when the copy could not be saved: its vendor has been made
+       inactive, or its project, budget head or recoverable category has been retired. The page says
+       why in its place — for example *Its vendor Acme Traders is inactive. Reactivate the vendor to
+       re-raise.* Ask an administrator to reactivate it, or raise a new request instead.`,
+    ),
     steps([
       { text: 'Open the rejected request from **My requests** → **Closed**.' },
       { text: 'Read the reason, and work out what has to be different this time.' },

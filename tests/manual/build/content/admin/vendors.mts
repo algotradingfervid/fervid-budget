@@ -142,7 +142,7 @@ export default page({
 
     faq([
       { q: `A requester says a vendor is missing from their picker.`, a: `The picker offers active vendors only. Check the record’s **Status**, and check the spelling — the picker matches on name, short name, GSTIN and city, not PAN.` },
-      { q: `Can a requester add a vendor themselves?`, a: `Only if their role carries the vendor create permission. The picker offers **＋ Add a new vendor** to somebody who could actually complete it, and to nobody else.` },
+      { q: `Can a requester add a vendor themselves?`, a: `Only if their role carries the vendor create permission. The picker offers **＋ Add a new vendor** to somebody who could actually complete it, and to nobody else. It opens the vendor form with the name already typed; **Save and return to the request** brings them back to the request form with the new vendor chosen and what they had typed put back. Nothing is submitted until they submit the request; any document they had chosen must be chosen again.` },
       { q: `Two vendors have the same name.`, a: `They cannot. The name is unique across the master and the check ignores case, so a duplicate save is refused with \`A record with this name already exists.\`` },
       { q: `Why can I not see the bank block on a vendor?`, a: `It is a separate permission from the rest of the record. See [Vendor bank details](page:admin/vendor-bank-details).` },
     ]),

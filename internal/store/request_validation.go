@@ -428,6 +428,12 @@ func prepareRequestInput(ctx context.Context, q querier, actor User, in RequestI
 	if err != nil {
 		return in, 0, err
 	}
+	// A retired category is refused by name (d-L02); the forms keep it shown.
+	if _, active := rules[in.RecoverableCategory]; in.Treatment == "recoverable" && !active {
+		if err := retiredCategory(ctx, q, in.RecoverableCategory); err != nil {
+			return in, 0, err
+		}
+	}
 	if err := validateRequestInput(in, rules); err != nil {
 		return in, 0, err
 	}

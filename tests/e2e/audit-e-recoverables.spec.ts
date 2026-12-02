@@ -438,7 +438,8 @@ test.describe('TC-E — Recoverables', () => {
         manager_id: managerId
       });
       expect(after.status, 'a deactivated category must refuse a new request naming it').toBe(400);
-      expect(after.body).toMatch(/choose a recoverable category/i);
+      // The refusal names the retired category (leak fix d-L02).
+      expect(after.body).toMatch(/PBG has been retired\. Choose another category\./i);
 
       const filterOptions = await (async () => {
         await adminPage.goto('/recoverables/list');

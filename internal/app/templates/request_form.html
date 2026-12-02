@@ -84,7 +84,7 @@
       <select id="rcategory" name="recoverable_category" aria-required="true"
               hx-get="/requests/new/fields" hx-include="closest form" hx-target="#form-fields" hx-trigger="change">
         {{if not .RecCategory.Code}}<option value="" selected>Choose a category</option>{{end}}
-        {{range .Categories}}<option value="{{.Code}}" {{select $.Request2.RecoverableCategory .Code}}>{{.Name}}</option>{{end}}
+        {{range .Categories}}<option value="{{.Code}}" {{select $.Request2.RecoverableCategory .Code}}>{{.Name}}{{if not .Active}} (retired){{end}}</option>{{end}}
       </select>
       <span class="hint">Categories are maintained by your administrator.</span>
       {{end}}
@@ -185,7 +185,7 @@
   <div class="pb-actions"><a class="btn outline" href="/requests/new">← Change type</a></div>
 </section>
 
-<form method="post" enctype="multipart/form-data" action="/requests">
+<form method="post" enctype="multipart/form-data" action="/requests"{{if .RestoreDraft}} data-restore-draft{{end}}>
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="type" value="{{.FormType}}">
   {{/* One press of this form raises one request: a second press with the same
@@ -495,6 +495,13 @@
 <noscript><form id="vendor-search" method="get" action="{{if .Request2.ID}}/requests/{{.Request2.ID}}/edit{{else}}/requests/new{{end}}">{{if not .Request2.ID}}<input type="hidden" name="type" value="{{.FormType}}">{{end}}</form></noscript>
 {{end}}{{end}}
 
+{{/* approver_gone_hint says, under an edit form's approver select, that the
+     stored approver can no longer approve and what saving will do (d-L01). A
+     refused save already says it on the field, so it is not said twice. */}}
+{{define "approver_gone_hint"}}{{with .EditApprover}}{{if .ToDefault}}<span class="hint" id="approver-gone">{{.GoneName}} can no longer approve, so saving sends it to your default approver, {{.NotifyName}}.</span>
+{{else if and .Gone (not (index $.RequestFieldErrors "approver"))}}<span class="hint" id="approver-gone">{{.GoneName}} can no longer approve. {{if eq (index $.Settings "allow_approver_choice") "0"}}Ask an administrator to reassign this request or set your default approver.{{else}}Choose another approver before you save.{{end}}</span>
+{{end}}{{end}}{{end}}
+
 {{/* form_warnings renders each caution a form carries as its own banner with its
      own heading. On a legacy-category request it also links to the deposit form
      the notice points at. Used by the edit and returned screens. */}}
@@ -530,7 +537,7 @@
   <div>
     {{/* Both labels that name the approver follow the #apr select, because the
          request moves to whoever is chosen and the save notifies that person. */}}
-    <b data-follows-select="apr" data-follows-text="Editing tells {name} again">Editing tells {{.Request2.ManagerName}} again</b>
+    <b data-follows-select="apr" data-follows-text="Editing tells {name} again">Editing tells {{or .EditApprover.NotifyName .Request2.ManagerName}} again</b>
     <p>Every change is recorded in the history, notifies your approver, and restarts the
       {{.Reminders.PendingAfterDays}}-{{plural .Reminders.PendingAfterDays "day" "day"}} reminder clock. Change the approver and it moves to that person instead.</p>
   </div>
@@ -542,7 +549,7 @@
      is told here what saving will do. */}}
 {{template "form_warnings" .}}
 
-<form method="post" enctype="multipart/form-data" action="/requests/{{.Request2.ID}}/edit">
+<form method="post" enctype="multipart/form-data" action="/requests/{{.Request2.ID}}/edit"{{if .RestoreDraft}} data-restore-draft{{end}}>
 <input type="hidden" name="revision" value="{{.RequestRevision}}">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="type" value="{{.FormType}}">
@@ -695,10 +702,17 @@
     <div class="form-grid">
       <div class="field span-6">
         <label for="apr">Approver <span class="req" aria-hidden="true">*</span></label>{{with index .RequestFieldErrors "approver"}}<span class="field-error-message" id="error-approver">{{.}}</span>{{end}}
+        {{/* A stored approver who can no longer approve stays selected and
+             marked (d-L01); the store refuses the save by name until another is
+             chosen. With approver choice off it goes to the default approver,
+             as on the returned screen (markEditApprover). */}}
+        {{$ea := .EditApprover}}
         <select id="apr" name="manager_id" required {{if eq (index .Settings "allow_approver_choice") "0"}}disabled{{end}} {{if index .RequestFieldErrors "approver"}}aria-invalid="true" aria-describedby="error-approver"{{end}}>
-          {{range .Approvers}}<option value="{{.ID}}" {{if eq $.Request2.ManagerID .ID}}selected{{end}}>{{.Name}}</option>{{end}}
+          {{if and $ea.Gone (not $ea.ToDefault)}}<option value="{{$ea.GoneID}}" selected data-follows-name="your approver">{{$ea.GoneName}} — can no longer approve</option>{{end}}
+          {{range .Approvers}}<option value="{{.ID}}" {{if eq $ea.SendTo .ID}}selected{{end}}>{{.Name}}</option>{{end}}
         </select>
-        {{if eq (index .Settings "allow_approver_choice") "0"}}<input type="hidden" name="manager_id" value="{{.Request2.ManagerID}}">{{end}}
+        {{if eq (index .Settings "allow_approver_choice") "0"}}<input type="hidden" name="manager_id" value="{{$ea.SendTo}}">{{end}}
+        {{template "approver_gone_hint" .}}
         {{template "you_typed" (dict "Page" $ "Field" "manager_id")}}
         <span class="hint">Changing this moves the request to the new approver and notifies them. Your own name is never in this list.</span>
       </div>
@@ -713,7 +727,7 @@
     {{/* On a returned request this button also resubmits, so the "notify" promise
          holds; a plain save leaves it returned and tells nobody. The returned
          screen keeps its own "Save corrections" for saving without sending. */}}
-    <button class="btn primary" type="submit" data-follows-select="apr" data-follows-text="Save and notify {name}"{{if eq .Request2.Status "returned"}} name="submit_action" value="resubmit"{{end}}>Save and notify {{.Request2.ManagerName}}</button>
+    <button class="btn primary" type="submit" data-follows-select="apr" data-follows-text="Save and notify {name}"{{if eq .Request2.Status "returned"}} name="submit_action" value="resubmit"{{end}}>Save and notify {{or .EditApprover.NotifyName .Request2.ManagerName}}</button>
   </div>
 </form>
 {{template "request_vendor_search" .}}

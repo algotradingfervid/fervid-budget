@@ -105,7 +105,7 @@
 {{define "vendor_combo_options"}}<div class="combo-list" role="listbox" aria-label="Vendor results">
 {{$full := .Perms.Can "vendor" "view"}}{{range .Vendors}}<a class="co" role="option" href="{{if $full}}/vendors/{{.ID}}{{else}}#vendor{{end}}" data-id="{{.ID}}" data-name="{{if .DisplayName}}{{.DisplayName}}{{else}}{{.Name}}{{end}}"><span class="co-main"><b>{{if .DisplayName}}{{.DisplayName}}{{else}}{{.Name}}{{end}}</b>{{if $full}}<small>{{if and .DisplayName (ne .DisplayName .Name)}}{{.Name}} · {{end}}{{if .GSTIN}}{{.GSTIN}}{{else}}No GSTIN{{end}}{{if .City}} · {{.City}}{{end}}</small>{{else if and .DisplayName (ne .DisplayName .Name)}}<small>{{.Name}}</small>{{end}}</span></a>
 {{else}}<span class="co"><span class="co-main"><b>{{if .Query}}No vendor matches “{{.Query}}”{{else if $full}}Type a name, GSTIN or city{{else}}Type a vendor name{{end}}</b><small>Only active vendors can be picked.</small></span></span>
-{{end}}{{if .Perms.Can "vendor" "create"}}<a class="co co-add" href="/vendors/new">＋ Add a new vendor</a>{{end}}
+{{end}}{{if .Perms.Can "vendor" "create"}}<a class="co co-add" href="{{vendorAddHref .Query .VendorReturn}}">＋ Add a new vendor</a>{{end}}
 </div>{{end}}
 
 {{/* The Payment details fieldset has two gates. .Perms.Can is the
@@ -127,7 +127,7 @@
     <h1>{{if .Vendor.ID}}{{.Vendor.Name}}{{else}}Add vendor{{end}}</h1>
     <p class="sub">{{if .Vendor.ID}}{{vendorType .Vendor.VendorType}}{{if .Vendor.City}} · {{.Vendor.City}}{{end}} · {{vendorStatus .Vendor.Status}}{{else}}A vendor the request form can find, and Accounts can pay.{{end}}</p>
   </div>
-  <div class="pb-actions"><a class="btn outline" href="/vendors">{{if .VendorEditable}}Cancel{{else}}Back to vendors{{end}}</a></div>
+  <div class="pb-actions">{{if .VendorReturn}}<a class="btn outline" href="{{vendorReturnBack .VendorReturn}}">Back to the request</a>{{else}}<a class="btn outline" href="/vendors">{{if .VendorEditable}}Cancel{{else}}Back to vendors{{end}}</a>{{end}}</div>
 </section>
 
 {{if .Vendor.ID}}
@@ -147,6 +147,8 @@
 </ul></div>{{end}}
 <form method="post" action="{{if .Vendor.ID}}/vendors/{{.Vendor.ID}}{{else}}/vendors{{end}}">
   <input type="hidden" name="csrf" value="{{.CSRF}}">{{if .Vendor.ID}}<input type="hidden" name="revision" value="{{.Vendor.Revision}}">{{end}}
+  {{/* Opened from a request form: saving returns there with this vendor chosen (d-L08). */}}
+  {{if .VendorReturn}}<input type="hidden" name="return" value="{{.VendorReturn}}">{{end}}
 
   <fieldset {{if not .VendorEditable}}disabled{{end}}>
     <legend>Identity</legend>
@@ -269,7 +271,7 @@
   <div class="action-bar">
     <span class="ab-note d-only">{{if .Vendor.ID}}Created {{date .Vendor.CreatedAt}} · last edited {{date .Vendor.UpdatedAt}}{{else}}The name must be unique. Everything else can be filled in later.{{end}}</span>
     <span class="row-end"></span>
-    {{if .VendorEditable}}<a class="btn outline" href="/vendors">Cancel</a><button class="btn primary" type="submit">Save vendor</button>{{else}}<a class="btn outline" href="/vendors">Back to vendors</a>{{end}}
+    {{if .VendorEditable}}<a class="btn outline" href="{{if .VendorReturn}}{{vendorReturnBack .VendorReturn}}{{else}}/vendors{{end}}">Cancel</a><button class="btn primary" type="submit">{{if .VendorReturn}}Save and return to the request{{else}}Save vendor{{end}}</button>{{else}}<a class="btn outline" href="/vendors">Back to vendors</a>{{end}}
   </div>
 </form>
 {{template "bottom" .}}

@@ -63,6 +63,16 @@ export default page({
       `Changing the **Approver** moves the request to that person and tells them, exactly as the hint
        under the control says. The request leaves the first approver's queue at that moment.`,
     ),
+    note(
+      `If your approver can no longer approve — their account was deactivated or their role changed —
+       the form still shows them, marked *can no longer approve*, and saving is refused with
+       *Anita Desai can no longer approve. Choose another approver.* until you pick someone else. The
+       form never moves the request for you. Where your organisation makes everyone use their
+       assigned approver, the form sends it to your default approver instead and says so under the
+       list. In the same way, a recoverable category your administrator has retired stays shown, as
+       *EMD (retired)*, and saving is refused with *EMD has been retired. Choose another category.*`,
+      'Something on the request has been retired',
+    ),
     prose(
       `The bar at the foot carries **Discard changes**, which returns you to the request without
        saving, and **Save and notify**, carrying your approver's name. The note beside them is the shortest summary

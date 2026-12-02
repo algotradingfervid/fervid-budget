@@ -26,6 +26,7 @@ These bug classes came up more than once in the bug-hunt rounds (`docs/bughunt/R
   - The payment visibility rule (payment scope plus, for a request's payment, the request scope) lives in `paymentRuleSQL`; every payment list, the register and the audit reader use it. A copy in `VendorPayments` and the statutory register showed references to people who couldn't open the payment.
   - Who may pay on a verbal approval lives in `store/verbal_pay.go` (`MayPayVerbal`, `MayPayVerbalOn`, `VerbalPayers`). Three copies had already drifted apart.
   - "Forget a verbal approval" clears every verbal column (verbal_*, paid_on_verbal, verbal_checked_by, approval_recorded_at) from one helper. A send-back that cleared only some of them let ₹9 lakh count as approved.
+  - Whether a rejected request can be re-raised lives in `store.ReraiseBlocker`: the page hides Re-raise with its sentence and `ReraiseRequest` refuses with the same one.
   Wrap the existing one instead.
 - **Copy paths drop fields.** A re-raise or copy rebuilt from stored columns loses anything never stored (attachments, the duplicate override reason). List every `RequestInput` field the create path reads and say where the copy gets it.
 - **A stored override or exception reason belongs to the field values it was given for.** Clear it when those fields change.
