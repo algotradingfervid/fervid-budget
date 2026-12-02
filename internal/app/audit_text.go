@@ -423,6 +423,8 @@ var auditEntityFields = map[string][]auditField{
 		{"month", "Month", "", ""}, {"source_month", "Copied from", "", ""}, {"copied_budgets", "Budgets copied", "", ""},
 		{"locked", "Locked", "bool", ""}, {"readOnly", "Retired", "bool", ""}, {"projects", "Projects", "", ""},
 		{"heads", "Heads", "", ""}, {"revision", "", "skip", ""}, {"exists", "", "skip", ""},
+		// Publish and delete-draft record the month's total in paise.
+		{"budget", "Budget", "money", ""}, {"budgets", "Budgets", "", ""},
 	},
 	"head":    {{"project_id", "Project", "project", ""}, {"name", "Name", "", ""}, {"due_day", "Due day", "", ""}},
 	"project": {{"name", "Name", "", ""}},

@@ -263,7 +263,14 @@ const auditActorNamesSQL = `WITH RECURSIVE actor_names(name) AS (
 func auditWhere(q AuditQuery, actorSeek bool) (string, []any) {
 	where := []string{"1=1"}
 	var args []any
-	if q.EntityType != "" {
+	switch {
+	case q.EntityType == "budget_month" && q.EntityID > 0:
+		// One month's history is its plan rows and its lock and unlock rows,
+		// both keyed by MonthKey. IN seeks idx_audit_entity_id_created once
+		// per type; the month's few rows are then sorted.
+		where = append(where, "entity_type IN ('budget_month','month_lock')", "entity_id=?")
+		args = append(args, q.EntityID)
+	case q.EntityType != "":
 		where = append(where, "entity_type=?")
 		args = append(args, q.EntityType)
 		if q.EntityID > 0 {
