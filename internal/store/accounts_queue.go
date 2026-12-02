@@ -490,10 +490,10 @@ func (s *Store) RecordPaymentForRequest(ctx context.Context, actor User, request
 	// payment so the vendor master totals spend by vendor rather than by
 	// matching the payee text.
 	if err := tx.QueryRowContext(ctx, `SELECT r.status, r.processing_by, r.amount, r.approved_amount,
-		r.treatment, r.head_id, r.vendor_id, COALESCE(NULLIF(v.name,''), r.vendor_payee, ''), COALESCE(r.invoice_no,''),
+		r.treatment, r.head_id, r.vendor_id, `+requestPayeeSQL+`, COALESCE(r.invoice_no,''),
 		r.approved_at, r.paid_on_verbal, COALESCE(r.verbal_on,''), r.urgent, r.submitted_at, r.requester_id, r.manager_id, r.approved_by, r.on_hold,
 		r.paid_on_verbal=1 AND r.approval_recorded_at IS NULL AND r.verbal_disputed_at IS NOT NULL
-		FROM payment_requests r LEFT JOIN vendors v ON v.id=r.vendor_id
+		FROM payment_requests r LEFT JOIN vendors v ON v.id=r.vendor_id JOIN users ru ON ru.id=r.requester_id
 		WHERE r.id=?`, requestID).Scan(&status, &processingBy, &requested, &approved, &treatment, &headID, &vendorID, &displayPayee, &invoiceNo, &approvedAt,
 		&paidOnVerbal, &verbalOn, &urgent, &submittedAt, &owner.RequesterID, &owner.ManagerID, &owner.ApprovedBy, &onHold, &disputed); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

@@ -98,7 +98,7 @@
           <td data-label="Project / Head"><a href="/payments/{{.ID}}">{{if eq .Treatment "recoverable"}}<span class="pill recoverable">Recoverable</span>{{else if and (gt .SplitHeads 1) (not .SplitTotal)}}Split across {{.SplitHeads}} heads{{else if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}</a></td>
           <td class="num" data-label="Amount">{{money .Amount}}</td>
           <td class="num" data-label="Bank · deductions">{{money .BankAmount}}{{if .DeductionsTotal}}<span class="t-sub">less {{money .DeductionsTotal}}</span>{{end}}</td>
-          <td data-label="Payee">{{.VendorPayee}}</td>
+          <td data-label="Payee">{{.Payee}}</td>
           <td data-label="Reference"><span><span class="nowrap">{{.InvoiceNo}}</span><br><small>{{paymentMode .PaymentMode}}{{if .ReferenceNo}} · {{.ReferenceNo}}{{end}}</small></span></td>
           <td data-label="Status">{{if voided .}}<span class="pill bad">{{if .RequestID}}Reversed{{else}}Removed{{end}}</span>{{else}}<span class="pill good">Active</span>{{end}}{{template "verbal_ledger_pill" .}}<span class="t-sub">{{if voided .}}{{if .RequestID}}Reversed{{else}}Removed{{end}}{{with .VoidedByName}} by {{.}}{{end}} · paid by {{.EnteredByName}}{{else}}Recorded by {{.EnteredByName}}{{end}}</span></td>
           <td class="actions-cell" data-label="Actions"><span><a class="btn small" href="/payments/{{.ID}}">View</a>{{if and ($.Perms.Can "payment" "edit") (not .RequestID) (not $.Locked) (not (voided .))}}<a class="btn small outline" href="/payments/{{.ID}}/edit">Edit</a>{{if $.Perms.Can "payment" "void"}}
@@ -194,7 +194,7 @@
   {{/* With deductions (CR-03/05) the headline is what left the bank, and
        the meta line says what it settled. */}}
   <div class="rh-top"><span class="rh-no">PAY-{{.Payment.ID}} · from {{.Request2.Number}}</span><span class="rh-amt">{{if .PayDeductions}}{{money .PayDeductions.Bank}}{{else}}{{money .Payment.Amount}}{{end}}</span></div>
-  <h1>{{.Payment.VendorPayee}}</h1>
+  <h1>{{.Payment.Payee}}</h1>
   {{/* A recoverable payment is charged to no head, so it is labelled
        "Recoverable" rather than printed as an empty "Project / Head". */}}
   <p class="rh-meta">{{if eq .Payment.Treatment "recoverable"}}Recoverable{{if .Request2.Project}} · {{.Request2.Project}}{{end}}{{else if .Payment.Project}}{{.Payment.Project}} / {{.Payment.Head}}{{else}}Outside the budget{{end}} · paid {{dateLong .Payment.PaidOn}}{{with .PayDeductions}} · settles {{money $.Payment.Amount}} ({{.Breakdown}}){{end}}</p>
@@ -241,7 +241,7 @@
     <div><dt>Recorded by</dt><dd>{{.Payment.EnteredByName}} on {{dayLong .Payment.CreatedAt}}</dd></div>
     <div>
       <dt>Payee</dt>
-      <dd>{{if and .Request2.VendorID (.Perms.Can "vendor" "view")}}<a href="/vendors/{{deref .Request2.VendorID}}">{{.Payment.VendorPayee}}</a>{{else}}{{.Payment.VendorPayee}}{{end}}</dd>
+      <dd>{{if and .Request2.VendorID (.Perms.Can "vendor" "view")}}<a href="/vendors/{{deref .Request2.VendorID}}">{{.Payment.Payee}}</a>{{else}}{{.Payment.Payee}}{{end}}</dd>
     </div>
     {{/* Where the money went, as the vendor's details stood when the
          payment was recorded; only for a reader with vendor_bank:view. */}}
@@ -365,7 +365,7 @@
   <div><dt>Project / Head</dt><dd>{{if .Payment.Project}}{{.Payment.Project}} / {{.Payment.Head}}{{else}}Outside the budget{{end}}</dd></div>
   <div><dt>Date</dt><dd>{{.Payment.PaidOn}}</dd></div>
   <div><dt>Amount</dt><dd>{{money .Payment.Amount}}</dd></div>
-  <div><dt>Payee</dt><dd>{{.Payment.VendorPayee}}</dd></div>
+  <div><dt>Payee</dt><dd>{{.Payment.Payee}}</dd></div>
   <div><dt>Mode</dt><dd>{{paymentMode .Payment.PaymentMode}}</dd></div>
   <div><dt>Invoice</dt><dd>{{.Payment.InvoiceNo}}</dd></div>
   <div><dt>Reference</dt><dd>{{.Payment.ReferenceNo}}</dd></div>

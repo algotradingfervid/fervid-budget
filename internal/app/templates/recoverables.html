@@ -247,7 +247,7 @@
     <div><dt>Mode</dt><dd>{{if .RecPayment.PaymentMode}}{{paymentMode .RecPayment.PaymentMode}}{{else}}Not recorded{{end}}</dd></div>
     <div><dt>Reference</dt><dd class="num">{{if .RecPayment.ReferenceNo}}{{.RecPayment.ReferenceNo}}{{else}}Not recorded{{end}}</dd></div>
     <div><dt>Recorded by</dt><dd>{{.RecPayment.EnteredByName}}</dd></div>
-    <div><dt>Payee</dt><dd>{{.RecPayment.VendorPayee}}</dd></div>
+    <div><dt>Payee</dt><dd>{{.RecPayment.Payee}}</dd></div>
   </dl>
 {{else}}
   <p class="empty">

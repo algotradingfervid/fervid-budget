@@ -9,9 +9,10 @@ import (
 )
 
 // R1-11: the vendor list's "Paid this year" and the vendor's Payments tab
-// decide which payments are the vendor's by one rule. A vendor with both a
-// linked payment (payments.vendor_id) and a payee-name-only payment must show
-// the same total on both screens, and the tab must list both rows.
+// decide which payments are the vendor's by one rule: the stored link
+// (payments.vendor_id). A payment whose payee text names the vendor but
+// carries no link is the vendor's on neither screen (leak fix d-L04), so the
+// two screens show the same total and the same rows.
 func TestR1VendPaidThisYearEqualsThePaymentsTab(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
@@ -30,12 +31,11 @@ func TestR1VendPaidThisYearEqualsThePaymentsTab(t *testing.T) {
 		id, _ := res.LastInsertId()
 		return id
 	}
-	linked := insert(vendorID, "Coastal Power", today, 300000)         // the id decides, not the snapshot
-	byName := insert(nil, "  coastal power systems ", today, 120000)   // exact payee, trimmed, any case
-	insert(nil, "Coastal Power Sys", today, 999999)                    // a prefix is not the payee
-	insert(otherID, "Coastal Power Systems", today, 555555)            // another vendor's linked payment
-	insert(vendorID, "Coastal Power Systems", "2019-04-15", 111111)    // a different year
-	voided := insert(vendorID, "Coastal Power Systems", today, 777777) // voided
+	linked := insert(vendorID, "Coastal Power", today, 300000)               // the id decides, not the snapshot
+	byName := insert(nil, "  coastal power systems ", today, 120000)         // payee text alone: not the vendor's
+	insert(otherID, "Coastal Power Systems", today, 555555)                  // another vendor's linked payment
+	prior := insert(vendorID, "Coastal Power Systems", "2019-04-15", 111111) // a different year
+	voided := insert(vendorID, "Coastal Power Systems", today, 777777)       // voided
 	if _, err := s.DB().ExecContext(ctx, `UPDATE payments SET voided_at=CURRENT_TIMESTAMP, voided_by=?, void_reason='dup' WHERE id=?`, actor.ID, voided); err != nil {
 		t.Fatal(err)
 	}
@@ -62,14 +62,11 @@ func TestR1VendPaidThisYearEqualsThePaymentsTab(t *testing.T) {
 			tabTotal += p.Amount
 		}
 	}
-	if !seen[linked] || !seen[byName] {
-		t.Fatalf("Payments tab rows %v: want both the linked payment %d and the payee-name payment %d", seen, linked, byName)
+	if !seen[linked] || !seen[prior] || !seen[voided] || seen[byName] || len(tab) != 3 {
+		t.Fatalf("Payments tab rows %v: want the linked %d, prior-year %d and voided %d payments, never the payee-text payment %d", seen, linked, prior, voided, byName)
 	}
-	if len(tab) != 4 {
-		t.Fatalf("Payments tab has %d rows, want 4 (linked, by name, prior year, voided)", len(tab))
-	}
-	if listTotal != 420000 || tabTotal != listTotal {
-		t.Fatalf("list PaidThisYear = %d, Payments tab this-year total = %d; want both 420000", listTotal, tabTotal)
+	if listTotal != 300000 || tabTotal != listTotal {
+		t.Fatalf("list PaidThisYear = %d, Payments tab this-year total = %d; want both 300000", listTotal, tabTotal)
 	}
 }
 
@@ -112,7 +109,8 @@ func TestR1VendPaymentsTabKeepsTheDataScope(t *testing.T) {
 }
 
 // seedLargeLedger plants vendors and payments in bulk: two thirds linked by
-// vendor_id, one third by payee name only, spread over two years.
+// vendor_id, one third carrying only a payee name (which no vendor total
+// counts), spread over two years.
 func seedLargeLedger(tb *testing.T, s *Store, vendors, payments int) {
 	tb.Helper()
 	ctx := context.Background()
@@ -227,7 +225,9 @@ func TestR1VendListVendorsIsQuickOnALargeLedger(t *testing.T) {
 	seedLargeLedger(t, s, 300, 60000)
 
 	var want int64
-	if err := s.DB().QueryRow(`SELECT COALESCE(SUM(amount),0) FROM payments WHERE substr(paid_on,1,4)=?`, time.Now().Format("2006")).Scan(&want); err != nil {
+	// Only linked payments count (leak fix d-L04); the third of the ledger
+	// carrying payee text alone stays out of every vendor's total.
+	if err := s.DB().QueryRow(`SELECT COALESCE(SUM(amount),0) FROM payments WHERE vendor_id IS NOT NULL AND substr(paid_on,1,4)=?`, time.Now().Format("2006")).Scan(&want); err != nil {
 		t.Fatal(err)
 	}
 	for _, analyze := range []bool{false, true} {
@@ -254,9 +254,11 @@ func TestR1VendListVendorsIsQuickOnALargeLedger(t *testing.T) {
 			t.Fatalf("ANALYZE=%v: ListVendors took %v on 300 vendors / 60k payments, want well under 3s", analyze, elapsed)
 		}
 
-		// The Payments tab applies the same rule to one vendor.
+		// The Payments tab applies the same rule to one vendor: Bulk Vendor
+		// 0002, whose payments are all linked (every payment of vendor 0001
+		// carries payee text only, so its tab is empty).
 		start = time.Now()
-		tab, err := s.VendorPayments(ctx, rows[0], ScopeAll, ScopeAll, 0, 51, 0)
+		tab, err := s.VendorPayments(ctx, rows[1], ScopeAll, ScopeAll, 0, 51, 0)
 		elapsed = time.Since(start)
 		if err != nil {
 			t.Fatal(err)

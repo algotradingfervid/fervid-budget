@@ -501,7 +501,7 @@ type DeductionDetailRow struct {
 // + is there for the reason deductionTotalsSQL gives.
 func deductionLinesSQL(scope string) string {
 	return `SELECT py.id AS payment_id,COALESCE(py.request_id,0) AS request_id,COALESCE(r.number,'') AS number,
-		COALESCE(NULLIF(v.name,''),NULLIF(py.vendor_payee,''),NULLIF(r.vendor_payee,''),'') AS vendor,
+		COALESCE(NULLIF(v.name,''),NULLIF(` + paymentPayeeSQL("py", "r") + `,''),NULLIF(r.vendor_payee,''),'') AS vendor,
 		COALESCE(p.name,'') AS project,pd.section AS section,pd.rate AS rate,py.paid_on AS paid_on,pd.amount AS amount,pd.id AS line_id
 		FROM payment_deductions pd JOIN payments py ON py.id=pd.payment_id
 		LEFT JOIN payment_requests r ON r.id=py.request_id

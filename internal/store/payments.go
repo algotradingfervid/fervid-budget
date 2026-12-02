@@ -46,7 +46,9 @@ func (s *Store) createPayment(ctx context.Context, actor User, in PaymentInput, 
 		return 0, err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `INSERT INTO payments(head_id,paid_on,amount,vendor_payee,payment_mode,invoice_no,reference_no,remarks,entered_by) VALUES(?,?,?,?,?,?,?,?,?)`, in.HeadID, in.PaidOn, in.Amount, in.VendorPayee, in.PaymentMode, in.InvoiceNo, in.ReferenceNo, in.Remarks, actor.ID)
+	// The vendor link is stored now, from the payee as typed (payeeVendorSQL),
+	// so a vendor created or renamed later never takes the payment over.
+	res, err := tx.ExecContext(ctx, `INSERT INTO payments(head_id,vendor_id,paid_on,amount,vendor_payee,payment_mode,invoice_no,reference_no,remarks,entered_by) VALUES(?,`+payeeVendorSQL+`,?,?,?,?,?,?,?,?)`, in.HeadID, in.VendorPayee, in.VendorPayee, in.PaidOn, in.Amount, in.VendorPayee, in.PaymentMode, in.InvoiceNo, in.ReferenceNo, in.Remarks, actor.ID)
 	if err != nil {
 		return 0, classify(err)
 	}
@@ -115,8 +117,12 @@ func (s *Store) UpdatePaymentWithAttachment(ctx context.Context, actor User, id 
 	if locked {
 		return ErrLockedMonth
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE payments SET head_id=?, paid_on=?, amount=?, vendor_payee=?, payment_mode=?, invoice_no=?, reference_no=?, remarks=?, updated_by=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-		in.HeadID, in.PaidOn, in.Amount, in.VendorPayee, in.PaymentMode, in.InvoiceNo, in.ReferenceNo, in.Remarks, actor.ID, id)
+	// The vendor link belongs to the payee text it was made for: kept while
+	// the payee is unchanged, made again from the new payee when it changes.
+	_, err = tx.ExecContext(ctx, `UPDATE payments SET head_id=?, paid_on=?, amount=?,
+		vendor_id=CASE WHEN COALESCE(vendor_payee,'')=? THEN vendor_id ELSE `+payeeVendorSQL+` END,
+		vendor_payee=?, payment_mode=?, invoice_no=?, reference_no=?, remarks=?, updated_by=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+		in.HeadID, in.PaidOn, in.Amount, in.VendorPayee, in.VendorPayee, in.VendorPayee, in.VendorPayee, in.PaymentMode, in.InvoiceNo, in.ReferenceNo, in.Remarks, actor.ID, id)
 	if err != nil {
 		return classify(err)
 	}
@@ -191,13 +197,14 @@ func (s *Store) VoidPayment(ctx context.Context, actor User, id int64, reason st
 // COALESCE because a payment settling a recoverable request has no head; its
 // screens must still resolve, with an empty project and head. Callers append
 // their own WHERE / ORDER BY. Read the rows with scanPayment.
-const paymentSelect = `SELECT py.id,COALESCE(py.head_id,0),COALESCE(h.project_id,0),COALESCE(p.name,''),COALESCE(h.name,''),py.paid_on,py.amount,
+var paymentSelect = `SELECT py.id,COALESCE(py.head_id,0),COALESCE(h.project_id,0),COALESCE(p.name,''),COALESCE(h.name,''),py.paid_on,py.amount,
 		COALESCE(py.vendor_payee,''),COALESCE(py.payment_mode,''),COALESCE(py.invoice_no,''),COALESCE(py.reference_no,''),COALESCE(py.remarks,''),
 		py.entered_by,u.name,py.updated_by,py.voided_by,COALESCE(py.void_reason,''),py.voided_at,py.created_at,py.updated_at,
 		py.request_id,COALESCE(py.settlement,''),COALESCE(py.partial_reason,''),COALESCE(pr.treatment,''),
 		COALESCE(pr.paid_on_verbal,0),pr.approval_recorded_at,
 		COALESCE((SELECT MIN(fp.paid_on) FROM payments fp WHERE fp.request_id=py.request_id AND fp.voided_at IS NULL),''),
-		py.deductions_total,(SELECT COUNT(*) FROM payment_splits sc WHERE sc.payment_id=py.id),COALESCE((SELECT vu.name FROM users vu WHERE vu.id=py.voided_by),'') ` + paymentFrom
+		py.deductions_total,(SELECT COUNT(*) FROM payment_splits sc WHERE sc.payment_id=py.id),COALESCE((SELECT vu.name FROM users vu WHERE vu.id=py.voided_by),''),
+		` + paymentPayeeSQL("py", "pr") + ` ` + paymentFrom
 
 // paymentFrom is the FROM clause behind paymentSelect, which the ledger's
 // count and total reuse so they match exactly the rows listed.
@@ -209,7 +216,7 @@ func scanPayment(sc rowScanner) (Payment, error) {
 	var p Payment
 	var paidOnVerbal int
 	err := sc.Scan(&p.ID, &p.HeadID, &p.ProjectID, &p.Project, &p.Head, &p.PaidOn, &p.Amount, &p.VendorPayee, &p.PaymentMode, &p.InvoiceNo, &p.ReferenceNo, &p.Remarks, &p.EnteredBy, &p.EnteredByName, &p.UpdatedBy, &p.VoidedBy, &p.VoidReason, &p.VoidedAt, &p.CreatedAt, &p.UpdatedAt, &p.RequestID, &p.Settlement, &p.PartialReason, &p.Treatment,
-		&paidOnVerbal, &p.ApprovalRecordedAt, &p.RequestFirstPaidOn, &p.DeductionsTotal, &p.SplitHeads, &p.VoidedByName)
+		&paidOnVerbal, &p.ApprovalRecordedAt, &p.RequestFirstPaidOn, &p.DeductionsTotal, &p.SplitHeads, &p.VoidedByName, &p.Payee)
 	p.PaidOnVerbal = paidOnVerbal == 1
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
@@ -381,9 +388,15 @@ func paymentWhere(opts PaymentListOptions) (string, []any) {
 	// text is folded by the same rule as the columns (QUA-05).
 	search := strings.TrimSpace(opts.Query)
 	if search != "" {
-		where = append(where, `(lower(p.name) LIKE ? ESCAPE '\' OR lower(h.name) LIKE ? ESCAPE '\' OR lower(COALESCE(py.vendor_payee,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.invoice_no,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.reference_no,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.remarks,'')) LIKE ? ESCAPE '\')`)
+		// The payee is matched as screens name it (paymentPayeeMatchSQL), and a
+		// split payment by every head and project its lines charge, not only
+		// the first line's that the row carries (leak fix e-L01..03).
+		where = append(where, `(lower(p.name) LIKE ? ESCAPE '\' OR lower(h.name) LIKE ? ESCAPE '\' OR `+paymentPayeeMatchSQL("py", "pr")+`
+ OR lower(COALESCE(py.invoice_no,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.reference_no,'')) LIKE ? ESCAPE '\' OR lower(COALESCE(py.remarks,'')) LIKE ? ESCAPE '\'
+ OR py.id IN (SELECT ps.payment_id FROM payment_splits ps WHERE ps.head_id IN (SELECT sh.id FROM heads sh JOIN projects sp ON sp.id=sh.project_id
+	WHERE lower(sh.name) LIKE ? ESCAPE '\' OR lower(sp.name) LIKE ? ESCAPE '\')))`)
 		needle := "%" + escapeLike(search) + "%"
-		args = append(args, needle, needle, needle, needle, needle, needle)
+		args = append(args, needle, needle, needle, needle, needle, needle, needle, needle, needle, needle)
 	}
 	return ` WHERE ` + strings.Join(where, ` AND `), args
 }

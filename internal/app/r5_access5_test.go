@@ -120,6 +120,11 @@ func TestAccess5EveryPagedListShowsItsLastPagePastTheEnd(t *testing.T) {
 	s.seedApprovedRequest(3, f.requester.ID, f.approverID, f.headID, 130000) // waits in the payment queue
 	_, payID := s.settleOneRequest(4, f.headID, 500000, "5000.00", "settled", "2026-07-25")
 	acme := s.seedVendor(store.VendorInput{Name: "Acme Landlord", VendorType: "company", Status: "active"})
+	// A vendor's payments are those linked to it by id (leak fix d-L04), so
+	// the settled payment is linked to Acme for its Payments tab to list it.
+	if _, err := s.st.DB().Exec(`UPDATE payments SET vendor_id=? WHERE id=?`, acme, payID); err != nil {
+		t.Fatal(err)
+	}
 	seedRecoverable(t, s, f.headID, "PR-2026-000901", "emd", "Ridge Metro", r4TextReturnDate, "2026-07-05", 90000)
 	seedNotification(t, s, admin.ID, "request_submitted", "info", "Access5 notice", "/requests/2")
 

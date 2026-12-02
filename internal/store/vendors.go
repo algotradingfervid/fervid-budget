@@ -170,46 +170,27 @@ func vendorSelect(withBank bool) string {
 }
 
 // Which payments are a vendor's. One rule, shared by the list's "Paid this
-// year" (vendorPaidCTE) and the vendor's Payments tab (VendorPayments):
-//
-//   - a payment carrying vendor_id is that vendor's, whatever its payee text
-//     says, so renaming a vendor keeps its history;
-//   - a payment with no vendor_id (a direct ledger entry or a pre-v10 row) is
-//     the vendor's whose name equals its payee exactly, trimmed and
-//     case-insensitive — never LIKE or a prefix — so a payment can be missed
-//     but is never credited to the wrong vendor.
-//
-// paymentPayeeKey and vendorNameKey are the two sides of that comparison.
-const paymentPayeeKey = `lower(trim(COALESCE(py.vendor_payee,'')))`
-
-func vendorNameKey(name string) string { return `lower(trim(` + name + `))` }
+// year" (vendorPaidCTE) and the vendor's Payments tab (VendorPayments): a
+// payment is a vendor's only when it carries that vendor's vendor_id (a
+// payment settling a vendor request carries the request's). The payee text is
+// never matched (leak fix d-L04): matching it put a deposit, a statutory
+// payment or an employee's reimbursement on whichever vendor happened to share
+// the name, and dropped it again when the vendor was renamed. Migration v71
+// linked the legacy direct payments whose payee named exactly one vendor.
 
 // vendorPaidCTE totals this year's non-voided payments per vendor that the
 // payment rule of ruling R3-6 (paymentRuleSQL, passed in as rule) lets the
 // reader see, so the total equals the vendor's Payments tab (R4-10). It
-// matches payments to vendors by the rule above, in one pass over the
-// ledger: linked payments grouped by vendor_id, plus unlinked ones grouped
-// by payee and joined to the vendor of that name.
-// Totalling once and joining keeps the list fast whatever the planner's
-// statistics say; a per-vendor subquery with an OR scanned the whole ledger
-// once per vendor. The year is a paid_on range, not substr(paid_on,…), so
-// idx_payments_paid_on serves it: each pair of ? is the year and the next year.
-// The unary + on the IS NULL tests keeps the planner off idx_payments_voided
-// and idx_payments_vendor, whose NULLs cover most of the ledger. The
-// arguments bind in order: the year, the next year, the rule's arguments, and
-// those again for the second half.
+// totals once and is joined, so the list stays fast whatever the planner's
+// statistics say. The year is a paid_on range, not substr(paid_on,…), so
+// idx_payments_paid_on serves it. The unary + on the IS NULL test keeps the
+// planner off idx_payments_voided, whose NULLs cover most of the ledger. The
+// arguments bind in order: the year, the next year, then the rule's.
 func vendorPaidCTE(rule string) string {
 	return `vendor_paid(vendor_id, amount) AS MATERIALIZED (
-	SELECT vendor_id, SUM(amount) FROM (
-		SELECT py.vendor_id AS vendor_id, py.amount AS amount FROM payments py
-		 WHERE py.vendor_id IS NOT NULL AND +py.voided_at IS NULL AND py.paid_on >= ? AND py.paid_on < ? AND ` + rule + `
-		UNION ALL
-		SELECT nv.id, byname.amount FROM (
-			SELECT ` + paymentPayeeKey + ` AS payee, SUM(py.amount) AS amount FROM payments py
-			 WHERE +py.vendor_id IS NULL AND +py.voided_at IS NULL AND py.paid_on >= ? AND py.paid_on < ? AND ` + rule + `
-			 GROUP BY 1) byname
-		JOIN vendors nv ON ` + vendorNameKey("nv.name") + ` = byname.payee)
-	GROUP BY vendor_id) `
+	SELECT py.vendor_id, SUM(py.amount) FROM payments py
+	 WHERE py.vendor_id IS NOT NULL AND +py.voided_at IS NULL AND py.paid_on >= ? AND py.paid_on < ? AND ` + rule + `
+	GROUP BY py.vendor_id) `
 }
 
 // vendorOpenCTE is the list screen's "Open requests" column: each vendor's
@@ -400,7 +381,7 @@ func vendorListQuery(opt VendorListOptions, perms PermissionSet, inCategory []in
 // only when opt filters by category.
 func vendorListFilter(opt VendorListOptions, perms PermissionSet, inCategory []int64) (string, []any) {
 	// Parameters bind in the order the SQL text names them: the year range
-	// and payment rule (twice) and the open-status list, both in the WITH
+	// and payment rule, and the open-status list, both in the WITH
 	// clause, then the WHERE parameters.
 	var args []any
 	var ctes []string
@@ -411,8 +392,7 @@ func vendorListFilter(opt VendorListOptions, perms PermissionSet, inCategory []i
 		ctes, paidProjection, paidJoin = append(ctes, vendorPaidCTE(rule)), ",COALESCE(vp.amount,0) AS paid_this_year", ` LEFT JOIN vendor_paid vp ON vp.vendor_id = v.id`
 		year := time.Now().Year()
 		from, to := strconv.Itoa(year), strconv.Itoa(year+1)
-		args = append(append(append(args, from, to), ruleArgs...), from, to)
-		args = append(args, ruleArgs...)
+		args = append(append(args, from, to), ruleArgs...)
 	}
 	if requestVisible {
 		ctes, requestProjection, requestJoin = append(ctes, vendorOpenCTE), ",COALESCE(vo.n,0) AS open_requests", ` LEFT JOIN vendor_open vo ON vo.vendor_id = v.id`
@@ -1094,8 +1074,8 @@ func escapeLike(q string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
 }
 
-// VendorPayments is the vendor's Payments tab: the payments the shared rule
-// (see paymentPayeeKey) gives vendor v, voided ones included, newest first,
+// VendorPayments is the vendor's Payments tab: the payments linked to vendor
+// v by vendor_id (see vendorPaidCTE), voided ones included, newest first,
 // limited exactly as ListPayments limits the ledger, by the payment rule of
 // ruling R3-6 (paymentRuleSQL): the payment data scope and, for a payment
 // against a request, the request data scope.
@@ -1129,10 +1109,9 @@ func (s *Store) VendorPaymentCount(ctx context.Context, v Vendor, scope, request
 }
 
 // vendorPaymentsWhere is the predicate over payments py of what vendor v's
-// Payments tab lists, and its arguments: v's payments by the shared payee
-// rule, within the payment rule (paymentRuleSQL).
+// Payments tab lists, and its arguments: v's linked payments, within the
+// payment rule (paymentRuleSQL).
 func vendorPaymentsWhere(v Vendor, scope, requestScope string, viewerID int64) (string, []any) {
-	where := `(py.vendor_id = ? OR (py.vendor_id IS NULL AND ` + paymentPayeeKey + ` = ` + vendorNameKey("?") + `))`
 	inScope, scopeArgs := paymentRuleSQL("py", scope, requestScope, viewerID)
-	return where + ` AND ` + inScope, append([]any{v.ID, v.Name}, scopeArgs...)
+	return `py.vendor_id = ? AND ` + inScope, append([]any{v.ID}, scopeArgs...)
 }

@@ -39,7 +39,7 @@ func payscreenPay(t *testing.T, s *appTestServer, id, headID int64, amount, sett
 }
 
 // USR-01: "Recently paid by you" shows the request's real status: an
-// installment leaves it approved with a balance owed, and a voided payment
+// installment leaves it approved with a balance owed, and a reversed payment
 // says so. A fully settled request still reads Completed.
 func TestPayscreenRecentPaidShowsTheRealStatus(t *testing.T) {
 	s := newAppTestServer(t)
@@ -71,7 +71,12 @@ func TestPayscreenRecentPaidShowsTheRealStatus(t *testing.T) {
 		t.Errorf("an installment that left ₹400 owed reads Completed:\n%s", inst)
 	}
 	mustContain(t, "installment row", inst, "Approved — awaiting payment", "₹400.00 still to pay")
-	mustContain(t, "voided row", row(requestNumber(3)), "Payment voided")
+	// Leak fix b-L08: a reversed payment reads "Reversed", the word every
+	// other screen uses for it.
+	mustContain(t, "reversed row", row(requestNumber(3)), `<span class="pill bad">Reversed</span>`)
+	if strings.Contains(recent, "Payment voided") {
+		t.Errorf("Recently paid by you still says \"Payment voided\":\n%s", recent)
+	}
 	// Control: a fully settled request still reads Completed.
 	mustContain(t, "settled row", row(requestNumber(2)), `class="pill completed"`, "Completed")
 }

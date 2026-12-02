@@ -177,6 +177,12 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
  UNION SELECT id FROM payment_requests WHERE vendor_id IS NULL AND invoice_key=?`
 				args = append(args, key, key)
 			}
+			// request_search holds no project or head names, so the requests
+			// charging a project or head of that name join the candidates here,
+			// each read off its own index (leak fix e-L03).
+			ids += ` UNION ` + requestChargeMatchIDs
+			nameNeedle := "%" + q + "%"
+			args = append(args, nameNeedle, nameNeedle, nameNeedle, nameNeedle)
 			match := `r.id IN (` + ids + `)`
 			if read == searchChecks {
 				match = `+` + match
@@ -199,13 +205,23 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 			keyMatch = `
  OR r.invoice_key=?`
 		}
+		//
+		// The payee is matched as requestPayeeSQL names it: a reimbursement or
+		// employee advance pays its requester, already matched by their
+		// current name, so its stored payee text is not (leak fix e-L02). The
+		// project and head names a row prints, and those of every split line,
+		// are matched too (e-L03).
 		where = append(where, `(r.number LIKE ? ESCAPE '\' OR r.purpose LIKE ? ESCAPE '\'
  OR r.short_title LIKE ? ESCAPE '\' OR r.invoice_no LIKE ? ESCAPE '\'
  OR r.requester_id IN (SELECT id FROM users WHERE name LIKE ? ESCAPE '\')
  OR r.vendor_id IN (SELECT id FROM vendors WHERE name LIKE ? ESCAPE '\')
- OR (r.vendor_id IS NULL AND r.vendor_payee LIKE ? ESCAPE '\')`+keyMatch+`)`)
+ OR (r.vendor_id IS NULL AND r.type NOT IN `+employeePayeeTypesSQL+` AND r.vendor_payee LIKE ? ESCAPE '\')
+ OR r.project_id IN (SELECT id FROM projects WHERE name LIKE ? ESCAPE '\')
+ OR r.head_id IN (SELECT id FROM heads WHERE name LIKE ? ESCAPE '\')
+ OR r.id IN (SELECT request_id FROM request_splits WHERE project_id IN (SELECT id FROM projects WHERE name LIKE ? ESCAPE '\')
+	UNION SELECT request_id FROM request_splits WHERE head_id IN (SELECT id FROM heads WHERE name LIKE ? ESCAPE '\'))`+keyMatch+`)`)
 		needle := "%" + q + "%"
-		args = append(args, needle, needle, needle, needle, needle, needle, needle)
+		args = append(args, needle, needle, needle, needle, needle, needle, needle, needle, needle, needle, needle)
 		if key != "" {
 			args = append(args, key)
 		}
@@ -216,6 +232,16 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 	}
 	return clause, args
 }
+
+// requestChargeMatchIDs is the ids of the requests charging a project or head
+// whose name holds the search text: on the row (the first line of a split) or
+// on any split line. Each branch reads its own index (idx_requests_project_status,
+// idx_requests_head_status, idx_request_splits_project, idx_request_splits_head).
+// It takes the LIKE pattern four times.
+const requestChargeMatchIDs = `SELECT id FROM payment_requests WHERE project_id IN (SELECT id FROM projects WHERE name LIKE ? ESCAPE '\')
+ UNION SELECT id FROM payment_requests WHERE head_id IN (SELECT id FROM heads WHERE name LIKE ? ESCAPE '\')
+ UNION SELECT request_id FROM request_splits WHERE project_id IN (SELECT id FROM projects WHERE name LIKE ? ESCAPE '\')
+ UNION SELECT request_id FROM request_splits WHERE head_id IN (SELECT id FROM heads WHERE name LIKE ? ESCAPE '\')`
 
 // searchRead is how a search uses request_search, the trigram index.
 type searchRead int

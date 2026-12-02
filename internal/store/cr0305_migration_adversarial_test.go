@@ -3,9 +3,13 @@ package store
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+// advMaskVendorID strips payments.vendor_id from a row dump (see v71).
+var advMaskVendorID = regexp.MustCompile(`(^|;)vendor_id=[^;]*;`)
 
 // CR-03/05 W2-2: v21 -> v22 on a production-shaped database. Every row of
 // every table that existed at v21 keeps every old column exactly, the money
@@ -292,10 +296,23 @@ func TestAdvMigrationV22ProductionShapedV21Upgrade(t *testing.T) {
 			continue
 		}
 		for i, b := range before[tb] {
-			if !strings.HasPrefix(after[i], b) {
+			a := after[i]
+			if tb == "payments" {
+				// v71 (leak fix d-L04) fills payments.vendor_id where it is
+				// unambiguous; it is checked on its own below.
+				b, a = advMaskVendorID.ReplaceAllString(b, ""), advMaskVendorID.ReplaceAllString(a, "")
+			}
+			if !strings.HasPrefix(a, b) {
 				t.Errorf("table %s row %d changed:\n before %s\n after  %s", tb, i, b, after[i])
 			}
 		}
+	}
+	// v71 linked the vendor-invoice payments (from their request) and the
+	// request-less ledger payments whose payee names exactly one vendor; the
+	// two deposit payments stay unlinked.
+	var linked, unlinked int
+	if err := s.DB().QueryRow(`SELECT COUNT(vendor_id), COUNT(*)-COUNT(vendor_id) FROM payments`).Scan(&linked, &unlinked); err != nil || linked != 6 || unlinked != 2 {
+		t.Errorf("after v71: %d linked, %d unlinked payments (%v); want 6 and 2", linked, unlinked, err)
 	}
 	if got := advMoneyTotals(t, s); got != totals {
 		t.Errorf("money totals moved:\n before %s\n after  %s", totals, got)

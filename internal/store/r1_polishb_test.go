@@ -264,11 +264,13 @@ func TestR1PolishBVendorPaidThisYearMatchesSubstr(t *testing.T) {
 		t.Fatal(err)
 	}
 	var want int64
-	if err := s.DB().QueryRow(`SELECT COALESCE(SUM(amount),0) FROM payments WHERE voided_at IS NULL AND substr(paid_on,1,4)=?`, strconv.Itoa(year)).Scan(&want); err != nil {
+	// Only the linked payments are the vendor's (leak fix d-L04); the
+	// payee-text rows stay in the ledger as unlinked noise around the edges.
+	if err := s.DB().QueryRow(`SELECT COALESCE(SUM(amount),0) FROM payments WHERE voided_at IS NULL AND vendor_id=? AND substr(paid_on,1,4)=?`, vendorID, strconv.Itoa(year)).Scan(&want); err != nil {
 		t.Fatal(err)
 	}
 	// This year's rows are the 1 January, 30 June and 31 December payments.
-	if want != (200+300+400)+(20000+30000+40000) {
+	if want != 200+300+400 {
 		t.Fatalf("fixture: substr total = %d", want)
 	}
 	if got := vendorByName(t, rows, "Year Edge Traders").PaidThisYear; got != want {

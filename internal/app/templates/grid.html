@@ -197,7 +197,7 @@
                   <td class="t-lead" data-label="Date">{{.PaidOn}}</td>
                   <td data-label="Project / Head"><a href="/payments/{{.ID}}">{{if and (gt .SplitHeads 1) (not .SplitTotal)}}Split across {{.SplitHeads}} heads{{else if .Project}}{{.Project}} / {{.Head}}{{else}}Outside the budget{{end}}</a></td>
                   <td class="num" data-label="Amount">{{money .Amount}}</td>
-                  <td data-label="Payee">{{.VendorPayee}}</td>
+                  <td data-label="Payee">{{.Payee}}</td>
                 </tr>
               {{else}}
                 <tr><td colspan="4" class="empty" data-label="">No payments in this month.</td></tr>
