@@ -33,9 +33,10 @@ func badgeKeys(counts map[string]int) []string {
 
 func TestBadgeCountsRunOnlyThePermittedSubSelects(t *testing.T) {
 	s, ctx, actor, headID := newBadgeStore(t)
-	if err := s.SetBudget(ctx, actor, headID, "2026-04", 50000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-04", 50000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAll(t, s) // a reader without budget:edit counts no Draft
 
 	for _, testCase := range []struct {
 		name     string
@@ -96,7 +97,7 @@ func TestBadgeCountsAreMemoisedPerUserForTheCacheWindow(t *testing.T) {
 	perms := NewPermissionSet(AllGrants(), nil)
 	openMonth := func(month string) {
 		t.Helper()
-		if err := s.SetBudget(ctx, actor, headID, month, 50000); err != nil {
+		if err := draftSetBudget(s, ctx, actor, headID, month, 50000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -170,7 +171,7 @@ func TestBadgeSpecsUseTheCanonicalVocabulary(t *testing.T) {
 func TestBadgeCountsAreSafeUnderConcurrentReaders(t *testing.T) {
 	s, ctx, actor, headID := newBadgeStore(t)
 	perms := NewPermissionSet(AllGrants(), nil)
-	if err := s.SetBudget(ctx, actor, headID, "2026-04", 50000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-04", 50000); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup

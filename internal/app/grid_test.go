@@ -114,9 +114,10 @@ func TestGridHidesThePaymentsPanelRatherThanClaimingItIsEmpty(t *testing.T) {
 func TestGridFiltersSwapOverHTMXAndStillWorkWithoutIt(t *testing.T) {
 	s := newAppTestServer(t)
 	actor, swapHead := s.seedHead("Swap")
-	if err := s.st.SetBudget(s.ctx, actor, swapHead, currentMonthForTest(), 10000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, actor, swapHead, currentMonthForTest(), 10000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	s.loginAdmin()
 
 	page := s.get("/grid")
@@ -167,9 +168,10 @@ func TestGridFiltersSwapOverHTMXAndStillWorkWithoutIt(t *testing.T) {
 func TestGridAndMonthsPluraliseHeadCounts(t *testing.T) {
 	s := newAppTestServer(t)
 	actor, soloHead := s.seedHead("Solo")
-	if err := s.st.SetBudget(s.ctx, actor, soloHead, currentMonthForTest(), 10000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, actor, soloHead, currentMonthForTest(), 10000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	s.loginAdmin()
 	month := currentMonthForTest()
 	grid := s.get("/grid?month=" + month)
@@ -182,7 +184,8 @@ func TestGridAndMonthsPluraliseHeadCounts(t *testing.T) {
 	if !strings.Contains(grid, "1 budgeted head is unpaid, 0 have unbudgeted spend, and 0 are over budget.") {
 		t.Fatalf("the month close sentence is not pluralised: %s", cut(grid, "<h2>Month Close</h2>", "</p>"))
 	}
-	requireStatus(t, s.postForm("/months", url.Values{"target_month": {month}}), http.StatusSeeOther)
+	// The month already has its plan: creating it again is refused (c-L06).
+	requireStatus(t, s.postForm("/months", url.Values{"target_month": {month}}), http.StatusBadRequest)
 	months := s.get("/months")
 	if !strings.Contains(months, "<small>1 head</small>") {
 		t.Fatalf("/months does not say \"1 head\": %s", cut(months, `data-label="Month"`, "</td>"))
@@ -193,9 +196,10 @@ func TestGridPaymentActivityDoesNotDeclareOpenBalancesSettled(t *testing.T) {
 	s := newAppTestServer(t)
 	actor, head := s.seedHead("OutstandingBalances")
 	month := currentMonthForTest()
-	if err := s.st.SetBudget(s.ctx, actor, head, month, 1000000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, actor, head, month, 1000000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	s.loginAdmin()
 	installment, _ := s.settleOneRequest(501, head, 1200000, "7000.00", "installment", month+"-01")
 	kept, _ := s.settleOneRequest(502, head, 60000, "100.00", "partial", month+"-01")

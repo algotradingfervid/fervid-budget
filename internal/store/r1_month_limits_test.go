@@ -170,7 +170,7 @@ func TestR1MonthRunningTotalsFollowWritesAndRecountOnOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetBudget(ctx, u, 1, "2026-03", 123456); err != nil {
+	if err := draftSetBudget(s, ctx, u, 1, "2026-03", 123456); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.DB().Exec(`DELETE FROM budgets WHERE month='2026-03'`); err != nil {

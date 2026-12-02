@@ -157,7 +157,7 @@ func statusText(status string) string { return labelOr(gridStatusLabels, status)
 
 // planStatusText is the label of a month plan's status.
 func planStatusText(status string) string {
-	return labelOr(map[string]string{"locked": "Locked", "open": "Open", "noplan": "No plan"}, status)
+	return labelOr(map[string]string{"locked": "Locked", "open": "Published", "draft": "Draft", "noplan": "No plan"}, status)
 }
 
 // statusForView is a head's grid status from its budget and actual spend.

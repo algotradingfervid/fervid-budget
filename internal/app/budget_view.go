@@ -30,4 +30,16 @@ type BudgetView struct {
 	// RetiredProjects are the retired projects' ids, for the Heads screen's
 	// "(project retired)" mark (V-bud-19).
 	RetiredProjects map[int64]bool
+	// MonthDraft is true on the planner when the month's budget is a Draft,
+	// not yet published: the page shows the Draft banner.
+	MonthDraft bool
+	// NoBudget is true on Budgets for a month nobody has created (no plan and
+	// no budgets): it shows an empty state with Create budget, not a sheet.
+	NoBudget bool
+	// DraftRemovals names the projects and heads Delete draft would remove,
+	// for its sheet (store.DraftRemovals).
+	DraftRemovals []string
+	// OutsidePlan is the month's spend on heads that are not in its plan,
+	// listed read-only under the Budgets sheet (c-L09).
+	OutsidePlan []store.GridRow
 }

@@ -16,6 +16,9 @@ import (
 func TestBudgetAndMasterViewersHaveNoWriteControls(t *testing.T) {
 	s := newAppTestServer(t)
 	_, headID := s.seedHead("ReadOnly")
+	// Budgets draws a month's plan alone: the head is planned first.
+	draftPlanHeads(t, s, currentMonthForTest(), headID)
+	draftPublishAllApp(t, s) // a reader who may not edit budgets sees no Draft
 	s.seedProbeUser("viewer@example.test", "Read-only viewer", "ReadOnly12345", "read-only", []store.Grant{
 		{Resource: "budget", Action: "view"}, {Resource: "project", Action: "view"}, {Resource: "head", Action: "view"},
 	}, nil)

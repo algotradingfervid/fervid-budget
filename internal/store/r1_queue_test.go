@@ -153,7 +153,7 @@ func TestR1QueueBadgeInvalidationIsPerUser(t *testing.T) {
 	}
 	// open_months counts the whole company, so it shows whether another
 	// user's memo was kept (receipts_missing did this before ruling R2-13).
-	if err := s.SetBudget(ctx, actor, headID, "2026-04", 50000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-04", 50000); err != nil {
 		t.Fatal(err)
 	}
 	s.InvalidateBadgeCountsFor(actor.ID)

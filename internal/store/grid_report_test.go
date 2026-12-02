@@ -94,7 +94,7 @@ func TestSetBudgetsAuditsOnlyChangedBudgetsWithAReadableSummary(t *testing.T) {
 		return n
 	}
 
-	if err := s.SetBudgets(ctx, actor, "2026-07", []BudgetInput{{HeadID: rent, Amount: 4500000}, {HeadID: power, Amount: 0}}); err != nil {
+	if err := draftSetBudgets(s, ctx, actor, "2026-07", []BudgetInput{{HeadID: rent, Amount: 4500000}, {HeadID: power, Amount: 0}}); err != nil {
 		t.Fatal(err)
 	}
 	// Power was submitted at ₹0 with no budget behind it. A head with no budget
@@ -116,7 +116,7 @@ func TestSetBudgetsAuditsOnlyChangedBudgetsWithAReadableSummary(t *testing.T) {
 	}
 
 	// The same form saved again with nothing changed is not a mutation.
-	if err := s.SetBudgets(ctx, actor, "2026-07", []BudgetInput{{HeadID: rent, Amount: 4500000}, {HeadID: power, Amount: 0}}); err != nil {
+	if err := draftSetBudgets(s, ctx, actor, "2026-07", []BudgetInput{{HeadID: rent, Amount: 4500000}, {HeadID: power, Amount: 0}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := count(); got != 1 {
@@ -124,7 +124,7 @@ func TestSetBudgetsAuditsOnlyChangedBudgetsWithAReadableSummary(t *testing.T) {
 	}
 
 	// One head changed: exactly one row, naming the head, the month and both amounts.
-	if err := s.SetBudgets(ctx, actor, "2026-07", []BudgetInput{{HeadID: rent, Amount: 4500000}, {HeadID: power, Amount: 120000}}); err != nil {
+	if err := draftSetBudgets(s, ctx, actor, "2026-07", []BudgetInput{{HeadID: rent, Amount: 4500000}, {HeadID: power, Amount: 120000}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := count(); got != 2 {
@@ -138,7 +138,7 @@ func TestSetBudgetsAuditsOnlyChangedBudgetsWithAReadableSummary(t *testing.T) {
 	}
 
 	// Rent changed: an update naming both amounts.
-	if err := s.SetBudgets(ctx, actor, "2026-07", []BudgetInput{{HeadID: rent, Amount: 5000000}, {HeadID: power, Amount: 120000}}); err != nil {
+	if err := draftSetBudgets(s, ctx, actor, "2026-07", []BudgetInput{{HeadID: rent, Amount: 5000000}, {HeadID: power, Amount: 120000}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DB().QueryRowContext(ctx, `SELECT summary FROM audit_log WHERE entity_type='budget' ORDER BY id DESC LIMIT 1`).Scan(&summary); err != nil {
@@ -154,7 +154,7 @@ func TestSetBudgetsAuditsOnlyChangedBudgetsWithAReadableSummary(t *testing.T) {
 	}
 
 	// Clearing a budget that exists is a change, and is audited.
-	if err := s.SetBudgets(ctx, actor, "2026-07", []BudgetInput{{HeadID: rent, Amount: 5000000}, {HeadID: power, Amount: 0}}); err != nil {
+	if err := draftSetBudgets(s, ctx, actor, "2026-07", []BudgetInput{{HeadID: rent, Amount: 5000000}, {HeadID: power, Amount: 0}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := count(); got != 4 {
@@ -170,7 +170,7 @@ func TestSetBudgetsRefusesAnUnknownHeadEvenAtZero(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	actor, rent := seedActorAndHead(t, s)
-	err := s.SetBudgets(ctx, actor, "2026-07", []BudgetInput{{HeadID: rent, Amount: 4500000}, {HeadID: 999999, Amount: 0}})
+	err := draftSetBudgets(s, ctx, actor, "2026-07", []BudgetInput{{HeadID: rent, Amount: 4500000}, {HeadID: 999999, Amount: 0}})
 	if err == nil || !errors.Is(err, ErrValidation) {
 		t.Fatalf("SetBudgets with an unknown head at ₹0 = %v, want a validation error", err)
 	}
@@ -199,9 +199,10 @@ func TestGridNeutralStatusAndFilteredTotalScope(t *testing.T) {
 	if zero.NoActivity != 1 || zero.NotPaid != 0 || zero.Rows[0].Status != "no-activity" {
 		t.Fatalf("zero activity=%+v", zero)
 	}
-	if err = s.SetBudget(ctx, actor, head, "2026-04", 10000); err != nil {
+	if err = draftSetBudget(s, ctx, actor, head, "2026-04", 10000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAll(t, s)
 	planned, err := s.Grid(ctx, "2026-04", "not-paid", "")
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +225,7 @@ func TestReportStableIDsAndPaymentHeadScope(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	actor, head := seedActorAndHead(t, s)
-	if err := s.SetBudget(ctx, actor, head, "2026-04", 10000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, head, "2026-04", 10000); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := s.Report(ctx, "2026-04", "2026-04", "heads")

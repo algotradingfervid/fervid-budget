@@ -49,6 +49,15 @@
   let addingTo = null;      // project key the Add dialog adds a head to (null: adding a project)
   let signature = '';       // "mode|sourceMonth" the draft was built from; a change means rebuild
   let busy = false;         // a source month is being fetched
+  let stale = false;        // the error shown is Review's check, cleared once the plan changes
+
+  /* Clears Review's check once the plan changes, so it never outlives the
+     problem it named. A server error stays until the next save. */
+  function clearStale() {
+    if (!stale) return;
+    stale = false;
+    error('');
+  }
 
   const key = () => ++serial;
 
@@ -95,6 +104,10 @@
   let draft = hydrate(config.draft || {month: '', projects: []});
   const locked = Boolean(draft.locked);
   const edit = Boolean(config.edit);
+  // A new month is saved as a Draft; editing one keeps it a Draft. Only
+  // editing a published month keeps the old wording.
+  const asDraft = !edit || Boolean(config.monthDraft);
+  const saveLabel = () => !edit ? 'Save as draft' : asDraft ? 'Save changes' : 'Save budget changes';
   // Persisted groups cannot be dropped by the planner. Removing a draft group
   // only removes it from this unsaved plan, never from the project/head catalog.
   const savedProjectIDs = new Set(config.savedProjectIds || (edit ? draft.projects.filter(p => p.id > 0).map(p => p.id) : []));
@@ -106,6 +119,8 @@
   const heads = () => draft.projects.flatMap(p => p.heads);
   const lines = () => heads().flatMap(h => h.lines);
   const isReadOnly = (p, h) => locked || p.readOnly || (h && h.readOnly);
+  // A saved plan copied from a Draft that was deleted since says so (c-L10).
+  const copiedFrom = () => draft.sourceGone ? 'Copied from a deleted draft' : 'Copied from ' + monthLabel(draft.sourceMonth);
 
   /* Sum of paise values; null if any is invalid or the total passes MAX. */
   const sum = values => {
@@ -161,7 +176,7 @@
 
   /* The "March 2031 · Copied from February 2031" line and the grid link. */
   function context() {
-    $('context').textContent = monthLabel(draft.month) + ' · ' + (draft.sourceMonth ? 'Copied from ' + monthLabel(draft.sourceMonth) : edit ? 'Editing the saved budget' : 'Starting blank');
+    $('context').textContent = monthLabel(draft.month) + ' · ' + (draft.sourceMonth ? copiedFrom() : edit ? 'Editing the saved budget' : 'Starting blank');
     $('grid-link').href = '/grid?month=' + encodeURIComponent(draft.month || $('month').value);
   }
 
@@ -281,7 +296,7 @@
 
   $('month').value = draft.month;
   $('month').disabled = edit || locked;
-  $('source-month').innerHTML = sources.map(s => `<option value="${esc(s.month)}">${esc(monthLabel(s.month))}</option>`).join('');
+  $('source-month').innerHTML = sources.map(s => `<option value="${esc(s.month)}">${esc(monthLabel(s.month))}${s.draft ? ' (draft)' : ''}</option>`).join('');
   if (draft.sourceMonth && sources.some(s => s.month === draft.sourceMonth)) {
     $('source-month').value = draft.sourceMonth;
     $('copy').checked = true;
@@ -381,6 +396,7 @@
       if (!line) return;
       line.text = target.value;
       dirty = true;
+      clearStale();
       if (readAmount(line.text) === null) target.setAttribute('aria-invalid', 'true');
       else target.removeAttribute('aria-invalid');
       updateTotals();
@@ -389,6 +405,7 @@
       if (!line) return;
       line.description = target.value;
       dirty = true;
+      clearStale();
       target.removeAttribute('aria-invalid');
     }
   });
@@ -403,6 +420,7 @@
       const line = {key: key(), description: '', text: '0.00'};
       head.lines.push(line);
       dirty = true;
+      clearStale();
       render();
       reveal($('description-' + line.key));
     } else if (button.dataset.remove) {
@@ -529,6 +547,7 @@
     const added = {id: newItem ? 0 : existing.id, name, readOnly: false, key: key(), ...(project ? {lines: []} : {heads: []})};
     current.push(added);
     dirty = true;
+    clearStale();
     $('item-dialog').close();
     render();
     // A newly added item stays collapsed; its summary is focused for keyboard expansion.
@@ -612,7 +631,8 @@
      heads the save will create, and the total. */
   function review() {
     $('review-month').textContent = monthLabel(draft.month);
-    $('review-source').textContent = draft.sourceMonth ? 'Copied from ' + monthLabel(draft.sourceMonth) : edit ? 'Existing budget' : 'Started blank';
+    if (asDraft) $('save-hint').textContent = 'This saves ' + monthLabel(draft.month) + ' as a draft. Nobody else sees it until you publish it.';
+    $('review-source').textContent = draft.sourceMonth ? copiedFrom() : edit ? 'Existing budget' : 'Started blank';
     $('review-groups').innerHTML = draft.projects.map(reviewProjectHTML).join('');
     const additions = draft.projects.flatMap(p => [
       ...(p.id === 0 ? ['Project: ' + p.name] : []),
@@ -628,6 +648,8 @@
     if (!locked && validate()) {
       review();
       step(3);
+    } else if (!locked) {
+      stale = true;
     }
   };
   root.querySelectorAll('[data-bp-back]').forEach(button => {
@@ -683,7 +705,7 @@
   window.addEventListener('pageshow', () => {
     submitting = false;
     $('save').disabled = locked;
-    $('save').textContent = edit ? 'Save budget changes' : 'Create budget';
+    $('save').textContent = saveLabel();
   });
 
   /* ------------------------------------------------------------------ */
@@ -696,10 +718,10 @@
     $('intro').textContent = 'Adjust the plan, then review your changes before saving.';
     $('review-step').textContent = '3. Review & save';
     $('title-3').textContent = 'Review before saving';
-    $('save').textContent = 'Save budget changes';
     $('back-month').hidden = true;
     signature = mode() + '|' + (draft.sourceMonth || '');
   }
+  $('save').textContent = saveLabel();
   if (locked) {
     $('page-title').textContent = 'Monthly budget';
     $('intro').textContent = root.dataset.serverError === 'true'
@@ -711,7 +733,7 @@
     $('review').hidden = true;
     $('back-month').hidden = true;
     $('save-form').hidden = true;
-  } else if (config.saved) {
+  } else if (config.saved && !config.monthDraft) {
     $('status').textContent = 'Budget saved. Expand projects and heads to inspect your saved lines, or open budget versus actual to track spending.';
     $('status').hidden = false;
   }

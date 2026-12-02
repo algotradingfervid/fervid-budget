@@ -104,7 +104,7 @@ func TestR1MonthLockRefusalsReturnToTheGridWithAMessage(t *testing.T) {
 func TestR1MonthLockOnlyMonthIsLabelledAndNotACopySource(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, head := s.seedHead("Lock only label")
-	if err := s.st.SetBudget(s.ctx, admin, head, "2026-06", 150000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, head, "2026-06", 150000); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.st.LockMonth(s.ctx, admin, "2031-05", "Freeze"); err != nil {

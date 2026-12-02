@@ -27,7 +27,7 @@ func r4PerfqMonthStatuses(t *testing.T, s *Store) map[string]string {
 func r4PerfqOpenPills(statuses map[string]string) int {
 	n := 0
 	for _, status := range statuses {
-		if status == "open" {
+		if status == "open" || status == "draft" {
 			n++
 		}
 	}
@@ -50,6 +50,7 @@ func TestR4PerfqMonthsBadgeEqualsTheOpenPills(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	draftPublishAll(t, s)
 	// 2026-11 and 2026-09 have payments; 2026-11 has no plan. 2026-08 is
 	// planned and locked; 2026-02 is locked with nothing else.
 	for _, paidOn := range []string{"2026-11-30", "2026-09-10"} {

@@ -33,9 +33,10 @@ func TestDuepillLockedGridRowShowsNotPaidClosed(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, head := s.seedHead("DuepillLock")
 	const month = "2026-02"
-	if err := s.st.SetBudget(s.ctx, admin, head, month, 100000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, head, month, 100000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	if err := s.st.LockMonth(s.ctx, admin, month, "Closed"); err != nil {
 		t.Fatal(err)
 	}

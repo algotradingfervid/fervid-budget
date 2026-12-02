@@ -245,6 +245,7 @@ func TestBudgetPlannerLockedAndRetired(t *testing.T) {
 	if err := s.SaveBudgetPlan(ctx, u, retired, false); !errors.Is(err, ErrValidation) {
 		t.Fatalf("retired head copied into new month: %v", err)
 	}
+	draftPublishAll(t, s)
 	if err := s.LockMonth(ctx, u, p.Month, "Final accounts"); err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +324,7 @@ func TestBudgetPlannerLegacyCopyAndDetailedCopy(t *testing.T) {
 	s, u, p := plannerFixture(t)
 	ctx := context.Background()
 	hid := p.Projects[0].Heads[0].ID
-	if err := s.SetBudget(ctx, u, hid, "2026-08", 76543); err != nil {
+	if err := draftSetBudget(s, ctx, u, hid, "2026-08", 76543); err != nil {
 		t.Fatal(err)
 	}
 	legacy := plannerRead(t, s, "2026-08")
@@ -346,7 +347,7 @@ func TestBudgetPlannerLegacyCopyAndDetailedCopy(t *testing.T) {
 	if source := plannerRead(t, s, "2026-09"); source.Projects[0].Heads[0].Lines[0].Amount != 76543 {
 		t.Fatal("editing copy altered source")
 	}
-	if err := s.SetBudget(ctx, u, hid, "2026-09", 1); !errors.Is(err, ErrValidation) {
+	if err := draftSetBudget(s, ctx, u, hid, "2026-09", 1); !errors.Is(err, ErrValidation) {
 		t.Fatalf("legacy aggregate edit desynchronized details: %v", err)
 	}
 }
@@ -360,6 +361,7 @@ func TestBudgetPlannerThreeMonthPaymentsGridAndReports(t *testing.T) {
 		p.Month = month
 		p.Projects[0].Heads[0].Lines = []PlanLine{{"Rent", int64(10000 + i*1000)}, {"Maintenance", 1234}}
 		plannerSave(t, s, u, p, false)
+		draftPublishAll(t, s)
 		payment := int64(4000 + i*500)
 		if _, err := s.CreatePayment(ctx, u, PaymentInput{HeadID: hid, PaidOn: month + "-05", Amount: payment, VendorPayee: "Budget vendor"}); err != nil {
 			t.Fatal(err)
@@ -397,11 +399,11 @@ func TestBudgetPlannerLegacyCopyDoesNotOverwriteEqualAmountTargetDetail(t *testi
 	ctx := context.Background()
 	plannerSave(t, s, u, p, false)
 	head := p.Projects[0].Heads[0]
-	if err := s.SetBudget(ctx, u, head.ID, "2026-10", 19134); err != nil {
+	if err := draftSetBudget(s, ctx, u, head.ID, "2026-10", 19134); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateMonthPlan(ctx, u, "2026-10", p.Month); err != nil {
-		t.Fatal(err)
+	if err := s.CreateMonthPlan(ctx, u, "2026-10", p.Month); err == nil {
+		t.Fatal("a copy into a month with a budget was accepted")
 	}
 	target := plannerRead(t, s, "2026-10")
 	if lines := target.Projects[0].Heads[0].Lines; len(lines) != 1 || lines[0].Description != "Monthly allocation" || lines[0].Amount != 19134 {
@@ -409,8 +411,8 @@ func TestBudgetPlannerLegacyCopyDoesNotOverwriteEqualAmountTargetDetail(t *testi
 	}
 	target.Projects[0].Heads[0].Lines = []PlanLine{{"Target-only detail", 19134}}
 	plannerSave(t, s, u, target, true)
-	if err := s.CreateMonthPlan(ctx, u, "2026-10", p.Month); err != nil {
-		t.Fatal(err)
+	if err := s.CreateMonthPlan(ctx, u, "2026-10", p.Month); err == nil {
+		t.Fatal("a copy into a month with a budget was accepted")
 	}
 	if got := plannerRead(t, s, "2026-10").Projects[0].Heads[0].Lines; len(got) != 1 || got[0].Description != "Target-only detail" {
 		t.Fatalf("existing detail changed: %+v", got)

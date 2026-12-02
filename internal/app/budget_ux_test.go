@@ -15,9 +15,10 @@ func TestUXBudgetPartialSaveLinksRejectedCellsAndKeepsSavedValue(t *testing.T) {
 	actor, a := s.seedHead("UXValid")
 	_, b := s.seedHead("UXBad")
 	_, c := s.seedHead("UXNegative")
-	if err := s.st.SetBudget(s.ctx, actor, b, "2026-04", 50000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, actor, b, "2026-04", 50000); err != nil {
 		t.Fatal(err)
 	}
+	draftPlanHeads(t, s, "2026-04", a, c)
 	s.loginAdmin()
 	resp := s.postForm("/budgets", url.Values{"month": {"2026-04"}, fmt.Sprintf("budget_%d", a): {"100.50"}, fmt.Sprintf("budget_%d", b): {"abc"}, fmt.Sprintf("budget_%d", c): {"-10"}})
 	requireStatus(t, resp, http.StatusBadRequest)
@@ -48,10 +49,11 @@ func TestUXGridSeparatesFilteredSubtotalAndFullMonthAndRecoversNoMatch(t *testin
 	actor, a := s.seedHead("OfficeRentUX")
 	_, b := s.seedHead("UtilitiesUX")
 	for id, amount := range map[int64]int64{a: 1000000, b: 250000} {
-		if err := s.st.SetBudget(s.ctx, actor, id, "2026-04", amount); err != nil {
+		if err := draftSetBudget(s.st, s.ctx, actor, id, "2026-04", amount); err != nil {
 			t.Fatal(err)
 		}
 	}
+	draftPublishAllApp(t, s)
 	s.loginAdmin()
 	body := s.get("/grid?month=2026-04&q=OfficeRentUX")
 	for _, want := range []string{"Filtered subtotal", "Showing 1 of 2 heads", "Full month company total: budget ₹12,500.00", "Full month: 2 budgeted heads are unpaid", `href="/grid?month=2026-04"`} {
@@ -90,7 +92,7 @@ func TestUXReportDrilldownCarriesIDsDatesAndSourceScope(t *testing.T) {
 	actor, head := s.seedHead("DrillUX")
 	_, other := s.seedHead("OtherUX")
 	for id, amount := range map[int64]int64{head: 200000, other: 800000} {
-		if err := s.st.SetBudget(s.ctx, actor, id, "2026-04", amount); err != nil {
+		if err := draftSetBudget(s.st, s.ctx, actor, id, "2026-04", amount); err != nil {
 			t.Fatal(err)
 		}
 	}

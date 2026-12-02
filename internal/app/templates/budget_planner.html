@@ -13,6 +13,7 @@
   </div>
   <a href="/budgets">Budget overview</a>
 </header>
+{{if .Bud.MonthDraft}}{{template "month_draft_panel" .}}{{end}}
 <noscript><div class="alert error">This guided planner needs JavaScript. Enable JavaScript, or use the <a href="/budgets">budget overview</a>.</div></noscript>
 <div id="bp-status" class="bp-notice" role="status" hidden></div>
 <ol class="bp-steps" aria-label="Budget planning steps"><li aria-current="step">1. Choose month</li><li>2. Set amounts</li><li id="bp-review-step">3. Review &amp; create</li></ol>
@@ -41,11 +42,11 @@
 <div class="bp-summary"><div>Budget month<strong id="bp-review-month"></strong></div><div>Starting point<strong id="bp-review-source"></strong></div></div>
 <div id="bp-review-groups"></div><div class="bp-additions" id="bp-additions" hidden></div>
 <div class="bp-total"><span>Total monthly budget</span><strong id="bp-review-total"></strong></div>
-<p class="bp-hint">This saves your plan. Actual spending appears when payments are recorded against the relevant expense heads and payment dates. Budget lines are planning detail; spending is tracked at the expense head level.</p>
+<p class="bp-hint"><span id="bp-save-hint">This saves your plan.</span> Actual spending appears when payments are recorded against the relevant expense heads and payment dates. Budget lines are planning detail; spending is tracked at the expense head level.</p>
 <div class="bp-actions">
   <button type="button" data-bp-back="2">← Edit amounts</button>
   <form action="/budgets/plan" method="post" id="bp-save-form">
-    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="mode" id="bp-save-mode" value="create"><input type="hidden" name="draft" id="bp-save-draft"><button type="submit" class="primary" id="bp-save">Create budget</button>
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="mode" id="bp-save-mode" value="create"><input type="hidden" name="draft" id="bp-save-draft"><button type="submit" class="primary" id="bp-save">Save as draft</button>
   </form>
 </div>
 </section>

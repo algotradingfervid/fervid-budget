@@ -64,7 +64,7 @@ func TestStaleBudgetsPageIsRefusedNamingTheChange(t *testing.T) {
 	actor, cement := s.seedHead("StaleCement")
 	_, rent := s.seedHead("StaleRent")
 	for id, amount := range map[int64]int64{cement: 2500000_00, rent: 300000_00} {
-		if err := s.st.SetBudget(s.ctx, actor, id, "2026-04", amount); err != nil {
+		if err := draftSetBudget(s.st, s.ctx, actor, id, "2026-04", amount); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -73,7 +73,7 @@ func TestStaleBudgetsPageIsRefusedNamingTheChange(t *testing.T) {
 	page := s.get("/budgets?month=2026-04")
 	revision := staleHidden(t, page, `action="/budgets"`, "revision")
 	seen := staleHidden(t, page, `action="/budgets"`, "seen")
-	if err := s.st.SetBudget(s.ctx, kiran, cement, "2026-04", 3000000_00); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, kiran, cement, "2026-04", 3000000_00); err != nil {
 		t.Fatal(err)
 	}
 	resp := s.postForm("/budgets", url.Values{"month": {"2026-04"}, "revision": {revision}, "seen": {seen},

@@ -103,19 +103,19 @@ func TestSetBudgetsIsAtomic(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	actor, headID := seedActorAndHead(t, s)
-	err := s.SetBudgets(ctx, actor, "2026-08", []BudgetInput{{HeadID: headID, Amount: 10000}, {HeadID: 999999, Amount: 20000}})
+	err := draftSetBudgets(s, ctx, actor, "2026-08", []BudgetInput{{HeadID: headID, Amount: 10000}, {HeadID: 999999, Amount: 20000}})
 	if err == nil {
 		t.Fatal("SetBudgets succeeded with a nonexistent head")
 	}
 	if _, err := s.Budget(ctx, headID, "2026-08"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("budget persisted despite failed batch: %v", err)
 	}
-	var plans int
-	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM budget_months WHERE month='2026-08'`).Scan(&plans); err != nil {
+	var budgets int
+	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM budgets WHERE month='2026-08'`).Scan(&budgets); err != nil {
 		t.Fatal(err)
 	}
-	if plans != 0 {
-		t.Fatalf("month plan persisted despite failed batch: %d", plans)
+	if budgets != 0 {
+		t.Fatalf("budgets persisted despite failed batch: %d", budgets)
 	}
 }
 
@@ -355,10 +355,10 @@ func TestCreateMonthPlanCopiesOnlyActiveHeads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create retiring head: %v", err)
 	}
-	if err := s.SetBudget(ctx, actor, activeHeadID, "2026-06", 100000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, activeHeadID, "2026-06", 100000); err != nil {
 		t.Fatalf("SetBudget active source: %v", err)
 	}
-	if err := s.SetBudget(ctx, actor, retiredHeadID, "2026-06", 50000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, retiredHeadID, "2026-06", 50000); err != nil {
 		t.Fatalf("SetBudget retired source: %v", err)
 	}
 	if _, err := s.UpsertHead(ctx, retiredHeadID, projectID, "Old Lease", "10", false, 2); err != nil {
@@ -383,7 +383,7 @@ func TestCreateMonthPlanCopiesOnlyActiveHeads(t *testing.T) {
 	for _, plan := range plans {
 		if plan.Month == "2026-07" {
 			found = true
-			if plan.SourceMonth != "2026-06" || plan.Budget != 100000 || plan.Status != "open" {
+			if plan.SourceMonth != "2026-06" || plan.Budget != 100000 || plan.Status != "draft" {
 				t.Fatalf("new month plan = %+v", plan)
 			}
 		}
@@ -398,9 +398,10 @@ func TestHistoricalGridAndReportsIncludeRetiredHeads(t *testing.T) {
 	s := newTestStore(t)
 	actor, headID := seedActorAndHead(t, s)
 
-	if err := s.SetBudget(ctx, actor, headID, "2026-06", 100000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-06", 100000); err != nil {
 		t.Fatalf("SetBudget: %v", err)
 	}
+	draftPublishAll(t, s)
 	if _, err := s.CreatePayment(ctx, actor, PaymentInput{HeadID: headID, PaidOn: "2026-06-12", Amount: 25000, VendorPayee: "Legacy Vendor"}); err != nil {
 		t.Fatalf("CreatePayment: %v", err)
 	}
@@ -546,7 +547,7 @@ func TestLockedMonthRejectsBudgetAndPaymentMutations(t *testing.T) {
 		t.Fatalf("IsLocked(2026-02) = false, want true")
 	}
 
-	if err := s.SetBudget(ctx, actor, headID, "2026-02", 300000); !errors.Is(err, ErrLockedMonth) {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-02", 300000); !errors.Is(err, ErrLockedMonth) {
 		t.Fatalf("SetBudget locked month error = %v, want %v", err, ErrLockedMonth)
 	}
 	if _, err := s.CreatePayment(ctx, actor, PaymentInput{
@@ -711,7 +712,7 @@ func TestRecoverableSettlementNeedsNoHead(t *testing.T) {
 	}
 	// A budget payment in the same month, so the grid assertion below has a
 	// number to keep.
-	if err := s.SetBudget(ctx, actor, headID, "2026-07", 1000000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-07", 1000000); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CreatePayment(ctx, actor, PaymentInput{HeadID: headID, PaidOn: "2026-07-10", Amount: 100000, VendorPayee: "Budget Vendor"}); err != nil {

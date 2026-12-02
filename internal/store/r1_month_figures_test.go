@@ -105,10 +105,11 @@ func figuresFixture(t *testing.T) *Store {
 		{rent, "2025-12", 500000}, {rent, "2026-01", 600000}, {cement, "2026-01", 300000},
 		{oldHead, "2026-01", 90000}, {oldProjectHead, "2026-02", 25000}, {steel, "2026-02", 100},
 	} {
-		if err := s.SetBudget(ctx, u, b.head, b.month, b.amount); err != nil {
+		if err := draftSetBudget(s, ctx, u, b.head, b.month, b.amount); err != nil {
 			t.Fatal(err)
 		}
 	}
+	draftPublishAll(t, s)
 	pay := func(head any, paidOn string, amount int64, voided bool, request any) int64 {
 		t.Helper()
 		res, err := s.DB().Exec(`INSERT INTO payments(head_id,paid_on,amount,vendor_payee,entered_by,request_id,voided_at,voided_by,void_reason)

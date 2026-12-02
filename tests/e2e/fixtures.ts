@@ -82,6 +82,66 @@ export function backdateExpectedReturn(id: number, date: string): void {
   execFileSync('sqlite3', ['-cmd', '.timeout 5000', db, `UPDATE payment_requests SET expected_return_date='${date}' WHERE id=${Number(id)}`]);
 }
 
+type PlanLine = { description: string; amount: number };
+type PlanHead = { id: number; name: string; readOnly?: boolean; lines: PlanLine[] };
+type PlanProject = { id: number; name: string; readOnly?: boolean; heads: PlanHead[] };
+
+/**
+ * Makes sure month's plan holds each of heads ({project, head} by name),
+ * through the budget planner as a person would: a Budgets sheet lists only
+ * the heads in the month's plan. A missing month is created (a Draft); a
+ * missing head joins at ₹0 as a plain amount, so its box on the sheet can be
+ * typed into. Heads already in the plan keep their budgets.
+ */
+export async function planHeads(page: Page, month: string, heads: { project?: string; head: string }[]) {
+  await page.goto(`/budgets/new?month=${month}`);
+  const config = JSON.parse((await page.locator('#budget-planner-data').textContent()) ?? '{}');
+  const catalog: { id: number; name: string; heads: { id: number; name: string }[] }[] = config.catalog;
+  const csrf = await page.locator('input[name="csrf"]').first().inputValue();
+  const existing = await page.request.get(`/budgets/plan-data?month=${month}`);
+  const plan = existing.status() === 200
+    ? await existing.json()
+    : { month, sourceMonth: '', revision: '', exists: false, locked: false, projects: [] };
+  const projects: PlanProject[] = plan.projects ?? [];
+  let added = false;
+  for (const want of heads) {
+    // With no project named, the first project holding a head of that name.
+    const project = catalog.find(p => (want.project ? p.name === want.project : p.heads.some(h => h.name === want.head)));
+    const head = project?.heads.find(h => h.name === want.head);
+    if (!project || !head) throw new Error(`no active head ${want.project ?? '?'} / ${want.head}`);
+    let planned = projects.find(p => p.id === project.id);
+    if (!planned) {
+      planned = { id: project.id, name: project.name, heads: [] };
+      projects.push(planned);
+    }
+    if (planned.heads.some(h => h.id === head.id)) continue;
+    planned.heads.push({ id: head.id, name: head.name, lines: [{ description: 'Monthly allocation', amount: 0 }] });
+    added = true;
+  }
+  if (!added && plan.exists) return;
+  const res = await page.request.post('/budgets/plan', {
+    form: { csrf, mode: plan.exists ? 'edit' : 'create', draft: JSON.stringify({ ...plan, month, projects }) },
+    maxRedirects: 0
+  });
+  expect(res.status(), `plan ${heads.map(h => h.head).join(', ')} into ${month}`).toBe(303);
+}
+
+/**
+ * Publishes month's budget when it is a Draft. A month's first budget makes
+ * it a Draft, which the grid and reports do not count until it is published;
+ * a month already published (or never planned) is left alone.
+ */
+export async function publishMonthIfDraft(page: Page, month: string) {
+  await page.goto(`/budgets?month=${month}`);
+  const publish = page.getByRole('button', { name: 'Publish', exact: true });
+  if ((await publish.count()) === 0) return;
+  await publish.click();
+  const sheet = page.locator('#publish-sheet');
+  await sheet.getByRole('checkbox').check();
+  await sheet.getByRole('button', { name: 'Publish budget' }).click();
+  await expect(page).toHaveURL(/published=1/);
+}
+
 /** The month today's payments land in, as the ledger and grid key it (YYYY-MM). */
 export function thisMonth(): string {
   return today().slice(0, 7);

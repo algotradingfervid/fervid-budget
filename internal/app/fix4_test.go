@@ -65,7 +65,7 @@ func TestFix4BudgetsRetiredHintNamesTheMonth(t *testing.T) {
 	next := time.Now().AddDate(0, 1, 0)
 	next = time.Date(next.Year(), next.Month(), 1, 0, 0, 0, 0, time.Local)
 	month := next.Format("2006-01")
-	if err := s.st.SetBudget(s.ctx, admin, headID, month, 129000000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headID, month, 129000000); err != nil {
 		t.Fatal(err)
 	}
 	fix2budRetire(t, s, headID)

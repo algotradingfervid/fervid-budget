@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import * as story from './story';
-import { companyAfter, editUser, monthKey, postForm, signIn } from './state';
+import { companyAfter, editUser, monthKey, postForm, publishMonth, signIn } from './state';
 import { pdfUpload } from '../e2e/fixtures';
 
 /**
@@ -181,8 +181,9 @@ export async function companyFor26(page: Page) {
   await page.getByLabel('Copy from').selectOption(now);
   await page.getByRole('button', { name: /Continue to amounts/ }).click();
   await page.getByRole('button', { name: /Review budget/ }).first().click();
-  await page.getByRole('button', { name: 'Create budget' }).click();
+  await page.getByRole('button', { name: 'Save as draft' }).click();
   await expect(page, `copy ${now} into ${last}`).toHaveURL(new RegExp(`/budgets/plan\\?month=${last}&saved=1`));
+  await publishMonth(page, last);
 
   for (const [n, s] of spends26.entries()) {
     const id = await raise26(page, s);

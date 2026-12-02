@@ -11,6 +11,8 @@ import {
   payerPage,
   settlePayment,
   lastMonth,
+  planHeads,
+  publishMonthIfDraft,
   thisMonth,
   today,
   validProofPdf
@@ -113,6 +115,9 @@ test.describe('documented issue regression guards', () => {
   test('ISS-001 refuses a malformed budget row, saves the readable ones, and preserves input', async ({
     adminPage
   }) => {
+    // Saving never makes a month, and the sheet lists only the month's plan:
+    // 2026-07 is planned with two heads first.
+    await planHeads(adminPage, '2026-07', [{ project: 'Operations', head: 'Office Rent' }, { project: 'Operations', head: 'Utilities' }]);
     await adminPage.goto('/budgets?month=2026-07');
     const inputs = adminPage.locator('input[name^="budget_"]');
     const originalFirst = await inputs.nth(0).inputValue();
@@ -199,6 +204,8 @@ test.describe('documented issue regression guards', () => {
     try {
       const paymentPath = await settlePayment(adminPage, settled.id, { amount: '30.00', paidOn: today() });
 
+      // A Draft month cannot be locked; another spec may have budgeted it.
+      await publishMonthIfDraft(adminPage, month);
       await adminPage.goto(`/grid?month=${month}`);
       await adminPage.getByLabel('Lock reason').fill('Regression close');
       adminPage.once('dialog', dialog => dialog.accept());

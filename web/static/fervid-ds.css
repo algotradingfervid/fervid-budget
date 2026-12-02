@@ -1511,6 +1511,31 @@ tr.total .pctxt {
   border: 1px solid var(--warn-line);
 }
 
+/* A month whose budget is a Draft, not yet published (Budgets, planner, grid). */
+.draft-panel {
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  color: var(--ink);
+  background: var(--warn-soft);
+  border: 1px dashed var(--warn-line);
+  border-radius: 8px;
+}
+.draft-panel > h2 { margin: 0 0 6px; font-size: 16px; color: var(--warn); }
+.draft-panel p { margin: 0 0 10px; }
+.outside-plan { margin-top: 20px; }
+.outside-plan > h2 { margin: 0 0 8px; font-size: 16px; }
+.draft-panel a { text-decoration: underline; }
+/* Budgets for a month nobody has created: no sheet, just Create budget. */
+.empty-budget { padding: 24px; margin-bottom: 24px; }
+.empty-budget h2 { margin: 0 0 14px; }
+.empty-budget .cluster { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.empty-budget a:not(.btn) { text-decoration: underline; }
+.draft-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+/* Delete draft sits apart from Publish, as an outline: never a twin of it. */
+.draft-actions .danger-outline { margin-left: auto; }
+.btn.danger-outline { color: var(--bad); background: var(--surface); border-color: var(--bad); }
+.btn.danger-outline:hover { background: var(--bad-soft); }
+
 .alert.error {
   color: var(--bad);
   background: var(--bad-soft);
@@ -2140,6 +2165,7 @@ td.actions-cell > span { display: flex; flex-wrap: wrap; gap: 6px; align-items: 
 .pill.bad        { color: var(--bad);     background: var(--bad-soft);   border-color: var(--bad-line); }
 .pill.info       { color: var(--info);    background: var(--info-soft);  border-color: var(--info-line); }
 .pill.warn       { color: var(--warn);    background: var(--warn-soft);  border-color: var(--warn-line); }
+.pill.draft      { color: var(--warn);    background: var(--surface);    border-color: var(--warn-line); border-style: dashed; }
 /* Paid on verbal approval (CR-01); paidwait: the approver has yet to record it. */
 .pill.verbal     { color: var(--warn);    background: var(--warn-soft);  border-color: var(--warn-line); }
 .pill.paidwait   { color: var(--info);    background: var(--info-soft);  border-color: var(--info-line); }

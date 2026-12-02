@@ -131,7 +131,7 @@ func TestR1QueueSignInKeepsBadgeMemoAndOwnWriteRefreshesIt(t *testing.T) {
 	held := s.seedApprovedRequest(1, s.accountsR3Raiser(), s.accountsR3Approver(), headID, 5000)
 	openMonth := func(month string) {
 		t.Helper()
-		if err := s.st.SetBudget(s.ctx, admin, headID, month, 50000); err != nil {
+		if err := draftSetBudget(s.st, s.ctx, admin, headID, month, 50000); err != nil {
 			t.Fatal(err)
 		}
 	}

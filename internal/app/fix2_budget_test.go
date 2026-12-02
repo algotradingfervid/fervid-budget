@@ -73,9 +73,10 @@ func TestFix2BudApproveSheetShowsCommitment(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Commit")
 	approver := s.accountsR3Approver()
-	if err := s.st.SetBudget(s.ctx, admin, headID, currentMonthForTest(), 500000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headID, currentMonthForTest(), 500000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	s.seedApprovedRequest(2, s.accountsR3Raiser(), approver, headID, 120000)
 	pending := s.seedPendingRequest(1, admin.ID, approver, headID, 50000)
 	s.accountsR3LoginApprover()
@@ -89,7 +90,7 @@ func TestFix2BudRetiredHeadCurrentMonthRelease(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Retiring")
 	month := currentMonthForTest()
-	if err := s.st.SetBudget(s.ctx, admin, headID, month, 129000000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headID, month, 129000000); err != nil {
 		t.Fatal(err)
 	}
 	fix2budRetire(t, s, headID)
@@ -110,10 +111,11 @@ func TestFix2BudSummaryCountsOnlyChangedBoxes(t *testing.T) {
 	_, b := s.seedHead("Moved")
 	_, c := s.seedHead("Typo")
 	for _, h := range []int64{a, b} {
-		if err := s.st.SetBudget(s.ctx, admin, h, "2026-04", 50000); err != nil {
+		if err := draftSetBudget(s.st, s.ctx, admin, h, "2026-04", 50000); err != nil {
 			t.Fatal(err)
 		}
 	}
+	draftPlanHeads(t, s, "2026-04", c)
 	s.loginAdmin()
 	resp := s.postForm("/budgets", url.Values{"month": {"2026-04"},
 		fmt.Sprintf("budget_%d", a): {"500.00"}, fmt.Sprintf("budget_%d", b): {"600.00"}, fmt.Sprintf("budget_%d", c): {"1e"}})
@@ -131,7 +133,7 @@ func TestFix2BudSummaryCountsOnlyChangedBoxes(t *testing.T) {
 func TestFix2BudSaveDisabledWhenNothingEditable(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, a := s.seedHead("Lines")
-	if err := s.st.SetBudget(s.ctx, admin, a, "2026-04", 50000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, a, "2026-04", 50000); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.st.DB().ExecContext(s.ctx, `INSERT INTO budget_lines(budget_id,description,amount,sort_order) SELECT id,'Line',amount,0 FROM budgets`); err != nil {
@@ -155,9 +157,10 @@ func TestFix2BudLockRunningMonth(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Running")
 	month := currentMonthForTest()
-	if err := s.st.SetBudget(s.ctx, admin, headID, month, 100000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headID, month, 100000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	if _, err := s.st.DB().ExecContext(s.ctx, `UPDATE heads SET due_day='31' WHERE id=?`, headID); err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +220,7 @@ func TestFix2BudGridSlips(t *testing.T) {
 	}
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Bogus")
-	if err := s.st.SetBudget(s.ctx, admin, headID, "2026-04", 100000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headID, "2026-04", 100000); err != nil {
 		t.Fatal(err)
 	}
 	s.loginAdmin()
@@ -288,12 +291,13 @@ func TestFix2BudHomeBudgetEvents(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Events")
 	last := time.Now().AddDate(0, -1, 0).Format("2006-01")
-	if err := s.st.SetBudget(s.ctx, admin, headID, last, 1000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headID, last, 1000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	s.loginAdmin()
 	home := s.get("/")
-	mustContain(t, "home", home, "Budget events", last+" is still unlocked", currentMonthForTest()+" has no budget")
+	mustContain(t, "home", home, "Budget events", monthLong(last)+" is still unlocked", monthLong(currentMonthForTest())+" has no budget", `href="/budgets/new?month=`+currentMonthForTest()+`"`)
 }
 
 // V-bud-24: retiring a head from a stale tab says the head changed, without
@@ -302,7 +306,7 @@ func TestFix2BudStaleRetireSkipsConfirmation(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Stale")
 	next := time.Now().AddDate(0, 1, 0).Format("2006-01")
-	if err := s.st.SetBudget(s.ctx, admin, headID, next, 1000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headID, next, 1000); err != nil {
 		t.Fatal(err)
 	}
 	s.loginAdmin()

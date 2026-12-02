@@ -63,6 +63,44 @@ export async function postForm(page: Page, url: string, fields: [string, string]
   return location;
 }
 
+/**
+ * Plans every story head into month at ₹0, through the budget planner (a
+ * Draft is created when the month has none): saving budgets never makes a
+ * month, and a month's Budgets sheet lists only the heads in its plan.
+ */
+export async function planStoryHeads(page: Page, month: string) {
+  await page.goto(`/budgets/new?month=${month}`);
+  const config = JSON.parse((await page.locator('#budget-planner-data').textContent()) ?? '{}');
+  const catalog: { id: number; name: string; heads: { id: number; name: string }[] }[] = config.catalog;
+  const existing = await page.request.get(`/budgets/plan-data?month=${month}`);
+  const plan = existing.status() === 200
+    ? await existing.json()
+    : { month, sourceMonth: '', revision: '', exists: false, locked: false, projects: [] };
+  const projects: { id: number; name: string; heads: { id: number; name: string; lines: { description: string; amount: number }[] }[] }[] = plan.projects ?? [];
+  for (const sp of story.projects) {
+    const project = catalog.find((p) => p.name === sp.name);
+    if (!project) throw new Error(`no active project ${sp.name}`);
+    let planned = projects.find((p) => p.id === project.id);
+    if (!planned) {
+      planned = { id: project.id, name: project.name, heads: [] };
+      projects.push(planned);
+    }
+    for (const sh of sp.heads) {
+      const head = project.heads.find((h) => h.name === sh.name);
+      if (!head) throw new Error(`no active head ${sp.name} / ${sh.name}`);
+      if (!planned.heads.some((h) => h.id === head.id)) {
+        planned.heads.push({ id: head.id, name: head.name, lines: [{ description: 'Monthly allocation', amount: 0 }] });
+      }
+    }
+  }
+  await postForm(page, '/budgets/plan', [['mode', plan.exists ? 'edit' : 'create'], ['draft', JSON.stringify({ ...plan, month, projects })]]);
+}
+
+/** Publishes a Draft month's budget, so the grid, reports and Home count it. */
+export async function publishMonth(page: Page, month: string) {
+  await postForm(page, `/months/${month}/publish`, [['confirm', '1']]);
+}
+
 /** The value of the <option> labelled `label` in the first select matching `selector` on `url`. */
 async function optionValue(page: Page, url: string, selector: string, label: string) {
   await page.goto(url);
@@ -200,12 +238,13 @@ export async function afterVideo4(page: Page) {
 // ---------------------------------------------------------------- video 5
 
 /**
- * This month typed in on Budgets; each of the next story.budgetMonthsAhead
- * months made with Create budget, copying this month; last month (before
+ * This month planned with every story head, typed in on Budgets and published; each of the next story.budgetMonthsAhead
+ * months made with Create budget, copying this month, each published; last month (before
  * go-live) locked with story.lockReason. No month a payment is dated in is locked.
  */
 export async function afterVideo5(page: Page) {
   const month = monthKey(0);
+  await planStoryHeads(page, month);
   await page.goto(`/budgets?month=${month}`);
   const fields: [string, string][] = [['month', month]];
   for (const project of story.projects) {
@@ -217,6 +256,7 @@ export async function afterVideo5(page: Page) {
     }
   }
   await postForm(page, '/budgets', fields);
+  await publishMonth(page, month);
   for (let ahead = 1; ahead <= story.budgetMonthsAhead; ahead++) {
     await page.goto('/budgets/new');
     await page.getByLabel('Budget month').fill(monthKey(ahead));
@@ -224,8 +264,9 @@ export async function afterVideo5(page: Page) {
     await page.getByLabel('Copy from').selectOption(month);
     await page.getByRole('button', { name: /Continue to amounts/ }).click();
     await page.getByRole('button', { name: /Review budget/ }).first().click();
-    await page.getByRole('button', { name: 'Create budget' }).click();
+    await page.getByRole('button', { name: 'Save as draft' }).click();
     await expect(page, `copy ${month} into ${monthKey(ahead)}`).toHaveURL(new RegExp(`/budgets/plan\\?month=${monthKey(ahead)}&saved=1`));
+    await publishMonth(page, monthKey(ahead));
   }
   const last = monthKey(-1);
   await page.goto(`/grid?month=${last}`);

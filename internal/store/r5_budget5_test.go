@@ -26,21 +26,21 @@ func budget5Count(t *testing.T, s *Store, query string, args ...any) int {
 }
 
 // ADM-01: saving the budgets screen without changing any amount writes
-// nothing: no month plan, no budget, no audit row. A save that changes an
-// amount still opens the plan and audits the change.
+// nothing: no budget, no audit row. A save that changes an amount is audited.
+// (The month is created first: a save never makes one.)
 func TestBudget5UnchangedSaveWritesNothing(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
 	actor, headID := seedActorAndHead(t, s)
 	other := seedHead(t, s, "Workshop", "Tools")
 	month := budget5Month(3)
+	if err := s.CreateMonthPlan(ctx, actor, month, ""); err != nil {
+		t.Fatal(err)
+	}
 
 	audits := budget5Count(t, s, `SELECT COUNT(*) FROM audit_log`)
 	if err := s.SetBudgets(ctx, actor, month, []BudgetInput{{HeadID: headID}, {HeadID: other}}); err != nil {
 		t.Fatalf("untouched save: %v", err)
-	}
-	if n := budget5Count(t, s, `SELECT COUNT(*) FROM budget_months WHERE month=?`, month); n != 0 {
-		t.Errorf("untouched save opened %d month plans, want 0", n)
 	}
 	if n := budget5Count(t, s, `SELECT COUNT(*) FROM budgets WHERE month=?`, month); n != 0 {
 		t.Errorf("untouched save wrote %d budgets, want 0", n)
@@ -49,12 +49,12 @@ func TestBudget5UnchangedSaveWritesNothing(t *testing.T) {
 		t.Errorf("untouched save wrote %d audit rows, want 0", n-audits)
 	}
 
-	// Positive control: a real change opens the plan and is audited.
+	// Positive control: a real change is saved into the Draft and audited.
 	if err := s.SetBudgets(ctx, actor, month, []BudgetInput{{HeadID: headID, Amount: 50000}, {HeadID: other}}); err != nil {
 		t.Fatalf("changed save: %v", err)
 	}
-	if n := budget5Count(t, s, `SELECT COUNT(*) FROM budget_months WHERE month=? AND status='open'`, month); n != 1 {
-		t.Errorf("changed save opened %d month plans, want 1", n)
+	if n := budget5Count(t, s, `SELECT COUNT(*) FROM budget_months WHERE month=? AND status='draft'`, month); n != 1 {
+		t.Errorf("changed save left %d Draft plans, want 1", n)
 	}
 	if n := budget5Count(t, s, `SELECT COUNT(*) FROM audit_log WHERE entity_type='budget'`); n != 1 {
 		t.Errorf("changed save wrote %d budget audit rows, want 1", n)
@@ -65,7 +65,7 @@ func TestBudget5UnchangedSaveWritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	audits = budget5Count(t, s, `SELECT COUNT(*) FROM audit_log`)
-	if err := s.SetBudgets(ctx, actor, month, []BudgetInput{{HeadID: headID, Amount: 50000}, {HeadID: other}}); err != nil {
+	if err := draftSetBudgets(s, ctx, actor, month, []BudgetInput{{HeadID: headID, Amount: 50000}, {HeadID: other}}); err != nil {
 		t.Fatalf("resave: %v", err)
 	}
 	if n := budget5Count(t, s, `SELECT COUNT(*) FROM budget_months WHERE month=? AND updated_at='2000-01-01 00:00:00'`, month); n != 1 {
@@ -112,7 +112,7 @@ func TestBudget5RetiredHeadFutureBudgetCanBeZeroed(t *testing.T) {
 	// paid against it (decision 18, TestFix2BudReleaseRetiredHeadThisMonth).
 	future, later, current := budget5Month(1), budget5Month(2), budget5Month(-1)
 	for _, m := range []string{current, future, later} {
-		if err := s.SetBudget(ctx, actor, headID, m, 129000000); err != nil {
+		if err := draftSetBudget(s, ctx, actor, headID, m, 129000000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -120,21 +120,22 @@ func TestBudget5RetiredHeadFutureBudgetCanBeZeroed(t *testing.T) {
 		t.Fatal(err)
 	}
 	const refused = "Operations / Rent is inactive. Reactivate it before changing its budget."
-	if err := s.SetBudget(ctx, actor, headID, future, 1000); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), refused) {
+	if err := draftSetBudget(s, ctx, actor, headID, future, 1000); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), refused) {
 		t.Errorf("non-zero change in a future month = %v, want %q", err, refused)
 	}
-	if err := s.SetBudget(ctx, actor, headID, current, 0); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), refused) {
+	if err := draftSetBudget(s, ctx, actor, headID, current, 0); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), refused) {
 		t.Errorf("zeroing the current month = %v, want %q", err, refused)
 	}
+	draftPublishAll(t, s)
 	if err := s.LockMonth(ctx, actor, later, "Frozen"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetBudget(ctx, actor, headID, later, 0); !errors.Is(err, ErrLockedMonth) {
+	if err := draftSetBudget(s, ctx, actor, headID, later, 0); !errors.Is(err, ErrLockedMonth) {
 		t.Errorf("zeroing a locked future month = %v, want ErrLockedMonth", err)
 	}
 
 	audits := budget5Count(t, s, `SELECT COUNT(*) FROM audit_log WHERE entity_type='budget'`)
-	if err := s.SetBudget(ctx, actor, headID, future, 0); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, future, 0); err != nil {
 		t.Fatalf("zeroing a retired head's future budget: %v", err)
 	}
 	if b, err := s.Budget(ctx, headID, future); err != nil || b.Amount != 0 {
@@ -151,10 +152,10 @@ func TestBudget5RetiredHeadFutureBudgetCanBeZeroed(t *testing.T) {
 	if err := s.UnlockMonth(ctx, actor, later, "Reopen"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetBudget(ctx, actor, headID, later, 5); !errors.Is(err, ErrValidation) {
+	if err := draftSetBudget(s, ctx, actor, headID, later, 5); !errors.Is(err, ErrValidation) {
 		t.Errorf("non-zero change under a retired project = %v, want a refusal", err)
 	}
-	if err := s.SetBudget(ctx, actor, headID, later, 0); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, later, 0); err != nil {
 		t.Errorf("zeroing a future budget under a retired project: %v", err)
 	}
 }
@@ -170,7 +171,7 @@ func TestBudget5RetiredHeadDetailedFutureBudgetCanBeZeroed(t *testing.T) {
 	if _, err := s.DB().Exec(`UPDATE heads SET active=0 WHERE id=?`, hid); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetBudget(t.Context(), u, hid, p.Month, 0); err != nil {
+	if err := draftSetBudget(s, t.Context(), u, hid, p.Month, 0); err != nil {
 		t.Fatalf("zeroing a detailed future budget: %v", err)
 	}
 	got := plannerRead(t, s, p.Month)
@@ -216,13 +217,14 @@ func TestBudget5FutureBudgetsOfAHeadAndProject(t *testing.T) {
 	actor, headID := seedActorAndHead(t, s)
 	other := seedHead(t, s, "Workshop", "Tools")
 	for m, amount := range map[string]int64{budget5Month(0): 100, budget5Month(1): 200, budget5Month(2): 300, budget5Month(3): 0} {
-		if err := s.SetBudget(ctx, actor, headID, m, amount); err != nil {
+		if err := draftSetBudget(s, ctx, actor, headID, m, amount); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.SetBudget(ctx, actor, other, budget5Month(1), 999); err != nil {
+	if err := draftSetBudget(s, ctx, actor, other, budget5Month(1), 999); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAll(t, s) // a Draft's budget does not stay in any live total
 	want := FutureBudgets{Months: []MonthAmount{{budget5Month(1), 200}, {budget5Month(2), 300}}, Total: 500}
 	got, err := s.FutureBudgetsForHead(ctx, headID)
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -238,6 +240,7 @@ func TestBudget5FutureBudgetsOfAHeadAndProject(t *testing.T) {
 
 	// A locked future month is counted apart: its budget cannot be released
 	// until the month is unlocked.
+	draftPublishAll(t, s)
 	if err := s.LockMonth(ctx, actor, budget5Month(2), "Frozen"); err != nil {
 		t.Fatal(err)
 	}
@@ -259,10 +262,11 @@ func TestBudget5FutureMonthRuleAtMonthBoundary(t *testing.T) {
 	firstOfNext := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.Local)
 	lastOfThis := firstOfNext.Add(-time.Second)
 	for _, h := range []int64{headID, seedHead(t, s, "Utilities", "Water")} {
-		if err := s.SetBudget(ctx, actor, h, next, 5000); err != nil {
+		if err := draftSetBudget(s, ctx, actor, h, next, 5000); err != nil {
 			t.Fatal(err)
 		}
 	}
+	draftPublishAll(t, s)
 	if _, err := s.DB().Exec(`UPDATE heads SET active=0`); err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +278,7 @@ func TestBudget5FutureMonthRuleAtMonthBoundary(t *testing.T) {
 	if f, err := s.FutureBudgetsForHead(ctx, headID); err != nil || len(f.Months) != 1 {
 		t.Errorf("at %v: FutureBudgetsForHead = %+v, %v; want %s", lastOfThis, f, err, next)
 	}
-	if err := s.SetBudget(ctx, actor, headID, next, 0); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, next, 0); err != nil {
 		t.Errorf("at %v: releasing %s: %v", lastOfThis, next, err)
 	}
 
@@ -288,7 +292,7 @@ func TestBudget5FutureMonthRuleAtMonthBoundary(t *testing.T) {
 	}
 	// Now this month, it may still be released while nothing is paid against
 	// it (decision 18, V-bud-06).
-	if err := s.SetBudget(ctx, actor, water, next, 0); err != nil {
+	if err := draftSetBudget(s, ctx, actor, water, next, 0); err != nil {
 		t.Errorf("at %v: releasing %s, now this month with nothing paid = %v, want it released", firstOfNext, next, err)
 	}
 }

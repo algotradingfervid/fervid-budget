@@ -53,6 +53,7 @@ func TestBudgetPlannerHTTPCreateReadEditAndLegacyProtection(t *testing.T) {
 	if !strings.Contains(body, "Edit lines") || !strings.Contains(body, "Edit budget lines") {
 		t.Fatal("legacy aggregate view lacks detailed editor link")
 	}
+	draftPublishAllApp(t, s)
 	grid, err := s.st.Grid(s.ctx, "2026-07", "", "")
 	if err != nil || grid.Total.Budget != 1300075 {
 		t.Fatalf("grid=%+v err=%v", grid.Total, err)
@@ -119,6 +120,8 @@ func TestBudgetPlannerRejectedDraftUsesCanonicalMetadata(t *testing.T) {
 	s := newAppTestServer(t)
 	s.loginAdmin()
 	requireStatus(t, s.postForm("/budgets/plan", plannerForm(t, plannerFixture("2026-07"), "create")), http.StatusSeeOther)
+	// Published, so its new head is a normal one that can then be retired.
+	draftPublishAllApp(t, s)
 	p, err := s.st.BudgetPlan(s.ctx, "2026-07")
 	if err != nil {
 		t.Fatal(err)

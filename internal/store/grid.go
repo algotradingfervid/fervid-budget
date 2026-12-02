@@ -45,19 +45,39 @@ const gridRowRule = `((h.active=1 AND p.active=1) OR b.id IS NOT NULL OR hs.head
 // invalid month means this month): one row per head, grouped by project, with
 // totals. Inactive heads appear only when they have a budget or spend that
 // month. status and q (a project/head name search) filter the rows and the
-// totals. Payments that settle recoverable requests never count as spend.
+// totals. Payments that settle recoverable requests never count as spend. A
+// Draft month's budgets are not live, so they read as no budget
+// (liveBudgetRule); Draft says so.
 func (s *Store) Grid(ctx context.Context, month, status, q string) (GridData, error) {
+	return s.grid(ctx, month, status, q, false)
+}
+
+// BudgetsGrid is Grid for the Budgets sheet: the month's plan alone, every
+// head with a budget row in month (a Draft's too, so it can be edited before
+// publishing), and no head outside the plan. The variance grid (Grid) keeps
+// every head, since spend can land anywhere.
+func (s *Store) BudgetsGrid(ctx context.Context, month string) (GridData, error) {
+	return s.grid(ctx, month, "", "", true)
+}
+
+// grid is Grid, or with plan set BudgetsGrid: a Draft month's budgets count
+// and only the heads in the month's plan are listed.
+func (s *Store) grid(ctx context.Context, month, status, q string, plan bool) (GridData, error) {
 	if !validMonth(month) {
 		month = time.Now().Format("2006-01")
 	}
 	from, to := monthBounds(month)
+	budgetRule, rowRule := liveBudgetRule("b"), gridRowRule
+	if plan {
+		budgetRule, rowRule = "1", "b.id IS NOT NULL"
+	}
 	rows, err := s.db.QueryContext(ctx, `WITH spend AS (`+spendRowsSQL+`),
 		head_spend AS (SELECT head_id, SUM(amount) AS actual FROM spend WHERE paid_on>=? AND paid_on<? GROUP BY head_id)
-		SELECT p.id,p.name,h.id,h.name,h.active,p.active,COALESCE(h.due_day,''),COALESCE(b.amount,0),COALESCE(hs.actual,0)
+		SELECT p.id,p.name,h.id,h.name,`+openMasterSQL("h")+`,`+openMasterSQL("p")+`,COALESCE(h.due_day,''),COALESCE(b.amount,0),COALESCE(hs.actual,0)
 		FROM heads h JOIN projects p ON p.id=h.project_id
-		LEFT JOIN budgets b ON b.head_id=h.id AND b.month=?
+		LEFT JOIN budgets b ON b.head_id=h.id AND b.month=? AND `+budgetRule+`
 		LEFT JOIN head_spend hs ON hs.head_id=h.id
-		WHERE `+gridRowRule+`
+		WHERE `+rowRule+`
 		ORDER BY p.sort_order,p.name,h.sort_order,h.name`, from, to, month)
 	if err != nil {
 		return GridData{}, err
@@ -74,6 +94,9 @@ func (s *Store) Grid(ctx context.Context, month, status, q string) (GridData, er
 	case err == nil:
 		g.Locked, g.Lock = true, lock
 	case !errors.Is(err, ErrNotFound):
+		return g, err
+	}
+	if g.Draft, err = monthIsDraft(ctx, s.db, month); err != nil {
 		return g, err
 	}
 	groupAt := map[int64]int{} // project id -> index in g.Groups

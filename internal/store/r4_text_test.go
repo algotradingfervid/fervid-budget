@@ -283,7 +283,7 @@ func TestR4TextBudgetMonthRange(t *testing.T) {
 	last := now.AddDate(5, 0, 0).Format("2006-01")
 	beyond := now.AddDate(5, 1, 0).Format("2006-01")
 	for _, month := range []string{"0001-01", "1999-12", "9999-12", beyond} {
-		if err := s.SetBudgets(ctx, u, month, []BudgetInput{{HeadID: hid, Amount: 100}}); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "January 2000") {
+		if err := draftSetBudgets(s, ctx, u, month, []BudgetInput{{HeadID: hid, Amount: 100}}); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "January 2000") {
 			t.Errorf("SetBudgets %s: err = %v, want the month-range refusal", month, err)
 		}
 		if err := s.CreateMonthPlan(ctx, u, month, ""); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "January 2000") {
@@ -300,7 +300,7 @@ func TestR4TextBudgetMonthRange(t *testing.T) {
 		t.Fatalf("refused months left %d budget_months rows (%v)", n, err)
 	}
 	// Positive controls: both ends of the range.
-	if err := s.SetBudgets(ctx, u, "2000-01", []BudgetInput{{HeadID: hid, Amount: 100}}); err != nil {
+	if err := draftSetBudgets(s, ctx, u, "2000-01", []BudgetInput{{HeadID: hid, Amount: 100}}); err != nil {
 		t.Errorf("SetBudgets 2000-01 was refused: %v", err)
 	}
 	if err := s.CreateMonthPlan(ctx, u, last, ""); err != nil {

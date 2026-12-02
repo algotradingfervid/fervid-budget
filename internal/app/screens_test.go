@@ -22,6 +22,10 @@ func TestEveryListScreenRestacksOnMobile(t *testing.T) {
 	s := newAppTestServer(t)
 	_, headID := s.seedHead("Phase6")
 	admin := s.admin()
+	// Budgets draws its table only for a month that has been created.
+	if err := s.st.CreateMonthPlan(s.ctx, admin, currentMonthForTest(), ""); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.st.CreatePayment(s.ctx, admin, store.PaymentInput{
 		HeadID: headID, PaidOn: "2026-07-05", Amount: 250000, VendorPayee: "Phase Six Vendor",
 	}); err != nil {
@@ -85,10 +89,11 @@ func TestEmptyStatesOfferAnAction(t *testing.T) {
 	for _, tc := range []struct{ route, want string }{
 		{"/payments?month=2099-01", "/payments/new"},
 		{"/reports/heads?from=2099-01&to=2099-01", "/budgets"},
-		{"/budgets?month=2099-01", "empty"},
+		// A month nobody has created: no sheet, but Create budget for it.
+		{"/budgets?month=2099-01", "/budgets/new?month=2099-01"},
 	} {
 		body := s.get(tc.route)
-		if !strings.Contains(body, `class="empty"`) {
+		if !strings.Contains(body, `class="empty"`) && !strings.Contains(body, "data-no-budget") {
 			t.Fatalf("%s has no empty state at all", tc.route)
 		}
 		if !strings.Contains(body, tc.want) {

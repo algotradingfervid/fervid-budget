@@ -34,7 +34,7 @@ func TestReqflowRequestAmountRefusesScientificNotation(t *testing.T) {
 func TestReqflowBudgetsBoxUsesTheOneAmountRule(t *testing.T) {
 	s := newAppTestServer(t)
 	actor, head := s.seedHead("ReqflowBudget")
-	if err := s.st.SetBudget(s.ctx, actor, head, "2026-04", 50000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, actor, head, "2026-04", 50000); err != nil {
 		t.Fatal(err)
 	}
 	s.loginAdmin()

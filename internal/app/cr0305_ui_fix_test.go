@@ -149,7 +149,7 @@ func TestFXCPaymentEntryHighlightsTheQueue(t *testing.T) {
 // "Check before you approve" list (collapsed on phones) and people's dates.
 func TestFXCCheckBeforeYouApprove(t *testing.T) {
 	f := newReviewAppFixture(t)
-	if err := f.s.st.SetBudget(f.s.ctx, f.s.admin(), f.headID, currentMonthForTest(), 30000000); err != nil {
+	if err := draftSetBudget(f.s.st, f.s.ctx, f.s.admin(), f.headID, currentMonthForTest(), 30000000); err != nil {
 		t.Fatal(err)
 	}
 	f.s.login(f.am.Email, amPassword)
@@ -166,9 +166,10 @@ func TestFXCCheckBeforeYouApprove(t *testing.T) {
 // reader who may see the variance grid.
 func TestFXCBudgetLeftNeedsGridView(t *testing.T) {
 	f := newReviewAppFixture(t)
-	if err := f.s.st.SetBudget(f.s.ctx, f.s.admin(), f.headID, currentMonthForTest(), 30000000); err != nil {
+	if err := draftSetBudget(f.s.st, f.s.ctx, f.s.admin(), f.headID, currentMonthForTest(), 30000000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, f.s)
 	left := "₹3,00,000.00 left in " + time.Now().Format("January")
 	// The seeded Accounts Manager role may open the grid; take that away.
 	var roleID int64

@@ -61,6 +61,18 @@ func (a *App) grid(w http.ResponseWriter, r *http.Request) {
 	}
 	data := PageData{Title: "Variance Grid", Grid: grid, CloseGrid: closeGrid, Month: month, Status: status, Query: q, Payments: payments,
 		Error: a.lockErrorMessage(r, r.URL.Query().Get("lock_error"), month)}
+	// A month with no budget says so, as Budgets does. To a reader who may
+	// not edit budgets a Draft is such a month: the grid never mentions it
+	// (c-L08).
+	has, err := a.st.MonthHasBudget(r.Context(), month)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	data.Bud.NoBudget = !has
+	if grid.Draft && !a.auth.Can(u, "budget", "edit") {
+		data.Grid.Draft, data.CloseGrid.Draft, data.Bud.NoBudget = false, false, true
+	}
 	if !grid.Locked && month >= currentMonth() && a.auth.Can(u, "month", "lock") {
 		data.Bud.LockRunning = true
 		if data.Bud.LockWaiting, err = a.st.AwaitingPaymentCount(r.Context()); err != nil {
@@ -82,7 +94,8 @@ var gridStatuses = map[string]bool{"": true, "all": true, "unbudgeted": true, "o
 // first, from ?offset=.
 func (a *App) monthsPageData(r *http.Request) (PageData, error) {
 	offset := max(int(parseID(r.URL.Query().Get("offset"))), 0)
-	plans, total, offset, err := a.st.ListMonthPlans(r.Context(), offset)
+	// A reader who may not edit budgets sees no Draft (or its figures).
+	plans, total, offset, err := a.st.ListMonthPlansAs(r.Context(), offset, a.auth.Can(auth.CurrentUser(r), "budget", "edit"))
 	if err != nil {
 		return PageData{}, err
 	}
@@ -105,6 +118,9 @@ func (a *App) months(w http.ResponseWriter, r *http.Request) {
 	}
 	data.TargetMonth = defaultTargetMonth(latest)
 	data.SourceMonth = previousMonth(data.TargetMonth)
+	if deleted := r.URL.Query().Get("deleted"); validMonthInput(deleted) {
+		data.Notice = "The draft " + monthLong(deleted) + " budget was deleted."
+	}
 	a.render(w, r, "months", data)
 }
 
@@ -141,12 +157,14 @@ func (a *App) monthCreate(w http.ResponseWriter, r *http.Request) {
 
 // budgetsPageData is the budgets screen for one month: the grid, every
 // active head, and which heads have line-item (detailed) budgets.
-func (a *App) budgetsPageData(ctx context.Context, month string) (PageData, error) {
+func (a *App) budgetsPageData(r *http.Request, month string) (PageData, error) {
+	ctx := r.Context()
 	revision, seen, err := a.formStamp(ctx, func() (string, error) { return a.st.BudgetsRevision(ctx, month) })
 	if err != nil {
 		return PageData{}, err
 	}
-	grid, gridErr := a.st.Grid(ctx, month, "", "")
+	// The editors' grid: a Draft month's budgets show as they stand.
+	grid, gridErr := a.st.BudgetsGrid(ctx, month)
 	heads, headsErr := a.st.ListHeads(ctx, true)
 	if gridErr != nil || headsErr != nil {
 		return PageData{}, errors.Join(gridErr, headsErr)
@@ -155,8 +173,42 @@ func (a *App) budgetsPageData(ctx context.Context, month string) (PageData, erro
 	if err != nil {
 		return PageData{}, err
 	}
+	has, err := a.st.MonthHasBudget(ctx, month)
+	if err != nil {
+		return PageData{}, err
+	}
 	data := PageData{Title: "Budgets", Month: month, Grid: grid, Heads: heads, BudgetLineHeads: lineHeads, BudgetReleasable: a.st.IsReleaseMonth(month),
 		FormRevision: revision, FormSeen: seen}
+	// A month nobody has created has no sheet: only Create budget makes one.
+	// A Draft is not anyone's budget but its editors': to a reader who may
+	// not edit budgets it is a month with no budget, with no figures.
+	data.Bud.NoBudget = !has
+	if grid.Draft && !a.auth.Can(auth.CurrentUser(r), "budget", "edit") {
+		data.Bud.NoBudget, data.Grid = true, store.GridData{Month: month}
+	}
+	if data.Bud.NoBudget {
+		return data, nil
+	}
+	if grid.Draft {
+		if data.Bud.DraftRemovals, err = a.st.DraftRemovals(ctx, month); err != nil {
+			return PageData{}, err
+		}
+	}
+	// The sheet is the plan alone, so spend on any other head that month is
+	// listed under it, read-only, from the variance grid's own figures.
+	live, err := a.st.Grid(ctx, month, "", "")
+	if err != nil {
+		return PageData{}, err
+	}
+	inPlan := map[int64]bool{}
+	for _, row := range grid.Rows {
+		inPlan[row.HeadID] = true
+	}
+	for _, row := range live.Rows {
+		if !inPlan[row.HeadID] && row.Actual != 0 {
+			data.Bud.OutsidePlan = append(data.Bud.OutsidePlan, row)
+		}
+	}
 	for _, row := range grid.Rows {
 		if (row.Active && !lineHeads[row.HeadID]) || (!row.Active && data.BudgetReleasable && row.Budget > 0 && row.Actual == 0) {
 			data.Bud.AnyEditable = true
@@ -168,13 +220,70 @@ func (a *App) budgetsPageData(ctx context.Context, month string) (PageData, erro
 
 // budgets shows the budgets screen for the month in ?month= (default: now).
 func (a *App) budgets(w http.ResponseWriter, r *http.Request) {
-	data, err := a.budgetsPageData(r.Context(), validMonthOrCurrent(r.URL.Query().Get("month")))
+	data, err := a.budgetsPageData(r, validMonthOrCurrent(r.URL.Query().Get("month")))
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	switch {
+	case r.URL.Query().Get("published") == "1" && !data.Grid.Draft:
+		data.Notice = "The " + monthLong(data.Month) + " budget is published. It can be edited, but not deleted."
+	}
 	a.render(w, r, "budgets", data)
 }
+
+// monthDraftAction returns the handler that publishes or deletes (by change)
+// the Draft month in the path, from the Budgets screen or the planner. Both
+// are confirmed in an in-page sheet with a tick box, and refused without it. Success goes to the
+// month's Budgets screen with done set, or for a deleted draft to Monthly
+// plans, where the month is gone; a refusal draws the Budgets screen again
+// with the sentence.
+func (a *App) monthDraftAction(change func(ctx context.Context, u store.User, month string) error, done string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		month := r.PathValue("month")
+		if !validMonthInput(month) {
+			a.respondError(w, r, http.StatusBadRequest, "A valid month is required.", nil)
+			return
+		}
+		var err error
+		if r.FormValue("confirm") != "1" {
+			err = errDraftConfirm
+		} else {
+			err = change(r.Context(), auth.CurrentUser(r), month)
+		}
+		switch {
+		case err == nil && done == "deleted":
+			http.Redirect(w, r, "/months?deleted="+month, http.StatusSeeOther)
+			return
+		case err == nil:
+			http.Redirect(w, r, "/budgets?month="+month+"&"+done+"=1", http.StatusSeeOther)
+			return
+		}
+		data, dataErr := a.budgetsPageData(r, month)
+		if dataErr != nil {
+			a.respondStoreError(w, r, dataErr)
+			return
+		}
+		status := http.StatusBadRequest
+		if errors.Is(err, errDraftConfirm) {
+			data.Error = err.Error()
+		} else if status = reRenderStatus(err); status >= 500 {
+			a.respondStoreError(w, r, err)
+			return
+		} else {
+			data.Error = friendly(err)
+		}
+		a.renderStatus(w, r, status, "budgets", data)
+	}
+}
+
+// errHeadOutsidePlan refuses a Budgets save naming a head that is not in the
+// month's plan.
+var errHeadOutsidePlan = errors.New("A budget was sent for a head that is not in this month's plan. Add it with Add projects or heads first.")
+
+// errDraftConfirm refuses a Publish or Delete draft posted with the confirm
+// box left unticked.
+var errDraftConfirm = errors.New("Tick the box to confirm, then press the button again. Nothing was changed.")
 
 // budgetSave saves the budgets screen. Each "budget_<headID>" field is read
 // on its own: every amount that parses is saved, and the ones that do not are
@@ -188,16 +297,59 @@ func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 		a.respondError(w, r, http.StatusBadRequest, "A valid month is required.", nil)
 		return
 	}
-	// What is stored now, so the summary counts only the amounts that really
-	// change (V-bud-16): the form posts every box, changed or not.
-	before, err := a.st.Grid(r.Context(), month, "", "")
+	// Saving never makes a month: a month nobody has created is refused here,
+	// whatever was posted, and again by the store. A locked month is left to
+	// the store, which refuses it as locked (409).
+	has, err := a.st.MonthHasBudget(r.Context(), month)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
 	}
+	locked, err := a.st.MonthIsLocked(r.Context(), month)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	if !has && !locked {
+		data, err := a.budgetsPageData(r, month)
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		data.Error = friendly(store.NoMonthBudgetError(month))
+		a.renderStatus(w, r, http.StatusBadRequest, "budgets", data)
+		return
+	}
+	// What is stored now, so the summary counts only the amounts that really
+	// change (V-bud-16): the form posts every box, changed or not.
+	before, err := a.st.BudgetsGrid(r.Context(), month)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	// The sheet lists the month's plan alone, so stored also says which heads
+	// are in it.
 	stored := make(map[int64]int64, len(before.Rows))
 	for _, row := range before.Rows {
 		stored[row.HeadID] = row.Budget
+	}
+	// A head outside the plan is added with the planner, not by posting its
+	// box: the sheet never draws one. A locked month is left to the store,
+	// which refuses it as locked (409).
+	if !locked {
+		for k := range r.Form {
+			headID, idErr := strconv.ParseInt(strings.TrimPrefix(k, "budget_"), 10, 64)
+			if _, inPlan := stored[headID]; strings.HasPrefix(k, "budget_") && idErr == nil && !inPlan {
+				data, err := a.budgetsPageData(r, month)
+				if err != nil {
+					a.respondStoreError(w, r, err)
+					return
+				}
+				data.Error = errHeadOutsidePlan.Error()
+				a.renderStatus(w, r, http.StatusBadRequest, "budgets", data)
+				return
+			}
+		}
 	}
 	inputs := make(map[int64]string)
 	fieldErrors := make(map[int64]string)
@@ -234,7 +386,7 @@ func (a *App) budgetSave(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/budgets?month="+month, http.StatusSeeOther)
 		return
 	}
-	data, err := a.budgetsPageData(r.Context(), month)
+	data, err := a.budgetsPageData(r, month)
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
@@ -358,6 +510,8 @@ func (a *App) setMonthLock(change func(ctx context.Context, u store.User, month,
 			http.Redirect(w, r, "/grid?month="+month+"&lock_error=not-locked", http.StatusSeeOther)
 		case errors.Is(err, store.ErrMonthAlreadyLocked):
 			http.Redirect(w, r, "/grid?month="+month+"&lock_error=already-locked", http.StatusSeeOther)
+		case errors.Is(err, store.ErrLockDraftMonth):
+			http.Redirect(w, r, "/grid?month="+month+"&lock_error=draft", http.StatusSeeOther)
 		case err != nil:
 			a.respondStoreError(w, r, err)
 		default:
@@ -377,6 +531,8 @@ func (a *App) lockErrorMessage(r *http.Request, code, month string) string {
 		return fmt.Sprintf("Keep the reason to lock or unlock %s within %d characters.", month, store.MaxReasonRunes)
 	case "confirm":
 		return "Tick the box to confirm, then press the button again. Nothing was changed."
+	case "draft":
+		return "Publish this month's budget before locking it."
 	case "not-locked":
 		return month + " is not locked, so there is nothing to unlock."
 	case "already-locked":

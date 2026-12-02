@@ -9,7 +9,7 @@ func TestBadgeInvalidationRefreshesCountsWithoutWaitingForTTL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetBudget(ctx, actor, headID, "2026-04", 50000); err != nil {
+	if err := draftSetBudget(s, ctx, actor, headID, "2026-04", 50000); err != nil {
 		t.Fatal(err)
 	}
 	s.InvalidateBadgeCountsFor(actor.ID)

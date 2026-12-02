@@ -184,7 +184,7 @@ func (s *Store) BudgetsRevision(ctx context.Context, month string) (string, erro
 
 // budgetsRevisionQ computes BudgetsRevision through q.
 func budgetsRevisionQ(ctx context.Context, q querier, month string) (string, error) {
-	rows, err := q.QueryContext(ctx, `SELECT b.head_id,b.amount,h.active=1 AND p.active=1,
+	rows, err := q.QueryContext(ctx, `SELECT b.head_id,b.amount,`+openMasterSQL("h")+` AND `+openMasterSQL("p")+`,
 		EXISTS(SELECT 1 FROM budget_lines l WHERE l.budget_id=b.id)
 		FROM budgets b JOIN heads h ON h.id=b.head_id JOIN projects p ON p.id=h.project_id
 		WHERE b.month=? ORDER BY b.head_id`, month)

@@ -42,8 +42,8 @@ export default page({
         note: 'The review also lists any new projects and heads that will be created. Expand groups to inspect their lines. Use **← Edit amounts** to make corrections.',
       },
       {
-        text: 'Select **Create budget** to save the reviewed plan.',
-        note: 'The month, new projects and heads, budget lines, and totals are saved together. The saved plan opens with a confirmation. Nothing in the draft creates a project, head, or monthly budget before this final submission.',
+        text: 'Select **Save as draft** to save the reviewed plan.',
+        note: 'The month, new projects and heads, budget lines, and totals are saved together. The saved plan opens with a confirmation. Nothing in the draft creates a project, head, or monthly budget before this final submission. A new month is saved as a **Draft**: select **Publish** in its banner to make it live in the grid and reports, or **Delete draft** to discard it (see [Publishing a month](page:admin/monthly-plans-and-locking#publishing-a-month)).',
       },
     ]),
     note(
@@ -53,7 +53,7 @@ export default page({
       'Work with a short outline',
     ),
     warning(
-      'Drafts are not auto-saved. Finish with **Create budget** or **Save budget changes**. Leaving ' +
+      'Drafts are not auto-saved. Finish with **Save as draft**, **Save changes** (a draft) or **Save budget changes** (a published month). Leaving ' +
       'a changed draft prompts a warning, but the draft is not a saved budget. Changing the starting ' +
       'point asks before discarding the unsaved project, head, and line changes.',
       'Save before leaving',
@@ -64,6 +64,12 @@ export default page({
       'the reported problem and review again. At least one project, one head, and one described line ' +
       'are required; a blank starting point is an empty draft, not a completed budget.',
       'One complete save',
+    ),
+
+    note(
+      'Only **Create budget** makes a month. Budgets for a month nobody has created shows "There is no ' +
+      'budget for January 2027." with a **Create budget** button for that month, not a sheet of ₹0.00 ' +
+      'boxes, and a save into such a month is refused: "There is no budget for January 2027. Create it first."',
     ),
 
     section('Change an existing budget'),
@@ -87,6 +93,12 @@ export default page({
     section('Budget overview'),
     shot('admin/budgets', 'The budget overview for July 2026: **Create budget** and **Edit budget lines** at the top, then one row per project and expense head with its budget, actual and percentage used.'),
     prose(
+      'The overview lists only the month’s own plan: the heads budgeted in that month, grouped by ' +
+      'project. A head in no plan for the month is not shown (the variance grid still lists every head, ' +
+      'since spending can land anywhere). To bring in more, select **Add projects or heads**, which opens ' +
+      'the planner for the month. A save naming a head outside the plan is refused.',
+    ),
+    prose(
       'The overview remains useful for comparing each head’s total budget with actual spending. ' +
       '**Create budget** and **Edit budget lines** appear only to somebody who may edit budgets. **Open** loads the selected month; **Month history** opens monthly plans, and **View grid** ' +
       'opens its variance grid (each link is shown only to somebody who may open that screen). Heads with saved budget lines show a read-only total and an **Edit ' +
@@ -108,13 +120,20 @@ export default page({
         ['Used', 'Actual as a percentage of budget. Positive actual spending against a zero budget is labelled No budget.'],
       ],
     ),
+    prose(
+      'The sheet lists the month’s plan only. When money was paid that month on a head that is not in ' +
+      'the plan, a read-only **Spending on heads outside this plan** list under the sheet names each such ' +
+      'head with its actual, so the sheet’s Actual column is never the whole story without saying so. ' +
+      'The variance grid shows the same spend as unbudgeted.',
+    ),
 
     section('Limits on changes'),
     table(
       ['Situation', 'What happens'],
       [
         ['The month is locked', 'The saved plan can be expanded and read, but its amounts and structure cannot be changed. An authorized user must unlock it first.'],
-        ['A project or head is retired', 'Its saved lines remain visible and read-only in the existing month. They are excluded when copying to a new month.'],
+        ['A project or head is retired', 'Its saved lines remain visible and read-only in the existing month. They are excluded when copying to a new month. Retiring one that a draft budgets asks first and names the drafts; such a draft cannot be published until that budget is released to ₹0 or the head is reactivated.'],
+        ['A project or head was created for a draft', 'It is shown in that draft as an ordinary project or head, but nowhere else until a draft that includes it is published. Projects and Heads show it only to people who can edit budgets, marked "Only in the draft March 2027".'],
         ['The target month already exists', 'Create is refused. Open that month and edit its existing budget instead.'],
         ['The user cannot create projects or heads', 'Existing items can be chosen when available; the corresponding new-item option is not offered.'],
       ],

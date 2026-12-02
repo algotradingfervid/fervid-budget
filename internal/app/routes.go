@@ -146,6 +146,10 @@ func (a *App) routes(mux *http.ServeMux) {
 	// Lock and unlock are posted from the grid's Month Close panel.
 	writeSeen("POST /months/{month}/lock", "month", "lock", "grid", "view", a.setMonthLock(a.st.LockMonth))
 	writeSeen("POST /months/{month}/unlock", "month", "lock", "grid", "view", a.setMonthLock(a.st.UnlockMonth))
+	// Publish and Delete draft are posted from the Budgets screen and the
+	// planner, with the permission that creates a month.
+	writeSeen("POST /months/{month}/publish", "month", "create", "budget", "view", a.monthDraftAction(a.st.PublishMonth, "published"))
+	writeSeen("POST /months/{month}/delete-draft", "month", "create", "budget", "view", a.monthDraftAction(a.st.DeleteDraftMonth, "deleted"))
 	read("GET /projects", "project", "view", a.projects)
 	signedInForm("POST /projects", a.projectSave)
 	read("GET /heads", "head", "view", a.heads)

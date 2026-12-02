@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, createApprovedRequest, settlePayment, thisMonth, today } from './fixtures';
+import { test, expect, createApprovedRequest, planHeads, publishMonthIfDraft, settlePayment, thisMonth, today } from './fixtures';
 
 /*
  * The variance grid on a desktop: it scrolls sideways only when its content
@@ -167,10 +167,14 @@ test('a locked month shows an unpaid head as Not paid (closed), not Overdue', as
   // The e2e server can keep its database between runs.
   await unlockIfLocked();
   try {
+    // The sheet lists only the month's plan: put the head in it first.
+    await planHeads(adminPage, month, [{ project, head }]);
     await adminPage.goto(`/budgets?month=${month}`);
     await adminPage.getByLabel(`Budget for ${project} / ${head}`).fill('1,000.00');
     await adminPage.getByRole('button', { name: 'Save Budgets' }).click();
     await expect(adminPage).toHaveURL(new RegExp(`/budgets\\?month=${month}`));
+    // A month's first budget makes it a Draft; publish it so it counts and can be locked.
+    await publishMonthIfDraft(adminPage, month);
 
     await adminPage.setViewportSize({ width: 1280, height: 1000 });
     const grid = `/grid?month=${month}&q=${encodeURIComponent(runId)}`;

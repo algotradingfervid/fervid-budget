@@ -91,7 +91,7 @@ func TestValueLabels(t *testing.T) {
 			"no-activity": "No activity", "over": "Over budget", "under": "Under budget",
 			"on-track": "On track", "not-paid": "Not paid", "unbudgeted": "Unbudgeted spend",
 			"": "", "odd": "odd"}},
-		{"planStatusText", planStatusText, map[string]string{"locked": "Locked", "open": "Open", "noplan": "No plan", "": "", "odd": "odd"}},
+		{"planStatusText", planStatusText, map[string]string{"locked": "Locked", "open": "Published", "draft": "Draft", "noplan": "No plan", "": "", "odd": "odd"}},
 		{"paymentModeText", paymentModeText, map[string]string{
 			"neft": "NEFT", "rtgs": "RTGS", "dd": "Demand draft", "bank_transfer": "Bank transfer",
 			"cash": "Cash", "cheque": "Cheque", "card": "Card", "upi": "UPI", "other": "Other",

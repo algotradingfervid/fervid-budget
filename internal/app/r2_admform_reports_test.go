@@ -23,10 +23,11 @@ func r2AdmformSeedHeadBudgets(t *testing.T, s *appTestServer, heads int, month s
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.st.SetBudget(s.ctx, admin, headID, month, 10000); err != nil {
+		if err := draftSetBudget(s.st, s.ctx, admin, headID, month, 10000); err != nil {
 			t.Fatal(err)
 		}
 	}
+	draftPublishAllApp(t, s)
 	return projectID
 }
 

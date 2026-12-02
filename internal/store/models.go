@@ -71,6 +71,9 @@ type Project struct {
 	SortOrder int
 	CreatedAt time.Time
 	Revision  string // the row's form revision (ruling R4-3), set by ListProjects
+	// DraftMonth is set for a draft-only project: the month of the Draft that
+	// created it, which is not yet published.
+	DraftMonth string
 }
 
 // Head is a budget line inside a project that budgets and payments are
@@ -85,6 +88,8 @@ type Head struct {
 	SortOrder int
 	CreatedAt time.Time
 	Revision  string // the row's form revision (ruling R4-3), set by ListHeads
+	// DraftMonth is set for a draft-only head, as for Project.
+	DraftMonth string
 }
 
 // RecoverableCategory is one admin-configurable kind of recoverable payment.
@@ -137,10 +142,17 @@ type MonthPlan struct {
 	Variance      int64
 	UsedPercent   string
 	HeadCount     int
-	Locked        bool
-	LockedAt      *time.Time
-	LockReason    string
-	LockOnly      bool // listed only because it is locked: no plan, budget or payment
+	// BudgetedHeads is how many heads are in the month's plan (have a budget
+	// row): the rows of its Budgets sheet, and the count Monthly plans shows
+	// under the month (HeadCount counts every grid row).
+	BudgetedHeads int
+	// SourceGone is true when the plan was copied from a month that no longer
+	// has a budget: a Draft deleted since.
+	SourceGone bool
+	Locked     bool
+	LockedAt   *time.Time
+	LockReason string
+	LockOnly   bool // listed only because it is locked: no plan, budget or payment
 }
 
 // Payment is one ledger row: money that left the bank against a head (or, for
@@ -299,6 +311,9 @@ type GridData struct {
 	ScopeLabel string
 	Locked     bool
 	Lock       MonthLock
+	// Draft is true when the month's budget is a Draft, not yet published:
+	// Grid then counts no budget for it (liveBudgetRule).
+	Draft bool
 	// Row counts by status, for the summary chips.
 	Over       int
 	Under      int

@@ -26,6 +26,7 @@ const maxPlannerDraftBytes = 2 << 20
 type plannerSource struct {
 	Month  string `json:"month"`
 	Budget int64  `json:"budget"`
+	Draft  bool   `json:"draft"` // a Draft month: the "Copy from" list labels it
 }
 
 // plannerCatalogHead is one active head the planner may add.
@@ -55,7 +56,8 @@ type plannerConfig struct {
 	SavedHeadIDs     []int64                 `json:"savedHeadIds"`
 	Saved            bool                    `json:"saved"`
 	Error            string                  `json:"error,omitempty"`
-	MaxAmount        int64                   `json:"maxAmount"` // the most one head may be budgeted, in paise (V-bud-15)
+	MaxAmount        int64                   `json:"maxAmount"`  // the most one head may be budgeted, in paise (V-bud-15)
+	MonthDraft       bool                    `json:"monthDraft"` // the saved month is a Draft: the planner says "Save changes" and "as a draft"
 }
 
 // plannerRender draws the planner page for draft with the given status. It
@@ -108,11 +110,17 @@ func (a *App) plannerRender(w http.ResponseWriter, r *http.Request, status int, 
 	// Only a month with a plan or a budget can be copied: not one listed by
 	// its lock or its payments alone.
 	for _, p := range sources {
-		cfg.Sources = append(cfg.Sources, plannerSource{p.Month, p.Budget})
+		cfg.Sources = append(cfg.Sources, plannerSource{p.Month, p.Budget, p.Draft})
 	}
 	if cfg.Draft.Projects == nil {
 		cfg.Draft.Projects = []store.PlanProject{}
 	}
+	monthDraft, err := a.st.MonthIsDraft(r.Context(), draft.Month)
+	if err != nil {
+		a.respondStoreError(w, r, err)
+		return
+	}
+	cfg.MonthDraft = monthDraft
 	// json.Marshal escapes HTML characters. This is data, never executable input.
 	raw, err := json.Marshal(cfg)
 	if err != nil {
@@ -124,16 +132,27 @@ func (a *App) plannerRender(w http.ResponseWriter, r *http.Request, status int, 
 		title = "Edit monthly budget"
 	}
 	notice := ""
-	if cfg.Saved {
+	switch {
+	case cfg.Saved && monthDraft:
+		notice = "Draft saved. Publish it when it is ready."
+	case cfg.Saved:
 		notice = "Budget saved. Your budget lines and totals are now available in the grid and reports."
 	}
-	a.renderStatus(w, r, status, "budget-planner", PageData{Title: title, Month: draft.Month, Error: message, Notice: notice, BudgetPlannerJSON: template.JS(raw)})
+	data := PageData{Title: title, Month: draft.Month, Error: message, Notice: notice, BudgetPlannerJSON: template.JS(raw)}
+	data.Bud.MonthDraft = monthDraft
+	if monthDraft {
+		if data.Bud.DraftRemovals, err = a.st.DraftRemovals(r.Context(), draft.Month); err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+	}
+	a.renderStatus(w, r, status, "budget-planner", data)
 }
 
 // restoreSavedNames overwrites the project and head names and read-only flags
 // in a rejected draft with the stored values, keeping the amounts the user
 // typed. A rejected draft may not rename or un-retire anything on screen. A
-// head is read-only if it is retired, its project is read-only, or it has moved
+// head is read-only if it is retired (a Draft's own draft-only head is not), its project is read-only, or it has moved
 // to another project.
 func restoreSavedNames(draft *store.BudgetPlan, projects []store.Project, heads []store.Head) {
 	projectByID := map[int64]store.Project{}
@@ -147,12 +166,12 @@ func restoreSavedNames(draft *store.BudgetPlan, projects []store.Project, heads 
 	for i := range draft.Projects {
 		project := &draft.Projects[i]
 		if saved, ok := projectByID[project.ID]; ok {
-			project.Name, project.ReadOnly = saved.Name, !saved.Active
+			project.Name, project.ReadOnly = saved.Name, !saved.Active && saved.DraftMonth == ""
 		}
 		for j := range project.Heads {
 			head := &project.Heads[j]
 			if saved, ok := headByID[head.ID]; ok {
-				head.Name, head.ReadOnly = saved.Name, !saved.Active || project.ReadOnly || saved.ProjectID != project.ID
+				head.Name, head.ReadOnly = saved.Name, (!saved.Active && saved.DraftMonth == "") || project.ReadOnly || saved.ProjectID != project.ID
 			}
 		}
 	}
@@ -192,7 +211,8 @@ func (a *App) budgetPlannerNew(w http.ResponseWriter, r *http.Request) {
 }
 
 // budgetPlannerEdit opens the planner on a saved month (?month=, default the
-// current month). A month with no budget yet is sent to the new-budget page.
+// current month). A month with no budget yet is sent to its Budgets screen,
+// which says so and offers Create budget.
 func (a *App) budgetPlannerEdit(w http.ResponseWriter, r *http.Request) {
 	month := validMonthOrCurrent(r.URL.Query().Get("month"))
 	p, err := a.st.BudgetPlan(r.Context(), month)
@@ -201,7 +221,7 @@ func (a *App) budgetPlannerEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !p.Exists {
-		http.Redirect(w, r, "/budgets/new?month="+month, http.StatusSeeOther)
+		http.Redirect(w, r, "/budgets?month="+month, http.StatusSeeOther)
 		return
 	}
 	a.plannerRender(w, r, http.StatusOK, p, true, "")
@@ -217,6 +237,18 @@ func (a *App) budgetPlannerData(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.respondStoreError(w, r, err)
 		return
+	}
+	// A Draft's figures are its editors' alone: to anyone else it is a month
+	// with no budget.
+	if p.Exists && !a.auth.Can(auth.CurrentUser(r), "budget", "edit") {
+		draft, err := a.st.MonthIsDraft(r.Context(), p.Month)
+		if err != nil {
+			a.respondStoreError(w, r, err)
+			return
+		}
+		if draft {
+			p = store.BudgetPlan{Month: p.Month, Projects: []store.PlanProject{}}
+		}
 	}
 	if r.URL.Query().Get("state") == "1" {
 		w.Header().Set("Cache-Control", "no-store")
