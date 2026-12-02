@@ -53,7 +53,7 @@ var notifyTokenVocabulary = map[string]bool{
 	"requester": true, "approver": true, "project": true, "head": true,
 	"purpose": true, "status": true, "needed_by": true, "submitted_on": true,
 	"processing_on": true, "link": true, "paid_amount": true, "paid_on": true,
-	"reversed_amount": true, "after_release": true,
+	"reversed_amount": true, "after_release": true, "after_decline": true,
 }
 
 var seededTokenPattern = regexp.MustCompile(`\{\{([^{}]*)\}\}`)

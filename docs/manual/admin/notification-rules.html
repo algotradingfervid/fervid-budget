@@ -179,7 +179,7 @@
 <tr><td>Assigned for payment</td><td><code>request_assigned</code></td><td>Assigned accountant</td></tr>
 <tr><td>Sent back from Accounts review</td><td><code>request_sent_back</code></td><td>Requester + approver</td></tr>
 <tr><td>Accounts review reminder</td><td><code>reminder_accounts_review</code></td><td>Accounts Managers</td></tr>
-<tr><td>Hold answered</td><td><code>request_hold_answered</code></td><td>Accounts group</td></tr>
+<tr><td>Hold answered</td><td><code>request_hold_answered</code></td><td>Those in Accounts who may lift the hold</td></tr>
 <tr><td>Balance closed unpaid</td><td><code>payment_balance_closed</code></td><td>Requester + approver</td></tr>
 <tr><td>Approval to record reminder</td><td><code>reminder_approval_to_record</code></td><td>Approver</td></tr>
 <tr><td>Balance kept payable</td><td><code>payment_balance_payable</code></td><td>Requester + Accounts group</td></tr>
@@ -232,6 +232,7 @@
 <tr><td><code>{{paid_on}}</code></td><td>The date of the most recent payment recorded against it.</td></tr>
 <tr><td><code>{{bank_amount}}</code></td><td>The part of the amount paid that was transferred to the bank.</td></tr>
 <tr><td><code>{{deductions}}</code></td><td>What was withheld from the payment, by kind, such as <code>₹2,000.00 TDS + ₹500.00 GST</code>, or <code>none</code>.</td></tr>
+<tr><td><code>{{after_decline}}</code></td><td>For the Cancellation declined notice: where the decline sent the request, such as back on hold waiting on the requester, back with the accountant holding it, back in Accounts review, or approved again.</td></tr>
 <tr><td><code>{{dispute_outcome}}</code></td><td>For the Verbal approval disputed notice: what the dispute left. With money paid, how much and that it needs chasing; with nothing paid, that the request is back with its approver to approve in the app.</td></tr>
 <tr><td><code>{{link}}</code></td><td>A link straight to the request, built from the Base URL above. Only the email shows it: the in-app row leaves the address out, because the row itself opens the request. A line that is just the address, or a label such as &quot;Open it:&quot; and the address, is dropped there; an address in the middle of a sentence reads &quot;this request&quot;.</td></tr>
 </tbody></table></div>

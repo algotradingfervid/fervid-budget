@@ -395,10 +395,10 @@ func TestR3ScreensRefusedFormsDescribeTheAmountShown(t *testing.T) {
 	if resp.StatusCode < 400 {
 		t.Fatalf("over-approval = %d, want a refusal", resp.StatusCode)
 	}
-	mustContain(t, "refused approval", body, `value="5000"`, `<span class="in-words">Five thousand rupees only</span>`)
+	mustContain(t, "refused approval", body, `value="5000"`, `<span class="in-words" data-empty-words="Enter the amount you are approving">Five thousand rupees only</span>`)
 
 	// Positive control: the sheet as first drawn describes the amount asked.
-	mustContain(t, "approve sheet", s.get(fmt.Sprintf("/requests/%d", id)), `<span class="in-words">One thousand rupees only</span>`)
+	mustContain(t, "approve sheet", s.get(fmt.Sprintf("/requests/%d", id)), `<span class="in-words" data-empty-words="Enter the amount you are approving">One thousand rupees only</span>`)
 
 	s.login("rhea@example.test", "RheaPass12345")
 	resp = s.submitScreen("/requests", url.Values{"type": {"reimbursement"}, "amount": {"12,345.50"}})

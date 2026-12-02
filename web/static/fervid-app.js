@@ -469,7 +469,7 @@ function moneyValue(value) {
 
     if (value.error) {
       if (out) {
-        out.textContent = value.raw ? value.error : EMPTY_WORDS;
+        out.textContent = value.raw ? value.error : (out.getAttribute("data-empty-words") || EMPTY_WORDS);
         out.classList.toggle("empty", !value.raw);
       }
       return;

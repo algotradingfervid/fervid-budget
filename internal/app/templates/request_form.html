@@ -484,6 +484,9 @@
        first vendor_id in the body and therefore the one that wins. */}}
   <input type="hidden" name="vendor_id" id="vendor-id" data-combo-value value="{{deref .Request2.VendorID}}">
   {{template "you_typed" (dict "Page" . "Field" "vendor_id")}}
+  {{/* A stored vendor deactivated since is shown, marked, and refused on save
+       by name (r2a-L11); a refused save already says so on the field. */}}
+  {{if not (index .RequestFieldErrors "vendor")}}{{range .Vendors}}{{if and (eq (deref $.Request2.VendorID) .ID) (ne .Status "active")}}<span class="hint" id="vendor-inactive">{{if .DisplayName}}{{.DisplayName}}{{else}}{{.Name}}{{end}} is no longer active. Choose an active vendor before you save.</span>{{end}}{{end}}{{end}}
   <span class="hint">Type to search the vendor master. Bank details stay in the vendor record — never on this form.</span>
 </div>
 {{end}}

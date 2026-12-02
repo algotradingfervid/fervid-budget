@@ -25,7 +25,8 @@ const (
 	EventRequestOnHold = "request_on_hold" // the requester: Accounts put the request on hold
 	EventRequestUnheld = "request_unheld"  // the requester: Accounts lifted the hold
 	// EventHoldAnswered: the requester commented or added a document on a
-	// request on hold. Told to the Accounts group, who lift the hold.
+	// request on hold. Told to those in Accounts who may lift the hold
+	// (store.HoldLifters), not the whole group.
 	EventHoldAnswered = "request_hold_answered"
 	// EventRequestWithdrawn: the requester withdrew a pending request, so the
 	// item left the approver's queue without a decision. Told to the approver.

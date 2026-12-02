@@ -221,7 +221,8 @@ func reportDetailURL(row store.ReportRow, back string) string {
 // exportGrid downloads the variance grid for a month (with the grid's
 // status and search filters) as variance-YYYY-MM.csv. The export is audited.
 // Its columns read as the screen does: Remaining (budget less actual) and
-// Used % (actual as a share of budget, usedText).
+// Used % (actual as a share of budget, usedText) and Status in the grid's
+// words (statusText), never its codes (br3-B05).
 func (a *App) exportGrid(w http.ResponseWriter, r *http.Request) {
 	month := validMonthOrCurrent(r.URL.Query().Get("month"))
 	grid, err := a.st.Grid(r.Context(), month, r.URL.Query().Get("status"), r.URL.Query().Get("q"))
@@ -233,7 +234,7 @@ func (a *App) exportGrid(w http.ResponseWriter, r *http.Request) {
 	a.recordAudit(r, store.AuditInput{ActorID: &u.ID, ActorName: u.Name, Action: "export", EntityType: "report", Summary: "Exported grid " + month})
 	rows := make([][]string, 0, len(grid.Rows))
 	for _, row := range grid.Rows {
-		rows = append(rows, []string{csvText(row.Project), csvText(row.Head), csvAmount(row.Budget), csvAmount(row.Actual), csvAmount(row.Variance), usedText(row.Budget, row.Actual), csvText(row.Status)})
+		rows = append(rows, []string{csvText(row.Project), csvText(row.Head), csvAmount(row.Budget), csvAmount(row.Actual), csvAmount(row.Variance), usedText(row.Budget, row.Actual), csvText(statusText(row.Status))})
 	}
 	a.sendCSV(w, r, "variance-"+month+".csv",
 		[]string{"Project", "Head", "Budget", "Actual", "Remaining", "Used %", "Status"}, rows)

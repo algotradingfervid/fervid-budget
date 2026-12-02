@@ -99,6 +99,7 @@ func templateFuncs() template.FuncMap {
 		"typeLabel":    typeLabel,
 		"recoverable":  recoverableLabel,
 		"inWords":      amountInWords,
+		"inWordsAsk":   amountInWordsAsk,
 		"amountValue":  amountValue,
 		"dateLong":     formatLongDate,
 		"dayLong":      dayLong,

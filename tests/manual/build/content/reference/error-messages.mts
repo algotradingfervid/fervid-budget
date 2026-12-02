@@ -275,7 +275,7 @@ export default page({
         [`"a reason is required so the requester and approver know why"`, `Releasing a claim without a reason.`],
         [`"a reason is required when a reservation changes hands"`, `Reassigning a claim without a reason.`],
         [`"That person cannot work the Accounts queue."`, `The reassignment target holds no \`payment:process\`, so the request would be stranded.`],
-        [`"a hold reason is required"`, `Putting a request on hold without saying what you need.`],
+        [`"A hold reason is required."`, `Putting a request on hold without saying what you need. The hold sheet opens again for you to write it.`],
         [`"a concern comment is required"`, `Raising a concern on a shortfall with nothing written.`],
         [`"comment cannot be empty"`, `Posting an empty comment.`],
       ],

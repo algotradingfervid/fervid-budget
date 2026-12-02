@@ -548,6 +548,9 @@ ON CONFLICT(key) DO NOTHING;
 	// v77 (round 2 fix, decision 7): request_search holds joiner-free text,
 	// so search ignores ZWJ and ZWNJ when matching.
 	{Version: 77, Name: "search_joiners", Up: upSearchJoiners},
+	// v78 (round 2 fix, wording): the cancellation-declined and assigned-to-pay
+	// notices say what really happened (r2a-L05, r2d-L05).
+	{Version: 78, Name: "notice_wording", Up: upNoticeWording},
 }
 
 // upPayeeVendorLink is migration v71 (leak fix d-L04), safe to re-run. A
