@@ -871,8 +871,15 @@ func (a *App) renderReservationForm(w http.ResponseWriter, r *http.Request, req 
 // the Accounts Manager assigned (CR-03/05); never whoever raised or approved
 // it (ruling R5-1). The store checks it again.
 func (a *App) mayHandOn(u store.User, req store.Request) bool {
-	return !req.RaisedOrApprovedBy(u.ID) &&
-		(a.auth.Can(u, "reservation", "reassign") || (req.AssignedBy != nil && a.auth.Can(u, "reservation", "assign")))
+	return mayHandOnWith(a.auth.Permissions(u), u.ID, req)
+}
+
+// mayHandOnWith is mayHandOn for the reader viewerID holding perms, for a
+// template that has the reader's permissions rather than the user (the
+// waiting line's advice, waitingOn). nil perms may not.
+func mayHandOnWith(perms store.PermissionSet, viewerID int64, req store.Request) bool {
+	return perms != nil && !req.RaisedOrApprovedBy(viewerID) &&
+		(perms.Can("reservation", "reassign") || (req.AssignedBy != nil && perms.Can("reservation", "assign")))
 }
 
 // reassignCandidates lists who req's reservation may be handed to: active
@@ -917,13 +924,14 @@ func reservationTrail(entries []store.AuditEntry) []store.AuditEntry {
 	return out
 }
 
-// requestRelease puts a reserved request back in the open queue and notifies
-// the requester and approver. The store requires a reason and the
-// confirmation. Releasing someone else's reservation needs reservation:reassign.
+// requestRelease puts a reserved request back in the open queue, or work the
+// Accounts Manager assigned back in Accounts review, and notifies the
+// requester and approver, whose notice says which ({{after_release}}). The
+// store requires a reason and the confirmation. Releasing someone else's
+// reservation needs reservation:reassign.
 //
 // A verbal reservation goes back to awaiting approval instead (CR-01). The
-// release notice says "approved and back in the open queue", which would be
-// false, so nothing is sent for it.
+// release notice has no words for that, so nothing is sent for it.
 func (a *App) requestRelease(w http.ResponseWriter, r *http.Request) {
 	req, ok := a.loadViewableRequest(w, r)
 	if !ok {

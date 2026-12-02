@@ -20,7 +20,31 @@ import (
 // trimmed search text, wildcards escaped and not lower-cased (QUA-05: LIKE
 // already ignores ASCII case, and lower-casing in Go made "Émile" miss
 // "Émile").
+//
+// A search of several words finds the rows where every word matches some
+// field (F6): the intersection of each word's LIKE result. Words are split
+// on whitespace, and a lone "/" is not a word.
 func searchLegacyIDs(t *testing.T, s *Store, scope string, viewerID int64, query string) []int64 {
+	t.Helper()
+	var words []string
+	for _, w := range strings.Fields(query) {
+		if w != "/" {
+			words = append(words, w)
+		}
+	}
+	if len(words) < 2 {
+		return searchLegacyWordIDs(t, s, scope, viewerID, query)
+	}
+	out := searchLegacyWordIDs(t, s, scope, viewerID, words[0])
+	for _, w := range words[1:] {
+		next := searchLegacyWordIDs(t, s, scope, viewerID, w)
+		out = slices.DeleteFunc(out, func(id int64) bool { return !slices.Contains(next, id) })
+	}
+	return out
+}
+
+// searchLegacyWordIDs is searchLegacyIDs for one word (or the whole text).
+func searchLegacyWordIDs(t *testing.T, s *Store, scope string, viewerID int64, query string) []int64 {
 	t.Helper()
 	q := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.TrimSpace(query))
 	if q == "" {

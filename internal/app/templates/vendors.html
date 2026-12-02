@@ -305,7 +305,7 @@
             <td data-label="Requester">{{.RequesterName}}{{if .RequesterInactive}} <span class="who-tag">inactive</span>{{end}}</td>
             <td data-label="Purpose">{{.Purpose}}</td>
             <td data-label="Amount">{{money .Amount}}</td>
-            <td data-label="Status">{{.Status}}</td>
+            <td data-label="Status">{{$p := statusPill . $.User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span></td>
           </tr>
         {{else}}
           <tr><td colspan="5" data-label="">No requests for this vendor within your access.</td></tr>

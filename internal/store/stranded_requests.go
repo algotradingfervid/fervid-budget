@@ -13,9 +13,15 @@ package store
 const strandedApproverSQL = `r.status IN ('pending','cancellation_requested','partial_review')
  AND NOT EXISTS(SELECT 1 FROM users u WHERE u.id=r.manager_id AND ` + approverSQL + `)`
 
+// holderInactiveSQL is true when the accountant named as r's holder
+// (processing_by) is deactivated, whatever r's status. A cancellation asked
+// from processing keeps processing_by, so a decline returns the request to
+// this holder (Request.HolderAccountInactive, the decline sheet's wording).
+const holderInactiveSQL = `EXISTS(SELECT 1 FROM users shu WHERE shu.id=r.processing_by AND shu.active=0)`
+
 // strandedHolderSQL is true for a request r reserved to pay by an
 // accountant whose account is deactivated.
-const strandedHolderSQL = `r.status='processing' AND EXISTS(SELECT 1 FROM users shu WHERE shu.id=r.processing_by AND shu.active=0)`
+const strandedHolderSQL = `r.status='processing' AND ` + holderInactiveSQL
 
 // strandedSQL is either kind. The status test comes first and on its own, so
 // idx_requests_status narrows it to the four open statuses before the OR.

@@ -78,7 +78,7 @@ var auditNotificationSettings = []NotificationSetting{
 	{Event: "reservation_released", Label: "Reservation released", Audience: "Requester + approver",
 		IncludeRequester: true, IncludeManager: true,
 		SubjectTemplate: "{{number}} is unclaimed again — the reservation was released",
-		BodyTemplate:    "The accountant who had taken {{number}} ({{amount}} to {{payee}}) for processing released it. It is approved and back in the open queue for someone to pick up.\n\nOpen it: {{link}}"},
+		BodyTemplate:    "The accountant who had taken {{number}} ({{amount}} to {{payee}}) for processing released it. It is {{after_release}}.\n\nOpen it: {{link}}"},
 	{Event: "reservation_reassigned", Label: "Reservation handed to someone else", Audience: "Requester + approver + the new assignee",
 		IncludeRequester: true, IncludeManager: true, IncludeAccounts: true,
 		SubjectTemplate: "{{number}} is now being processed by someone else",

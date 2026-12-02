@@ -591,12 +591,16 @@ type Request struct {
 	// HolderInactive is true while the request is reserved to pay by an
 	// accountant whose account is deactivated (strandedHolderSQL, d-L05).
 	HolderInactive bool `json:"-"`
-	ApprovedAmount *int64
-	ApprovedBy     *int64
-	ApprovedByName string
-	ApprovedAt     *time.Time
-	PastApprovers  []int64 `json:"-"` // everyone who approved it at any point, from its history (RaisedOrApprovedBy)
-	WrittenOffBy   string  `json:"-"` // who wrote off a completed_partial balance, from its history; only Request fills it, so revisions and audit snapshots leave it out
+	// HolderAccountInactive is true when the accountant named in
+	// processing_by is deactivated, in any status (holderInactiveSQL): a
+	// pending cancellation asked from processing returns to them on a decline.
+	HolderAccountInactive bool `json:"-"`
+	ApprovedAmount        *int64
+	ApprovedBy            *int64
+	ApprovedByName        string
+	ApprovedAt            *time.Time
+	PastApprovers         []int64 `json:"-"` // everyone who approved it at any point, from its history (RaisedOrApprovedBy)
+	WrittenOffBy          string  `json:"-"` // who wrote off a completed_partial balance, from its history; only Request fills it, so revisions and audit snapshots leave it out
 	// WrittenOffHow is how that balance was written off: "accept_partial"
 	// (the approver accepted a shortfall) or "close_balance" (closed with the
 	// balance unpaid). Filled with WrittenOffBy.

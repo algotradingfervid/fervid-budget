@@ -153,12 +153,13 @@ func templateFuncs() template.FuncMap {
 		"configSections": func() []ConfigSection { return configSections },
 		// The audit screen's two filters. Built from the strings the store
 		// actually writes, so an option always matches the rows it selects.
-		"auditEntities": auditEntities,
-		"auditActions":  auditActions,
-		"waitingOn":     waitingOn,
-		"sentence":      sentence,
-		"withStop":      withStop,
-		"notifAudience": notify.AudienceText,
+		"auditEntities":    auditEntities,
+		"auditActions":     auditActions,
+		"waitingOn":        waitingOn,
+		"declineReturnsTo": declineReturnsTo,
+		"sentence":         sentence,
+		"withStop":         withStop,
+		"notifAudience":    notify.AudienceText,
 		// V-bud-02: whether a retired head is worth a mark on this request.
 		"retiredMatters": retiredChargeMatters,
 		// The requests list's pager arithmetic. `sub` is already taken by the money

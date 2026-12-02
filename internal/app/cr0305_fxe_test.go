@@ -169,8 +169,8 @@ func TestFxeInstallmentReceiptWithAccountsReview(t *testing.T) {
 func TestFxeCancellationDeclineCopyFollowsPreCancelStatus(t *testing.T) {
 	f := newReviewAppFixture(t)
 	f.s.login("kavita@example.test", fxeApproverPassword)
-	approvedCopy := []string{"Declining sends it back to Accounts to pay as approved.", "The request returns to Approved — awaiting payment."}
-	reviewCopy := []string{"Declining sends it back to Accounts review.", "The request returns to Accounts review."}
+	approvedCopy := []string{"Declining returns it to <b>Approved — awaiting payment</b> and Accounts can proceed.", "The request returns to <b>Approved — awaiting payment</b> and Accounts can proceed."}
+	reviewCopy := []string{"Declining returns it to <b>Accounts review</b> and the Accounts Manager can proceed.", "The request returns to <b>Accounts review</b> and the Accounts Manager can proceed."}
 	for _, tc := range []struct {
 		pre            string
 		want, unwanted []string

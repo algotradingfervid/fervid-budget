@@ -170,7 +170,8 @@ const requestSelect = `SELECT r.id,r.number,r.status,r.treatment,r.type,r.recove
  CASE WHEN r.on_hold=1 THEN ` + holdAnsweredSQL + ` ELSE 0 END,
  ` + retiredChargeSQL + `,
  CASE WHEN ` + strandedApproverSQL + ` THEN 1 ELSE 0 END,
- CASE WHEN ` + strandedHolderSQL + ` THEN 1 ELSE 0 END
+ CASE WHEN ` + strandedHolderSQL + ` THEN 1 ELSE 0 END,
+ CASE WHEN ` + holderInactiveSQL + ` THEN 1 ELSE 0 END
 FROM payment_requests r
 LEFT JOIN projects p ON p.id=r.project_id
 LEFT JOIN heads h ON h.id=r.head_id
@@ -192,7 +193,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 	var r Request
 	var catID, projID, headID, vendorID, approvedAmt, approvedBy, processingBy, verbalRecordedBy, verbalCheckedBy, verbalApprover, reviewedBy, assignedBy sql.NullInt64
 	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt, verbalDisputedAt, verbalBarAt sql.NullTime
-	var urgent, onHold, holdAnswered, chargesRetired, concernOpen, paidOnVerbal, requesterInactive, managerInactive, vendorInactive, verbalApproverInactive, verbalReversed, urgencyOff, approverCannotAct, holderInactive int
+	var urgent, onHold, holdAnswered, chargesRetired, concernOpen, paidOnVerbal, requesterInactive, managerInactive, vendorInactive, verbalApproverInactive, verbalReversed, urgencyOff, approverCannotAct, holderInactive, holderAccountInactive int
 	err := sc.Scan(&r.ID, &r.Number, &r.Status, &r.Treatment, &r.Type, &r.RecoverableCategory, &catID,
 		&projID, &r.Project, &headID, &r.Head,
 		&vendorID, &r.Vendor, &r.VendorGSTIN, &vendorInactive, &r.VendorPayee, &r.ShortTitle,
@@ -209,7 +210,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 		&verbalBarAt, &r.VerbalBarByName, &r.VerbalBarNote, &urgencyOff, &verbalReversed,
 		&reviewedBy, &r.AccountsReviewedByName, &r.AccountsReviewedAt, &assignedBy, &r.AssignedByName, &r.AssignNote,
 		&r.StatutoryCategory, &r.StatutoryPeriod, &r.ChallanRef, &r.PenaltyAmount,
-		&reminder, &submitted, &r.CreatedAt, &r.UpdatedAt, &r.PaidAmount, &holdAnswered, &chargesRetired, &approverCannotAct, &holderInactive)
+		&reminder, &submitted, &r.CreatedAt, &r.UpdatedAt, &r.PaidAmount, &holdAnswered, &chargesRetired, &approverCannotAct, &holderInactive, &holderAccountInactive)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}
@@ -221,6 +222,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 	r.ManagerInactive = managerInactive == 1
 	r.ApproverCannotAct = approverCannotAct == 1
 	r.HolderInactive = holderInactive == 1
+	r.HolderAccountInactive = holderAccountInactive == 1
 	r.VendorInactive = vendorInactive == 1
 	r.OnHold = onHold == 1
 	r.HoldAnswered = holdAnswered == 1

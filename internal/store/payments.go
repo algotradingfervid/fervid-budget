@@ -386,8 +386,10 @@ func paymentWhere(opts PaymentListOptions) (string, []any) {
 	}
 	// Not lower-cased in Go: lower() and LIKE fold ASCII only, so the search
 	// text is folded by the same rule as the columns (QUA-05).
-	search := strings.TrimSpace(opts.Query)
-	if search != "" {
+	//
+	// Every word must match some field (searchWords, F6), so the text a row
+	// prints, "Growth / Travel", finds it. One word is the search as before.
+	for _, search := range searchWords(opts.Query) {
 		// The payee is matched as screens name it (paymentPayeeMatchSQL), and a
 		// split payment by every head and project its lines charge, not only
 		// the first line's that the row carries (leak fix e-L01..03).

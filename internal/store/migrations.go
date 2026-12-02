@@ -537,6 +537,9 @@ ON CONFLICT(key) DO NOTHING;
 	// "reservation handed on" rule for the previous holder (a-L07, b-L07).
 	{Version: 69, Name: "notices", Up: upNotices},
 	{Version: 71, Name: "payee_vendor_link", Up: upPayeeVendorLink},
+	// v73 (final walk F5): the "reservation released" notice says where the
+	// release sent the request ({{after_release}}).
+	{Version: 73, Name: "release_wording", Up: upReleaseWording},
 }
 
 // upPayeeVendorLink is migration v71 (leak fix d-L04), safe to re-run. A

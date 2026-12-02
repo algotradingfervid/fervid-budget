@@ -145,15 +145,7 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 		where = append(where, `r.id IN (SELECT id FROM payment_requests WHERE project_id=? UNION SELECT request_id FROM request_splits WHERE project_id=?)`)
 		args = append(args, opts.ProjectID, opts.ProjectID)
 	}
-	if q := escapeLike(opts.Query); q != "" {
-		// A viewer whose scope is the whole company searches through
-		// request_search (migration v38, R3-14) first: its trigram index finds
-		// every row holding the text as a substring, whatever the case, so the
-		// LIKE below only re-checks those rows and the result is exactly what
-		// LIKE alone finds. An assigned or own list is already small through
-		// its own index, a trigram needs three characters, and FTS5 refuses a
-		// NUL, so those searches are LIKE alone.
-		//
+	if escapeLike(opts.Query) != "" {
 		// How request_search is used is read's (searchRead). A work queue
 		// (RoutedToViewer, HeldByViewer, DecidedByViewer) is always LIKE alone, like an
 		// assigned list: an approver's requests are a few thousand at most,
@@ -162,56 +154,100 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
 		if opts.RoutedToViewer || opts.HeldByViewer || opts.DecidedByViewer {
 			read = searchLikeOnly
 		}
-		// An invoice number is also found by its InvoiceKey, the form the
-		// duplicate check compares, so "SE-2026-0412" and "SE20260412" find
-		// "SE/2026/0412". The key is matched whole, never as a substring, and
-		// read off idx_requests_invoice_key (vendor_id, invoice_key, …): once
-		// per vendor, and once for the requests with none. A search with no
-		// key (only punctuation) matches no invoice by key.
-		key := InvoiceKey(opts.Query)
-		if text := strings.TrimSpace(opts.Query); opts.Scope == ScopeAll && read != searchLikeOnly && utf8.RuneCountInString(text) >= 3 && !strings.ContainsRune(text, 0) {
-			ids := `SELECT rowid FROM request_search WHERE request_search MATCH ?`
-			args = append(args, `"`+strings.ReplaceAll(text, `"`, `""`)+`"`)
-			if key != "" {
-				ids += ` UNION SELECT id FROM payment_requests WHERE vendor_id IN (SELECT id FROM vendors) AND invoice_key=?
- UNION SELECT id FROM payment_requests WHERE vendor_id IS NULL AND invoice_key=?`
-				args = append(args, key, key)
-			}
-			// request_search holds no project or head names, so the requests
-			// charging a project or head of that name join the candidates here,
-			// each read off its own index (leak fix e-L03).
-			ids += ` UNION ` + requestChargeMatchIDs
-			nameNeedle := "%" + q + "%"
-			args = append(args, nameNeedle, nameNeedle, nameNeedle, nameNeedle)
-			match := `r.id IN (` + ids + `)`
-			if read == searchChecks {
-				match = `+` + match
-			}
-			where = append(where, match)
+		// Every word must match some field (searchWords, F6), so the text a
+		// row prints, "Growth / Travel", finds it. The whole search's invoice
+		// key is accepted for every word, so "SE 2026 0412" still finds
+		// SE/2026/0412 as one key. One word is exactly the search as before.
+		wholeKey := InvoiceKey(opts.Query)
+		for _, word := range searchWords(opts.Query) {
+			w, a := requestSearchWord(word, wholeKey, opts.Scope == ScopeAll && read != searchLikeOnly, read)
+			where = append(where, w...)
+			args = append(args, a...)
 		}
-		// LIKE alone ignores ASCII case, as lowering the column did. No SQL
-		// string function is called on the columns: lower and substr allocate
-		// for every row, and the SQLite allocator's lock is shared by the
-		// whole process (R2-25).
-		//
-		// The requester's and vendor's names are matched once, in their own
-		// small tables, so a request is checked without first being joined to
-		// them (R4-8): a search that reads many requests no longer looks up
-		// two more rows for each. A request with a vendor is searched by the
-		// vendor's name, as COALESCE(v.name, r.vendor_payee) did, since the
-		// vendor row always exists (foreign keys) and its name is never NULL.
-		keyMatch := ""
-		if key != "" {
-			keyMatch = `
- OR r.invoice_key=?`
+	}
+	clause := ""
+	if len(where) > 0 {
+		clause = ` WHERE ` + strings.Join(where, ` AND `)
+	}
+	return clause, args
+}
+
+// requestSearchWord is the search predicate of one word of a request search
+// (searchWords): where clauses to AND, and their arguments. fts says the
+// list may read request_search (a whole-company scope off a work queue);
+// read is how. wholeKey is the whole search's InvoiceKey, also accepted.
+func requestSearchWord(word, wholeKey string, fts bool, read searchRead) ([]string, []any) {
+	var where []string
+	var args []any
+	q := escapeLike(word)
+	// A viewer whose scope is the whole company searches through
+	// request_search (migration v38, R3-14) first: its trigram index finds
+	// every row holding the text as a substring, whatever the case, so the
+	// LIKE below only re-checks those rows and the result is exactly what
+	// LIKE alone finds. An assigned or own list is already small through
+	// its own index, a trigram needs three characters, and FTS5 refuses a
+	// NUL, so those searches are LIKE alone.
+	//
+	// An invoice number is also found by its InvoiceKey, the form the
+	// duplicate check compares, so "SE-2026-0412" and "SE20260412" find
+	// "SE/2026/0412". The key is matched whole, never as a substring, and
+	// read off idx_requests_invoice_key (vendor_id, invoice_key, …): once
+	// per vendor, and once for the requests with none. A search with no
+	// key (only punctuation) matches no invoice by key.
+	var keys []any
+	if key := InvoiceKey(word); key != "" {
+		keys = append(keys, key)
+	}
+	if wholeKey != "" && (len(keys) == 0 || keys[0] != wholeKey) {
+		keys = append(keys, wholeKey)
+	}
+	keyEq := `=?`
+	if len(keys) > 1 {
+		keyEq = ` IN (?,?)`
+	}
+	if text := strings.TrimSpace(word); fts && utf8.RuneCountInString(text) >= 3 && !strings.ContainsRune(text, 0) {
+		ids := `SELECT rowid FROM request_search WHERE request_search MATCH ?`
+		args = append(args, `"`+strings.ReplaceAll(text, `"`, `""`)+`"`)
+		if len(keys) > 0 {
+			ids += ` UNION SELECT id FROM payment_requests WHERE vendor_id IN (SELECT id FROM vendors) AND invoice_key` + keyEq + `
+ UNION SELECT id FROM payment_requests WHERE vendor_id IS NULL AND invoice_key` + keyEq
+			args = append(append(args, keys...), keys...)
 		}
-		//
-		// The payee is matched as requestPayeeSQL names it: a reimbursement or
-		// employee advance pays its requester, already matched by their
-		// current name, so its stored payee text is not (leak fix e-L02). The
-		// project and head names a row prints, and those of every split line,
-		// are matched too (e-L03).
-		where = append(where, `(r.number LIKE ? ESCAPE '\' OR r.purpose LIKE ? ESCAPE '\'
+		// request_search holds no project or head names, so the requests
+		// charging a project or head of that name join the candidates here,
+		// each read off its own index (leak fix e-L03).
+		ids += ` UNION ` + requestChargeMatchIDs
+		nameNeedle := "%" + q + "%"
+		args = append(args, nameNeedle, nameNeedle, nameNeedle, nameNeedle)
+		match := `r.id IN (` + ids + `)`
+		if read == searchChecks {
+			match = `+` + match
+		}
+		where = append(where, match)
+	}
+	// LIKE alone ignores ASCII case, as lowering the column did. No SQL
+	// string function is called on the columns: lower and substr allocate
+	// for every row, and the SQLite allocator's lock is shared by the
+	// whole process (R2-25).
+	//
+	// The requester's and vendor's names are matched once, in their own
+	// small tables, so a request is checked without first being joined to
+	// them (R4-8): a search that reads many requests no longer looks up
+	// two more rows for each. A request with a vendor is searched by the
+	// vendor's name, as COALESCE(v.name, r.vendor_payee) did, since the
+	// vendor row always exists (foreign keys) and its name is never NULL.
+	keyMatch := ""
+	if len(keys) > 0 {
+		keyMatch = `
+ OR r.invoice_key` + keyEq
+	}
+	//
+	// The payee is matched as requestPayeeSQL names it: a reimbursement or
+	// employee advance pays its requester, already matched by their
+	// current name, so its stored payee text is not (leak fix e-L02). The
+	// project and head names a row prints, and those of every split line,
+	// are matched too (e-L03).
+	where = append(where, `(r.number LIKE ? ESCAPE '\' OR r.purpose LIKE ? ESCAPE '\'
  OR r.short_title LIKE ? ESCAPE '\' OR r.invoice_no LIKE ? ESCAPE '\'
  OR r.requester_id IN (SELECT id FROM users WHERE name LIKE ? ESCAPE '\')
  OR r.vendor_id IN (SELECT id FROM vendors WHERE name LIKE ? ESCAPE '\')
@@ -220,17 +256,10 @@ func requestWhere(opts RequestListOptions, read searchRead) (string, []any) {
  OR r.head_id IN (SELECT id FROM heads WHERE name LIKE ? ESCAPE '\')
  OR r.id IN (SELECT request_id FROM request_splits WHERE project_id IN (SELECT id FROM projects WHERE name LIKE ? ESCAPE '\')
 	UNION SELECT request_id FROM request_splits WHERE head_id IN (SELECT id FROM heads WHERE name LIKE ? ESCAPE '\'))`+keyMatch+`)`)
-		needle := "%" + q + "%"
-		args = append(args, needle, needle, needle, needle, needle, needle, needle, needle, needle, needle, needle)
-		if key != "" {
-			args = append(args, key)
-		}
-	}
-	clause := ""
-	if len(where) > 0 {
-		clause = ` WHERE ` + strings.Join(where, ` AND `)
-	}
-	return clause, args
+	needle := "%" + q + "%"
+	args = append(args, needle, needle, needle, needle, needle, needle, needle, needle, needle, needle, needle)
+	args = append(args, keys...)
+	return where, args
 }
 
 // requestChargeMatchIDs is the ids of the requests charging a project or head

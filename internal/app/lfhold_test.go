@@ -126,7 +126,7 @@ func TestLFHoldFrozenReservationIsListedAndStranded(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := s.get(fmt.Sprintf("/requests/%d", id))
-	mustContain(t, "request page", page, "Waiting on Abel Accounts (Accounts, inactive). Ask an administrator to reassign it",
+	mustContain(t, "request page", page, "Waiting on Abel Accounts (Accounts, inactive). Use Reassign to hand it to someone who can pay it",
 		fmt.Sprintf(`href="/requests/%d/reservation" data-reassign-reservation>Reassign</a>`, id))
 	home := s.get("/")
 	area := between(t, home, "Waiting on someone who can&#39;t act", "</section>")
@@ -183,7 +183,7 @@ func TestLFHoldApproverWhoLostTheRole(t *testing.T) {
 	mustContain(t, "requester's page", s.get(fmt.Sprintf("/requests/%d", id)), "Waiting on Maya Manager (can&#39;t act). Ask an administrator to reassign it")
 	mustContain(t, "requester's list", s.get("/requests?bucket=open&scope=own"), "Waiting on Maya Manager (can&#39;t act)")
 	s.loginAdmin()
-	mustContain(t, "admin's page", s.get(fmt.Sprintf("/requests/%d", id)), "(can&#39;t act). Ask an administrator to reassign it", "Reassign approval")
+	mustContain(t, "admin's page", s.get(fmt.Sprintf("/requests/%d", id)), "(can&#39;t act). Use Reassign approval to send it to another approver", "Reassign approval")
 	area := between(t, s.get("/"), "Waiting on someone who can&#39;t act", "</section>")
 	mustContain(t, "Home area", area, `<span class="n">1</span>`, requestNumber(61))
 	mustContain(t, "stranded list", s.get("/requests?bucket=stranded"), requestNumber(61), "1 shown")

@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -41,7 +42,7 @@ type Waiting struct {
 // pending everyone else reads whom it waits on. A turn the reader already has
 // keeps its wording.
 func waitingOn(req store.Request, viewerID int64, perms store.PermissionSet) Waiting {
-	w := waitingOnStatus(req, viewerID)
+	w := waitingOnStatus(req, viewerID, perms)
 	if !req.ApprovalToRecord() || w.Class == "you" {
 		return w
 	}
@@ -65,7 +66,9 @@ func waitingOn(req store.Request, viewerID int64, perms store.PermissionSet) Wai
 }
 
 // waitingOnStatus is the "waiting on" line that req's status alone gives.
-func waitingOnStatus(req store.Request, viewerID int64) Waiting {
+// perms, the reader's, only choose the advice on a request waiting on
+// someone who can no longer act (reassignAdvice).
+func waitingOnStatus(req store.Request, viewerID int64, perms store.PermissionSet) Waiting {
 	you := Waiting{Text: "Waiting on you", Class: "you"}
 	// An approved request on hold waits on the requester to answer Accounts'
 	// question, whatever else is true, and then on Accounts to read the reply.
@@ -87,7 +90,7 @@ func waitingOnStatus(req store.Request, viewerID int64) Waiting {
 		if req.ManagerID == viewerID && !req.ApproverCannotAct {
 			return you
 		}
-		return approverWaiting(req)
+		return approverWaiting(req, viewerID, perms)
 	case "returned":
 		if req.RequesterID == viewerID {
 			return you
@@ -111,7 +114,8 @@ func waitingOnStatus(req store.Request, viewerID int64) Waiting {
 		// deactivated holder will never pay it; say so, and who can move it
 		// (d-L05).
 		if req.ProcessingByName != "" && req.HolderInactive {
-			return Waiting{Text: "Waiting on " + req.ProcessingByName + " (Accounts, inactive). " + askAdminToReassign}
+			return Waiting{Text: "Waiting on " + req.ProcessingByName + " (Accounts, inactive). " +
+				reassignAdvice(mayHandOnWith(perms, viewerID, req), "Use Reassign to hand it to someone who can pay it")}
 		}
 		if req.ProcessingByName != "" {
 			return Waiting{Text: "Waiting on " + req.ProcessingByName + " (Accounts)"}
@@ -133,7 +137,7 @@ func waitingOnStatus(req store.Request, viewerID int64) Waiting {
 		if req.ManagerID == viewerID && !req.ApproverCannotAct {
 			return you
 		}
-		return approverWaiting(req)
+		return approverWaiting(req, viewerID, perms)
 	case "completed", "completed_partial":
 		return Waiting{Text: "Nothing pending", Class: "done"}
 	default:
@@ -142,19 +146,61 @@ func waitingOnStatus(req store.Request, viewerID int64) Waiting {
 }
 
 // askAdminToReassign closes a waiting line naming someone who can no longer
-// act on the request.
+// act on the request, for a reader who may not move it themselves.
 const askAdminToReassign = "Ask an administrator to reassign it"
+
+// reassignAdvice closes that waiting line: the reader who may move the
+// request (the same rule as the Reassign button they are shown) is told to
+// use it, and everyone else to ask an administrator (F10).
+func reassignAdvice(mayReassign bool, useButton string) string {
+	if mayReassign {
+		return useButton
+	}
+	return askAdminToReassign
+}
+
+// declineReturnsTo says where declining a cancellation of req sends it, as
+// it reads after "it returns to": the status the decline restores
+// (pre_cancel_status while a cancellation is pending, DecideCancellation),
+// or req's own status on the requester's cancel page before one is asked.
+// A request held to pay goes back to its holder; one whose holder is
+// deactivated (holderInactiveSQL, the stranded rule) is said to need
+// reassigning. The cancel page, the approver's decision page and its
+// decline sheet all say it this way (F4).
+func declineReturnsTo(req store.Request) template.HTML {
+	status := req.Status
+	if status == "cancellation_requested" {
+		status = req.PreCancelStatus
+	}
+	switch status {
+	case "accounts_review":
+		return "<b>Accounts review</b> and the Accounts Manager can proceed"
+	case "processing":
+		holder := "the accountant holding it"
+		if req.ProcessingByName != "" {
+			holder = template.HTMLEscapeString(req.ProcessingByName)
+		}
+		if req.HolderAccountInactive {
+			return template.HTML(holder + " (Accounts, inactive), so it will need reassigning to someone who can pay it")
+		}
+		return template.HTML(holder + ", who can go on paying it")
+	}
+	return "<b>Approved — awaiting payment</b> and Accounts can proceed"
+}
 
 // approverWaiting is the waiting line of a request waiting on its approver,
 // read by someone else. An approver who will never act, deactivated
 // (V-req-22) or no longer allowed to approve (d-L05), is marked so, with who
-// can move it.
-func approverWaiting(req store.Request) Waiting {
+// can move it: the reader, with Reassign approval, or an administrator.
+func approverWaiting(req store.Request, viewerID int64, perms store.PermissionSet) Waiting {
+	advice := func() string {
+		return reassignAdvice(mayReassignApproverWith(perms, viewerID, req), "Use Reassign approval to send it to another approver")
+	}
 	switch {
 	case req.ManagerInactive:
-		return Waiting{Text: "Waiting on " + req.ManagerName + " (inactive). " + askAdminToReassign}
+		return Waiting{Text: "Waiting on " + req.ManagerName + " (inactive). " + advice()}
 	case req.ApproverCannotAct:
-		return Waiting{Text: "Waiting on " + req.ManagerName + " (can't act). " + askAdminToReassign}
+		return Waiting{Text: "Waiting on " + req.ManagerName + " (can't act). " + advice()}
 	}
 	return Waiting{Text: "Waiting on " + req.ManagerName}
 }

@@ -162,7 +162,8 @@ export default page({
        accountants and a duplicate payment. There is no automatic release. A request sits in
        \`processing\` until the person holding it either records a payment or gives the claim up.
 
-       **Release** puts it back in the open queue as \`approved\`. **Reassign** hands it straight
+       **Release** puts it back in the open queue as \`approved\`, or, when the Accounts Manager
+       assigned it, back in \`accounts_review\` for them to assign again. **Reassign** hands it straight
        to a named colleague without it ever becoming takeable in between. Both demand a reason —
        the requester and the approver are told why their money stopped moving — and both demand the
        tick confirming no payment was started.

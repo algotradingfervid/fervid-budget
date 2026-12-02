@@ -216,6 +216,19 @@ func (s *Store) ReserveRequest(ctx context.Context, actor User, id int64) error 
 	return tx.Commit()
 }
 
+// AfterRelease says where releasing a reservation sent a request, as it
+// reads after "It is": back in Accounts review when the Accounts Manager had
+// assigned it (ReleaseRequest), otherwise approved and back in the open
+// queue. The reservation_released notice says it this way ({{after_release}},
+// F5). A verbal reservation goes back to awaiting approval and is not
+// announced.
+func AfterRelease(status string) string {
+	if status == "accounts_review" {
+		return "back in Accounts review for the Accounts Manager to assign again"
+	}
+	return "approved and back in the open queue for someone to pick up"
+}
+
 // ReleaseRequest returns a 'processing' request to 'approved'. confirmed must be
 // true (the accountant confirms no payment was initiated) and a reason is
 // required: the release is visible to the requester and the approver in the

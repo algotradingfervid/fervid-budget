@@ -48,7 +48,9 @@ Round-2 re-checks:
   this returned request?* / *It is waiting on Kavya Reddy (inactive) to correct it. Rejection closes it for
   good; Kavya Reddy would have to raise a new request.*, *Reason for rejection*, **Cancel**, **Reject
   permanently**. A request waiting on a deactivated approver reads *Waiting on … (inactive). Ask an
-  administrator to reassign it* (`view_helpers.go`; not shown).
+  administrator to reassign it*; a reader who may reassign it reads *Use Reassign approval to send it to
+  another approver* instead (`view_helpers.go`; not shown). A reservation held by a deactivated accountant
+  reads *Reserved by … (inactive)* on the Processing tab.
 - **Returned request of a leaver.** Priya (admin) sees **Reject** on Kavya's returned request; submitting it
   closes the request (*Rejected — final*). Not submitted on camera, because the banner after it reads
   *Rajesh Iyer rejected this* although Priya did (history says *Priya Sharma rejected returned request…*):

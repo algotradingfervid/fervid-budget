@@ -872,10 +872,16 @@ func (a *App) requestDetailData(r *http.Request, req store.Request, title string
 // act). Other managers may not, or they could take and approve each other's
 // requests. The detail page and the route both use this.
 func (a *App) mayReassignApprover(u store.User, req store.Request) bool {
-	if !a.auth.Can(u, "approval", "reassign") || !store.ReassignableRequest(req) {
+	return mayReassignApproverWith(a.auth.Permissions(u), u.ID, req)
+}
+
+// mayReassignApproverWith is mayReassignApprover for the reader viewerID
+// holding perms (the waiting line's advice, waitingOn). nil perms may not.
+func mayReassignApproverWith(perms store.PermissionSet, viewerID int64, req store.Request) bool {
+	if perms == nil || !perms.Can("approval", "reassign") || !store.ReassignableRequest(req) {
 		return false
 	}
-	return req.ManagerID == u.ID || a.auth.Can(u, "user", "edit")
+	return req.ManagerID == viewerID || perms.Can("user", "edit")
 }
 
 // requestEditForm shows the edit form for a pending or returned request. Only
