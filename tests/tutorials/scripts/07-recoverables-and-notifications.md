@@ -1,7 +1,7 @@
 # Video 7 — Recoverable categories and notifications
 
 Series: *Setting up DOSA for a new company* · Spec: `tests/tutorials/07-recoverables-and-notifications.spec.ts`
-Output: `output/tutorials/videos/07-recoverables-and-notifications.*` · Port 21114 (round 2, wave 2) · Target length: 4–5 minutes
+Output: `output/tutorials/videos/07-recoverables-and-notifications.*` · Port 21202 (round 5) · Target length: 4–5 minutes
 
 **Starting state:** `companyAfter(page, 6)`: everything up to the three vendors.
 **Ending state** (what `companyAfter(page, 7)` reproduces, `afterVideo7`): the recoverable category
@@ -10,7 +10,7 @@ active=on, name, requires). **Email stays off**: nothing is saved in Email deliv
 saves the sender, base URL or management copy). No notification rule is changed: the rule editor is opened and closed
 with **Cancel**. No test email is sent, and no mail server is shown being set up.
 
-Facts checked against the running app (port 21007, 2026-12-02, app bf70101 + helper fixes 0b0f370):
+Facts checked against the running app (port 21007, 2026-12-02, app bf70101 + helper fixes 0b0f370; re-checked round 5 on port 21202, app 19577fa: only the event count changed, and the inbox is empty so no greyed "No longer needs you" notices appear):
 - Recoverable categories have no menu entry: they are the **Recoverable categories** block near the foot of
   **Configuration**, below **Save configuration** (Accounts review and Statutory categories follow it). Columns:
   Category, Requires, Active, In use, Actions. Each row edits in place: the name is an input and **Requires** is a
@@ -24,7 +24,7 @@ Facts checked against the running app (port 21007, 2026-12-02, app bf70101 + hel
 - The add form: **New category** (placeholder "e.g. Retention deposit"), **Must also capture**, **Add category**.
 - Employee advance is built in (no Delete: "Built in: employee advances need it. Untick Active to retire it.").
   **Delete** is refused by the server for a category requests use (template comment, manual).
-- Notification rules: 44 events (counted on screen; the spec asserts 44 rows). The intro line: "Who is told what, and
+- Notification rules: 46 events (counted on screen, round 5, app 19577fa; the spec asserts 46 rows; was 44). The intro line: "Who is told what, and
   how. The person who must act next is always told in the app; you choose who else is told, and whether an email
   goes out too." Every In-app pill is **On**; every Email pill is **Off** in a new company.
 - Goes to wording now reads e.g. Cancellation requested: "Approver + the accountant holding it (all of Accounts if
@@ -93,7 +93,7 @@ Under the card: scroll to the New category form.
 Under the card: Notification rules, scrolled to the table.
 
 > On Notification rules, under Admin, each row is something that happens to a request: submitted, approved, paid, and so on.
-> There are 44 in all.
+> There are 46 in all.
 *Ring the In-app pills.*
 > In-app is On for every one. People see these under Notifications, in the menu, the moment it happens.
 *Ring the Email pills.*

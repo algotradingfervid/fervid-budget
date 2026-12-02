@@ -137,10 +137,10 @@ defineTutorial({
       steps: [
         say(
           'On Notification rules, under Admin, each row is something that happens to a request: submitted, approved, paid, and so on.',
-          'There are 44 in all.'
+          'There are 46 in all.'
         ),
         act(async (t) => {
-          await expect(t.page.locator('table tbody tr')).toHaveCount(44);
+          await expect(t.page.locator('table tbody tr')).toHaveCount(46);
           await t.moveTo(rows(t, 'In-app').first());
           await t.ring(rows(t, 'In-app'), 3);
         }),
