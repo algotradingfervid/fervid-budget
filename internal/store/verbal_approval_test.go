@@ -165,7 +165,7 @@ func TestMigrationV21SeedsTheTwoVerbalApprovalRules(t *testing.T) {
 		WHERE event NOT IN ('request_verbal_approval','approval_to_record',
 		  'accounts_review_needed','request_assigned','request_sent_back','reminder_accounts_review','request_hold_answered','reminder_approval_to_record','payment_balance_closed','payment_balance_payable','payment_reversed','vendor_bank_changed','verbal_approval_disputed','request_withdrawn_verbal',
 		  'payment_installment_paid','accounts_review_balance','payment_reversed_accounts',
-		  'request_comment','approval_moved_away','approval_reassigned_requester',
+		  'request_comment','approval_moved_away','approval_reassigned_requester','verbal_approval_lapsed',
 		  'payment_reversed_review')`).Scan(&maxEarlier); err != nil {
 		t.Fatal(err)
 	}

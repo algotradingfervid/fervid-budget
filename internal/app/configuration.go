@@ -397,6 +397,11 @@ func (a *App) configurationSave(w http.ResponseWriter, r *http.Request) {
 		a.renderConfigurationTyped(w, r, storeErrorStatus(err), msg, values)
 		return
 	}
+	// Urgency switched off ends every verbal approval Accounts were told
+	// they may pay on (d-L06): those told hear it now.
+	if values["urgency_mode"] == "disabled" {
+		a.followUpVerbalLapses(r, auth.CurrentUser(r).ID)
+	}
 	http.Redirect(w, r, "/configuration", http.StatusSeeOther)
 }
 

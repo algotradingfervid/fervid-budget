@@ -170,7 +170,7 @@
 <div class="banner good">
   <span class="b-ico" aria-hidden="true">✓</span>
   <div>
-    <b>Payment reversed. {{.Request2.Number}} is {{afterReversal .Request2.Status .Request2.ManagerName}}.</b>
+    <b>Payment reversed. {{.Request2.Number}} is {{afterReversal .Request2.Status .Request2.ManagerName .Request2.VerbalPayable}}.</b>
     <p>The requester, the approver and Accounts have been told. This payment stays in the history and no longer counts in any total.</p>
   </div>
 </div>
@@ -285,8 +285,7 @@
   {{if .LaterPaymentID}}<p class="hint">PAY-{{.LaterPaymentID}} was recorded on {{.Request2.Number}} after this payment, so it is reversed first: <a href="/payments/{{.LaterPaymentID}}">reverse PAY-{{.LaterPaymentID}} first</a>.</p>{{else}}
   <details id="reverse-payment" class="inline-danger"{{if eq .PaymentFixForm "reverse"}} open{{end}}>
     <summary>Reverse payment</summary>
-    {{$to := "approved"}}{{if eq .Request2.Status "completed_partial"}}{{$to = "partial_review"}}{{else if .AccountsReview.Enabled}}{{$to = "accounts_review"}}{{end}}
-    <form method="post" action="/payments/{{.Payment.ID}}/reverse" class="stack-12" data-confirm="Reverse PAY-{{.Payment.ID}} for {{money .Payment.Amount}}? It will stop counting in every total and {{.Request2.Number}} will be {{afterReversal $to .Request2.ManagerName}}.">
+    <form method="post" action="/payments/{{.Payment.ID}}/reverse" class="stack-12" data-confirm="Reverse PAY-{{.Payment.ID}} for {{money .Payment.Amount}}? It will stop counting in every total and {{.Request2.Number}} will be {{.Request2.AfterReversingPayment .Payment.Amount .AccountsReview.Enabled}}.">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <p class="hint">Use this when the amount, date or payee was wrong, or the money did not go out. The payment stays in the history, stops counting in every total, and {{if eq .Request2.Status "completed_partial"}}because its balance was written off{{with .Request2.WrittenOffBy}} by {{.}}{{end}}, {{.Request2.Number}} goes back to {{.Request2.ManagerName}} to decide again whether the balance is paid{{else}}{{.Request2.Number}} goes back {{if .AccountsReview.Enabled}}to Accounts review{{else}}to the queue as approved{{end}} for Accounts to pay again{{end}}. Its deductions go back onto the request. The requester, the approver, {{.Payment.EnteredByName}} and whoever holds the request are told. You cannot then pay it yourself. This is not a refund.</p>
       <div class="field"><label for="reverse-reason">Reason for reversing <span class="req" aria-hidden="true">*</span></label><textarea id="reverse-reason" name="reason" required maxlength="2000">{{if eq .PaymentFixForm "reverse"}}{{.PaymentFix.Reason}}{{end}}</textarea></div>

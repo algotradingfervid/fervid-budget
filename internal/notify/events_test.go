@@ -50,6 +50,9 @@ func TestAllEventsIsTheFullCatalogueInSeededOrder(t *testing.T) {
 		// v62 — journey fixes: comments (decision 13), the approver a request
 		// left (V-req-17) and the requester told of a new approver (V-adm-21).
 		"request_comment", "approval_moved_away", "approval_reassigned_requester",
+		// v66 — leak fixes: a verbal approval Accounts were told they may pay
+		// on no longer stands (a-L06).
+		"verbal_approval_lapsed",
 		// v68 — leak fix b-L04: a reversal sent back to the approver.
 		"payment_reversed_review",
 	}

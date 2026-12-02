@@ -405,3 +405,78 @@ func (s *Store) notificationVisibility(ctx context.Context, userID int64) (strin
 	scopeSQL, args := requestScopeSQL("nr", ps.Scope("request"), userID)
 	return ` AND (request_id IS NULL OR EXISTS (SELECT 1 FROM payment_requests nr WHERE nr.id=notifications.request_id AND ` + scopeSQL + `))`, args, nil
 }
+
+// VerbalNoticeHolders are the people told requestID "can be paid on a
+// verbal approval" (request_verbal_approval) whose notice is still open (not
+// resolved by ResolveVerbalNotices) and who hold payment:pay_verbal: those
+// who were told they may pay it now. They are told when that verbal approval
+// no longer stands (a-L06). The approver, also told, cannot pay it and is
+// left out; their notice is resolved with the others.
+func (s *Store) VerbalNoticeHolders(ctx context.Context, requestID int64) ([]User, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT u.id,u.email,u.name,u.password_hash,u.role,u.active,u.created_at,u.updated_at,u.default_approver_id,u.session_version
+		FROM notifications n JOIN users u ON u.id=n.user_id
+		WHERE n.request_id=? AND n.event='request_verbal_approval' AND n.resolved_at IS NULL AND u.active=1
+		AND EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id
+			WHERE ur.user_id=u.id AND rp.resource='payment' AND rp.action='pay_verbal')
+		ORDER BY u.name`, requestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []User
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// HasOpenVerbalNotice reports whether anyone holds an open "can be paid on a
+// verbal approval" notice about requestID.
+func (s *Store) HasOpenVerbalNotice(ctx context.Context, requestID int64) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM notifications WHERE request_id=? AND event='request_verbal_approval' AND resolved_at IS NULL)`, requestID).Scan(&n)
+	return n == 1, err
+}
+
+// ResolveVerbalNotices marks every open "can be paid on a verbal approval"
+// notice about requestID resolved, and read: the verbal approval it
+// announced no longer stands, and its follow-up has been sent. It is the one
+// place those notices are retired.
+func (s *Store) ResolveVerbalNotices(ctx context.Context, requestID int64) error {
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE notifications SET resolved_at=CURRENT_TIMESTAMP, read_at=COALESCE(read_at, CURRENT_TIMESTAMP)
+		WHERE request_id=? AND event='request_verbal_approval' AND resolved_at IS NULL`, requestID); err != nil {
+		return classify(err)
+	}
+	return tx.Commit()
+}
+
+// ListVerbalLapseCandidates lists the requests whose "can be paid on a
+// verbal approval" notice is still open while they are pending and urgent:
+// the ones switching urgency off may have stopped (d-L06). At most limit.
+func (s *Store) ListVerbalLapseCandidates(ctx context.Context, limit int) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT r.id FROM payment_requests r WHERE r.status='pending' AND r.urgent=1
+		AND EXISTS (SELECT 1 FROM notifications n WHERE n.request_id=r.id AND n.event='request_verbal_approval' AND n.resolved_at IS NULL)
+		ORDER BY r.id LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}

@@ -176,7 +176,7 @@ func (a *App) reviewEnabled(r *http.Request) bool {
 // verbal approval, which the Accounts Manager reviews in place of the
 // approver (spec §7.4).
 func verbalReviewable(req store.Request) bool {
-	return req.Status == "pending" && req.Urgent && !req.PaidOnVerbal && req.VerbalOn != ""
+	return req.VerbalPayable() && !req.PaidOnVerbal && req.VerbalOn != ""
 }
 
 // reviewable reports whether the review page applies to req.

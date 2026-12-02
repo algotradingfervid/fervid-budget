@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"strings"
 	"testing"
@@ -352,7 +351,9 @@ func TestReverseSplitPaymentLeavesEveryHead(t *testing.T) {
 	}
 }
 
-// A request paid on a verbal approval keeps its verbal record.
+// A request paid on a verbal approval keeps its verbal record. With nothing
+// left paid and the approval never recorded, it is back awaiting approval
+// with the verbal approval, to be checked again (b-L01).
 func TestReverseKeepsTheVerbalRecord(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
@@ -372,8 +373,11 @@ func TestReverseKeepsTheVerbalRecord(t *testing.T) {
 	if err := s.DB().QueryRow(`SELECT paid_on_verbal,verbal_how,verbal_note FROM payment_requests WHERE id=?`, id).Scan(&verbal, &how, &note); err != nil {
 		t.Fatal(err)
 	}
-	if verbal != 1 || how != "phone" || note != "said yes" {
-		t.Fatalf("verbal record after reversal = %d %q %q, want it kept", verbal, how, note)
+	if verbal != 0 || how != "phone" || note != "said yes" {
+		t.Fatalf("verbal record after reversal = paid_on_verbal %d %q %q, want the pay-out forgotten and the verbal approval kept", verbal, how, note)
+	}
+	if got := requestStatus(t, s, id); got != "pending" {
+		t.Fatalf("status after reversal = %q, want pending", got)
 	}
 }
 
@@ -488,44 +492,6 @@ func TestReverseLeavesNoLatestPaymentAndCountsInTheQueue(t *testing.T) {
 	}
 	if !found || set.Counts.Approved != 1 || set.Counts.Paid != 0 {
 		t.Fatalf("queue after reversal: listed %v, counts %+v; want it approved and not paid", found, set.Counts)
-	}
-}
-
-// Review 1: after a reversal of a payment made on a verbal approval, taking
-// the request and releasing it again keeps the verbal record and leaves it
-// approved; it does not go back to awaiting approval.
-func TestReverseThenReleaseKeepsTheVerbalRecord(t *testing.T) {
-	ctx := context.Background()
-	s := newTestStore(t)
-	acc, _, _, id := deductionsFixture(t, s, 10000000)
-	payID, err := s.RecordPaymentForRequest(ctx, acc, id, PaymentInput{PaidOn: todayISO(), Amount: 10000000, PaymentMode: "neft", ReferenceNo: "UTR-VR"}, "settled", "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.DB().Exec(`UPDATE payment_requests SET paid_on_verbal=1, verbal_how='phone', verbal_on=?, verbal_note='said yes', verbal_recorded_by=?, verbal_checked_by=?, approval_recorded_at=NULL WHERE id=?`, todayISO(), acc.ID, acc.ID, id); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.ReversePayment(ctx, reverseReverser(t, s), payID, "wrong account"); err != nil {
-		t.Fatal(err)
-	}
-	payer := seedUser(t, s, "payer2@example.com", "Second Payer", "admin")
-	if err := s.ReserveRequest(ctx, payer, id); err != nil {
-		t.Fatal(err)
-	}
-	if back, err := s.ReleaseRequest(ctx, payer, id, "not today", true, false); err != nil || back {
-		t.Fatalf("ReleaseRequest = back %v, %v; want released to approved", back, err)
-	}
-	if got := requestStatus(t, s, id); got != "approved" {
-		t.Fatalf("status after release = %q, want approved", got)
-	}
-	var verbal int
-	var how, note string
-	var approvedBy sql.NullInt64
-	if err := s.DB().QueryRow(`SELECT paid_on_verbal,verbal_how,verbal_note,approved_by FROM payment_requests WHERE id=?`, id).Scan(&verbal, &how, &note, &approvedBy); err != nil {
-		t.Fatal(err)
-	}
-	if verbal != 1 || how != "phone" || note != "said yes" || !approvedBy.Valid {
-		t.Fatalf("after reverse and release: paid_on_verbal=%d how=%q note=%q approved_by=%v; want the verbal record and approval kept", verbal, how, note, approvedBy)
 	}
 }
 

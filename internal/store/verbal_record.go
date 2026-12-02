@@ -233,6 +233,14 @@ const MsgDisputeNoteRequired = "say what happened, so Accounts can follow it up"
 // record an approval. The money already paid stays recorded. Only the giver
 // may, while the approval waits to be recorded (Request.MayDisputeVerbal).
 //
+// The dispute bars the request from ever being paid on a verbal approval
+// again, by anyone (verbal_bar_at, a-L02). With nothing live paid on it, it
+// goes straight back to its approver as pending, without the verbal
+// approval, as a send-back does, whether or not a reversed payment exists
+// (b-L02). A request with money still paid on it keeps its status: nothing
+// more is paid on it (ErrPayDisputedVerbal), and reversing its payments
+// sends it back (ReversePaymentOutcome).
+//
 // authorized is the handler-resolved approval:approve grant; the store fails
 // closed without it.
 func (s *Store) DisputeVerbalApproval(ctx context.Context, actor User, id int64, note string, authorized bool) error {
@@ -264,13 +272,32 @@ func (s *Store) DisputeVerbalApproval(ctx context.Context, actor User, id int64,
 	if !before.MayDisputeVerbal(actor.ID) {
 		return fmt.Errorf("%w: only %s, who the verbal approval names, can dispute it", ErrForbidden, before.VerbalGiverName())
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET verbal_disputed_at=CURRENT_TIMESTAMP, verbal_dispute_note=?, updated_at=CURRENT_TIMESTAMP
- WHERE id=? AND paid_on_verbal=1 AND approval_recorded_at IS NULL AND verbal_disputed_at IS NULL AND manager_id=?`, note, id, actor.ID)
+	paid, err := livePaidTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	back := paid == 0 && before.Status != "cancellation_requested"
+	// With money paid on it the dispute stands on the verbal approval; sent
+	// back, the verbal approval is forgotten and only the bar keeps the
+	// record. Later assignments in one SET win, so the bar is the one given
+	// here.
+	set := `verbal_disputed_at=CURRENT_TIMESTAMP, verbal_dispute_note=?1, `
+	if back {
+		set = verbalBackToPendingSQL + clearVerbalApprovalSQL
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET `+set+`
+ verbal_bar_at=COALESCE(verbal_bar_at, CURRENT_TIMESTAMP), verbal_bar_by=?2, verbal_bar_note=?1, updated_at=CURRENT_TIMESTAMP
+ WHERE id=?3 AND paid_on_verbal=1 AND approval_recorded_at IS NULL AND verbal_disputed_at IS NULL AND manager_id=?2`, note, actor.ID, id)
 	if err != nil {
 		return err
 	}
 	if err := affectedOne(res); err != nil {
 		return err
+	}
+	if back {
+		if err := dropVerbalDeductionsTx(ctx, tx, id); err != nil {
+			return err
+		}
 	}
 	after, err := requestInTx(ctx, tx, id)
 	if err != nil {
@@ -281,6 +308,10 @@ func (s *Store) DisputeVerbalApproval(ctx context.Context, actor User, id int64,
 		summary += " (recorded as given " + VerbalHowPhrase(before.VerbalHow) + ", " + longDay(before.VerbalOn) + ")"
 	}
 	summary += ". Note: “" + note + "”"
+	if back {
+		summary += " Nothing is paid on it, so it is back with " + actor.Name + " to approve in the app."
+	}
+	summary += " It can never be paid on a verbal approval again."
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
 		Action: "dispute_verbal", EntityType: "payment_request", EntityID: &id,
 		Summary: summary, Before: before, After: after}); err != nil {

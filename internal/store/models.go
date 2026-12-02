@@ -644,6 +644,18 @@ type Request struct {
 	// VerbalPaymentReversed: paid on a verbal approval, every payment since
 	// reversed (ReversePayment), so nothing stays paid on it.
 	VerbalPaymentReversed bool `json:"-"`
+	// VerbalBarAt is set once the giver of a verbal approval on this request
+	// disputed it (migration v66, a-L02), with who disputed it and their
+	// note. From then on the request is never paid on a verbal approval
+	// (VerbalPayable). Forgetting a verbal approval (clearVerbalApprovalSQL)
+	// never clears it.
+	VerbalBarAt     *time.Time
+	VerbalBarByName string // joined; "" when not barred
+	VerbalBarNote   string
+	// UrgencyOff is set when the urgency policy is "disabled" (read with the
+	// request): an urgent request is then an ordinary pending request,
+	// not payable on a verbal approval (d-L06).
+	UrgencyOff bool `json:"-"`
 	// Accounts review (CR-03/05): the Accounts Manager who approved the
 	// request for payment and when (AccountsReviewedAt is "" until then), and
 	// who assigned it to the person in ProcessingBy, with their note.

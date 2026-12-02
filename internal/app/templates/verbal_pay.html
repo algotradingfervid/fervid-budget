@@ -61,7 +61,10 @@
       <div class="banner bad" style="margin:0"><span class="b-ico" aria-hidden="true">✕</span>
         <div><b>{{.Error}}</b><p>Nothing has been saved.</p></div></div>
       {{end}}
-      {{if not (and (eq $r.Status "pending") $r.Urgent)}}
+      {{if $r.VerbalPayBlock}}
+      <div class="banner bad" style="margin:0" id="pay-verbal-blocked"><span class="b-ico" aria-hidden="true">✕</span>
+        <div><b>{{$r.VerbalPayBlock}}</b>{{if $r.VerbalBarNote}}<p>Their note: “{{$r.VerbalBarNote}}”</p>{{end}}</div></div>
+      {{else if not $r.VerbalPayable}}
       <div class="banner warn" style="margin:0"><span class="b-ico" aria-hidden="true">!</span>
         <div><b>This request is no longer an urgent request awaiting approval</b><p>Open the request to see where it is now.</p></div></div>
       {{else if $r.VerbalOn}}
@@ -89,7 +92,7 @@
         </div>
       </div>
       {{end}}
-      {{if and (eq $r.Status "pending") $r.Urgent}}
+      {{if $r.VerbalPayable}}
       <div class="compare">
         <div class="cmp-row"><span class="l">Paid to</span><span class="v">{{$r.Vendor}}</span></div>
         {{if gt (len .SplitLines) 1}}<div class="cmp-row"><span class="l">Charged to</span><span class="v">{{len .SplitLines}} project lines</span></div>
@@ -108,7 +111,7 @@
     <div class="sh-foot">
       <a class="btn outline" href="/accounts-queue?tab=verbal">Go back</a>
       <span class="row-end"></span>
-      {{if and (eq $r.Status "pending") $r.Urgent}}<button class="btn primary" type="submit">Pay on verbal approval</button>
+      {{if $r.VerbalPayable}}<button class="btn primary" type="submit">Pay on verbal approval</button>
       {{else}}<a class="btn primary" href="/requests/{{$r.ID}}">Open the request</a>{{end}}
     </div>
   </div>
@@ -125,7 +128,7 @@
   <span class="b-ico" aria-hidden="true">!</span>
   <div>
     <b>{{.Request2.VerbalGiverName}} says they did not give the verbal approval this request was taken on</b>
-    <p>“{{.Request2.VerbalDisputeNote}}” Nothing more can be paid on it. Release it so it goes back for approval.</p>
+    <p>“{{.Request2.VerbalDisputeNote}}” Nothing more can be paid on it. Reverse its payments and it goes back to {{.Request2.ManagerName}} for an approval in the app.</p>
   </div>
 </div>
 {{else if .Request2.ApprovalToRecord}}
@@ -145,7 +148,7 @@
      paid on a verbal approval. The fields post with the payment; the store
      checks urgency, the rule and the verbal day again. */}}
 {{define "verbal_pay_earlier"}}
-{{if and .AccountsReview.MayPayVerbal .Request2.Urgent (not .Request2.PaidOnVerbal)}}
+{{if and .AccountsReview.MayPayVerbal .Request2.Urgent (not .Request2.PaidOnVerbal) (not .Request2.VerbalBarAt)}}
 <fieldset>
   <legend>Paid earlier on verbal approval</legend>
   <div class="form-grid">

@@ -31,7 +31,7 @@ var v68OldReversalTemplates = map[string]templateText{
 // upReversalWording is migration v68, safe to re-run. It rewrites the two
 // reversal notices, on rows nobody has edited, to name where the reversal
 // sent the request ({{after_reversal}}), and adds payment_reversed_review
-// after every rule seeded before it.
+// after every rule seeded before it, v66's verbal_approval_lapsed included.
 func upReversalWording(tx *sql.Tx) error {
 	current := map[string]NotificationSetting{}
 	for _, n := range append(append([]NotificationSetting{}, paymentReversedNotificationSettings...), payuxNotificationSettings...) {
@@ -50,5 +50,6 @@ func upReversalWording(tx *sql.Tx) error {
 			len(verbalApprovalNotificationSettings)+len(accountsManagerNotificationSettings)+len(mailOutboxNotificationSettings)+
 			len(holdAnsweredNotificationSettings)+len(balanceClosedNotificationSettings)+len(approvalToRecordReminderSettings)+
 			len(balancePayableNotificationSettings)+len(paymentReversedNotificationSettings)+len(vendorBankChangedNotificationSettings)+
-			len(verbalGiverNotificationSettings)+len(payuxNotificationSettings)+len(reqflowNotificationSettings))
+			len(verbalGiverNotificationSettings)+len(payuxNotificationSettings)+len(reqflowNotificationSettings)+
+			len(verbalLapseNotificationSettings))
 }

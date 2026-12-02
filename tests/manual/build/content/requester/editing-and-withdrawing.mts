@@ -105,7 +105,9 @@ export default page({
       `The status becomes **Withdrawn** and the waiting sentence reads *Withdrawn by the requester*.
        The request moves to the **Closed** tab, the withdrawal is written into the history, and your
        approver is told — their queue item has disappeared without a decision. No reason is asked
-       for; if one would help them, add a comment first.`,
+       for; if one would help them, add a comment first. A verbal approval you recorded on it is
+       forgotten (the history keeps it), and the Accounts staff who were told they could pay it on
+       that verbal approval are told not to.`,
     ),
     warning(
       `A withdrawal cannot be undone. There is no route back from \`withdrawn\` to any other state:

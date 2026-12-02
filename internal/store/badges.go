@@ -173,7 +173,11 @@ func badgeFingerprint(specs []badgeSpec) string {
 // idx_requests_list_order (PERF-03, ruling R5-8). A request on hold is
 // paused: it waits under the Accounts queue's On hold tab, not here, so the
 // list, its counts and the badge leave it out alike (b-L06).
-const accountsReviewWaitingSQL = `(r.status IN ('accounts_review','pending') AND r.on_hold=0 AND (r.status='accounts_review' OR (r.urgent=1 AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>'')))`
+//
+// The verbal half is verbalPayableSQL (store/verbal_pay.go): a request barred
+// by a dispute, or any urgent request while urgency is switched off, is an
+// ordinary pending request for its approver (a-L02, d-L06).
+const accountsReviewWaitingSQL = `(r.status IN ('accounts_review','pending') AND r.on_hold=0 AND (r.status='accounts_review' OR (` + verbalPayableSQL + ` AND r.paid_on_verbal=0 AND COALESCE(r.verbal_on,'')<>'')))`
 
 // accountsReviewWaitingFor is what waits for the Accounts Manager under the
 // Accounts review setting (V-req-11). With review on, that is
@@ -216,7 +220,7 @@ func (s *Store) AccountsQueueBadge(ctx context.Context, viewerID int64, scope st
 	scopeSQL, scopeArgs := requestScopeSQL("r", scope, viewerID)
 	work := accountsQueueWorkSQL
 	if verbal {
-		work = `(` + accountsQueueWorkSQL + ` OR (r.status='pending' AND r.urgent=1))`
+		work = `(` + accountsQueueWorkSQL + ` OR ` + verbalPayableSQL + `)`
 	}
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_requests r WHERE `+work+` AND `+scopeSQL,

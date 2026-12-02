@@ -10,6 +10,7 @@ import (
 
 	"fervidbudget/internal/auth"
 	"fervidbudget/internal/notify"
+	"fervidbudget/internal/store"
 )
 
 // fire sends the notifications for event on a request that has already been
@@ -34,7 +35,7 @@ func (a *App) fireExcept(r *http.Request, event string, reqID, except int64) {
 // order, the most specific first, each person told at most once
 // (notify.NotifyAction). except, whose own action it is, is told nothing.
 func (a *App) fireAction(r *http.Request, reqID, except int64, events ...string) {
-	if a.notify == nil || reqID == 0 || len(events) == 0 {
+	if a.notify == nil || reqID == 0 {
 		return
 	}
 	// The workflow transaction has already committed; the email is queued in
@@ -45,15 +46,22 @@ func (a *App) fireAction(r *http.Request, reqID, except int64, events ...string)
 	req, err := a.st.Request(ctx, reqID)
 	if err != nil {
 		a.log.WarnContext(ctx, "notification skipped: request unreadable",
-			"request_id", requestID(r), "event", events[0], "payment_request_id", reqID, "error", err)
+			"request_id", requestID(r), "events", events, "payment_request_id", reqID, "error", err)
 		return
 	}
-	// A withdrawn request that had a verbal approval was in the pay-on-verbal
-	// tab, so those who may pay on it are told not to (V-req-09). That notice
-	// is the more specific one: whoever it reaches is not also told of the
-	// plain withdrawal.
-	if slices.Contains(events, notify.EventRequestWithdrawn) && req.VerbalOn != "" {
-		events = append([]string{notify.EventVerbalWithdrawn}, events...)
+	// Every action passes here, so a verbal approval it ended is followed
+	// up here, whatever the action was (a-L06).
+	if lapse := a.verbalLapse(r, req); lapse != "" {
+		if slices.Contains(events, notify.EventVerbalDisputed) {
+			// The dispute notice is the more specific news for those it reaches.
+			events = append(events, lapse)
+		} else {
+			events = append([]string{lapse}, events...)
+		}
+		defer a.resolveVerbalNotices(r, reqID)
+	}
+	if len(events) == 0 {
+		return
 	}
 	if err := a.notify.NotifyAction(ctx, req, except, events...); err != nil {
 		a.log.WarnContext(ctx, "notification not delivered",
@@ -128,5 +136,59 @@ func (a *App) fireApproverChanged(r *http.Request, reqID, previousID, except int
 	if err := a.notify.NotifyExcept(ctx, notify.EventApprovalMovedAway, req, except); err != nil {
 		a.log.WarnContext(ctx, "notification not delivered",
 			"request_id", requestID(r), "event", notify.EventApprovalMovedAway, "payment_request", req.Number, "error", err)
+	}
+}
+
+// verbalLapse is the one follow-up to "can be paid on a verbal approval"
+// (a-L06, user decision 4): when the verbal approval a request's open
+// request_verbal_approval notices announced no longer stands
+// (store.VerbalStands), it names the event that tells those notices'
+// holders not to pay on it: request_withdrawn_verbal for a withdrawal
+// (V-req-09), verbal_approval_lapsed for anything else. It is "" while the
+// approval stands or nobody holds an open notice. That notice is the more
+// specific one, so whoever it reaches is not also told of the plain action.
+// The caller resolves the open notices once it has sent it.
+func (a *App) verbalLapse(r *http.Request, req store.Request) string {
+	if store.VerbalStands(req) {
+		return ""
+	}
+	ctx := context.WithoutCancel(r.Context())
+	open, err := a.st.HasOpenVerbalNotice(ctx, req.ID)
+	if err != nil {
+		a.log.WarnContext(ctx, "verbal follow-up skipped", "request_id", requestID(r), "payment_request_id", req.ID, "error", err)
+		return ""
+	}
+	if !open {
+		return ""
+	}
+	if req.Status == "withdrawn" {
+		return notify.EventVerbalWithdrawn
+	}
+	return notify.EventVerbalLapsed
+}
+
+// resolveVerbalNotices retires reqID's open "can be paid on a verbal
+// approval" notices once their follow-up went (store.ResolveVerbalNotices).
+func (a *App) resolveVerbalNotices(r *http.Request, reqID int64) {
+	ctx := context.WithoutCancel(r.Context())
+	if err := a.st.ResolveVerbalNotices(ctx, reqID); err != nil {
+		a.log.WarnContext(ctx, "verbal notices not resolved", "request_id", requestID(r), "payment_request_id", reqID, "error", err)
+	}
+}
+
+// followUpVerbalLapses sends the verbal follow-up for every pending urgent
+// request still holding an open "can be paid" notice, after a change that
+// touches no request itself: switching urgency off (d-L06).
+func (a *App) followUpVerbalLapses(r *http.Request, except int64) {
+	if a.notify == nil {
+		return
+	}
+	ids, err := a.st.ListVerbalLapseCandidates(context.WithoutCancel(r.Context()), 1000)
+	if err != nil {
+		a.log.WarnContext(r.Context(), "verbal follow-ups skipped", "request_id", requestID(r), "error", err)
+		return
+	}
+	for _, id := range ids {
+		a.fireAction(r, id, except)
 	}
 }

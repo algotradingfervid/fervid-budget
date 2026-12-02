@@ -255,18 +255,24 @@ func TestVerbalDisputeByTheGiver(t *testing.T) {
 	if err := s.DisputeVerbalApproval(ctx, p.manager, id, "I was not called‮ about this", true); err != nil {
 		t.Fatal(err)
 	}
+	// Nothing was paid on it, so it is straight back with the giver as an
+	// ordinary pending request (b-L02), without the verbal approval, and the
+	// dispute stays on record in the bar (a-L02).
 	r, err := s.Request(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.VerbalDisputedAt == nil || r.VerbalDisputeNote != "I was not called about this" || r.ApprovalToRecord() {
-		t.Fatalf("after the dispute: at %v note %q to-record %v", r.VerbalDisputedAt, r.VerbalDisputeNote, r.ApprovalToRecord())
+	if r.Status != "pending" || r.ProcessingBy != nil || r.ApprovedBy != nil || r.PaidOnVerbal || r.VerbalOn != "" || r.ApprovalToRecord() {
+		t.Fatalf("after the dispute: status %s holder %v approved_by %v paid_on_verbal %v verbal %q", r.Status, r.ProcessingBy, r.ApprovedBy, r.PaidOnVerbal, r.VerbalOn)
 	}
-	if action, summary := lastAudit(t, s, id); action != "dispute_verbal" || !strings.Contains(summary, "they say they did not approve it") {
+	if r.VerbalBarAt == nil || r.VerbalBarNote != "I was not called about this" || r.VerbalBarByName != p.manager.Name || r.VerbalPayable() {
+		t.Fatalf("after the dispute: bar %v %q by %q payable %v", r.VerbalBarAt, r.VerbalBarNote, r.VerbalBarByName, r.VerbalPayable())
+	}
+	if action, summary := lastAudit(t, s, id); action != "dispute_verbal" || !strings.Contains(summary, "they say they did not approve it") || !strings.Contains(summary, "back with "+p.manager.Name) {
 		t.Fatalf("history = %s %q", action, summary)
 	}
-	if waiting, err := s.RequestsAwaitingApprover(ctx, p.manager.ID); err != nil || waiting.Total != 0 {
-		t.Fatalf("still waiting on the giver: %v, %v", waiting, err)
+	if waiting, err := s.RequestsAwaitingApprover(ctx, p.manager.ID); err != nil || waiting.Total != 1 {
+		t.Fatalf("waiting on the giver for an ordinary approval: %v, %v; want 1", waiting, err)
 	}
 	if err := s.DisputeVerbalApproval(ctx, p.manager, id, "again", true); !errors.Is(err, ErrValidation) {
 		t.Fatalf("a second dispute = %v, want ErrValidation", err)
@@ -274,14 +280,11 @@ func TestVerbalDisputeByTheGiver(t *testing.T) {
 	if err := s.RecordApproval(ctx, p.manager, id, "", r2VerbalRevision(t, s, id), true); !errors.Is(err, ErrValidation) {
 		t.Fatalf("recording a disputed approval = %v, want ErrValidation", err)
 	}
-	if _, err := s.RecordPaymentForRequest(ctx, p.accountant, id, advPay(localDay(0), 500000), "settled", "", nil); !errors.Is(err, ErrPayDisputedVerbal) {
-		t.Fatalf("paying on a disputed verbal approval = %v, want ErrPayDisputedVerbal", err)
-	}
-	if back, err := s.ReleaseRequest(ctx, p.accountant, id, "Approver disputes it", true, false); err != nil || !back {
-		t.Fatalf("release = %v, %v; want back to awaiting approval", back, err)
-	}
-	if left := r2VerbalLeftovers(t, s, id); len(left) != 0 {
-		t.Fatalf("a disputed verbal approval left %v after the release", left)
+	// Nobody may take it on a verbal approval again, not even one typed in
+	// by another accountant (a-L02).
+	err = s.PayOnVerbalApproval(ctx, p.accountant, id, true, &VerbalApproval{How: "phone", On: localDay(0)}, r2VerbalRevision(t, s, id), true)
+	if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "can never be paid on a verbal approval") {
+		t.Fatalf("paying on a new verbal approval after the dispute = %v, want the dispute refusal", err)
 	}
 }
 

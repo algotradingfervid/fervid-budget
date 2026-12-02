@@ -90,6 +90,75 @@ func (s *Store) VerbalPayers(ctx context.Context, r Request) ([]User, error) {
 	return out, nil
 }
 
+// urgencyOnSQL is true unless the urgency policy is "disabled".
+const urgencyOnSQL = `NOT EXISTS (SELECT 1 FROM app_settings us WHERE us.key='urgency_mode' AND us.value='disabled')`
+
+// verbalPayableSQL is VerbalPayable in SQL for the request aliased r: the one
+// test of the queue's "Urgent · verbal approval" tab, its count and badge,
+// and the verbal half of the Accounts Manager's review list.
+const verbalPayableSQL = `(r.status='pending' AND r.urgent=1 AND r.verbal_bar_at IS NULL AND ` + urgencyOnSQL + `)`
+
+// VerbalPayable reports whether r may be paid on a verbal approval at all,
+// whoever pays: it is an urgent request awaiting approval, its verbal
+// approval was never disputed (a-L02: once disputed, never again, by anyone),
+// and urgency is not switched off (d-L06: then an urgent request is an
+// ordinary pending request). Who may pay it is MayPayVerbalOn. verbalPayableSQL
+// is the same rule in SQL.
+func (r Request) VerbalPayable() bool {
+	return r.Status == "pending" && r.Urgent && r.VerbalBarAt == nil && !r.UrgencyOff
+}
+
+// VerbalPayBlock is the sentence saying why r cannot be paid on a verbal
+// approval although it is an urgent request awaiting approval, or "" when
+// nothing but its status or urgency stops it.
+func (r Request) VerbalPayBlock() string {
+	switch {
+	case r.VerbalBarAt != nil:
+		who := r.VerbalBarByName
+		if who == "" {
+			who = "The approver"
+		}
+		return who + " disputed a verbal approval on this request on " + r.VerbalBarAt.In(time.Local).Format("2 Jan 2006") +
+			", so it can never be paid on a verbal approval." + r.waitsForApproval()
+	case r.UrgencyOff:
+		return "Marking a request urgent is switched off in Configuration, so this request cannot be paid on a verbal approval." + r.waitsForApproval()
+	}
+	return ""
+}
+
+// waitsForApproval is VerbalPayBlock's tail for a request awaiting approval.
+func (r Request) waitsForApproval() string {
+	if r.Status != "pending" {
+		return ""
+	}
+	return " It waits for " + r.ManagerName + "'s approval in the app."
+}
+
+// VerbalStands reports whether the verbal approval Accounts were told they
+// may pay r on ("Accounts may pay it now", request_verbal_approval) still
+// stands: a verbal approval is recorded and either r may still be paid on it
+// (VerbalPayable) or Accounts have taken it on it and its giver has not
+// disputed it. A return, send-back, reassignment, edit or withdrawal forgets
+// it (clearVerbalApprovalSQL); a rejection or cancellation ends the request;
+// a dispute bars it; switching urgency off makes it an ordinary request.
+func VerbalStands(r Request) bool {
+	if r.VerbalOn == "" || r.VerbalDisputedAt != nil || r.VerbalBarAt != nil {
+		return false
+	}
+	if r.PaidOnVerbal {
+		return r.Status != "cancelled"
+	}
+	switch r.Status {
+	case "pending":
+		return r.VerbalPayable()
+	case "approved", "accounts_review", "processing", "partial_review", "completed", "completed_partial", "cancellation_requested":
+		// Approved in the app since: the verbal approval was overtaken, not
+		// withdrawn, and Accounts pay it on the approval.
+		return true
+	}
+	return false
+}
+
 // payOnVerbal is PayOnVerbalApproval, and with d set PayOnVerbalAndAssign.
 // Who may is verbalPayRefusal's rule.
 func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked bool, v *VerbalApproval, revision string, d *AccountsDecision, authorized bool) error {
@@ -128,6 +197,9 @@ func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked b
 	if !req.Urgent {
 		return fmt.Errorf("%w: only an urgent request can be paid on a verbal approval", ErrForbidden)
 	}
+	if block := req.VerbalPayBlock(); block != "" {
+		return fmt.Errorf("%w: %s", ErrValidation, block)
+	}
 	// The amount, payee and verbal approval paid on are the ones the screen
 	// showed (ruling R2-5): an edit since then refuses the payment.
 	if err := requireRevision(ctx, tx, req, revision, MsgVerbalChanged); err != nil {
@@ -158,7 +230,7 @@ func (s *Store) payOnVerbal(ctx context.Context, actor User, id int64, checked b
 		paid_on_verbal=1, verbal_checked_by=?, approval_recorded_at=NULL,
 		verbal_how=?, verbal_on=?, verbal_note=?, verbal_recorded_by=?, verbal_approver_id=manager_id,
 		updated_at=CURRENT_TIMESTAMP
-		WHERE id=? AND status='pending' AND urgent=1 AND processing_by IS NULL AND manager_id=?`,
+		WHERE id=? AND status='pending' AND urgent=1 AND verbal_bar_at IS NULL AND processing_by IS NULL AND manager_id=?`,
 		actor.ID, actor.ID, how, on, note, recordedBy, id, req.ManagerID)
 	if err != nil {
 		return classify(err)
@@ -237,10 +309,12 @@ func payVerbalLabel(v VerbalApproval) string {
 }
 
 // releaseVerbalReservationTx sends a processing request that was taken on a
-// verbal approval, and has no payment (not even one since reversed) and no
-// recorded approval, back to 'pending'. It clears the stand-in approval and the check; a verbal approval
-// the requester recorded is kept; one Accounts entered, or one its giver
-// disputed, is cleared with it.
+// verbal approval, and has no live payment (one since reversed does not
+// count, b-L02) and no recorded approval, back to 'pending'. It clears the
+// stand-in approval and the check; a verbal approval the requester recorded
+// is kept; one Accounts entered, or one its giver disputed, is cleared with
+// it. A dispute stays on record in the bar (verbal_bar_at), which is never
+// cleared, so the request is not paid on a verbal approval again (a-L02).
 // The deductions the pay-out set go too (ruling R1-9): no payment carried
 // them, and the next approval is reviewed afresh. A hold goes as well: a
 // pending request cannot be on hold. It reports false, changing nothing, for
@@ -255,7 +329,7 @@ func releaseVerbalReservationTx(ctx context.Context, tx *sql.Tx, id int64) (bool
 		verbal_approver_id=CASE WHEN verbal_recorded_by=requester_id AND verbal_disputed_at IS NULL THEN verbal_approver_id ELSE NULL END,
 		updated_at=CURRENT_TIMESTAMP
 		WHERE id=? AND status='processing' AND paid_on_verbal=1 AND approval_recorded_at IS NULL
-		AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.request_id=payment_requests.id)`, id)
+		AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.request_id=payment_requests.id AND p.voided_at IS NULL)`, id)
 	if err != nil {
 		return false, err
 	}
@@ -266,4 +340,40 @@ func releaseVerbalReservationTx(ctx context.Context, tx *sql.Tx, id int64) (bool
 		return false, err
 	}
 	return true, nil
+}
+
+// keepDisputeBarSQL is the SET fragment that puts a standing dispute
+// (verbal_disputed_at) into the bar before the dispute columns are cleared,
+// so the request is never paid on a verbal approval again. SQLite reads every
+// right-hand side from the row as it was, so it may precede
+// verbalPayoutResetSQL in one UPDATE.
+const keepDisputeBarSQL = `verbal_bar_at=COALESCE(verbal_bar_at, verbal_disputed_at),
+	verbal_bar_by=CASE WHEN verbal_bar_at IS NULL AND verbal_disputed_at IS NOT NULL THEN COALESCE(verbal_approver_id, manager_id) ELSE verbal_bar_by END,
+	verbal_bar_note=CASE WHEN verbal_bar_at IS NULL AND verbal_disputed_at IS NOT NULL THEN verbal_dispute_note ELSE verbal_bar_note END, `
+
+// verbalBackToPendingSQL is the SET fragment that sends a request Accounts
+// took or paid on a verbal approval, with nothing left paid on it, back to
+// awaiting approval with its approver: nobody holds it, the stand-in
+// approval, its assignment, a hold and a shortfall concern go, and the
+// approval reminder starts again. The caller adds what happens to the verbal
+// approval itself: verbalPayoutResetSQL keeps it (a reversed pay-out, b-L01)
+// and clearVerbalApprovalSQL forgets it (a dispute, a-L02/b-L02). The
+// deduction lines go separately (dropVerbalDeductionsTx).
+const verbalBackToPendingSQL = `status='pending', processing_by=NULL, processing_at=NULL,
+	approved_amount=NULL, approved_by=NULL, approved_at=NULL, assigned_by=NULL, assign_note='',
+	on_hold=0, hold_reason='', concern_open=0, ` + restartReminderSQL
+
+// dropVerbalDeductionsTx deletes the deduction lines of a request going back
+// to awaiting approval (ruling R1-9): no live payment carried them, and the
+// next approval is reviewed afresh.
+func dropVerbalDeductionsTx(ctx context.Context, tx *sql.Tx, id int64) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM request_deductions WHERE request_id=?`, id)
+	return err
+}
+
+// livePaidTx is what is paid on request id by payments not reversed.
+func livePaidTx(ctx context.Context, tx *sql.Tx, id int64) (int64, error) {
+	var paid int64
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM payments WHERE request_id=? AND voided_at IS NULL`, id).Scan(&paid)
+	return paid, err
 }

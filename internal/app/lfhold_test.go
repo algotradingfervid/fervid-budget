@@ -40,9 +40,10 @@ func TestLFHoldPendingCancellationStillCounts(t *testing.T) {
 	s := newAppTestServer(t)
 	admin, headID := s.seedHead("Frozen")
 	month := currentMonthForTest()
-	if err := s.st.SetBudget(s.ctx, admin, headID, month, 1000000); err != nil {
+	if err := draftSetBudget(s.st, s.ctx, admin, headID, month, 1000000); err != nil {
 		t.Fatal(err)
 	}
+	draftPublishAllApp(t, s)
 	approver := s.accountsR3Approver()
 	raiser := lfholdUser(t, s, s.accountsR3Raiser())
 	frozen := s.seedApprovedRequest(1, raiser.ID, approver, headID, 700000)

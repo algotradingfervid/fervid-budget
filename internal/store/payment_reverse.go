@@ -103,7 +103,10 @@ func linkedPaymentChangeTx(ctx context.Context, tx *sql.Tx, actor User, paymentI
 // after an installment: the balance is payable on the same approval.
 //
 // A request paid on a verbal approval keeps its verbal record: the approval
-// was given, and only the payment is being undone.
+// was given, and only the payment is being undone. When nothing stays paid
+// and its giver never recorded it, it goes back to awaiting approval: to
+// Urgent · verbal approval, to be checked again, or, once disputed, to its
+// approver without it (see ReversePaymentOutcome).
 //
 // A recoverable advance cannot be reversed below what has already been
 // recovered on it, overall or on any recovery's date.
@@ -179,17 +182,33 @@ func (s *Store) ReversePaymentOutcome(ctx context.Context, actor User, paymentID
 	if err := affectedOne(res); err != nil {
 		return out, err
 	}
-	// The payment keeps its own deduction lines in history; copies of them go
-	// back to the request, after any lines a later review already set there.
-	moved, err := tx.ExecContext(ctx, `INSERT INTO request_deductions(request_id,kind,section,rate,amount,note,sort_order)
+	left := paid - p.Amount
+	// Nothing stays paid on a verbal approval its giver never recorded: the
+	// only approval it had was the verbal one, so it goes back to awaiting
+	// approval. Undisputed, it keeps the verbal approval and is back in
+	// Urgent · verbal approval, where paying on it needs the "I've checked
+	// this verbal approval" tick again (b-L01). Disputed, it goes back to its
+	// approver for an approval in the app, without the verbal approval, and
+	// the bar keeps it from being paid on one again (a-L02, b-L02).
+	toPending := req.reversalReopensVerbal(left)
+	disputed := req.VerbalDisputedAt != nil || req.VerbalBarAt != nil
+	var movedLines int64
+	if toPending {
+		if err := dropVerbalDeductionsTx(ctx, tx, requestID); err != nil {
+			return out, err
+		}
+	} else {
+		// The payment keeps its own deduction lines in history; copies of them go
+		// back to the request, after any lines a later review already set there.
+		moved, err := tx.ExecContext(ctx, `INSERT INTO request_deductions(request_id,kind,section,rate,amount,note,sort_order)
 		SELECT ?,kind,section,rate,amount,note,(SELECT COALESCE(MAX(sort_order),-1) FROM request_deductions WHERE request_id=?)+ROW_NUMBER() OVER (ORDER BY id)
 		FROM payment_deductions WHERE payment_id=? ORDER BY id`, requestID, requestID, p.ID)
-	if err != nil {
-		return out, classify(err)
-	}
-	movedLines, err := moved.RowsAffected()
-	if err != nil {
-		return out, err
+		if err != nil {
+			return out, classify(err)
+		}
+		if movedLines, err = moved.RowsAffected(); err != nil {
+			return out, err
+		}
 	}
 	newStatus := "approved"
 	if on, err := appSetting(ctx, tx, SettingAccountsReview); err != nil {
@@ -200,10 +219,19 @@ func (s *Store) ReversePaymentOutcome(ctx context.Context, actor User, paymentID
 	if req.Status == "completed_partial" {
 		newStatus = "partial_review"
 	}
-	// Nobody holds it now, so the assignment and its note go with the holder,
-	// and an open concern about a shortfall ends with the payment it was about.
-	if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?, processing_by=NULL, processing_at=NULL,
+	if toPending {
+		newStatus = "pending"
+		verbal := verbalPayoutResetSQL
+		if disputed {
+			verbal = clearVerbalApprovalSQL
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET `+verbalBackToPendingSQL+verbal+`updated_at=CURRENT_TIMESTAMP WHERE id=?`, requestID); err != nil {
+			return out, err
+		}
+	} else if _, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status=?, processing_by=NULL, processing_at=NULL,
 		assigned_by=NULL, assign_note='', concern_open=0, updated_at=CURRENT_TIMESTAMP WHERE id=?`, newStatus, requestID); err != nil {
+		// Nobody holds it now, so the assignment and its note go with the holder,
+		// and an open concern about a shortfall ends with the payment it was about.
 		return out, err
 	}
 
@@ -215,15 +243,20 @@ func (s *Store) ReversePaymentOutcome(ctx context.Context, actor User, paymentID
 	if err := recordAuditTx(ctx, tx, auditBy(actor, "reverse", "payment", &p.ID, "Reversed payment "+amount+": "+reason).withChange(p, after)); err != nil {
 		return out, err
 	}
-	left := paid - p.Amount
 	summary := fmt.Sprintf("%s reversed PAY-%d (%s); ", actor.Name, p.ID, amount)
 	if left > 0 {
 		summary += money.FormatPaise(left) + " stays paid by earlier payments, and "
 	}
-	switch newStatus {
-	case "partial_review":
+	switch {
+	case newStatus == "pending" && disputed:
+		summary += "its verbal approval was disputed, so the request is back with " + approverName(ctx, tx, req) + " for an approval in the app and cannot be paid on a verbal approval again"
+	case newStatus == "pending" && req.UrgencyOff:
+		summary += "it was paid on a verbal approval not yet recorded, so it is back awaiting approval; urgency is switched off, so it waits for " + approverName(ctx, tx, req) + "'s approval in the app"
+	case newStatus == "pending":
+		summary += "it was paid on " + req.VerbalGiverName() + "'s verbal approval, not yet recorded in the app, so it is back in Urgent · verbal approval, and the verbal approval must be checked again before it is paid"
+	case newStatus == "partial_review":
 		summary += "its balance had been written off, so the request is back with " + approverName(ctx, tx, req) + " to decide again whether the balance is paid"
-	case "accounts_review":
+	case newStatus == "accounts_review":
 		summary += "the request is back in Accounts review to be paid again"
 	default:
 		summary += "the request is approved and back in the queue to be paid again"
@@ -253,19 +286,57 @@ func (s *Store) ReversePaymentOutcome(ctx context.Context, actor User, paymentID
 // AfterReversal says where a reversal sent a request, as it reads after
 // "The request is" or "PR-… is": back with its approver (named) to decide
 // again when its balance had been written off (partial_review), back in
-// Accounts review, or approved and back with Accounts. The payment page's
-// banner and the reversal notices ({{after_reversal}}) all say it this way.
-func AfterReversal(status, approver string) string {
+// Accounts review, approved and back with Accounts, or, when it had been paid
+// only on a verbal approval never recorded (pending), back awaiting approval:
+// in Urgent · verbal approval when it is still verbalPayable
+// (Request.VerbalPayable), otherwise with its approver for an approval in the
+// app. The payment page's banner and reverse confirm and the reversal notices
+// ({{after_reversal}}) all say it this way.
+func AfterReversal(status, approver string, verbalPayable bool) string {
+	if approver == "" {
+		approver = "the approver"
+	}
 	switch status {
-	case "partial_review":
-		if approver == "" {
-			approver = "the approver"
+	case "pending":
+		if verbalPayable {
+			return "back awaiting approval, in Urgent · verbal approval: check the verbal approval again before paying it"
 		}
+		return "back awaiting approval with " + approver + ", for an approval in the app"
+	case "partial_review":
 		return "back with " + approver + " to decide again whether the balance is paid"
 	case "accounts_review":
 		return "back in Accounts review to be paid again"
 	}
 	return "approved and back with Accounts to be paid again"
+}
+
+// reversalReopensVerbal reports whether reversing a payment that leaves left
+// paid on r sends r back to awaiting approval: nothing stays paid and its only
+// approval was a verbal one its giver never recorded (b-L01).
+func (r Request) reversalReopensVerbal(left int64) bool {
+	return left == 0 && r.PaidOnVerbal && r.ApprovalRecordedAt == nil
+}
+
+// AfterReversingPayment is AfterReversal said before a payment of amount on r
+// is reversed, for the reverse confirm: where ReversePaymentOutcome will send
+// r, with Accounts review on or off.
+func (r Request) AfterReversingPayment(amount int64, accountsReview bool) string {
+	switch {
+	case r.reversalReopensVerbal(r.PaidAmount - amount):
+		// A dispute bars it (verbalPayoutResetSQL keeps the bar), and the
+		// request is back awaiting approval.
+		back := r
+		back.Status = "pending"
+		if back.VerbalDisputedAt != nil && back.VerbalBarAt == nil {
+			back.VerbalBarAt = back.VerbalDisputedAt
+		}
+		return AfterReversal("pending", r.ManagerName, back.VerbalPayable())
+	case r.Status == "completed_partial":
+		return AfterReversal("partial_review", r.ManagerName, false)
+	case accountsReview:
+		return AfterReversal("accounts_review", r.ManagerName, false)
+	}
+	return AfterReversal("approved", r.ManagerName, false)
 }
 
 // approverName names r's approver for a history line, or "the approver" when

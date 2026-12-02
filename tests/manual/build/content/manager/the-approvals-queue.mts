@@ -53,7 +53,7 @@ export default page({
       ['Choose', 'What happens'],
       [
         ['**Record approval**', 'Your approval goes on the history, with how many days after payment it was recorded.'],
-        ['**I did not approve this**', 'Say what happened (the note is required). The request is marked **Verbal approval disputed**, leaves your queue, and Accounts, the Accounts Managers and the administrators are told at once. What was already paid stays recorded, nothing more is paid on it, and the dispute shows on the request, in lists and in the CSV export.'],
+        ['**I did not approve this**', 'Say what happened (the note is required). The request is marked **Verbal approval disputed**, and Accounts, the Accounts Managers and the administrators are told at once. If nothing is paid on it, it comes straight back to you as an ordinary request awaiting your approval in the app. If money was paid, that stays recorded, nothing more is paid on it, and reversing the payment brings it back to you. Either way it can never be paid on a verbal approval again, by anyone, and the dispute stays on the request.'],
       ],
     ),
     note(

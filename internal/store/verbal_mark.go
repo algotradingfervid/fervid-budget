@@ -57,6 +57,11 @@ func (s *Store) MarkUrgent(ctx context.Context, actor User, id int64, reason str
 	if err := validateUrgency(RequestInput{Urgent: true, UrgencyReason: reason}, mode); err != nil {
 		return false, err
 	}
+	// Once a verbal approval on it was disputed, no verbal approval is
+	// recorded on it again (a-L02); it may still be marked urgent.
+	if v != nil && before.VerbalBarAt != nil {
+		return false, fmt.Errorf("%w: %s", ErrValidation, before.VerbalPayBlock())
+	}
 	if v == nil && before.Urgent && reason == before.UrgencyReason {
 		return false, fmt.Errorf("%w: this request is already urgent; change the reason or record a verbal approval", ErrValidation)
 	}
@@ -136,11 +141,14 @@ func VerbalHowPhrase(how string) string {
 // verbalPayoutResetSQL is the SET fragment that forgets a pay-out on a
 // verbal approval: the paid-on-verbal flag, who checked it and the
 // approver's recording of it.
-// A dispute of the approval paid on goes with it.
-const verbalPayoutResetSQL = `paid_on_verbal=0, verbal_checked_by=NULL, approval_recorded_at=NULL, verbal_disputed_at=NULL, verbal_dispute_note='', `
+// A dispute of the approval paid on goes with it, but stays on record in
+// the bar (keepDisputeBarSQL), which nothing clears.
+const verbalPayoutResetSQL = keepDisputeBarSQL + `paid_on_verbal=0, verbal_checked_by=NULL, approval_recorded_at=NULL, verbal_disputed_at=NULL, verbal_dispute_note='', `
 
 // clearVerbalApprovalSQL is the one SET fragment that forgets a verbal
-// approval: every verbal column (migration v21). A return, a send back from
+// approval: every verbal column (migration v21). The dispute bar
+// (verbal_bar_*, v66) is not a verbal-approval column: it is kept, so a
+// request whose verbal approval was disputed is never paid on one again. A return, a send back from
 // Accounts review, a reassignment while pending, or an edit that changes the
 // approver, amount, vendor or payee, or turns urgency off makes the approval
 // stale: it was given by somebody else, for a different sum or payee, or for
@@ -151,6 +159,9 @@ const clearVerbalApprovalSQL = `verbal_how='', verbal_on=NULL, verbal_note='', v
 // clearVerbal is r with its verbal approval forgotten, as
 // clearVerbalApprovalSQL leaves it, for an audit After snapshot.
 func clearVerbal(r Request) Request {
+	if r.VerbalBarAt == nil && r.VerbalDisputedAt != nil {
+		r.VerbalBarAt, r.VerbalBarByName, r.VerbalBarNote = r.VerbalDisputedAt, r.VerbalGiverName(), r.VerbalDisputeNote
+	}
 	r.VerbalHow, r.VerbalOn, r.VerbalNote, r.VerbalRecordedBy, r.VerbalRecordedByName = "", "", "", nil, ""
 	r.PaidOnVerbal, r.VerbalCheckedBy, r.VerbalCheckedByName, r.ApprovalRecordedAt = false, nil, "", nil
 	r.VerbalApproverID, r.VerbalApproverName, r.VerbalApproverInactive = nil, "", false

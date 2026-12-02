@@ -87,6 +87,9 @@ type RequestView struct {
 	HolderEmail string
 	// OnHold is the request's on-hold flag, for the {{status}} token.
 	OnHold bool
+	// VerbalPayable is store.Request.VerbalPayable, for the
+	// {{after_reversal}} token.
+	VerbalPayable bool
 }
 
 // Notify writes the in-app rows first — they always fire — and then, only if
@@ -277,7 +280,9 @@ func (s *Service) deliverOnce(ctx context.Context, event string, req store.Reque
 //     their own request_assigned, marked urgent (urgentForHolder), and the
 //     email still copies management, once, as the approval would;
 //   - request_verbal_approval: those who may pay it now (ruling R3-16,
-//     store.VerbalPayers).
+//     store.VerbalPayers);
+//   - request_withdrawn_verbal and verbal_approval_lapsed: those it told
+//     who may pay on a verbal approval (store.VerbalNoticeHolders).
 func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.NotificationSetting, req store.Request) ([]store.User, error) {
 	if !cfg.IncludeAccounts {
 		return nil, nil
@@ -289,8 +294,10 @@ func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.Not
 	case event == EventRequestAssigned, event == EventPaymentReversedAccounts, event == EventRequestComment,
 		event == EventRequestUrgent && req.Status == "processing" && req.AssignedBy != nil:
 		return nil, nil
-	case event == EventRequestVerbalApproval, event == EventVerbalWithdrawn:
+	case event == EventRequestVerbalApproval:
 		return s.st.VerbalPayers(ctx, req)
+	case event == EventVerbalWithdrawn, event == EventVerbalLapsed:
+		return s.st.VerbalNoticeHolders(ctx, req.ID)
 	case event == EventVerbalDisputed:
 		return s.disputeAudience(ctx)
 	}
@@ -665,7 +672,7 @@ func (s *Service) newRequestView(ctx context.Context, req store.Request, app sto
 	v := RequestView{
 		Number: req.Number, Treatment: req.Treatment, Type: req.Type,
 		Project: req.Project, Head: req.Head, Payee: req.Vendor,
-		Purpose: req.Purpose, Status: req.Status, OnHold: req.OnHold, Amount: req.Amount, NeededBy: req.NeededBy,
+		Purpose: req.Purpose, Status: req.Status, OnHold: req.OnHold, VerbalPayable: req.VerbalPayable(), Amount: req.Amount, NeededBy: req.NeededBy,
 		RequesterName: requester.Name, RequesterEmail: requester.Email,
 		ManagerName: manager.Name, ManagerEmail: manager.Email,
 		Link: cmp.Or(s.linkBase, app.BaseURL) + requestHref(req),
@@ -735,7 +742,7 @@ var templateFields = []struct {
 	{"bank_amount", func(v RequestView) string { return money.FormatPaise(v.BankAmount) }},
 	{"deductions", deductionsText},
 	{"reversed_amount", func(v RequestView) string { return money.FormatPaise(v.ReversedAmount) }},
-	{"after_reversal", func(v RequestView) string { return store.AfterReversal(v.Status, v.ManagerName) }},
+	{"after_reversal", func(v RequestView) string { return store.AfterReversal(v.Status, v.ManagerName, v.VerbalPayable) }},
 	{"link", func(v RequestView) string { return v.Link }},
 }
 

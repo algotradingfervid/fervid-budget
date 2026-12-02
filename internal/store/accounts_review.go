@@ -350,6 +350,11 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 	if before.OnHold {
 		return fmt.Errorf("%w: This request is on hold. Release the hold before approving it for payment.", ErrValidation)
 	}
+	// Its only approval is a verbal one its giver disputed (b-L02): nothing
+	// more is paid on it, so it is not handed to a payer.
+	if before.PaidOnVerbal && before.ApprovalRecordedAt == nil && before.VerbalDisputedAt != nil {
+		return fmt.Errorf("%w: %s says they did not give the verbal approval this request was paid on, so it cannot be approved for payment. Reverse its payments and it goes back to %s for an approval in the app.", ErrValidation, before.VerbalGiverName(), before.ManagerName)
+	}
 	// Approving for payment hands it to a payer, which is taking it for
 	// processing: a retired head or project refuses that (decision 15).
 	if err := refuseRetiredCharge(ctx, tx, id); err != nil {

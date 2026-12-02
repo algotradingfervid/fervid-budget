@@ -528,6 +528,9 @@ ON CONFLICT(key) DO NOTHING;
 	// plan row records who published it and when.
 	{Version: 64, Name: "month_draft", Up: upMonthDraft},
 	{Version: 65, Name: "draft_masters", Up: upDraftMasters},
+	// v66 (leak fixes, verbal): the dispute bar on a request, resolved
+	// verbal-approval notices and the verbal_approval_lapsed rule.
+	{Version: 66, Name: "verbal_bar", Up: upVerbalBar},
 	{Version: 68, Name: "reversal_wording", Up: upReversalWording},
 	{Version: 71, Name: "payee_vendor_link", Up: upPayeeVendorLink},
 }
