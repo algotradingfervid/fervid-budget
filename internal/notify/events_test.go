@@ -50,6 +50,8 @@ func TestAllEventsIsTheFullCatalogueInSeededOrder(t *testing.T) {
 		// v62 — journey fixes: comments (decision 13), the approver a request
 		// left (V-req-17) and the requester told of a new approver (V-adm-21).
 		"request_comment", "approval_moved_away", "approval_reassigned_requester",
+		// v68 — leak fix b-L04: a reversal sent back to the approver.
+		"payment_reversed_review",
 	}
 	if len(AllEvents) != len(want) {
 		t.Fatalf("AllEvents = %d events, want %d", len(AllEvents), len(want))

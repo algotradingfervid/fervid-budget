@@ -269,6 +269,7 @@ var requiredAudience = map[string]string{
 	"approval_reassigned":            AudienceManager,
 	"request_cancellation_requested": AudienceManager,
 	"payment_partial_review":         AudienceManager,
+	"payment_reversed_review":        AudienceManager,
 	"approval_to_record":             AudienceManager,
 	"request_sent_back":              AudienceManager,
 	"request_returned":               AudienceRequester,

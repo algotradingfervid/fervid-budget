@@ -524,6 +524,7 @@ ON CONFLICT(key) DO NOTHING;
 			WHERE due_day GLOB '0[1-9]' OR due_day GLOB '0[1-3][0-9]'`)
 		return err
 	}},
+	{Version: 68, Name: "reversal_wording", Up: upReversalWording},
 }
 
 // upAccountsReadGrants is migration v53, safe to re-run. It gives the system

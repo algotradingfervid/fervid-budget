@@ -463,8 +463,8 @@ func upAccountsQueueWording(tx *sql.Tx) error {
 var paymentReversedNotificationSettings = []NotificationSetting{
 	{Event: "payment_reversed", Label: "Payment reversed", Audience: "Requester + approver",
 		IncludeRequester: true, IncludeManager: true,
-		SubjectTemplate: "{{number}}: a payment of {{reversed_amount}} was reversed and will be paid again",
-		BodyTemplate:    "The payment of {{reversed_amount}} to {{payee}} recorded against {{number}} was reversed. The request is back with Accounts to be paid again. The reason is in the request's history.\n\nOpen it: {{link}}"},
+		SubjectTemplate: "{{number}}: a payment of {{reversed_amount}} was reversed",
+		BodyTemplate:    "The payment of {{reversed_amount}} to {{payee}} recorded against {{number}} was reversed. The request is {{after_reversal}}. The reason is in the request's history.\n\nOpen it: {{link}}"},
 }
 
 // upPaymentReverse is migration v54. It gives payment:reverse to the system

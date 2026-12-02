@@ -69,21 +69,25 @@ func (a *App) paymentReverse(w http.ResponseWriter, r *http.Request) {
 	a.redirectToPayment(w, r, p.ID, "reversed")
 }
 
-// fireReversal sends a reversal's notices (decisions 2 and 3): the requester
-// and the approver as before; the person who recorded the payment and
+// fireReversal sends a reversal's notices (decisions 2 and 3), each naming
+// where the reversal sent the request (store.AfterReversal), one per person:
+// the requester and the approver; the person who recorded the payment and
 // whoever held the request until the reversal ended their reservation, each
-// personally; the Accounts Managers when the balance went back to Accounts
-// review; and the approver, asked to decide again, when the request had its
-// balance written off and went back to partial review. The reverser is told
-// nothing about their own action.
+// personally; and the Accounts Managers when the balance went back to
+// Accounts review. When the request had its balance written off and went
+// back to partial review, the approver is told payment_reversed_review, which
+// asks them to decide again, instead of payment_reversed (b-L04). The
+// reverser is told nothing about their own action.
 func (a *App) fireReversal(r *http.Request, out store.ReverseOutcome, reverser int64) {
-	a.fireExcept(r, notify.EventPaymentReversed, out.RequestID, reverser)
-	a.firePersonally(r, notify.EventPaymentReversedAccounts, out.RequestID, reverser, out.Payer, out.PreviousHolder)
 	switch out.Status {
-	case "accounts_review":
-		a.fireExcept(r, notify.EventAccountsReviewBalance, out.RequestID, reverser)
 	case "partial_review":
-		a.fireExcept(r, notify.EventPaymentPartialReview, out.RequestID, reverser)
+		a.fireAction(r, out.RequestID, reverser, notify.EventPaymentReversedReview, notify.EventPaymentReversed)
+	default:
+		a.fireExcept(r, notify.EventPaymentReversed, out.RequestID, reverser)
+	}
+	a.firePersonally(r, notify.EventPaymentReversedAccounts, out.RequestID, reverser, out.Payer, out.PreviousHolder)
+	if out.Status == "accounts_review" {
+		a.fireExcept(r, notify.EventAccountsReviewBalance, out.RequestID, reverser)
 	}
 }
 
