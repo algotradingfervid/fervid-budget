@@ -64,6 +64,8 @@ func AudienceText(cfg store.NotificationSetting) string {
 			parts = append(parts, "those in Accounts who may lift the hold")
 		case cfg.Event == EventVerbalDisputed:
 			parts = append(parts, "Accounts group, Accounts Managers and administrators")
+		case cfg.Event == EventAccountsReviewException:
+			parts = append(parts, "Accounts Managers and administrators")
 		case urgent:
 			parts = append(parts, "Accounts group once approved")
 		default:

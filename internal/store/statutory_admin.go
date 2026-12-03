@@ -76,6 +76,39 @@ func (s *Store) SetAccountsReviewEnabled(ctx context.Context, actor User, on boo
 	return tx.Commit()
 }
 
+// SetSelfReviewException turns the separation-of-duties exception for
+// Accounts review (SettingSelfReviewException) on or off. Only the
+// Configuration screen's config:edit route calls it. A save that leaves it
+// as it was writes nothing; a change is audited like the other settings.
+func (s *Store) SetSelfReviewException(ctx context.Context, actor User, on bool) error {
+	tx, err := s.beginWriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	prev, err := appSetting(ctx, tx, SettingSelfReviewException)
+	if err != nil {
+		return err
+	}
+	if (prev == "1") == on {
+		return nil
+	}
+	value, word := "0", "off"
+	if on {
+		value, word = "1", "on"
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO app_settings(key,value) VALUES(?,?)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, SettingSelfReviewException, value); err != nil {
+		return classify(err)
+	}
+	if err := recordAuditTx(ctx, tx, auditBy(actor, "settings", "app_setting", nil,
+		actor.Name+" turned "+word+" the separation-of-duties exception for Accounts review").withChange(
+		map[string]any{SettingSelfReviewException: prev}, map[string]any{SettingSelfReviewException: value})); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // UpsertStatutoryCategory saves the editable part of a seeded statutory
 // category: its name, default authority, active flag and sort order. The code,
 // period kind and budget scope are fixed rules, so there is no way to change

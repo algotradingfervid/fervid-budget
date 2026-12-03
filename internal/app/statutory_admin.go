@@ -27,6 +27,17 @@ func (a *App) accountsReviewSwitch(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/configuration", http.StatusSeeOther)
 }
 
+// accountsReviewExceptionSwitch turns the separation-of-duties exception for
+// Accounts review on (enabled=on) or off.
+func (a *App) accountsReviewExceptionSwitch(w http.ResponseWriter, r *http.Request) {
+	on := boolSetting(r.FormValue("enabled")) == "1"
+	if err := a.st.SetSelfReviewException(r.Context(), auth.CurrentUser(r), on); err != nil {
+		a.configurationRefused(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/configuration#accounts-review", http.StatusSeeOther)
+}
+
 // statutoryCategorySave saves one category's name, default authority, active
 // flag and sort order. Posted rule fields are ignored: they are fixed. A save
 // from a row drawn before the category last changed is refused (R4-3).

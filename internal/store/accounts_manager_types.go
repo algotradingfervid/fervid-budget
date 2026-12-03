@@ -30,6 +30,19 @@ func (s *Store) AccountsReviewEnabled(ctx context.Context) (bool, error) {
 	return v == "1", err
 }
 
+// SettingSelfReviewException is the app setting ("1" on, "0" off, the
+// default) that lets an Accounts Manager complete the Accounts review of a
+// request they approved, with a reason that is recorded and told to the
+// administrators: the separation-of-duties exception for Accounts review. It
+// never lets the person who raised a request review it.
+const SettingSelfReviewException = "accounts_review_self_exception"
+
+// SelfReviewExceptionEnabled reports whether SettingSelfReviewException is on.
+func (s *Store) SelfReviewExceptionEnabled(ctx context.Context) (bool, error) {
+	v, err := s.AppSetting(ctx, SettingSelfReviewException)
+	return v == "1", err
+}
+
 // Deduction is one amount withheld from a payment: TDS, TCS, GST or another
 // kind, with an optional section (for example "194C"), rate and note.
 // Amount is in paise.

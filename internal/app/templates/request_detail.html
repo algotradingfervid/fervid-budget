@@ -164,6 +164,7 @@
          than "Approved, awaiting payment". */}}
     {{if activeHold .Request2}}<span class="pill hold">On hold</span>{{else}}{{$p := statusPill .Request2 .User.ID}}<span class="pill {{$p.Class}}">{{$p.Text}}</span>{{end}}
     {{template "verbal_pill" .Request2}}
+    {{if .Request2.SelfReviewBy}}<span class="pill warn no-dot">Reviewed by its approver</span>{{end}}
     {{$w := waitingOn .Request2 .User.ID .Perms}}<span class="waiting {{$w.Class}}">{{$w.Text}}</span>
   </div>
 </div>
@@ -191,6 +192,13 @@
 {{template "request_head" .}}
 {{template "verbal_record_banner" .}}
 {{template "retired_charges_banner" .}}
+{{with .Request2}}{{if .SelfReviewBy}}
+<div class="banner warn" id="self-review-exception" role="status">
+  <span class="b-ico" aria-hidden="true">!</span>
+  <div><b>Reviewed by the person who approved it — reason: “{{.SelfReviewReason}}”</b>
+    <p>{{.SelfReviewByName}} approved this request and also did its Accounts review{{with .SelfReviewAt}} on {{dayLong .}}{{end}}, under the separation-of-duties exception switched on in Configuration. The administrators are told.</p></div>
+</div>
+{{end}}{{end}}
 
 {{/* Not shown while the request is on hold: the hold banner below is the only
      banner in that state, and this one would wrongly say the approver is

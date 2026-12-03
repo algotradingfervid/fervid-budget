@@ -28,6 +28,11 @@ type AccountsDecision struct {
 	Deductions []Deduction
 	Note       string
 	Revision   string
+	// SelfReviewReason is why the reviewer, who approved the request,
+	// reviews it themselves under the separation-of-duties exception
+	// (SettingSelfReviewException). It is read only when the exception
+	// applies.
+	SelfReviewReason string
 }
 
 // AssigneeLoad is one person a request can be assigned to, with how many
@@ -41,6 +46,10 @@ type AssigneeLoad struct {
 // ErrOwnReview refuses a review by the person who raised or approved the
 // request.
 var ErrOwnReview = fmt.Errorf("%w: You raised or approved this request, so another Accounts Manager or an admin must review it.", ErrForbidden)
+
+// MsgSelfReviewReason refuses a review under the separation-of-duties
+// exception without a reason long enough to mean something.
+const MsgSelfReviewReason = "Write why you are reviewing a request you approved, in at least 10 characters."
 
 // MsgNetNotPositive is the refusal for deductions that leave nothing to
 // transfer. The handler shows it as the banner's title.
@@ -136,30 +145,88 @@ func upperFirst(s string) string {
 // review it now: they can see it, hold accounts_review:<action>, and neither
 // raised nor approved it. A statutory request the actor raised is the
 // exception, management having approved it, but only while no other
-// Accounts Manager can review it (decision 14, OtherStatutoryReviewers). It
-// returns the actor's permissions as read inside tx.
-func requireReviewerTx(ctx context.Context, tx *sql.Tx, actor User, id int64, action string) (Request, PermissionSet, error) {
-	req, ps, err := requestVisibleTx(ctx, tx, actor.ID, id)
+// Accounts Manager can review it (decision 14, OtherStatutoryReviewers).
+//
+// One who only approved it (ApproverOnlyReview) may review it while the
+// separation-of-duties exception is on (SettingSelfReviewException), giving
+// selfReason, which is cleaned (CleanLine) and must have at least 10 visible
+// characters; exception is then the cleaned reason, else "". The person who
+// raised a request is never let through this way.
+//
+// It returns the actor's permissions as read inside tx.
+func requireReviewerTx(ctx context.Context, tx *sql.Tx, actor User, id int64, action, selfReason string) (req Request, ps PermissionSet, exception string, err error) {
+	req, ps, err = requestVisibleTx(ctx, tx, actor.ID, id)
 	if err != nil {
-		return req, nil, err
+		return req, nil, "", err
 	}
 	if !ps.Can("accounts_review", action) {
-		return req, nil, fmt.Errorf("%w: reviewing requests needs the Accounts review permission", ErrForbidden)
+		return req, nil, "", fmt.Errorf("%w: reviewing requests needs the Accounts review permission", ErrForbidden)
 	}
 	if req.Status != "accounts_review" {
-		return req, nil, alreadyDecided(req)
+		return req, nil, "", alreadyDecided(req)
 	}
 	if OwnReview(actor.ID, req) {
-		return req, nil, ErrOwnReview
+		if !ApproverOnlyReview(actor.ID, req) {
+			return req, nil, "", ErrOwnReview
+		}
+		on, err := appSetting(ctx, tx, SettingSelfReviewException)
+		if err != nil {
+			return req, nil, "", err
+		}
+		if on != "1" {
+			return req, nil, "", ErrOwnReview
+		}
+		if exception, err = cleanSelfReviewReason(selfReason); err != nil {
+			return req, nil, "", err
+		}
 	}
 	others, err := otherStatutoryReviewersQ(ctx, tx, actor.ID, req)
 	if err != nil {
-		return req, nil, err
+		return req, nil, "", err
 	}
 	if len(others) > 0 {
-		return req, nil, OwnStatutoryReviewError{Others: others}
+		return req, nil, "", OwnStatutoryReviewError{Others: others}
 	}
-	return req, ps, nil
+	return req, ps, exception, nil
+}
+
+// ApproverOnlyReview reports whether OwnReview refuses uid only because they
+// approved req (at any point, PastApprovers included), never because they
+// raised it: the one case the separation-of-duties exception for Accounts
+// review may let through.
+func ApproverOnlyReview(uid int64, req Request) bool {
+	return OwnReview(uid, req) && req.RequesterID != uid
+}
+
+// cleanSelfReviewReason cleans the reason for a review under the
+// separation-of-duties exception and checks it: at least 10 visible
+// characters (blank counts as missing) and within MaxReasonRunes.
+func cleanSelfReviewReason(reason string) (string, error) {
+	reason = CleanLine(reason)
+	if visibleRunes(reason) < 10 {
+		return "", fmt.Errorf("%w: %s", ErrValidation, MsgSelfReviewReason)
+	}
+	if err := checkLength("reason for reviewing a request you approved", reason, MaxReasonRunes); err != nil {
+		return "", err
+	}
+	return reason, nil
+}
+
+// exceptionPhrase ends the history line of a review done under the
+// separation-of-duties exception, with its reason, or is "" for any other.
+func exceptionPhrase(reason string) string {
+	if reason == "" {
+		return ""
+	}
+	return ". Reviewed under the separation-of-duties exception by the person who approved it. Reason: " + reason
+}
+
+// MarkSelfReviewTold records that the administrators' notice about the
+// separation-of-duties exception used on request id has been queued. It
+// changes nothing once the request has left that review.
+func (s *Store) MarkSelfReviewTold(ctx context.Context, id int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE payment_requests SET self_review_told=1 WHERE id=? AND self_review_by IS NOT NULL`, id)
+	return err
 }
 
 // OwnReview reports whether uid may never review req because they approved
@@ -340,7 +407,7 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 		return err
 	}
 	defer tx.Rollback()
-	before, ps, err := requireReviewerTx(ctx, tx, actor, id, "approve")
+	before, ps, exception, err := requireReviewerTx(ctx, tx, actor, id, "approve", d.SelfReviewReason)
 	if err != nil {
 		return err
 	}
@@ -376,9 +443,17 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 		return err
 	}
 	note := strings.TrimSpace(d.Note)
+	// The exception columns describe this review: set when it was used, and
+	// told=0 until the administrators' notice is queued (MarkSelfReviewTold).
+	var selfBy any
+	if exception != "" {
+		selfBy = actor.ID
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE payment_requests SET status='processing', processing_by=?, processing_at=CURRENT_TIMESTAMP,
-		assigned_by=?, assign_note=?, accounts_reviewed_by=?, accounts_reviewed_at=CURRENT_TIMESTAMP, on_hold=0, updated_at=CURRENT_TIMESTAMP
-		WHERE id=? AND status='accounts_review'`, d.AssigneeID, actor.ID, note, actor.ID, id)
+		assigned_by=?, assign_note=?, accounts_reviewed_by=?, accounts_reviewed_at=CURRENT_TIMESTAMP, on_hold=0,
+		self_review_by=?, self_review_at=CASE WHEN ? IS NULL THEN NULL ELSE CURRENT_TIMESTAMP END, self_review_reason=?, self_review_told=0,
+		updated_at=CURRENT_TIMESTAMP
+		WHERE id=? AND status='accounts_review'`, d.AssigneeID, actor.ID, note, actor.ID, selfBy, selfBy, exception, id)
 	if err != nil {
 		return classify(err)
 	}
@@ -391,7 +466,7 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
 		Action: "accounts_approve", EntityType: "payment_request", EntityID: &id,
-		Summary: actor.Name + " approved it for payment" + decisionPhrase(actor, d.AssigneeID, assigneeName, ds) + selfReviewPhrase(actor, before),
+		Summary: actor.Name + " approved it for payment" + decisionPhrase(actor, d.AssigneeID, assigneeName, ds) + selfReviewPhrase(actor, before) + exceptionPhrase(exception),
 		// The request's fields stay at the top level, as on every other
 		// request audit row, so the history compares like with like and
 		// shows no field changes; the deductions ride alongside.
@@ -418,6 +493,20 @@ func (s *Store) AccountsApprove(ctx context.Context, actor User, id int64, d Acc
 // goes to them. Nobody else is chosen while the approver still can, so
 // newApproverID is then ignored.
 func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comment, revision string, newApproverID int64, authorized bool) error {
+	_, err := s.AccountsSendBackAs(ctx, actor, id, comment, revision, newApproverID, "", authorized)
+	return err
+}
+
+// AccountsSendBackAs is AccountsSendBack with selfReason, the reason an
+// actor who approved the request gives for reviewing it under the
+// separation-of-duties exception (requireReviewerTx). exception reports
+// whether the exception was used; its history line then carries the reason.
+func (s *Store) AccountsSendBackAs(ctx context.Context, actor User, id int64, comment, revision string, newApproverID int64, selfReason string, authorized bool) (exception bool, err error) {
+	err = s.accountsSendBack(ctx, actor, id, comment, revision, newApproverID, selfReason, authorized, &exception)
+	return exception && err == nil, err
+}
+
+func (s *Store) accountsSendBack(ctx context.Context, actor User, id int64, comment, revision string, newApproverID int64, selfReason string, authorized bool, used *bool) error {
 	if !authorized {
 		return fmt.Errorf("%w: sending a request back needs the Accounts review permission", ErrForbidden)
 	}
@@ -433,10 +522,11 @@ func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comm
 		return err
 	}
 	defer tx.Rollback()
-	before, _, err := requireReviewerTx(ctx, tx, actor, id, "return")
+	before, _, exception, err := requireReviewerTx(ctx, tx, actor, id, "return", selfReason)
 	if err != nil {
 		return err
 	}
+	*used = exception != ""
 	// A send-back clears the hold, so whoever may not lift it may not send it
 	// back while it is held (ruling R5-1): a statutory request its Accounts
 	// Manager raised, say.
@@ -480,7 +570,7 @@ func (s *Store) AccountsSendBack(ctx context.Context, actor User, id int64, comm
 	}
 	if err := recordAuditTx(ctx, tx, AuditInput{ActorID: &actor.ID, ActorName: actor.Name,
 		Action: "accounts_return", EntityType: "payment_request", EntityID: &id,
-		Summary: actor.Name + " sent it back to " + after.ManagerName + ": " + comment,
+		Summary: actor.Name + " sent it back to " + after.ManagerName + ": " + comment + exceptionPhrase(exception),
 		Before:  before, After: after}); err != nil {
 		return err
 	}

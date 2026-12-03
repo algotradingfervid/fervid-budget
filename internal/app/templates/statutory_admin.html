@@ -24,6 +24,17 @@
   <p>Accounts review before payment: {{if $on}}<span class="pill good no-dot">On</span>{{else}}<span class="pill neutral no-dot">Off</span>{{end}}</p>
   {{end}}
   <p class="hint" style="margin:10px 0 0">It can only be turned on once someone other than an admin holds the Accounts Manager role.</p>
+  {{$ex := eq (index .Config "accounts_review_self_exception") "1"}}
+  {{if .Perms.Can "config" "edit"}}
+  <form method="post" action="/configuration/accounts-review-exception" class="stack-8" id="accounts-review-exception" style="margin-top:14px">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="checkline"><input type="checkbox" name="enabled" {{check $ex}}> Let an Accounts Manager review a request they approved (a reason is required, and admins are told)</label>
+    <span class="hint">The separation-of-duties exception. Use it when the person who approves the Accounts team's requests is also their Accounts Manager. The reason is kept in the request's history, the request shows who used it, and the administrators and other Accounts Managers are told. Nobody may ever review a request they raised, or pay one they raised or approved.</span>
+    <div class="row"><button class="btn small outline" type="submit">Save</button></div>
+  </form>
+  {{else}}
+  <p>Accounts Manager may review a request they approved: {{if $ex}}<span class="pill good no-dot">On</span>{{else}}<span class="pill neutral no-dot">Off</span>{{end}}</p>
+  {{end}}
 </fieldset>
 
 {{if .Perms.Can "statutory_category" "view"}}

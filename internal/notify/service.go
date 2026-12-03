@@ -319,6 +319,8 @@ func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.Not
 		return s.st.VerbalNoticeHolders(ctx, req.ID)
 	case event == EventVerbalDisputed:
 		return s.disputeAudience(ctx)
+	case event == EventAccountsReviewException:
+		return s.usersWithAny(ctx, [][2]string{{"accounts_review", "approve"}, {"user", "edit"}})
 	case event == EventHoldAnswered:
 		return s.st.HoldLifters(ctx, req)
 	}
@@ -329,9 +331,15 @@ func (s *Service) accountsUsers(ctx context.Context, event string, cfg store.Not
 // Accounts group (payment:process), the Accounts Managers
 // (accounts_review:approve) and the administrators (user:edit), each once.
 func (s *Service) disputeAudience(ctx context.Context) ([]store.User, error) {
+	return s.usersWithAny(ctx, [][2]string{{"payment", "process"}, {"accounts_review", "approve"}, {"user", "edit"}})
+}
+
+// usersWithAny is everyone who holds any of the grants, each once, in the
+// grants' order.
+func (s *Service) usersWithAny(ctx context.Context, grants [][2]string) ([]store.User, error) {
 	var out []store.User
 	seen := map[int64]bool{}
-	for _, g := range [][2]string{{"payment", "process"}, {"accounts_review", "approve"}, {"user", "edit"}} {
+	for _, g := range grants {
 		users, err := s.st.UsersWithPermission(ctx, g[0], g[1])
 		if err != nil {
 			return nil, err

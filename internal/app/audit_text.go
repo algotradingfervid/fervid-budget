@@ -380,6 +380,9 @@ var auditEntityFields = map[string][]auditField{
 		{"AccountsReviewedBy", "Approved for payment by", "user", "AccountsReviewedByName"},
 		{"AccountsReviewedAt", "Approved for payment at", "time", ""},
 		{"AssignedBy", "Assigned by", "user", "AssignedByName"}, {"AssignNote", "Note to the assignee", "", ""},
+		{"SelfReviewBy", "Reviewed under the separation-of-duties exception by", "user", "SelfReviewByName"},
+		{"SelfReviewAt", "Reviewed under the exception at", "time", ""},
+		{"SelfReviewReason", "Reason for reviewing a request they approved", "", ""}, {"SelfReviewTold", "", "skip", ""},
 		{"StatutoryCategory", "Statutory category", "word", ""}, {"StatutoryPeriod", "Statutory period", "", ""},
 		{"ChallanRef", "Challan reference", "", ""}, {"PenaltyAmount", "Interest or penalty", "money", ""},
 		{"PaidAmount", "Paid so far", "money", ""}, {"payment_id", "Payment", "payment", ""},
@@ -443,7 +446,8 @@ var auditEntityFields = map[string][]auditField{
 	},
 	"month_lock": {{"month", "Month", "", ""}, {"reason", "Reason", "", ""}},
 	// Configuration settings are named by the screen's own labels (FIX3).
-	"app_setting": append([]auditField{{store.SettingAccountsReview, "Accounts review", "bool", ""}}, configAuditFields()...),
+	"app_setting": append([]auditField{{store.SettingAccountsReview, "Accounts review", "bool", ""},
+		{store.SettingSelfReviewException, "Let an Accounts Manager review a request they approved", "bool", ""}}, configAuditFields()...),
 }
 
 // auditKey is the spelling-free form of a snapshot key: lower case with no

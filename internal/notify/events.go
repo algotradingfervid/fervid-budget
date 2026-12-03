@@ -96,6 +96,12 @@ const (
 	// EventRequestSentBack: the Accounts Manager sent a request back to its
 	// approver from Accounts review. Told to the approver and the requester.
 	EventRequestSentBack = "request_sent_back"
+	// EventAccountsReviewException: an Accounts Manager completed the
+	// Accounts review of a request they approved, under the
+	// separation-of-duties exception (store.SettingSelfReviewException).
+	// Told to the Accounts Managers and the administrators (user:edit),
+	// never the one who used it.
+	EventAccountsReviewException = "accounts_review_exception_used"
 
 	// Cancellation asked for by the requester.
 
@@ -209,6 +215,7 @@ var AllEvents = []string{
 	EventVerbalLapsed,
 	EventPaymentReversedReview,
 	EventReservationMovedAway,
+	EventAccountsReviewException,
 }
 
 // reminderLabel names which reminder went out, for the history row

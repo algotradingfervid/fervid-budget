@@ -95,6 +95,16 @@ type AccountsReviewView struct {
 	// Accounts Manager or an admin reviews it (store.OwnReview, reqj-F10).
 	// The page offers no decision.
 	OwnReview bool
+	// SelfException: the reader only approved the request
+	// (store.ApproverOnlyReview) and the separation-of-duties exception is
+	// on, so the page offers the decision with a required reason
+	// (SelfReviewReason, refused with SelfReasonError). ExceptionHint: the
+	// exception is off, the reader is refused only because they approved it
+	// and may switch it on in Configuration.
+	SelfException    bool
+	SelfReviewReason string
+	SelfReasonError  string
+	ExceptionHint    bool
 
 	// The "Assigned to me" queue tab (screen C).
 	Assigned      []AssignedRow
@@ -174,6 +184,13 @@ func (a *App) reviewEnabled(r *http.Request) bool {
 	return err == nil && on
 }
 
+// selfExceptionOn reports whether the separation-of-duties exception for
+// Accounts review is switched on; an unreadable setting counts as off.
+func (a *App) selfExceptionOn(r *http.Request) bool {
+	on, err := a.st.SelfReviewExceptionEnabled(r.Context())
+	return err == nil && on
+}
+
 // verbalReviewable reports whether req is a pending urgent request on a
 // verbal approval, which the Accounts Manager reviews in place of the
 // approver (spec §7.4).
@@ -231,13 +248,16 @@ func (a *App) accountsReviewList(w http.ResponseWriter, r *http.Request) {
 	}
 	view := AccountsReviewView{Enabled: a.reviewEnabled(r), Page: page, Total: page.Unpaid, TotalPartPaid: page.PartPaid,
 		VerbalCount: page.Verbal, OldestNumber: page.OldestNumber}
+	exceptionOn := a.selfExceptionOn(r)
 	for _, req := range page.Requests {
 		row := AccountsReviewRow{Req: req, Verbal: verbalReviewable(req), Unpaid: approvedOf(req) - req.PaidAmount}
 		if req.Type == "statutory" {
 			row.Statutory = strings.TrimSuffix("Statutory · "+strings.ToUpper(req.StatutoryCategory), " · ")
 		}
 		row.Waited, row.LongWait = waitedText(waitedSince(req))
-		row.OwnReview = store.OwnReview(u.ID, req)
+		// Under the exception a row the reader only approved is theirs to
+		// review, with a reason.
+		row.OwnReview = store.OwnReview(u.ID, req) && !(exceptionOn && store.ApproverOnlyReview(u.ID, req))
 		if req.Type == "statutory" && req.RequesterID == u.ID {
 			// Only the reader's own statutory rows, a few, are read again
 			// with who approved them (PastApprovers).
@@ -336,6 +356,13 @@ func (a *App) renderReview(w http.ResponseWriter, r *http.Request, status int, r
 	}
 	view.Candidates = a.assigneeOptions(r, u, req, cands, thresholds)
 	view.OwnReview = store.OwnReview(u.ID, req)
+	if store.ApproverOnlyReview(u.ID, req) {
+		if a.selfExceptionOn(r) {
+			view.OwnReview, view.SelfException = false, true
+		} else {
+			view.ExceptionHint = a.auth.Can(u, "config", "edit")
+		}
+	}
 	if req.Type == "statutory" && req.RequesterID == u.ID {
 		if view.OtherReviewers, err = a.otherReviewers(r, u, req.ID); err != nil {
 			a.respondStoreError(w, r, err)
@@ -770,7 +797,8 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 	default:
 		err = fmt.Errorf("%w: %s", store.ErrValidation, msgChooseDeductions)
 	}
-	d := store.AccountsDecision{AssigneeID: parseID(r.FormValue("assignee_id")), Deductions: ds, Note: r.FormValue("note"), Revision: r.FormValue("revision")}
+	d := store.AccountsDecision{AssigneeID: parseID(r.FormValue("assignee_id")), Deductions: ds, Note: r.FormValue("note"), Revision: r.FormValue("revision"),
+		SelfReviewReason: r.FormValue("self_review_reason")}
 	// A pending request can only be taken on its verbal approval. It goes to
 	// that path even when its verbal approval no longer stands, so the store
 	// says why the page is out of date (ruling R2-5).
@@ -809,6 +837,7 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 		}
 		a.renderReview(w, r, status, fresh, err, func(v *AccountsReviewView) {
 			v.Lines, v.AssigneeID, v.Note, v.Checked = lines, d.AssigneeID, r.FormValue("note"), r.FormValue("checked") == "on"
+			v.SelfReviewReason = d.SelfReviewReason
 			// What was checked is no longer what is shown, so the check
 			// is asked for again (ruling R2-17).
 			var stale store.StaleRevisionError
@@ -826,6 +855,8 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 				v.Lines[0].Bad = true
 			case msgChooseDeductions:
 				v.ChoiceError, v.ErrorBody = v.Error, "Nothing was saved."
+			case store.MsgSelfReviewReason:
+				v.SelfReasonError, v.ErrorBody = v.Error, "Nothing was saved."
 			}
 			if strings.HasPrefix(v.Error, strings.TrimSuffix(store.MsgNetNotPositive, ".")) {
 				markAmounts(v.Lines, func(int64) bool { return true })
@@ -870,6 +901,9 @@ func (a *App) accountsApprove(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.fire(r, notify.EventRequestAssigned, req.ID)
+	if !verbal {
+		a.fireSelfReview(r, req.ID, u.ID, true)
+	}
 	http.Redirect(w, r, fmt.Sprintf("/accounts-review?assigned=%d", req.ID), http.StatusSeeOther)
 }
 
@@ -904,6 +938,7 @@ func (a *App) redrawReview(w http.ResponseWriter, r *http.Request, req store.Req
 	a.renderReview(w, r, http.StatusOK, req, nil, func(v *AccountsReviewView) {
 		v.Lines, v.Deduct = lines, r.FormValue("deductions") == "deduct"
 		v.AssigneeID, v.Note, v.Checked = parseID(r.FormValue("assignee_id")), r.FormValue("note"), r.FormValue("checked") == "on"
+		v.SelfReviewReason = r.FormValue("self_review_reason")
 	})
 }
 
@@ -926,7 +961,8 @@ func (a *App) accountsSendBack(w http.ResponseWriter, r *http.Request) {
 	u := auth.CurrentUser(r)
 	comment := r.FormValue("comment")
 	newApprover := parseID(r.FormValue("approver_id"))
-	err := a.st.AccountsSendBack(r.Context(), u, req.ID, comment, r.FormValue("revision"), newApprover, a.auth.Can(u, "accounts_review", "return"))
+	selfReason := r.FormValue("self_review_reason")
+	exception, err := a.st.AccountsSendBackAs(r.Context(), u, req.ID, comment, r.FormValue("revision"), newApprover, selfReason, a.auth.Can(u, "accounts_review", "return"))
 	if err != nil {
 		status, ok := userError(err)
 		if !ok || !reviewable(req) || errors.Is(err, store.ErrForbidden) {
@@ -946,6 +982,7 @@ func (a *App) accountsSendBack(w http.ResponseWriter, r *http.Request) {
 		a.renderReview(w, r, status, fresh, err, func(v *AccountsReviewView) {
 			lines, deduct, _ := a.savedOrSuggestedLines(r, fresh)
 			v.Lines, v.Deduct, v.Comment, v.NewApproverID = lines, deduct, comment, newApprover
+			v.SelfReviewReason = selfReason
 			// A stale send-back keeps the comment in the shut window, so the
 			// changes on the page are read first (ruling R2-17).
 			var stale store.StaleRevisionError
@@ -955,6 +992,9 @@ func (a *App) accountsSendBack(w http.ResponseWriter, r *http.Request) {
 			}
 			v.SendBack = true
 			v.SendBackErr = sentence(friendly(err))
+			if v.SendBackErr == store.MsgSelfReviewReason {
+				v.SelfReasonError, v.SendBackErr = v.SendBackErr, ""
+			}
 			if strings.HasPrefix(v.SendBackErr, "Write what needs fixing") {
 				v.SendBackErr = "Write what needs fixing. " + req.ManagerName + " and " + req.RequesterName + " will read it."
 			}
@@ -962,7 +1002,43 @@ func (a *App) accountsSendBack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.fire(r, notify.EventRequestSentBack, req.ID)
+	if exception {
+		a.fireSelfReview(r, req.ID, u.ID, false)
+	}
 	http.Redirect(w, r, fmt.Sprintf("/accounts-review?sent_back=%d", req.ID), http.StatusSeeOther)
+}
+
+// fireSelfReview tells the Accounts Managers and the administrators, never
+// actor, that actor reviewed request id under the separation-of-duties
+// exception (accounts_review_exception_used). After an approval (stored) it
+// is sent only while the request records the exception, and the request's
+// told flag, written as not told with the review, is flipped once the notice
+// is queued (MarkSelfReviewTold). A send-back stores nothing to flip: its
+// history line carries the reason. Like fire, a failure is logged, never
+// shown: the review itself succeeded.
+func (a *App) fireSelfReview(r *http.Request, id, actor int64, stored bool) {
+	if a.notify == nil {
+		return
+	}
+	ctx := notifyContext(r)
+	req, err := a.st.Request(ctx, id)
+	if err != nil {
+		a.log.WarnContext(ctx, "notification skipped: request unreadable", "request_id", requestID(r), "payment_request_id", id, "error", err)
+		return
+	}
+	if stored && (req.SelfReviewBy == nil || *req.SelfReviewBy != actor) {
+		return
+	}
+	if err := a.notify.NotifyExcept(ctx, notify.EventAccountsReviewException, req, actor); err != nil {
+		a.log.WarnContext(ctx, "notification not delivered", "request_id", requestID(r),
+			"event", notify.EventAccountsReviewException, "payment_request", req.Number, "error", err)
+		return
+	}
+	if stored {
+		if err := a.st.MarkSelfReviewTold(ctx, id); err != nil {
+			a.log.WarnContext(ctx, "exception notice not marked told", "request_id", requestID(r), "payment_request_id", id, "error", err)
+		}
+	}
 }
 
 // deductionRow is one empty deduction row for the "＋ Add a deduction"

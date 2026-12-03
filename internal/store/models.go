@@ -694,6 +694,17 @@ type Request struct {
 	AssignedBy             *int64
 	AssignedByName         string // joined; "" when nobody assigned it
 	AssignNote             string
+	// SelfReviewBy is set when the latest Accounts review was completed by
+	// someone who approved the request, under the separation-of-duties
+	// exception (SettingSelfReviewException, v80), with when and why.
+	// SelfReviewTold is whether the administrators' notice about it has
+	// been queued. All clear when the request goes back to be approved or
+	// reviewed again.
+	SelfReviewBy     *int64
+	SelfReviewByName string // joined; "" when not used
+	SelfReviewAt     *time.Time
+	SelfReviewReason string
+	SelfReviewTold   bool
 	// A statutory payment request (type "statutory"): the category code, the
 	// period it pays ("2026-10", "FY2026-27-Q3" or "FY2026-27"), the challan
 	// or reference, and how much of Amount is interest or penalty. All empty

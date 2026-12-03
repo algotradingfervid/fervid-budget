@@ -558,6 +558,10 @@ ON CONFLICT(key) DO NOTHING;
 	// retired only because its reader could not act, which comes back when
 	// they can again (N3).
 	{Version: 79, Name: "w2notices", Up: upW2Notices},
+	// v80 (AM self-review): the separation-of-duties exception for Accounts
+	// review, off by default; who used it on a request, when and why; and
+	// the rule that tells the administrators.
+	{Version: 80, Name: "self_review", Up: upSelfReview},
 }
 
 // upPayeeVendorLink is migration v71 (leak fix d-L04), safe to re-run. A

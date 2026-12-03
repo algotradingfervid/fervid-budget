@@ -164,6 +164,7 @@ const requestSelect = `SELECT r.id,r.number,r.status,r.treatment,r.type,r.recove
  CASE WHEN r.paid_on_verbal=1 THEN EXISTS(SELECT 1 FROM payments pv WHERE pv.request_id=r.id AND pv.voided_at IS NOT NULL)
   AND NOT EXISTS(SELECT 1 FROM payments pl WHERE pl.request_id=r.id AND pl.voided_at IS NULL) ELSE 0 END,
  r.accounts_reviewed_by,COALESCE(aru.name,''),COALESCE(r.accounts_reviewed_at,''),r.assigned_by,COALESCE(asu.name,''),r.assign_note,
+ r.self_review_by,COALESCE(sru.name,''),r.self_review_at,r.self_review_reason,r.self_review_told,
  r.statutory_category,r.statutory_period,r.challan_ref,r.penalty_amount,
  r.reminder_last_sent,r.submitted_at,r.created_at,r.updated_at,
  (SELECT COALESCE(SUM(py.amount),0) FROM payments py WHERE py.request_id=r.id AND py.voided_at IS NULL),
@@ -187,15 +188,16 @@ LEFT JOIN users vcu ON vcu.id=r.verbal_checked_by
 LEFT JOIN users vau ON vau.id=r.verbal_approver_id
 LEFT JOIN users vbu ON vbu.id=r.verbal_bar_by
 LEFT JOIN users aru ON aru.id=r.accounts_reviewed_by
-LEFT JOIN users asu ON asu.id=r.assigned_by`
+LEFT JOIN users asu ON asu.id=r.assigned_by
+LEFT JOIN users sru ON sru.id=r.self_review_by`
 
 // scanRequest reads one requestSelect row into a Request. Nullable columns
 // become nil pointers, and a missing row becomes ErrNotFound.
 func scanRequest(sc rowScanner) (Request, error) {
 	var r Request
-	var catID, projID, headID, vendorID, approvedAmt, approvedBy, processingBy, verbalRecordedBy, verbalCheckedBy, verbalApprover, reviewedBy, assignedBy sql.NullInt64
-	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt, verbalDisputedAt, verbalBarAt, verbalLapsedAt sql.NullTime
-	var urgent, onHold, holdAnswered, chargesRetired, concernOpen, paidOnVerbal, requesterInactive, managerInactive, vendorInactive, verbalApproverInactive, verbalReversed, urgencyOff, approverCannotAct, holderInactive, holderAccountInactive, requesterCannotAct, verbalGiverCannotAct int
+	var catID, projID, headID, vendorID, approvedAmt, approvedBy, processingBy, verbalRecordedBy, verbalCheckedBy, verbalApprover, reviewedBy, assignedBy, selfReviewBy sql.NullInt64
+	var approvedAt, reminder, submitted, processingAt, approvalRecordedAt, verbalDisputedAt, verbalBarAt, verbalLapsedAt, selfReviewAt sql.NullTime
+	var urgent, onHold, holdAnswered, chargesRetired, concernOpen, paidOnVerbal, requesterInactive, managerInactive, vendorInactive, verbalApproverInactive, verbalReversed, urgencyOff, approverCannotAct, holderInactive, holderAccountInactive, requesterCannotAct, verbalGiverCannotAct, selfReviewTold int
 	err := sc.Scan(&r.ID, &r.Number, &r.Status, &r.Treatment, &r.Type, &r.RecoverableCategory, &catID,
 		&projID, &r.Project, &headID, &r.Head,
 		&vendorID, &r.Vendor, &r.VendorGSTIN, &vendorInactive, &r.VendorPayee, &r.ShortTitle,
@@ -211,6 +213,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 		&verbalApprover, &r.VerbalApproverName, &verbalApproverInactive, &verbalDisputedAt, &r.VerbalDisputeNote,
 		&verbalBarAt, &r.VerbalBarByName, &r.VerbalBarNote, &verbalLapsedAt, &r.VerbalLapseReason, &urgencyOff, &verbalReversed,
 		&reviewedBy, &r.AccountsReviewedByName, &r.AccountsReviewedAt, &assignedBy, &r.AssignedByName, &r.AssignNote,
+		&selfReviewBy, &r.SelfReviewByName, &selfReviewAt, &r.SelfReviewReason, &selfReviewTold,
 		&r.StatutoryCategory, &r.StatutoryPeriod, &r.ChallanRef, &r.PenaltyAmount,
 		&reminder, &submitted, &r.CreatedAt, &r.UpdatedAt, &r.PaidAmount, &holdAnswered, &chargesRetired, &approverCannotAct, &holderInactive, &holderAccountInactive, &requesterCannotAct, &verbalGiverCannotAct)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -236,13 +239,14 @@ func scanRequest(sc rowScanner) (Request, error) {
 	r.VerbalApproverInactive = verbalApproverInactive == 1
 	r.VerbalPaymentReversed = verbalReversed == 1
 	r.UrgencyOff = urgencyOff == 1
+	r.SelfReviewTold = selfReviewTold == 1
 	for _, p := range []struct {
 		src sql.NullInt64
 		dst **int64
 	}{{catID, &r.RecoverableCategoryID}, {projID, &r.ProjectID}, {headID, &r.HeadID},
 		{vendorID, &r.VendorID}, {approvedAmt, &r.ApprovedAmount}, {approvedBy, &r.ApprovedBy},
 		{processingBy, &r.ProcessingBy}, {verbalRecordedBy, &r.VerbalRecordedBy}, {verbalCheckedBy, &r.VerbalCheckedBy}, {verbalApprover, &r.VerbalApproverID},
-		{reviewedBy, &r.AccountsReviewedBy}, {assignedBy, &r.AssignedBy}} {
+		{reviewedBy, &r.AccountsReviewedBy}, {assignedBy, &r.AssignedBy}, {selfReviewBy, &r.SelfReviewBy}} {
 		if p.src.Valid {
 			v := p.src.Int64
 			*p.dst = &v
@@ -253,7 +257,7 @@ func scanRequest(sc rowScanner) (Request, error) {
 		dst **time.Time
 	}{{approvedAt, &r.ApprovedAt}, {processingAt, &r.ProcessingAt},
 		{reminder, &r.ReminderLastSent}, {submitted, &r.SubmittedAt}, {approvalRecordedAt, &r.ApprovalRecordedAt},
-		{verbalDisputedAt, &r.VerbalDisputedAt}, {verbalBarAt, &r.VerbalBarAt}, {verbalLapsedAt, &r.VerbalLapsedAt}} {
+		{verbalDisputedAt, &r.VerbalDisputedAt}, {verbalBarAt, &r.VerbalBarAt}, {verbalLapsedAt, &r.VerbalLapsedAt}, {selfReviewAt, &r.SelfReviewAt}} {
 		if p.src.Valid {
 			v := p.src.Time
 			*p.dst = &v

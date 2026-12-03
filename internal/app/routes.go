@@ -272,6 +272,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	write("POST /configuration/recoverable-categories/{id}/delete", "recoverable_category", "delete", a.recoverableCategoryDelete)
 	// W1-E (CR-03/05): the Accounts review switch and the statutory category master.
 	write("POST /configuration/accounts-review", "config", "edit", a.accountsReviewSwitch)
+	write("POST /configuration/accounts-review-exception", "config", "edit", a.accountsReviewExceptionSwitch)
 	write("POST /configuration/statutory-categories/{id}", "statutory_category", "edit", a.statutoryCategorySave)
 	read("GET /audit", "audit", "view", a.auditLog)
 	read("GET /backups", "backup", "view", a.backups)
